@@ -1,0 +1,706 @@
+@page "/authority/ai-billing"
+@layout AuthorityLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IAgentApiClient AgentApi
+@inject NavigationManager Nav
+
+<div class="ui-page aab-page">
+    <header class="ui-head">
+        <p class="ui-kicker">@L("AI assistant", "AI সহকারী")</p>
+        <h1>@Locale.T("auth.m.aiBilling")</h1>
+    </header>
+
+    <div class="aab-tabs">
+        @foreach (var (key, en, bn) in Tabs)
+        {
+            <button type="button" class="@(tab == key ? "is-on" : null)" disabled="@busy" @onclick="() => SwitchTab(key)">@L(en, bn)</button>
+        }
+    </div>
+
+    @if (sheet.Warnings.Count > 0 && tab is "settings" or "models" or "packs")
+    {
+        <div class="aab-warns">
+            @foreach (var w in sheet.Warnings)
+            {
+                <p>@w</p>
+            }
+        </div>
+    }
+
+    @if (!loaded)
+    {
+        <p class="aab-muted">@L("Loading…", "লোড হচ্ছে…")</p>
+    }
+    else if (!sheet.Ready)
+    {
+        <div class="aab-card">
+            <p>@L("AI tables are not installed yet. Run Hybrid/Database/AI_Agent_Tables.sql, then AI_Agent_Seed.sql.", "AI টেবিল এখনো তৈরি হয়নি। আগে Hybrid/Database/AI_Agent_Tables.sql, তারপর AI_Agent_Seed.sql চালান।")</p>
+        </div>
+    }
+    else if (tab == "settings")
+    {
+        <section class="aab-card">
+            <div class="aab-providers">
+                @foreach (var p in sheet.Providers)
+                {
+                    <span class="aab-pill @(p.Supported && p.Configured ? "is-ok" : p.Supported ? "is-warn" : "is-off")">
+                        @p.Provider: @(p.Supported ? (p.Configured ? L("ready", "প্রস্তুত") : L("API key missing", "API key নেই")) : L("not supported yet", "এখনো সমর্থিত নয়"))
+                    </span>
+                }
+                <span class="aab-pill">@L("Min revenue / credit", "প্রতি ক্রেডিটে সর্বনিম্ন আয়"): @sheet.MinRevenuePerCredit.ToString("0.####") ৳</span>
+            </div>
+
+            <h2>@L("Credits & quota", "ক্রেডিট ও কোটা")</h2>
+            <div class="aab-grid">
+                <label class="aab-check"><input type="checkbox" @bind="settings.IsEnabled" /> @L("AI assistant enabled (global)", "AI সহকারী চালু (সব প্রতিষ্ঠান)")</label>
+                <label><span>@L("Monthly free credits (default)", "মাসিক ফ্রি ক্রেডিট (ডিফল্ট)")</span><input type="number" min="0" @bind="settings.DefaultMonthlyFreeQuota" /></label>
+                <label><span>@L("Low-balance alert at % used", "কত % ব্যবহারে লো-ব্যালেন্স সতর্কতা")</span><input type="number" min="1" max="99" @bind="settings.LowBalancePercent" /></label>
+                <label><span>@L("Free follow-up turns per action", "একটি কাজে ফ্রি ফলো-আপ টার্ন")</span><input type="number" min="1" @bind="settings.MaxFreeTurnsPerAction" /></label>
+                <label>
+                    <span>@L("Default model", "ডিফল্ট মডেল")</span>
+                    <select @bind="settings.DefaultModelID">
+                        <option value="">—</option>
+                        @foreach (var m in sheet.Models)
+                        {
+                            <option value="@m.ModelID">@m.DisplayNameEn (×@m.Multiplier)@(m.IsEnabled ? "" : " — off")</option>
+                        }
+                    </select>
+                </label>
+                <label class="aab-wide"><span>@L("Task weights JSON", "টাস্ক ওজন (JSON)")</span><input type="text" @bind="settings.ToolWeightsJson" placeholder='{"ocr_marks":2}' /></label>
+            </div>
+
+            <h2>@L("Cost & margin", "খরচ ও মার্জিন")</h2>
+            <div class="aab-grid">
+                <label><span>USD → BDT</span><input type="number" step="0.01" @bind="settings.UsdToBdt" /></label>
+                <label><span>@L("Avg input tokens / task", "প্রতি কাজে গড় ইনপুট টোকেন")</span><input type="number" min="0" @bind="settings.AvgInputTokens" /></label>
+                <label><span>@L("Avg output tokens / task", "প্রতি কাজে গড় আউটপুট টোকেন")</span><input type="number" min="0" @bind="settings.AvgOutputTokens" /></label>
+                <label><span>@L("OCR input tokens", "OCR ইনপুট টোকেন")</span><input type="number" min="0" @bind="settings.OcrInputTokens" /></label>
+                <label><span>@L("OCR output tokens", "OCR আউটপুট টোকেন")</span><input type="number" min="0" @bind="settings.OcrOutputTokens" /></label>
+                <label><span>@L("Warn when margin below %", "মার্জিন কত % এর নিচে হলে সতর্কতা")</span><input type="number" min="0" @bind="settings.MinMarginWarnPercent" /></label>
+                <label><span>@L("Deprecation notice days", "মডেল বন্ধের নোটিশ (দিন)")</span><input type="number" min="0" @bind="settings.DeprecationNoticeDays" /></label>
+                <label><span>@L("Gateway fee per 1000 ৳", "প্রতি ১০০০ ৳ এ গেটওয়ে ফি")</span><input type="number" step="0.01" min="0" @bind="settings.GatewayFeePerThousand" /></label>
+            </div>
+
+            <h2>@L("Safety limits", "নিরাপত্তা সীমা")</h2>
+            <div class="aab-grid">
+                <label><span>@L("Max recipients per action (≤ 500)", "প্রতি কাজে সর্বোচ্চ প্রাপক (≤ ৫০০)")</span><input type="number" min="1" max="500" @bind="settings.MaxRecipientsPerAction" /></label>
+                <label><span>@L("Recipients per user per day", "প্রতি ব্যবহারকারীর দৈনিক প্রাপক")</span><input type="number" min="1" @bind="settings.DailyRecipientLimitPerUser" /></label>
+                <label><span>@L("Confirmed actions per user per day", "দৈনিক নিশ্চিত কাজ (প্রতি ব্যবহারকারী)")</span><input type="number" min="1" @bind="settings.DailyWriteLimitPerUser" /></label>
+                <label><span>@L("Drafts per user per day", "দৈনিক খসড়া (প্রতি ব্যবহারকারী)")</span><input type="number" min="1" @bind="settings.DailyDraftLimitPerUser" /></label>
+                <label><span>@L("Chat messages per minute", "প্রতি মিনিটে চ্যাট")</span><input type="number" min="1" @bind="settings.ChatPerMinuteLimit" /></label>
+                <label><span>@L("Chat messages per day", "প্রতিদিন চ্যাট")</span><input type="number" min="1" @bind="settings.ChatPerDayLimit" /></label>
+                <label><span>@L("Max tool rounds", "সর্বোচ্চ টুল রাউন্ড")</span><input type="number" min="1" max="8" @bind="settings.MaxToolRounds" /></label>
+                <label><span>@L("Max output tokens", "সর্বোচ্চ আউটপুট টোকেন")</span><input type="number" min="128" max="8192" @bind="settings.MaxOutputTokens" /></label>
+                <label><span>@L("Confirm card validity (minutes)", "কনফার্ম কার্ডের মেয়াদ (মিনিট)")</span><input type="number" min="1" max="60" @bind="settings.PendingActionMinutes" /></label>
+            </div>
+            <div class="aab-actions">
+                <button type="button" class="aab-btn is-primary" disabled="@busy" @onclick="SaveSettingsAsync">@L("Save settings", "সেটিংস সংরক্ষণ")</button>
+            </div>
+        </section>
+    }
+    else if (tab == "packs")
+    {
+        <section class="aab-card">
+            <h2>@(packEdit.PackID > 0 ? L("Edit pack", "প্যাক সম্পাদনা") : L("New pack", "নতুন প্যাক"))</h2>
+            <div class="aab-grid">
+                <label><span>@L("Name", "নাম")</span><input type="text" maxlength="100" @bind="packEdit.PackName" /></label>
+                <label><span>@L("Credits", "ক্রেডিট")</span><input type="number" min="1" @bind="packEdit.Credits" /></label>
+                <label><span>@L("Price (৳)", "দাম (৳)")</span><input type="number" min="0" step="0.01" @bind="packEdit.PriceBdt" /></label>
+                <label><span>@L("Sort order", "ক্রম")</span><input type="number" @bind="packEdit.SortOrder" /></label>
+                <label class="aab-check"><input type="checkbox" @bind="packEdit.IsActive" /> @L("Active (visible to institutions)", "সক্রিয় (প্রতিষ্ঠান দেখবে)")</label>
+            </div>
+            @if (packEdit.Credits > 0)
+            {
+                <p class="aab-muted">@L("Revenue per credit", "প্রতি ক্রেডিটে আয়"): @((packEdit.PriceBdt / packEdit.Credits).ToString("0.####")) ৳</p>
+            }
+            <div class="aab-actions">
+                <button type="button" class="aab-btn is-primary" disabled="@busy" @onclick="() => SavePackAsync(false)">@L("Save pack", "প্যাক সংরক্ষণ")</button>
+                <button type="button" class="aab-btn" disabled="@busy" @onclick="NewPack">@L("Clear", "নতুন")</button>
+            </div>
+        </section>
+        <section class="aab-card">
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Name", "নাম")</th><th>@L("Credits", "ক্রেডিট")</th><th>@L("Price", "দাম")</th><th>@L("Gateway", "গেটওয়ে")</th><th>৳/@L("credit", "ক্রেডিট")</th><th>@L("Active", "সক্রিয়")</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in sheet.Packs)
+                        {
+                            <tr class="@(p.IsActive ? null : "is-off")">
+                                <td>@p.PackName</td>
+                                <td>@p.Credits.ToString("N0")</td>
+                                <td>@p.PriceBdt.ToString("0.##")</td>
+                                <td>@p.GatewayFeeBdt.ToString("0.##")</td>
+                                <td>@(p.Credits > 0 ? (p.PriceBdt / p.Credits).ToString("0.####") : "-")</td>
+                                <td>@(p.IsActive ? "✓" : "—")</td>
+                                <td class="aab-row-actions">
+                                    <button type="button" class="aab-link" disabled="@busy" @onclick="() => EditPack(p)">@L("Edit", "সম্পাদনা")</button>
+                                    <button type="button" class="aab-link is-bad" disabled="@busy" @onclick="() => DeletePackAsync(p)">@L("Delete", "মুছুন")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    else if (tab == "models")
+    {
+        <section class="aab-card">
+            <div class="aab-bar">
+                <h2>@L("Model catalog", "মডেল তালিকা")</h2>
+                <button type="button" class="aab-btn" disabled="@busy" @onclick="NewModel">+ @L("New model", "নতুন মডেল")</button>
+            </div>
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Model", "মডেল")</th><th>@L("Tier", "স্তর")</th><th>×</th><th>@L("Cost in/out per 1M (USD)", "খরচ ইন/আউট প্রতি 1M (USD)")</th><th>@L("Cost/task", "প্রতি কাজে খরচ")</th><th>@L("Margin", "মার্জিন")</th><th>@L("Status", "অবস্থা")</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var m in sheet.Models)
+                        {
+                            <tr class="@(m.IsEnabled ? null : "is-off")">
+                                <td>
+                                    <strong>@m.DisplayNameEn</strong>
+                                    <small class="aab-sub">@m.Provider · @m.ProviderModelId @(m.ProviderSupported ? (m.ProviderConfigured ? "" : "· key missing") : "· unsupported")</small>
+                                </td>
+                                <td>@m.TierLabelBn</td>
+                                <td>@m.Multiplier</td>
+                                <td>@m.CostInputPer1M.ToString("0.####") / @m.CostOutputPer1M.ToString("0.####")</td>
+                                <td>@m.CostPerTaskBdt.ToString("0.####") ৳</td>
+                                <td><span class="aab-margin is-@m.MarginLevel">@(m.MarginPercent?.ToString("0.#") ?? "-")%@(m.OcrMarginPercent is { } om ? $" / OCR {om:0.#}%" : "")</span></td>
+                                <td>@m.Status @(m.IsEnabled ? "" : "(off)")</td>
+                                <td class="aab-row-actions"><button type="button" class="aab-link" disabled="@busy" @onclick="() => EditModel(m)">@L("Edit", "সম্পাদনা")</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        @if (modelEdit is not null)
+        {
+            <section class="aab-card">
+                <h2>@(modelEdit.ModelID > 0 ? L("Edit model", "মডেল সম্পাদনা") : L("New model", "নতুন মডেল"))</h2>
+                <div class="aab-grid">
+                    <label>
+                        <span>@L("Provider", "প্রোভাইডার")</span>
+                        <select @bind="modelEdit.Provider">
+                            @foreach (var p in sheet.Providers)
+                            {
+                                <option value="@p.Provider">@p.Provider</option>
+                            }
+                        </select>
+                    </label>
+                    <label><span>@L("Provider model id", "প্রোভাইডার মডেল আইডি")</span><input type="text" maxlength="100" @bind="modelEdit.ProviderModelId" placeholder="gemini-3.1-flash-lite" /></label>
+                    <label><span>@L("Name (English)", "নাম (ইংরেজি)")</span><input type="text" maxlength="100" @bind="modelEdit.DisplayNameEn" /></label>
+                    <label><span>@L("Name (Bangla)", "নাম (বাংলা)")</span><input type="text" maxlength="100" @bind="modelEdit.DisplayNameBn" /></label>
+                    <label class="aab-wide"><span>@L("Description (Bangla)", "বিবরণ (বাংলা)")</span><input type="text" maxlength="300" @bind="modelEdit.DescriptionBn" /></label>
+                    <label>
+                        <span>@L("Tier", "স্তর")</span>
+                        <select @bind="modelEdit.Tier">
+                            <option value="Basic">Basic</option>
+                            <option value="Smart">Smart</option>
+                            <option value="SmartPlus">SmartPlus</option>
+                            <option value="Pro">Pro</option>
+                        </select>
+                    </label>
+                    <label><span>@L("Tier label (Bangla)", "স্তরের লেবেল (বাংলা)")</span><input type="text" maxlength="30" @bind="modelEdit.TierLabelBn" /></label>
+                    <label><span>@L("Credit multiplier", "ক্রেডিট গুণক")</span><input type="number" min="1" max="100" @bind="modelEdit.Multiplier" /></label>
+                    <label><span>@L("Task weights JSON (optional)", "টাস্ক ওজন JSON (ঐচ্ছিক)")</span><input type="text" maxlength="500" @bind="modelEdit.TaskWeightsJson" /></label>
+                    <label><span>@L("Input cost / 1M tokens (USD)", "ইনপুট খরচ / 1M টোকেন (USD)")</span><input type="number" step="0.0001" min="0" @bind="modelEdit.CostInputPer1M" /></label>
+                    <label><span>@L("Output cost / 1M tokens (USD)", "আউটপুট খরচ / 1M টোকেন (USD)")</span><input type="number" step="0.0001" min="0" @bind="modelEdit.CostOutputPer1M" /></label>
+                    <label><span>@L("Next input cost (USD)", "পরবর্তী ইনপুট খরচ (USD)")</span><input type="number" step="0.0001" min="0" @bind="modelEdit.NextCostInputPer1M" /></label>
+                    <label><span>@L("Next output cost (USD)", "পরবর্তী আউটপুট খরচ (USD)")</span><input type="number" step="0.0001" min="0" @bind="modelEdit.NextCostOutputPer1M" /></label>
+                    <label><span>@L("Next price from", "নতুন দাম কার্যকর")</span><input type="date" @bind="modelEdit.NextCostFrom" /></label>
+                    <label><span>@L("Price verified on", "দাম যাচাইয়ের তারিখ")</span><input type="date" @bind="modelEdit.CostVerifiedAt" /></label>
+                    <label>
+                        <span>@L("Status", "অবস্থা")</span>
+                        <select @bind="modelEdit.Status">
+                            <option value="Active">Active</option>
+                            <option value="Deprecated">Deprecated</option>
+                            <option value="Retired">Retired</option>
+                            <option value="ProviderError">ProviderError</option>
+                        </select>
+                    </label>
+                    <label><span>@L("Deprecated after", "বন্ধ হবে (তারিখের পর)")</span><input type="date" @bind="modelEdit.DeprecatedAfter" /></label>
+                    <label>
+                        <span>@L("Fallback model", "ফলব্যাক মডেল")</span>
+                        <select @bind="modelEdit.FallbackModelID">
+                            <option value="">—</option>
+                            @foreach (var m in sheet.Models.Where(x => x.ModelID != modelEdit.ModelID))
+                            {
+                                <option value="@m.ModelID">@m.DisplayNameEn</option>
+                            }
+                        </select>
+                    </label>
+                    <label><span>@L("Sort order", "ক্রম")</span><input type="number" @bind="modelEdit.SortOrder" /></label>
+                    <label class="aab-check"><input type="checkbox" @bind="modelEdit.SupportsVision" /> @L("Supports images (OCR)", "ছবি পড়তে পারে (OCR)")</label>
+                    <label class="aab-check"><input type="checkbox" @bind="modelEdit.SupportsAudio" /> @L("Supports audio", "অডিও সমর্থন")</label>
+                    <label class="aab-check"><input type="checkbox" @bind="modelEdit.IsEnabled" /> @L("Enabled", "চালু")</label>
+                </div>
+                <div class="aab-actions">
+                    <button type="button" class="aab-btn is-primary" disabled="@busy" @onclick="() => SaveModelAsync(false)">@L("Save model", "মডেল সংরক্ষণ")</button>
+                    <button type="button" class="aab-btn" disabled="@busy" @onclick="() => modelEdit = null">@L("Close", "বন্ধ")</button>
+                </div>
+            </section>
+        }
+    }
+    else if (tab == "institutions")
+    {
+        <section class="aab-card">
+            <div class="aab-bar">
+                <input type="search" class="aab-search" placeholder="@L("Search by institution name or ID (empty = institutions with an AI wallet)", "প্রতিষ্ঠানের নাম বা আইডি লিখুন (খালি = যাদের AI ওয়ালেট আছে)")" @bind="instQuery" @onkeydown="OnSearchKey" />
+                <button type="button" class="aab-btn" disabled="@busy" @onclick="LoadInstitutionsAsync">@L("Search", "খুঁজুন")</button>
+            </div>
+            <p class="aab-muted">@L("Free quota: leave empty to use the global default", "ফ্রি কোটা: খালি রাখলে গ্লোবাল ডিফল্ট") (@settings.DefaultMonthlyFreeQuota)</p>
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Institution", "প্রতিষ্ঠান")</th><th>@L("Free quota override", "ফ্রি কোটা (ওভাররাইড)")</th><th>@L("Free used", "ফ্রি ব্যবহৃত")</th><th>@L("Purchased", "কেনা")</th><th>@L("This month", "এই মাসে")</th><th>@L("Enabled", "চালু")</th><th>@L("Model", "মডেল")</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var r in institutions)
+                        {
+                            <tr class="@(r.IsEnabled ? null : "is-off")">
+                                <td><strong>@r.SchoolName</strong><small class="aab-sub">ID @r.SchoolID @(r.LastActivity is { } la ? "· " + la.ToString("dd MMM yyyy") : "")</small></td>
+                                <td><input type="number" min="0" class="aab-num" @bind="r.FreeQuotaOverride" placeholder="@settings.DefaultMonthlyFreeQuota" /></td>
+                                <td>@r.FreeUsed / @r.EffectiveQuota</td>
+                                <td>@r.PaidBalance.ToString("N0")</td>
+                                <td>@r.MonthCredits.ToString("N0")</td>
+                                <td><input type="checkbox" @bind="r.IsEnabled" /></td>
+                                <td>@(r.ModelName ?? L("default", "ডিফল্ট"))</td>
+                                <td class="aab-row-actions">
+                                    <button type="button" class="aab-link" disabled="@busy" @onclick="() => SaveInstitutionAsync(r)">@L("Save", "সংরক্ষণ")</button>
+                                    <button type="button" class="aab-link" disabled="@busy" @onclick="() => OpenTopUp(r)">@L("Top-up", "টপ-আপ")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (institutions.Count == 0)
+            {
+                <p class="aab-muted">@L("No institutions found.", "কোনো প্রতিষ্ঠান পাওয়া যায়নি।")</p>
+            }
+        </section>
+        @if (topUp is not null)
+        {
+            <section class="aab-card">
+                <h2>@L("Top-up", "টপ-আপ"): @topUpName</h2>
+                <div class="aab-grid">
+                    <label>
+                        <span>@L("Type", "ধরন")</span>
+                        <select @bind="topUp.Mode">
+                            <option value="gift">@L("Gift / adjust (no invoice)", "উপহার / সমন্বয় (ইনভয়েস ছাড়া)")</option>
+                            <option value="invoice">@L("Add credits + unpaid invoice (15 days)", "ক্রেডিট + অপরিশোধিত ইনভয়েস (১৫ দিন)")</option>
+                        </select>
+                    </label>
+                    <label><span>@L("Credits (negative = remove, gift only)", "ক্রেডিট (ঋণাত্মক = কমানো, শুধু উপহারে)")</span><input type="number" @bind="topUp.Credits" /></label>
+                    @if (topUp.Mode == "invoice")
+                    {
+                        <label><span>@L("Invoice amount (৳)", "ইনভয়েসের টাকা (৳)")</span><input type="number" min="0" step="0.01" @bind="topUp.PriceBdt" /></label>
+                    }
+                    <label class="aab-wide"><span>@L("Note", "নোট")</span><input type="text" maxlength="250" @bind="topUp.Note" /></label>
+                </div>
+                <div class="aab-actions">
+                    <button type="button" class="aab-btn is-primary" disabled="@busy" @onclick="SubmitTopUpAsync">@L("Apply top-up", "টপ-আপ করুন")</button>
+                    <button type="button" class="aab-btn" disabled="@busy" @onclick="() => topUp = null">@L("Close", "বন্ধ")</button>
+                </div>
+            </section>
+        }
+    }
+    else if (tab == "report")
+    {
+        <section class="aab-card">
+            <div class="aab-bar">
+                <h2>@L("Usage & revenue", "ব্যবহার ও আয়")</h2>
+                <select @bind="reportMonths" @bind:after="LoadReportAsync" disabled="@busy">
+                    <option value="3">3 @L("months", "মাস")</option>
+                    <option value="6">6 @L("months", "মাস")</option>
+                    <option value="12">12 @L("months", "মাস")</option>
+                </select>
+            </div>
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Month", "মাস")</th><th>@L("Pack revenue", "প্যাক আয়")</th><th>@L("Packs", "প্যাক")</th><th>@L("Credits used (free / paid)", "ক্রেডিট ব্যবহার (ফ্রি / কেনা)")</th><th>@L("LLM cost", "LLM খরচ")</th><th>@L("Margin", "মার্জিন")</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in report.Months)
+                        {
+                            <tr>
+                                <td>@m.Month.ToString("MMM yyyy")</td>
+                                <td>@m.PackRevenueBdt.ToString("N2") ৳</td>
+                                <td>@m.PacksSold</td>
+                                <td>@m.CreditsConsumed.ToString("N0") (@m.FreeCreditsConsumed.ToString("N0") / @m.PaidCreditsConsumed.ToString("N0"))</td>
+                                <td>@m.LlmCostBdt.ToString("N2") ৳</td>
+                                <td><span class="aab-margin @(m.MarginBdt < 0 ? "is-loss" : "is-ok")">@m.MarginBdt.ToString("N2") ৳</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="aab-card">
+            <h2>@L("By model", "মডেল অনুযায়ী")</h2>
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Model", "মডেল")</th><th>@L("Calls", "কল")</th><th>@L("Tokens in / out", "টোকেন ইন / আউট")</th><th>@L("Cost", "খরচ")</th><th>@L("Credits charged", "চার্জ করা ক্রেডিট")</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in report.Models)
+                        {
+                            <tr>
+                                <td>@m.ModelName</td>
+                                <td>@m.Calls.ToString("N0")</td>
+                                <td>@m.InputTokens.ToString("N0") / @m.OutputTokens.ToString("N0")</td>
+                                <td>@m.CostBdt.ToString("N2") ৳</td>
+                                <td>@m.CreditsCharged.ToString("N0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="aab-card">
+            <h2>@L("Recent purchases & top-ups", "সাম্প্রতিক কেনা ও টপ-আপ")</h2>
+            <div class="aab-table-wrap">
+                <table class="aab-table">
+                    <thead><tr><th>@L("Date", "তারিখ")</th><th>@L("Institution", "প্রতিষ্ঠান")</th><th>@L("Pack", "প্যাক")</th><th>@L("Credits", "ক্রেডিট")</th><th>@L("Amount", "টাকা")</th><th>@L("Source", "উৎস")</th><th>@L("Status", "অবস্থা")</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in report.RecentPurchases)
+                        {
+                            <tr>
+                                <td>@p.CreatedAt.ToString("dd MMM yyyy hh:mm tt")</td>
+                                <td>@(p.SchoolName ?? p.SchoolID.ToString()) <small class="aab-sub">ID @p.SchoolID</small></td>
+                                <td>@(p.PackName ?? "-")</td>
+                                <td>@p.Credits.ToString("N0")</td>
+                                <td>@p.TotalBdt.ToString("0.##")</td>
+                                <td>@p.Source</td>
+                                <td>@p.Status</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</div>
+
+@if (forceOpen)
+{
+    <div class="acc-result-back confirm-ask-back" @onclick="() => forceOpen = false">
+        <div class="acc-result confirm-ask aab-force" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="acc-result-icon">!</div>
+            <h3>@L("Negative margin", "লোকসানের সতর্কতা")</h3>
+            <p>@forceMessage</p>
+            <ul>
+                @foreach (var w in forceWarnings)
+                {
+                    <li>@w</li>
+                }
+            </ul>
+            <label class="aab-force-reason">
+                <span>@L("Reason (required, audited)", "কারণ (আবশ্যক, অডিট লগে থাকবে)")</span>
+                <input type="text" maxlength="300" @bind="forceReason" @bind:event="oninput" />
+            </label>
+            <div class="confirm-ask-actions">
+                <button type="button" class="confirm-ask-btn cancel" @onclick="() => forceOpen = false">@L("Cancel", "বাতিল")</button>
+                <button type="button" class="confirm-ask-btn ok" disabled="@string.IsNullOrWhiteSpace(forceReason)" @onclick="ForceSaveAsync">@L("Save anyway", "তবুও সংরক্ষণ")</button>
+            </div>
+        </div>
+    </div>
+}
+<ExamBusyOverlay Busy="busy" Title="@L("Please wait…", "অপেক্ষা করুন…")" />
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="auth.m.aiBilling" OnClose="() => popupText = null" />
+}
+
+@code {
+    private static readonly (string Key, string En, string Bn)[] Tabs =
+    [
+        ("settings", "Settings", "সেটিংস"),
+        ("packs", "Packs", "প্যাক"),
+        ("models", "Models", "মডেল"),
+        ("institutions", "Institutions", "প্রতিষ্ঠান"),
+        ("report", "Report", "রিপোর্ট")
+    ];
+
+    private string tab = "settings";
+    private bool loaded, busy, popupError, forceOpen;
+    private string? popupText;
+    private AiAuthorityPageDto sheet = new();
+    private AiBillingSettingsDto settings = new();
+    private AiPackDto packEdit = NewPackDto();
+    private AiModelDto? modelEdit;
+    private List<AiInstitutionRowDto> institutions = [];
+    private string instQuery = "";
+    private AiTopUpRequest? topUp;
+    private string topUpName = "";
+    private AiReportDto report = new();
+    private int reportMonths = 6;
+    private bool reportLoaded, institutionsLoaded;
+    private string forceKind = "", forceMessage = "", forceReason = "";
+    private List<string> forceWarnings = [];
+
+    private string L(string en, string bn) => Locale.IsBengali ? bn : en;
+
+    private static AiPackDto NewPackDto() => new() { PackName = "", Credits = 200, PriceBdt = 200, IsActive = true };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
+        if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        await LoadPageAsync();
+    }
+
+    private bool Online()
+    {
+        if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+            return true;
+        Show(Locale.T("subj.needOnline"), true);
+        return false;
+    }
+
+    private void Show(string? text, bool error)
+    {
+        popupText = string.IsNullOrWhiteSpace(text) ? (error ? L("Something went wrong.", "কিছু একটা সমস্যা হয়েছে।") : L("Saved.", "সংরক্ষণ হয়েছে।")) : text;
+        popupError = error;
+    }
+
+    private void ShowResult(AiResult r)
+    {
+        var text = r.Message ?? r.Error;
+        if (r.Warnings.Count > 0)
+            text = (text ?? "") + "\n" + string.Join("\n", r.Warnings);
+        Show(text, !r.Succeeded);
+    }
+
+    private async Task LoadPageAsync()
+    {
+        busy = true;
+        try
+        {
+            if (!Online()) return;
+            sheet = await AgentApi.GetAuthorityAiAsync(Session.AccessToken);
+            settings = sheet.Settings;
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally
+        {
+            busy = false;
+            loaded = true;
+        }
+    }
+
+    private async Task SwitchTab(string key)
+    {
+        tab = key;
+        if (key == "institutions" && !institutionsLoaded)
+            await LoadInstitutionsAsync();
+        else if (key == "report" && !reportLoaded)
+            await LoadReportAsync();
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            var r = await AgentApi.SaveAuthorityAiSettingsAsync(Session.AccessToken, settings);
+            ShowResult(r);
+            if (r.Succeeded)
+                await LoadPageAsync();
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    // ---------------- packs
+
+    private void NewPack() => packEdit = NewPackDto();
+
+    private void EditPack(AiPackDto p) => packEdit = new AiPackDto
+    {
+        PackID = p.PackID, PackName = p.PackName, Credits = p.Credits, PriceBdt = p.PriceBdt, IsActive = p.IsActive, SortOrder = p.SortOrder
+    };
+
+    private async Task SavePackAsync(bool force)
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            var r = await AgentApi.SaveAuthorityAiPackAsync(Session.AccessToken, new AiSavePackRequest
+            {
+                Pack = packEdit, ForceNegativeMargin = force, Reason = force ? forceReason : null
+            });
+            if (!r.Succeeded && r.NeedsForce && !force)
+            {
+                OpenForce("pack", r);
+                return;
+            }
+            ShowResult(r);
+            if (r.Succeeded)
+            {
+                packEdit = NewPackDto();
+                await LoadPageAsync();
+            }
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task DeletePackAsync(AiPackDto p)
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            var r = await AgentApi.DeleteAuthorityAiPackAsync(Session.AccessToken, p.PackID);
+            ShowResult(r);
+            if (r.Succeeded)
+                await LoadPageAsync();
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    // ---------------- models
+
+    private void NewModel() => modelEdit = new AiModelDto
+    {
+        Provider = "Google", Tier = "Basic", TierLabelBn = "সাধারণ", Multiplier = 1, Status = "Active", IsEnabled = false,
+        SortOrder = (sheet.Models.Count == 0 ? 0 : sheet.Models.Max(x => x.SortOrder)) + 10
+    };
+
+    private void EditModel(AiModelDto m) => modelEdit = new AiModelDto
+    {
+        ModelID = m.ModelID, Provider = m.Provider, ProviderModelId = m.ProviderModelId, DisplayNameBn = m.DisplayNameBn,
+        DisplayNameEn = m.DisplayNameEn, DescriptionBn = m.DescriptionBn, Tier = m.Tier, TierLabelBn = m.TierLabelBn,
+        Multiplier = m.Multiplier, TaskWeightsJson = m.TaskWeightsJson, SupportsVision = m.SupportsVision, SupportsAudio = m.SupportsAudio,
+        CostInputPer1M = m.CostInputPer1M, CostOutputPer1M = m.CostOutputPer1M, NextCostInputPer1M = m.NextCostInputPer1M,
+        NextCostOutputPer1M = m.NextCostOutputPer1M, NextCostFrom = m.NextCostFrom, CostVerifiedAt = m.CostVerifiedAt,
+        Status = m.Status, DeprecatedAfter = m.DeprecatedAfter, FallbackModelID = m.FallbackModelID, IsEnabled = m.IsEnabled, SortOrder = m.SortOrder
+    };
+
+    private async Task SaveModelAsync(bool force)
+    {
+        if (modelEdit is null || !Online()) return;
+        busy = true;
+        try
+        {
+            var r = await AgentApi.SaveAuthorityAiModelAsync(Session.AccessToken, new AiSaveModelRequest
+            {
+                Model = modelEdit, ForceNegativeMargin = force, Reason = force ? forceReason : null
+            });
+            if (!r.Succeeded && r.NeedsForce && !force)
+            {
+                OpenForce("model", r);
+                return;
+            }
+            ShowResult(r);
+            if (r.Succeeded)
+            {
+                modelEdit = null;
+                await LoadPageAsync();
+            }
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private void OpenForce(string kind, AiResult r)
+    {
+        forceKind = kind;
+        forceMessage = r.Message ?? "";
+        forceWarnings = r.Warnings;
+        forceReason = "";
+        forceOpen = true;
+    }
+
+    private async Task ForceSaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(forceReason))
+            return;
+        forceOpen = false;
+        if (forceKind == "pack")
+            await SavePackAsync(true);
+        else
+            await SaveModelAsync(true);
+    }
+
+    // ---------------- institutions
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadInstitutionsAsync();
+    }
+
+    private async Task LoadInstitutionsAsync()
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            institutions = await AgentApi.GetAuthorityAiInstitutionsAsync(Session.AccessToken, instQuery);
+            institutionsLoaded = true;
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task SaveInstitutionAsync(AiInstitutionRowDto r)
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            var res = await AgentApi.UpdateAuthorityAiInstitutionAsync(Session.AccessToken, new AiInstitutionUpdateRequest
+            {
+                SchoolID = r.SchoolID, FreeQuotaOverride = r.FreeQuotaOverride, IsEnabled = r.IsEnabled
+            });
+            ShowResult(res);
+            if (res.Succeeded)
+                institutions = await AgentApi.GetAuthorityAiInstitutionsAsync(Session.AccessToken, instQuery);
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private void OpenTopUp(AiInstitutionRowDto r)
+    {
+        topUp = new AiTopUpRequest { SchoolID = r.SchoolID, Credits = 200, Mode = "gift" };
+        topUpName = $"{r.SchoolName} (ID {r.SchoolID})";
+    }
+
+    private async Task SubmitTopUpAsync()
+    {
+        if (topUp is null || !Online()) return;
+        busy = true;
+        try
+        {
+            var res = await AgentApi.TopUpAuthorityAiAsync(Session.AccessToken, topUp);
+            ShowResult(res);
+            if (res.Succeeded)
+            {
+                topUp = null;
+                institutions = await AgentApi.GetAuthorityAiInstitutionsAsync(Session.AccessToken, instQuery);
+                reportLoaded = false;
+            }
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    // ---------------- report
+
+    private async Task LoadReportAsync()
+    {
+        if (!Online()) return;
+        busy = true;
+        try
+        {
+            report = await AgentApi.GetAuthorityAiReportAsync(Session.AccessToken, reportMonths);
+            reportLoaded = true;
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+}

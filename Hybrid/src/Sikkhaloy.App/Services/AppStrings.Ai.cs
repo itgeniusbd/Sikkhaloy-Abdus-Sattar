@@ -15,6 +15,7 @@ public static partial class AppStrings
     {
         ["menu.AI Balance & Packs"] = "AI Balance & Packs",
         ["menu.AI Billing"] = "AI Billing",
+        ["auth.m.aiBilling"] = "AI Billing",
         ["pay.backAi"] = "Back to AI balance",
 
         ["ai.title"] = "AI Assistant",
@@ -114,6 +115,7 @@ public static partial class AppStrings
     {
         ["menu.AI Balance & Packs"] = "AI ব্যালেন্স ও প্যাক",
         ["menu.AI Billing"] = "AI বিলিং",
+        ["auth.m.aiBilling"] = "AI বিলিং",
         ["pay.backAi"] = "AI ব্যালেন্সে ফিরুন",
 
         ["ai.title"] = "AI সহকারী",

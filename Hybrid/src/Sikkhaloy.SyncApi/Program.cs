@@ -60,6 +60,7 @@ builder.Services.AddScoped<AuthorityAdminService>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.IAiProviderStatus, Sikkhaloy.SyncApi.Services.Agent.ConfigAiProviderStatus>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.ShurjoPayOrderClient>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AiBillingService>();
+builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AiAuthorityService>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.Llm.ILlmProvider, Sikkhaloy.SyncApi.Services.Agent.Llm.GeminiProvider>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.Llm.LlmProviderFactory>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentPermissionGuard>();
