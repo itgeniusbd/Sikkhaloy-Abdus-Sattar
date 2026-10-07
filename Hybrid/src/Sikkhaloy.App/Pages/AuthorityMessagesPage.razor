@@ -4,7 +4,6 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
-@inject IJSRuntime JS
 
 <div class="ui-page msg-page">
     <header class="ui-head">
@@ -24,8 +23,11 @@
                 <h3>@Locale.T("msg.support")</h3>
                 <span>@Locale.T("auth.rows", data.Support.Count)</span>
             </div>
-            <div class="ad-table-wrap is-open">
-                <table class="ad-table">
+            <div class="ad-table-wrap is-open msg-wrap">
+                <table class="ad-table msg-table msg-support">
+                    <colgroup>
+                        <col class="c-inst" /><col class="c-name" /><col class="c-subj" /><col class="c-msg" /><col class="c-date" /><col class="c-act" />
+                    </colgroup>
                     <thead>
                         <tr>
                             <th>@Locale.T("msg.institution")</th>
@@ -33,17 +35,18 @@
                             <th>@Locale.T("msg.subject")</th>
                             <th>@Locale.T("msg.message")</th>
                             <th>@Locale.T("msg.date")</th>
+                            <th>@Locale.T("msg.action")</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (data.Support.Count == 0)
                         {
-                            <tr><td colspan="5" class="ad-empty">@Locale.T("msg.empty")</td></tr>
+                            <tr><td colspan="6" class="ad-empty">@Locale.T("msg.empty")</td></tr>
                         }
                         @foreach (var row in data.Support)
                         {
-                            <tr class="@(row.IsRead ? null : "is-unread")">
-                                <td>
+                            <tr @key="row.Id" class="@(row.IsRead ? null : "is-unread")">
+                                <td class="msg-wrapcell">
                                     @if (!row.IsRead)
                                     {
                                         <button type="button" class="ab-link" disabled="@busy" @onclick='() => ReadAsync("support", row.Id)'>@row.SchoolName</button>
@@ -53,10 +56,14 @@
                                         @row.SchoolName
                                     }
                                 </td>
-                                <td>@row.Name</td>
-                                <td>@row.Subject</td>
-                                <td class="msg-body">@row.Message</td>
-                                <td>@row.SentDate?.ToString("d MMM yy (hh:mm tt)")</td>
+                                <td class="msg-wrapcell">@row.Name</td>
+                                <td class="msg-wrapcell">@row.Subject</td>
+                                <td class="msg-cell"><div class="msg-clip" title="@Preview(row.Message, 300)">@Preview(row.Message)</div></td>
+                                <td class="msg-date">@row.SentDate?.ToString("d MMM yy (hh:mm tt)")</td>
+                                <td class="msg-acts">
+                                    <button type="button" class="msg-btn" disabled="@busy" @onclick="() => OpenSupport(row)">@Locale.T("msg.view")</button>
+                                    <button type="button" class="msg-btn is-danger" disabled="@busy" @onclick='() => AskDelete("support", row.Id)'>@Locale.T("ai.delete")</button>
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -71,8 +78,11 @@
                 <h3>@Locale.T("msg.contact")</h3>
                 <span>@Locale.T("auth.rows", data.Contact.Count)</span>
             </div>
-            <div class="ad-table-wrap is-open">
-                <table class="ad-table">
+            <div class="ad-table-wrap is-open msg-wrap">
+                <table class="ad-table msg-table msg-contact">
+                    <colgroup>
+                        <col class="c-subj" /><col class="c-name" /><col class="c-mail" /><col class="c-mob" /><col class="c-msg" /><col class="c-date" /><col class="c-act" />
+                    </colgroup>
                     <thead>
                         <tr>
                             <th>@Locale.T("msg.subject")</th>
@@ -81,7 +91,7 @@
                             <th>@Locale.T("msg.mobile")</th>
                             <th>@Locale.T("msg.message")</th>
                             <th>@Locale.T("msg.date")</th>
-                            <th>@Locale.T("ai.delete")</th>
+                            <th>@Locale.T("msg.action")</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -91,8 +101,8 @@
                         }
                         @foreach (var row in data.Contact)
                         {
-                            <tr class="@(row.IsRead ? null : "is-unread")">
-                                <td>
+                            <tr @key="row.Id" class="@(row.IsRead ? null : "is-unread")">
+                                <td class="msg-wrapcell">
                                     @if (!row.IsRead)
                                     {
                                         <button type="button" class="ab-link" disabled="@busy" @onclick='() => ReadAsync("contact", row.Id)'>@row.Subject</button>
@@ -102,12 +112,15 @@
                                         @row.Subject
                                     }
                                 </td>
-                                <td>@row.Name</td>
-                                <td>@row.Email</td>
-                                <td>@row.Mobile</td>
-                                <td class="msg-body">@row.Message</td>
-                                <td>@row.SentDate?.ToString("d MMM yyyy")</td>
-                                <td><button type="button" class="ab-link" disabled="@busy" @onclick="() => DeleteAsync(row.Id)">@Locale.T("ai.delete")</button></td>
+                                <td class="msg-wrapcell">@row.Name</td>
+                                <td class="msg-wrapcell">@row.Email</td>
+                                <td class="msg-wrapcell">@row.Mobile</td>
+                                <td class="msg-cell"><div class="msg-clip" title="@Preview(row.Message, 300)">@Preview(row.Message)</div></td>
+                                <td class="msg-date">@row.SentDate?.ToString("d MMM yyyy")</td>
+                                <td class="msg-acts">
+                                    <button type="button" class="msg-btn" disabled="@busy" @onclick="() => OpenContact(row)">@Locale.T("msg.view")</button>
+                                    <button type="button" class="msg-btn is-danger" disabled="@busy" @onclick='() => AskDelete("contact", row.Id)'>@Locale.T("ai.delete")</button>
+                                </td>
                             </tr>
                         }
                     </tbody>
@@ -116,6 +129,43 @@
         </section>
     }
 </div>
+
+@if (view is not null)
+{
+    <div class="acc-result-back msg-view-back" @onclick="CloseView">
+        <div class="msg-view" role="dialog" aria-modal="true" aria-labelledby="msg-view-title" tabindex="-1"
+             @ref="viewRef" @onclick:stopPropagation="true" @onkeydown="OnViewKey">
+            <div class="msg-view-head">
+                <div>
+                    <p class="msg-view-kind">@Locale.T(view.Kind == "support" ? "msg.supportTitle" : "msg.contactTitle")</p>
+                    <h3 id="msg-view-title">@(string.IsNullOrWhiteSpace(view.Subject) ? Locale.T("msg.message") : view.Subject)</h3>
+                </div>
+                <button type="button" class="msg-view-x" aria-label="@Locale.T("msg.close")" title="@Locale.T("msg.close")" @onclick="CloseView">×</button>
+            </div>
+            <dl class="msg-view-meta">
+                @foreach (var (label, value) in view.Fields)
+                {
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        <dt>@label</dt>
+                        <dd>@value</dd>
+                    }
+                }
+            </dl>
+            <div class="msg-view-body">@(string.IsNullOrWhiteSpace(view.Message) ? "—" : view.Message)</div>
+            <div class="msg-view-foot">
+                <button type="button" class="msg-btn is-danger" disabled="@busy" @onclick="() => AskDelete(view.Kind, view.Id)">@Locale.T("ai.delete")</button>
+                <button type="button" class="msg-btn" @onclick="CloseView">@Locale.T("msg.close")</button>
+            </div>
+        </div>
+    </div>
+}
+
+<ConfirmAsk Visible="pendingDelete is not null" Danger="true"
+            Title="@Locale.T("msg.delTitle")"
+            Message="@Locale.T(pendingDelete?.Kind == "support" ? "msg.confirmDelSupport" : "msg.confirmDel")"
+            OkText="@Locale.T("ai.delete")" CancelText="@Locale.T("pay.confirmCancel")"
+            OnOk="ConfirmDeleteAsync" OnCancel="() => pendingDelete = null" />
 <ExamBusyOverlay Busy="busy" Title="@busyTitle" />
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
@@ -123,15 +173,30 @@
 }
 
 @code {
+    private sealed record MsgView(string Kind, int Id, string Subject, string Message, List<(string Label, string Value)> Fields);
+    private sealed record PendingDelete(string Kind, int Id);
+
     private AuthMessagePageDto data = new();
     private string tab = "support", busyTitle = "", popupText = "";
-    private bool busy, popupError;
+    private bool busy, popupError, focusView;
+    private MsgView? view;
+    private PendingDelete? pendingDelete;
+    private ElementReference viewRef;
 
     protected override async Task OnInitializedAsync()
     {
         if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
         if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
         await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusView && view is not null)
+        {
+            focusView = false;
+            try { await viewRef.FocusAsync(); } catch { /* element gone */ }
+        }
     }
 
     private async Task LoadAsync()
@@ -157,27 +222,102 @@
         try
         {
             var result = await Api.ReadAuthorityMessageAsync(Session.AccessToken!, new AuthMessageReadRequest { Kind = kind, Id = id });
-            if (!result.Succeeded) { Show(result.Error ?? Locale.T("ab.failed"), true); return; }
+            if (!result.Succeeded) { Show(Msg(result.Error), true); return; }
             await LoadAsync();
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
     }
 
-    private async Task DeleteAsync(int id)
+    private void OpenSupport(AuthSupportRowDto row)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", Locale.T("msg.confirmDel")))
-            return;
+        view = new MsgView("support", row.Id, row.Subject, row.Message,
+        [
+            (Locale.T("msg.institution"), row.SchoolName),
+            (Locale.T("msg.name"), row.Name),
+            (Locale.T("msg.subject"), row.Subject),
+            (Locale.T("msg.date"), FullDate(row.SentDate))
+        ]);
+        focusView = true;
+        if (!row.IsRead)
+            _ = MarkReadQuietAsync("support", row.Id, () => row.IsRead = true);
+    }
+
+    private void OpenContact(AuthContactRowDto row)
+    {
+        view = new MsgView("contact", row.Id, row.Subject, row.Message,
+        [
+            (Locale.T("msg.name"), row.Name),
+            (Locale.T("msg.email"), row.Email),
+            (Locale.T("msg.mobile"), row.Mobile),
+            (Locale.T("msg.subject"), row.Subject),
+            (Locale.T("msg.date"), FullDate(row.SentDate))
+        ]);
+        focusView = true;
+        if (!row.IsRead)
+            _ = MarkReadQuietAsync("contact", row.Id, () => row.IsRead = true);
+    }
+
+    // Opening the full message counts as reading it; no overlay, no reload.
+    private async Task MarkReadQuietAsync(string kind, int id, Action onDone)
+    {
+        try
+        {
+            var result = await Api.ReadAuthorityMessageAsync(Session.AccessToken!, new AuthMessageReadRequest { Kind = kind, Id = id });
+            if (result.Succeeded)
+            {
+                onDone();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void CloseView() => view = null;
+
+    private void OnViewKey(KeyboardEventArgs e)
+    {
+        if (e.Key is "Escape" or "Esc" && pendingDelete is null)
+            view = null;
+    }
+
+    private void AskDelete(string kind, int id) => pendingDelete = new PendingDelete(kind, id);
+
+    private async Task ConfirmDeleteAsync()
+    {
+        var target = pendingDelete;
+        pendingDelete = null;
+        if (target is null) return;
+        busyTitle = Locale.T("msg.deleting");
         busy = true;
         try
         {
-            var result = await Api.DeleteAuthorityContactAsync(Session.AccessToken!, id);
-            if (!result.Succeeded) { Show(result.Error ?? Locale.T("ab.failed"), true); return; }
+            var result = target.Kind == "support"
+                ? await Api.DeleteAuthoritySupportAsync(Session.AccessToken!, target.Id)
+                : await Api.DeleteAuthorityContactAsync(Session.AccessToken!, target.Id);
+            if (!result.Succeeded) { Show(Msg(result.Error), true); return; }
+            if (view is not null && view.Kind == target.Kind && view.Id == target.Id)
+                view = null;
             await LoadAsync();
+            Show(Locale.T("msg.deleted"), false);
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
     }
+
+    private static string Preview(string? text, int max = 100)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var flat = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return flat.Length <= max ? flat : flat[..max].TrimEnd() + "…";
+    }
+
+    private static string FullDate(DateTime? date) => date?.ToString("d MMM yyyy, hh:mm tt") ?? "";
+
+    private string Msg(string? error) =>
+        string.IsNullOrWhiteSpace(error) ? Locale.T("ab.failed") : Locale.T(error);
 
     private void ClosePopup() => popupText = "";
     private void Show(string text, bool err) { popupText = text; popupError = err; }

@@ -3952,5 +3952,13 @@ public sealed class SyncController : ControllerBase
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
         return Ok(await _authority.DeleteContactAsync(session, request?.Id ?? 0, cancellationToken));
     }
+
+    [HttpPost("authority/messages/delete-support")]
+    public async Task<ActionResult<AuthorityResult>> AuthorityDeleteSupport(
+        [FromBody] AuthNoticeIdRequest? request, CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        return Ok(await _authority.DeleteSupportAsync(session, request?.Id ?? 0, cancellationToken));
+    }
 }
 

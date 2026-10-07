@@ -88,7 +88,7 @@ VALUES (@Title, @Notice, @From, @To, @Reg)
             await using var support = new SqlCommand("""
 SELECT Public_Support.SupportID, Public_Support_Title.Support_Title,
        Admin.FirstName + ' ' + ISNULL(Admin.LastName, '') AS Name,
-       SchoolInfo.SchoolName, Public_Support.Message, Public_Support.Sent_Date, Public_Support.Is_Read
+       SchoolInfo.SchoolName, Public_Support.Message, Public_Support.Sent_Date, ISNULL(Public_Support.Is_Read, 0) AS Is_Read
 FROM dbo.Public_Support
 INNER JOIN dbo.Public_Support_Title ON Public_Support.SupportTitleID = Public_Support_Title.SupportTitleID
 INNER JOIN dbo.SchoolInfo ON Public_Support.SchoolID = SchoolInfo.SchoolID
@@ -119,7 +119,7 @@ ORDER BY Public_Support.Sent_Date DESC
         try
         {
             await using var contact = new SqlCommand("""
-SELECT ContactUsID, Name, Email, MobileNo, Subject, Message, Sent_Date, Is_Read
+SELECT ContactUsID, Name, Email, MobileNo, Subject, Message, Sent_Date, ISNULL(Is_Read, 0) AS Is_Read
 FROM dbo.Public_Contact_US
 ORDER BY ContactUsID DESC
 """, con);
@@ -183,6 +183,27 @@ ORDER BY ContactUsID DESC
         cmd.Parameters.AddWithValue("@Id", id);
         await cmd.ExecuteNonQueryAsync(ct);
         return new AuthorityResult { Succeeded = true, Message = "an.deleted" };
+    }
+
+    /// <summary>
+    /// Deletes one institution support ticket (dbo.Public_Support, the table the Support tab reads).
+    /// The table has no soft-delete column and nothing references it, so this is a hard delete like
+    /// the contact delete. The ticket also disappears from that institution's Support History.
+    /// </summary>
+    public async Task<AuthorityResult> DeleteSupportAsync(SessionSnapshot session, int id, CancellationToken ct)
+    {
+        if (!session.IsAuthority)
+            return Fail("auth.forbidden");
+        if (id <= 0)
+            return Fail("msg.empty");
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("DELETE FROM dbo.Public_Support WHERE SupportID = @Id", con);
+        cmd.Parameters.AddWithValue("@Id", id);
+        var rows = await cmd.ExecuteNonQueryAsync(ct);
+        return rows > 0
+            ? new AuthorityResult { Succeeded = true, Message = "msg.deleted" }
+            : Fail("msg.notFound");
     }
 
     private async Task<int> CountUnreadAsync(CancellationToken ct)

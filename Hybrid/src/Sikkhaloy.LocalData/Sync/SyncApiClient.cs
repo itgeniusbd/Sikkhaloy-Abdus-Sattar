@@ -722,6 +722,7 @@ public interface ISyncApiClient
     Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default);
 }
 
 public sealed class SyncApiClient : ISyncApiClient
@@ -4416,6 +4417,9 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
 
     public Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
         PostAuthAsync(accessToken, "api/sync/authority/messages/delete-contact", new AuthNoticeIdRequest { Id = id }, cancellationToken);
+
+    public Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/messages/delete-support", new AuthNoticeIdRequest { Id = id }, cancellationToken);
 
     private async Task<AuthorityResult> PostAuthAsync<T>(
         string accessToken, string url, T request, CancellationToken cancellationToken)

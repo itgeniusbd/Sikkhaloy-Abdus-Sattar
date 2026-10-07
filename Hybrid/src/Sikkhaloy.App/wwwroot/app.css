@@ -23467,6 +23467,77 @@ a.sess-tile:hover {
     box-shadow: 0 8px 18px rgba(13, 148, 136, 0.28);
 }
 .msg-body { white-space: pre-wrap; max-width: 28rem; }
+/* message list: fixed columns, 2-line preview, full view popup */
+.msg-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.msg-table { table-layout: fixed; min-width: 860px; }
+.msg-table td { white-space: normal; vertical-align: top; }
+.msg-table .c-inst { width: 19%; }
+.msg-table .c-name { width: 13%; }
+.msg-table .c-subj { width: 14%; }
+.msg-table .c-mail { width: 16%; }
+.msg-table .c-mob { width: 112px; }
+.msg-table .c-date { width: 128px; }
+.msg-table.msg-contact .c-date { width: 100px; }
+.msg-table .c-act { width: 168px; }
+.msg-table .c-msg { width: auto; }
+.msg-wrapcell { overflow-wrap: anywhere; word-break: break-word; }
+.msg-clip {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.4;
+    max-height: 2.8em;
+    color: #334155;
+}
+.msg-date { white-space: nowrap !important; color: #475569; font-variant-numeric: tabular-nums; }
+.msg-acts { white-space: nowrap !important; }
+.msg-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 30px; padding: 0.25rem 0.6rem; margin: 0 0.25rem 0.2rem 0;
+    border: 1px solid #99d5cf; border-radius: 8px; background: #f0fdfa; color: #0f766e;
+    font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.msg-btn:hover { background: #ccfbf1; }
+.msg-btn.is-danger { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.msg-btn.is-danger:hover { background: #fee2e2; }
+.msg-btn:disabled { opacity: 0.6; cursor: wait; }
+.msg-view {
+    width: min(640px, 100%);
+    max-height: min(88vh, 760px);
+    display: flex; flex-direction: column;
+    background: #fff; border-radius: 18px; padding: 1.1rem 1.15rem 1rem;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28); outline: none; text-align: left;
+}
+.msg-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; flex-shrink: 0; }
+.msg-view-kind { margin: 0 0 0.15rem; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #0d9488; }
+.msg-view-head h3 { margin: 0; font-size: 1.05rem; color: #0f172a; overflow-wrap: anywhere; }
+.msg-view-x {
+    flex-shrink: 0; width: 34px; height: 34px; border: 0; border-radius: 50%;
+    background: #f1f5f9; color: #334155; font-size: 1.35rem; line-height: 1; cursor: pointer;
+}
+.msg-view-x:hover { background: #e2e8f0; }
+.msg-view-meta {
+    display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.75rem;
+    margin: 0.8rem 0 0.75rem; font-size: 0.86rem; flex-shrink: 0;
+}
+.msg-view-meta dt { margin: 0; color: #64748b; font-weight: 700; }
+.msg-view-meta dd { margin: 0; color: #0f172a; overflow-wrap: anywhere; }
+.msg-view-body {
+    flex: 1 1 auto; min-height: 80px; overflow: auto;
+    padding: 0.75rem 0.85rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc;
+    white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.55; color: #1e293b;
+}
+.msg-view-foot { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.85rem; flex-shrink: 0; }
+.msg-view-foot .msg-btn { min-height: 38px; padding: 0.4rem 1rem; font-size: 0.86rem; margin: 0; }
+@media (max-width: 560px) {
+    .msg-view { padding: 0.95rem 0.9rem 0.85rem; border-radius: 14px; }
+    .msg-view-meta { grid-template-columns: 1fr; gap: 0.1rem; }
+    .msg-view-meta dd { margin-bottom: 0.35rem; }
+}
 .ad-table tbody tr.is-unread td { background: #fff7ed; font-weight: 700; }
 .admin-notice {
     flex: 0 0 auto;
@@ -26092,6 +26163,8 @@ article.sid-card {
 
 /* confirm-ask */
 .confirm-ask-back { z-index: 20000 !important; position: fixed; inset: 0; }
+.confirm-ask.is-danger .acc-result-icon { background: #fee2e2; color: #b91c1c; }
+.confirm-ask.is-danger .confirm-ask-btn.ok { background: #dc2626; }
 .confirm-ask { max-width: 360px; }
 .confirm-ask-actions { display:flex; gap:10px; justify-content:stretch; margin-top:4px; }
 .confirm-ask-btn { flex:1; min-height:44px; border-radius:10px; font-weight:700; font-size:1rem; cursor:pointer; border:none; }
