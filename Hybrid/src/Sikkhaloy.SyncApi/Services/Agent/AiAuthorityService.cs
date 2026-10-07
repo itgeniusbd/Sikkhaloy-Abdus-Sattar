@@ -49,6 +49,7 @@ public sealed class AiAuthorityService
         }
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
+        await AiInvoiceSync.MarkPaidAsync(con, null, 0, ct);
         var settings = await AiBillingService.LoadSettingsAsync(con, null, ct);
         var packs = await AiBillingService.LoadPacksAsync(con, null, activeOnly: false, settings, ct);
         var models = await AiBillingService.LoadModelsAsync(con, null, ct);
@@ -859,6 +860,7 @@ SELECT TOP 1 PaidBalance FROM @after;
         var from = AiTime.CurrentMonth.AddMonths(1 - months);
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
+        await AiInvoiceSync.MarkPaidAsync(con, null, 0, ct);
         var settings = await AiBillingService.LoadSettingsAsync(con, null, ct);
 
         var byMonth = new SortedDictionary<DateTime, AiReportMonthDto>();

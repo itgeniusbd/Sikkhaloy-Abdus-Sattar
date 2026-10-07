@@ -791,6 +791,9 @@ await using (var conn = _connections.Create())
 
                     await tran.CommitAsync(ct);
 
+                    // AI 'invoice' top-ups paid through this invoice payment -> AI_Pack_Purchase Paid (best effort).
+                    await Agent.AiInvoiceSync.TryMarkPaidAsync(_connections, schoolId, null, ct);
+
                     // Success message-এ charge + log status দেখানো
                     string successMsg = "<i class='fa fa-check-circle'></i> পেমেন্ট সফলভাবে সম্পন্ন হয়েছে! ধন্যবাদ।";
                     if (gatewayCharge > 0m)

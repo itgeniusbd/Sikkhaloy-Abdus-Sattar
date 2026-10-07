@@ -72,6 +72,7 @@ public sealed partial class AiBillingService
 
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
+        await AiInvoiceSync.MarkPaidAsync(con, null, s.SchoolID, ct);
         var settings = await LoadSettingsAsync(con, null, ct);
         var models = await LoadModelsAsync(con, null, ct);
         var wallet = await GetWalletAsync(con, s.SchoolID, settings, ct);

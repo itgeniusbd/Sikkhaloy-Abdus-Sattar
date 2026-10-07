@@ -396,6 +396,8 @@ public sealed partial class AuthorityInvoiceService
             await ClearGraceIfNoDueAsync(con, tx, request.SchoolID, ct);
 
             await tx.CommitAsync(ct);
+            // AI 'invoice' top-ups: mark the linked AI_Pack_Purchase rows Paid (after commit; best effort).
+            await Agent.AiInvoiceSync.TryMarkPaidAsync(_connections, request.SchoolID, null, ct);
             return Ok("ai.paidOk");
         }
         catch (Exception ex)
