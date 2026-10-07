@@ -182,7 +182,9 @@ public sealed partial class AgentTools
             Obj(("exam_id", Int("পরীক্ষার id (marks_options থেকে)")), ("class_id", Int("শ্রেণির id")), ("subject_id", Int("বিষয়ের id")),
                 ("sub_exam_id", Int("sub-exam এর id; বিষয়ের sub-exam থাকলে বাধ্যতামূলক")),
                 ("section_id", Int("শাখার id (ঐচ্ছিক)")), ("group_id", Int("গ্রুপের id (ঐচ্ছিক)")), ("shift_id", Int("শিফটের id (ঐচ্ছিক)")),
-                ("entries", Str("ব্যবহারকারীর দেওয়া রোল ও নম্বরের তালিকা হুবহু, যেমন \"1:45, 2:38, 3:ab\" (ab = অনুপস্থিত); বাংলা অঙ্কও চলবে"))),
+                ("entries", Str("ব্যবহারকারীর দেওয়া রোল ও নম্বরের তালিকা হুবহু, যেমন \"1:45, 2:38, 3:ab\" (ab = অনুপস্থিত); বাংলা অঙ্কও চলবে")),
+                ("source", Enum("নম্বর কোথা থেকে: text = টাইপ/পেস্ট (ডিফল্ট), ocr = আগে পাঠানো মার্কশিটের ছবি থেকে পড়া", "text", "ocr")),
+                ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে)" })),
             "exam_id", "class_id", "subject_id", "entries"),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };

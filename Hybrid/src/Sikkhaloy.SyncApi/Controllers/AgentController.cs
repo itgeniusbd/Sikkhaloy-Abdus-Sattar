@@ -30,6 +30,12 @@ public sealed class AgentController : ControllerBase
     public async Task<ActionResult<AgentChatResponse>> Chat([FromBody] AgentChatRequest? request, CancellationToken ct) =>
         Ok(await _agent.ChatAsync(JwtTokenService.FromPrincipal(User), request, ct));
 
+    /// <summary>Phase 3 OCR: mark-sheet photo (base64) -> marks preview card(s). The image is not stored.</summary>
+    [HttpPost("ocr")]
+    [RequestSizeLimit(8_000_000)]
+    public async Task<ActionResult<AgentChatResponse>> Ocr([FromBody] AgentOcrRequest? request, CancellationToken ct) =>
+        Ok(await _agent.OcrMarksAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
     [HttpPost("propose")]
     public async Task<ActionResult<AgentActionResult>> Propose([FromBody] AgentProposeRequest? request, CancellationToken ct) =>
         Ok(await _agent.ProposeAsync(JwtTokenService.FromPrincipal(User), request, ct));

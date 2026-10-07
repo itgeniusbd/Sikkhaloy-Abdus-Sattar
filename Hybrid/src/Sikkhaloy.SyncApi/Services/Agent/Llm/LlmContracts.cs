@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Sikkhaloy.SyncApi.Services.Agent.Llm;
 
@@ -14,6 +15,13 @@ public sealed class LlmMessage
     public string? Provider { get; set; }
     /// <summary>Provider-native content for exact replay (e.g. Gemini thought signatures on function calls).</summary>
     public string? RawJson { get; set; }
+
+    /// <summary>Optional inline image for a user turn (OCR). Memory only: never serialized or stored.</summary>
+    [JsonIgnore]
+    public byte[]? ImageBytes { get; set; }
+
+    [JsonIgnore]
+    public string? ImageMimeType { get; set; }
 }
 
 public sealed class LlmToolCall
@@ -45,6 +53,8 @@ public sealed class LlmRequest
     public List<LlmToolDef> Tools { get; set; } = [];
     public int MaxOutputTokens { get; set; } = 1024;
     public double Temperature { get; set; } = 0.2;
+    /// <summary>Ask the provider for a JSON-only answer (e.g. OCR extraction).</summary>
+    public bool JsonOutput { get; set; }
 }
 
 public enum LlmErrorKind

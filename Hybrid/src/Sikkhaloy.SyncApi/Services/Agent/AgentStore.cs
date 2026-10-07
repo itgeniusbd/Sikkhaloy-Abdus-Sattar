@@ -415,6 +415,22 @@ SELECT
             AiDb.Int(r, "Writes"), AiDb.Int(r, "Recipients"));
     }
 
+    /// <summary>Today's (Dhaka day) action rows of one tool for this user, e.g. OCR extractions.</summary>
+    public async Task<int> CountToolTodayAsync(SessionSnapshot s, string toolName, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT COUNT(1) FROM dbo.AI_Agent_Action
+WHERE SchoolID = @SchoolID AND RegistrationID = @RegID AND ToolName = @Tool AND CreatedAt >= @DayStart
+""", con);
+        cmd.Parameters.AddWithValue("@SchoolID", s.SchoolID);
+        cmd.Parameters.AddWithValue("@RegID", s.RegistrationID);
+        cmd.Parameters.AddWithValue("@Tool", toolName);
+        cmd.Parameters.Add("@DayStart", System.Data.SqlDbType.DateTime2).Value = AiTime.TodayStartServerLocal;
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct) ?? 0);
+    }
+
     // ------------------------------------------------------------------ audit
 
     public async Task AuditAsync(string entityType, int? entityId, int? schoolId, string? oldJson, string? newJson, string? reason, int registrationId, CancellationToken ct)

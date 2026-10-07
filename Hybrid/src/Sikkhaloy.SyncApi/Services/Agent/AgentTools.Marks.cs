@@ -38,7 +38,7 @@ public sealed class MarksPayloadRow
 /// </summary>
 public sealed partial class AgentTools
 {
-    private Task<ExamFilterDto> MarksFiltersAsync(SessionSnapshot s, int examId, int classId, int subjectId, string? groupId, string? sectionId, string? shiftId, CancellationToken ct) =>
+    internal Task<ExamFilterDto> MarksFiltersAsync(SessionSnapshot s, int examId, int classId, int subjectId, string? groupId, string? sectionId, string? shiftId, CancellationToken ct) =>
         AgentPermissionGuard.IsTeacherUser(s)
             ? _teacher.GetMarksFiltersAsync(s, examId, classId, subjectId, groupId, sectionId, shiftId, ct)
             : _exams.GetFiltersAsync(s, "input", classId, examId, groupId, sectionId, shiftId, subjectId, ct);

@@ -132,6 +132,10 @@
             </div>
 
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
+                <label class="ai-tool @(Ai.Busy ? "is-disabled" : "")" title="@Locale.T("ai.ocrPhoto")">
+                    <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Ai.Busy" class="ai-file" />
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                </label>
                 <textarea rows="2" maxlength="2000" placeholder="@Locale.T("ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Ai.Busy"></textarea>
                 <button type="submit" class="ai-send" disabled="@(Ai.Busy || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg>
@@ -381,6 +385,75 @@
             Ai.Busy = false;
             Ai.Notify();
         }
+    }
+
+    private const long MaxPhotoBytes = 6_000_000;
+
+    /// <summary>Phase 3 OCR: resize the photo in the browser, send it once, keep nothing locally.</summary>
+    private async Task OnPhotoAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs e)
+    {
+        if (Ai.Busy || string.IsNullOrWhiteSpace(Session.AccessToken) || e.FileCount == 0)
+            return;
+        var note = (input ?? "").Trim();
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = "\U0001F4F7 " + Locale.T("ai.ocrSent") + (note.Length > 0 ? " — " + note : "") });
+        input = "";
+        Ai.Busy = true;
+        Ai.Notify();
+        try
+        {
+            var file = e.File;
+            string mime = "image/jpeg";
+            byte[] bytes;
+            try
+            {
+                var resized = await file.RequestImageFileAsync("image/jpeg", 2000, 2000);
+                bytes = await ReadAllAsync(resized);
+            }
+            catch (Exception) when (file.Size <= 4_000_000)
+            {
+                // Browser could not re-encode (e.g. HEIC on some platforms): send the original file.
+                mime = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+                bytes = await ReadAllAsync(file);
+            }
+            var request = new AgentOcrRequest
+            {
+                ConversationId = Ai.ConversationId,
+                ImageBase64 = Convert.ToBase64String(bytes),
+                MimeType = mime,
+                Note = note.Length > 0 ? note : null
+            };
+            Array.Clear(bytes);
+            var r = await AgentApi.OcrAsync(Session.AccessToken, request);
+            request.ImageBase64 = "";
+            if (r.ConversationId != Guid.Empty)
+                Ai.ConversationId = r.ConversationId;
+            Ai.SetMeter(r.Meter);
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = r.Succeeded ? "assistant" : "error",
+                Text = string.IsNullOrWhiteSpace(r.Reply) ? (r.Error ?? Locale.T("ai.unavailable")) : r.Reply,
+                Cards = r.Cards ?? [],
+                Links = r.Links ?? [],
+                NeedsPack = r.NeedsPack
+            });
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ocrFailed") + " " + ex.Message });
+        }
+        finally
+        {
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file)
+    {
+        await using var stream = file.OpenReadStream(MaxPhotoBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
     }
 
     private void StartEdit(AgentConfirmCard card)

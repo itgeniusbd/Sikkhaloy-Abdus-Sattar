@@ -12,7 +12,7 @@ namespace Sikkhaloy.SyncApi.Services.Agent;
 /// deduction, then execute, refund on failure) and cancel. Every write goes through a single-use, expiring
 /// confirm card. School / session / user always come from the JWT session.
 /// </summary>
-public sealed class AgentService
+public sealed partial class AgentService
 {
     private const int MaxMessageLength = 2000;
     private const int MaxCallsPerRound = 6;
@@ -364,7 +364,7 @@ public sealed class AgentService
     // ------------------------------------------------------------------ draft cards
 
     private async Task<(AgentConfirmCard? Card, string? Error)> DraftCardAsync(
-        SessionSnapshot s, Guid? conversationId, string toolName, string? argsJson, Ctx ctx, AgentStore.UserCounts counts, string? rawUserText, CancellationToken ct)
+        SessionSnapshot s, Guid? conversationId, string toolName, string? argsJson, Ctx ctx, AgentStore.UserCounts counts, string? rawUserText, CancellationToken ct, bool supersede = true)
     {
         var draft = await _tools.PrepareDraftAsync(s, toolName, argsJson, ctx.Settings, rawUserText, ct);
         if (!draft.Ok)
@@ -400,7 +400,8 @@ public sealed class AgentService
             Multiplier = quote.Multiplier,
             CreditsQuoted = quote.Credits
         }, minutes, ct);
-        await _store.SupersedeAsync(s, conversationId, toolName, actionId, ct);
+        if (supersede)
+            await _store.SupersedeAsync(s, conversationId, toolName, actionId, ct);
 
         var card = draft.Card;
         card.ActionId = actionId;

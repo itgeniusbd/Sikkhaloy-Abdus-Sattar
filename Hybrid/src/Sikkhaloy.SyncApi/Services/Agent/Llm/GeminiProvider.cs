@@ -96,12 +96,23 @@ public sealed class GeminiProvider : ILlmProvider
                     break;
                 }
                 default:
-                    contents.Add(new JsonObject
+                {
+                    var parts = new JsonArray();
+                    if (m.ImageBytes is { Length: > 0 } img)
                     {
-                        ["role"] = "user",
-                        ["parts"] = new JsonArray(new JsonObject { ["text"] = m.Text ?? "" })
-                    });
+                        parts.Add(new JsonObject
+                        {
+                            ["inlineData"] = new JsonObject
+                            {
+                                ["mimeType"] = string.IsNullOrWhiteSpace(m.ImageMimeType) ? "image/jpeg" : m.ImageMimeType,
+                                ["data"] = Convert.ToBase64String(img)
+                            }
+                        });
+                    }
+                    parts.Add(new JsonObject { ["text"] = m.Text ?? "" });
+                    contents.Add(new JsonObject { ["role"] = "user", ["parts"] = parts });
                     break;
+                }
             }
         }
 
@@ -142,6 +153,8 @@ public sealed class GeminiProvider : ILlmProvider
             config["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = "low" };
         else
             config["temperature"] = request.Temperature; // Gemini 3 recommends its default temperature
+        if (request.JsonOutput)
+            config["responseMimeType"] = "application/json";
         return config;
     }
 

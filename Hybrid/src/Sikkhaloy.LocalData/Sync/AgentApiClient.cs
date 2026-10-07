@@ -9,6 +9,7 @@ public interface IAgentApiClient
 {
     Task<AgentStatusDto> GetStatusAsync(string accessToken, CancellationToken ct = default);
     Task<AgentChatResponse> ChatAsync(string accessToken, AgentChatRequest request, CancellationToken ct = default);
+    Task<AgentChatResponse> OcrAsync(string accessToken, AgentOcrRequest request, CancellationToken ct = default);
     Task<AgentActionResult> ProposeAsync(string accessToken, AgentProposeRequest request, CancellationToken ct = default);
     Task<AgentActionResult> ConfirmAsync(string accessToken, AgentConfirmRequest request, CancellationToken ct = default);
     Task<AgentActionResult> CancelAsync(string accessToken, AgentCancelRequest request, CancellationToken ct = default);
@@ -80,6 +81,9 @@ public sealed class AgentApiClient : IAgentApiClient
 
     public Task<AgentChatResponse> ChatAsync(string accessToken, AgentChatRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/chat", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);
+
+    public Task<AgentChatResponse> OcrAsync(string accessToken, AgentOcrRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/ocr", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);
 
     public Task<AgentActionResult> ProposeAsync(string accessToken, AgentProposeRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/propose", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);

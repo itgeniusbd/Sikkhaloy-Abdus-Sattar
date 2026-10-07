@@ -132,6 +132,24 @@ public sealed class AgentProposeRequest
     public string ArgsJson { get; set; } = "{}";
 }
 
+/// <summary>
+/// Photo of a mark sheet (preferably the Hybrid "Marks Collect Paper" print) for OCR. The image is processed in
+/// memory only and never stored. Optional ids pin the exam / class / subject / sub-exam / section.
+/// </summary>
+public sealed class AgentOcrRequest
+{
+    public Guid? ConversationId { get; set; }
+    public string ImageBase64 { get; set; } = "";
+    public string MimeType { get; set; } = "image/jpeg";
+    /// <summary>Optional hint typed by the user, e.g. "Half-yearly, Class 7, Math".</summary>
+    public string? Note { get; set; }
+    public int ExamId { get; set; }
+    public int ClassId { get; set; }
+    public int SubjectId { get; set; }
+    public int SubExamId { get; set; }
+    public int SectionId { get; set; }
+}
+
 public sealed class AgentConfirmRequest
 {
     public long ActionId { get; set; }
