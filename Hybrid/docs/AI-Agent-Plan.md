@@ -753,3 +753,63 @@ CREATE TABLE dbo.AI_Billing_Notification (
 6. ভয়েস লাগবে নাকি শুরুতে Gboard ভয়েস টাইপিংই যথেষ্ট? (মাইক্রোফোনের জন্য নতুন Play রিলিজ লাগবে।)
 7. মার্কশিটের ছবির জন্য হাইব্রিডের "Marks Collect Paper" প্রিন্ট ব্যবহার করবেন, নাকি হাতে বানানো খাতা?
 8. আলাদাভাবে: hardcoded SMS আর ShurjoPay credential সরানোর কাজটা কি আগে করে নেব?
+
+---
+
+## Implementation status (branch `feature/ai-agent`, updated 2026-10-07)
+
+All work is local commits on `feature/ai-agent` (not pushed, not deployed). `dotnet build SIKKHALOY.Hybrid.sln` = 0 errors after every step
+(only the 3 pre-existing CS8602 warnings in `ShurjoPayCallbackService`). No SQL has been executed anywhere.
+
+| Step | What | Commit |
+|---|---|---|
+| 1.1 | Idempotent SQL: AI billing, model catalog, actions, audit tables + seed defaults | af97f00 |
+| 1.2 | Shared agent/billing contracts; wallet, atomic consume (UPDLOCK + ledger idempotency), refund, Dhaka monthly reset, model resolver, notifications | fea6e6f |
+| 1.3 | LLM provider abstraction + Gemini adapter; `api/agent` status/chat/propose/confirm/cancel | 602c6a3 |
+| 1.4 | Chat panel + confirm cards, header meter, `/ai/billing`, ShurjoPay AI pack purchase | acf4eb3 |
+| 1.5 | Authority `/authority/ai-billing` (settings, packs, models, institutions, top-up, report) | bc15b51 |
+| A1 | Teacher support: own `TecherSubject` classes only (notice/homework, later marks/attendance/results); no SMS/buying; panel in TeacherLayout | d43dc4c |
+| A2 | Authority 'AI' invoice paid -> `AI_Pack_Purchase` = Paid (after payment commit, best-effort + lazy sync on AI pages) | 1de4982 |
+| A3 | Server-side page guard on legacy `sms/send` + `student-mgmt/notices` (`Agent:LegacyGuard:Mode`, default **log**); notice ClassIDs must belong to the school | f19208c |
+| B | Marks entry: `marks_options` + `draft_marks`, typed/pasted roll:marks (Bengali/English digits), preview table card (full mark, absent, duplicate/unknown roll, overwrite, `Marks_Input_Locked`), save via ExamService (office) / TeacherPortalService (teacher, own subjects) | 7169733 |
+| C1 | OCR: mark-sheet photo -> Gemini vision (JSON) -> same marks card(s), one per sub-exam column, low-confidence rows highlighted; priced `ocr_marks` (weight 2) x multiplier on confirm; image only in memory | 5c0d2fc |
+| C2 | Voice input: Web Speech API (`bn-BD` / `en-US`) via `_content/Sikkhaloy.App/ai-voice.js`; mic hidden when unsupported; permission errors handled | 7f1aada |
+| C3 | Read tools `attendance_today`, `dues_summary` (ReportsService.GetCurrentDueAsync), `results_summary` (merit list), `find_page` (links from the user's own menu); drafts `draft_absent_sms` (PaymentSmsService.TrySendManualAttendanceAsync, skips already-sent today) and `draft_due_sms` (PaymentSmsService.SendDueSmsAsync, school Due template) | 3b3a113 |
+
+### SQL (run manually, in order, on the target DB only after review)
+1. `Hybrid/Database/AI_Agent_Tables.sql`
+2. `Hybrid/Database/AI_Agent_Seed.sql`
+
+No new SQL was needed for A1-C3 (C3/OCR reuse `AI_Agent_Action`; OCR extraction is logged as ToolName `ocr_extract`).
+
+### Configuration keys (server, SyncApi)
+| Key | Default | Notes |
+|---|---|---|
+| `Agent:Providers:Google:ApiKey` (or `Gemini:ApiKey`) | - | from appsettings.Secrets.json / env var; never committed. Missing -> "AI not configured" |
+| `Agent:Providers:Google:BaseUrl` | Google default | optional |
+| `Agent:Enabled` | true | global kill switch |
+| `Agent:LegacyGuard:Mode` | `log` | `log` = audit only, `enforce` = 403 for Sub-Admins without the page, `off` |
+| `Agent:OcrDailyLimit` | 30 | OCR photos per user per day |
+| `Agent:OcrMaxImageBytes` | 4000000 | decoded image size limit (endpoint body limit 8 MB) |
+
+Per-task credit weights stay in the DB (`AI_Billing_Settings.ToolWeightsJson`, default `{"ocr_marks":2}`, or per model `TaskWeightsJson`).
+
+### Permissions (office = Admin always, Sub-Admin by exact page route)
+- Marks: `/exam/input`; teachers: own class + subject (TeacherPortalService).
+- Attendance today: `/attendance/student/records` or `/attendance/student/manual`; teachers: own classes.
+- Dues summary + due SMS: `/accounts/reports/current-due`. Results: `/exam/merit` or `/exam/result-card`; teachers: own classes.
+- Absent SMS: `/attendance/student/manual` or `/sms/send`. Teachers: no SMS of any kind.
+- Phone numbers are read server-side only; no tool result, card argument or conversation note sent to the LLM contains them.
+
+### Follow-ups
+- MAUI app (Sikkhaloy.Client): microphone permission (`RECORD_AUDIO` + WebView permission grant) and camera / file chooser for the photo button need a new app release; not changed here. Android WebView usually has no Web Speech API, so the mic stays hidden there until a native bridge is added.
+- Decide when to switch `Agent:LegacyGuard:Mode` to `enforce` after reviewing `LegacyGuard` audit rows.
+- Hardcoded SMS / ShurjoPay credentials in legacy code should move to config.
+- Optional: printed QR/markers on "Marks Collect Paper" would make OCR header matching exact.
+
+### Known risks / decisions
+- Office marks save (ExamService.SaveInputMarksAsync) has no lock check of its own; the agent checks `Marks_Input_Locked` at draft and again at confirm.
+- Teacher scope in the agent is stricter than the teacher portal (notices only to own TecherSubject classes).
+- OCR extraction call is not charged if the user never confirms (bounded by `Agent:OcrDailyLimit` and the daily draft limit).
+- Absent SMS uses the existing attendance SMS flow (English default text "... is marked Absent on ..." unless a custom text is given); sent count is verified from `SMS_OtherInfo` afterwards.
+- Due SMS text comes from the school's Due template and cannot be edited from the card.
