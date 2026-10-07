@@ -107,7 +107,6 @@ public sealed class InstitutionResetRunner
         }
         finally
         {
-            await EnsureTriggersEnabledAsync(job);
             job.Complete();
             stopPersist.Cancel();
             try { await persistLoop; } catch { /* ignored */ }
@@ -310,6 +309,146 @@ ORDER BY RegistrationID;
         "SMS_Recharge_Record"
     ];
 
+    /// <summary>Rows a legacy delete trigger can log, and what it does to balances (see BypassSql).</summary>
+    internal sealed record TriggerGuard(string Key, string Unsafe, string Compensate);
+
+    private sealed record GuardSpec(string Table, string Key, string[] Needs, string Unsafe, string Compensate);
+
+    private static string MissingAccount(string column) =>
+        $"(t.[{column}] IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.[Account] a WHERE a.[AccountID] = t.[{column}]))";
+
+    private static string AccountDelta(string table, string key, string accountColumn, string target, string op, string amount) => $"""
+UPDATE a SET a.[{target}] = a.[{target}] {op} s.Amt
+FROM dbo.[Account] a
+INNER JOIN (SELECT t.[{accountColumn}] AS AccountID, SUM(ISNULL(t.[{amount}], 0)) AS Amt
+            FROM dbo.[{table}] t INNER JOIN @ids i ON i.Id = t.[{key}]
+            WHERE t.[{accountColumn}] IS NOT NULL GROUP BY t.[{accountColumn}]) s ON s.AccountID = a.[AccountID];
+""";
+
+    /// <summary>
+    /// Legacy money delete triggers write an Account_Log row whose SchoolID, EducationYearID, Amount,
+    /// ClassOrOtherCategory, SubCategory, Balance_Before/After and Activity_Date are NOT NULL. A row whose
+    /// account / category / class / role / pay-order / receipt / donation is gone (or whose own year,
+    /// amount or date is NULL) makes the trigger fail. Those rows ("Unsafe") are removed with the trigger
+    /// bypassed for that batch; "Compensate" is the trigger's balance arithmetic, done set-based.
+    /// </summary>
+    private static readonly GuardSpec[] GuardSpecs =
+    [
+        new("AccountIN_Record", "AccountIN_ID",
+            ["AccountIN_Record.AccountID", "AccountIN_Record.AccountIN_Amount", "Account.AccountID", "Account.Total_IN"],
+            MissingAccount("AccountID"),
+            AccountDelta("AccountIN_Record", "AccountIN_ID", "AccountID", "Total_IN", "-", "AccountIN_Amount")),
+        new("AccountOUT_Record", "AccountOUT_ID",
+            ["AccountOUT_Record.AccountID", "AccountOUT_Record.AccountOUT_Amount", "Account.AccountID", "Account.Total_OUT"],
+            MissingAccount("AccountID"),
+            AccountDelta("AccountOUT_Record", "AccountOUT_ID", "AccountID", "Total_OUT", "-", "AccountOUT_Amount")),
+        new("Expenditure", "ExpenseID",
+            ["Expenditure.AccountID", "Expenditure.EducationYearID", "Expenditure.Amount", "Expenditure.ExpenseDate",
+             "Expenditure.ExpenseCategoryID", "Expense_CategoryName.ExpenseCategoryID", "Expense_CategoryName.CategoryName",
+             "Account.AccountID", "Account.Deleted_Expense"],
+            MissingAccount("AccountID")
+            + " OR t.[EducationYearID] IS NULL OR t.[Amount] IS NULL OR t.[ExpenseDate] IS NULL"
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[Expense_CategoryName] c WHERE c.[ExpenseCategoryID] = t.[ExpenseCategoryID] AND c.[CategoryName] IS NOT NULL)",
+            AccountDelta("Expenditure", "ExpenseID", "AccountID", "Deleted_Expense", "+", "Amount")),
+        new("Extra_Income", "Extra_IncomeID",
+            ["Extra_Income.AccountID", "Extra_Income.Extra_IncomeAmount", "Extra_Income.Extra_IncomeCategoryID",
+             "Extra_IncomeCategory.Extra_IncomeCategoryID", "Extra_IncomeCategory.Extra_Income_CategoryName",
+             "Extra_IncomeCategory.Total_Extra_Income", "Account.AccountID", "Account.Deleted_Income"],
+            MissingAccount("AccountID")
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[Extra_IncomeCategory] c WHERE c.[Extra_IncomeCategoryID] = t.[Extra_IncomeCategoryID] AND c.[Extra_Income_CategoryName] IS NOT NULL)",
+            """
+UPDATE c SET c.[Total_Extra_Income] = c.[Total_Extra_Income] - s.Amt
+FROM dbo.[Extra_IncomeCategory] c
+INNER JOIN (SELECT t.[Extra_IncomeCategoryID] AS CategoryID, SUM(ISNULL(t.[Extra_IncomeAmount], 0)) AS Amt
+            FROM dbo.[Extra_Income] t INNER JOIN @ids i ON i.Id = t.[Extra_IncomeID]
+            GROUP BY t.[Extra_IncomeCategoryID]) s ON s.CategoryID = c.[Extra_IncomeCategoryID];
+""" + AccountDelta("Extra_Income", "Extra_IncomeID", "AccountID", "Deleted_Income", "+", "Extra_IncomeAmount")),
+        new("Income_PaymentRecord", "PaymentRecordID",
+            ["Income_PaymentRecord.AccountID", "Income_PaymentRecord.EducationYearID", "Income_PaymentRecord.PaidAmount",
+             "Income_PaymentRecord.PaidDate", "Income_PaymentRecord.StudentClassID", "Income_PaymentRecord.RoleID",
+             "StudentsClass.StudentClassID", "StudentsClass.ClassID", "CreateClass.ClassID", "CreateClass.Class",
+             "Income_Roles.RoleID", "Income_Roles.Role", "Account.AccountID", "Account.Deleted_Income"],
+            MissingAccount("AccountID")
+            + " OR t.[EducationYearID] IS NULL OR t.[PaidAmount] IS NULL OR t.[PaidDate] IS NULL"
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[StudentsClass] sc INNER JOIN dbo.[CreateClass] cc ON cc.[ClassID] = sc.[ClassID] WHERE sc.[StudentClassID] = t.[StudentClassID] AND cc.[Class] IS NOT NULL)"
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[Income_Roles] r WHERE r.[RoleID] = t.[RoleID] AND r.[Role] IS NOT NULL)",
+            AccountDelta("Income_PaymentRecord", "PaymentRecordID", "AccountID", "Deleted_Income", "+", "PaidAmount")),
+        new("Employee_Payorder_Records", "Employee_Payorder_RecordID",
+            ["Employee_Payorder_Records.AccountID", "Employee_Payorder_Records.EducationYearID", "Employee_Payorder_Records.Amount",
+             "Employee_Payorder_Records.Paid_date", "Employee_Payorder_Records.Employee_PayorderID",
+             "Employee_Payorder.Employee_PayorderID", "Employee_Payorder.Employee_Payorder_NameID", "Employee_Payorder.PaidAmount",
+             "Employee_Payorder_Name.Employee_Payorder_NameID", "Employee_Payorder_Name.Payorder_Name",
+             "Account.AccountID", "Account.Deleted_Expense"],
+            MissingAccount("AccountID")
+            + " OR t.[EducationYearID] IS NULL OR t.[Amount] IS NULL OR t.[Paid_date] IS NULL"
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[Employee_Payorder] p INNER JOIN dbo.[Employee_Payorder_Name] n ON n.[Employee_Payorder_NameID] = p.[Employee_Payorder_NameID] WHERE p.[Employee_PayorderID] = t.[Employee_PayorderID] AND n.[Payorder_Name] IS NOT NULL)",
+            """
+UPDATE p SET p.[PaidAmount] = p.[PaidAmount] - s.Amt
+FROM dbo.[Employee_Payorder] p
+INNER JOIN (SELECT t.[Employee_PayorderID] AS PayorderID, SUM(ISNULL(t.[Amount], 0)) AS Amt
+            FROM dbo.[Employee_Payorder_Records] t INNER JOIN @ids i ON i.Id = t.[Employee_Payorder_RecordID]
+            WHERE t.[Employee_PayorderID] IS NOT NULL GROUP BY t.[Employee_PayorderID]) s ON s.PayorderID = p.[Employee_PayorderID];
+""" + AccountDelta("Employee_Payorder_Records", "Employee_Payorder_RecordID", "AccountID", "Deleted_Expense", "+", "Amount")),
+        new("CommitteePaymentRecord", "CommitteePaymentRecordId",
+            ["CommitteePaymentRecord.CommitteeMoneyReceiptId", "CommitteePaymentRecord.CommitteeDonationId", "CommitteePaymentRecord.PaidAmount",
+             "CommitteeMoneyReceipt.CommitteeMoneyReceiptId", "CommitteeMoneyReceipt.AccountId", "CommitteeMoneyReceipt.TotalAmount",
+             "CommitteeDonation.CommitteeDonationId", "CommitteeDonation.CommitteeDonationCategoryId", "CommitteeDonation.CommitteeMemberId",
+             "CommitteeDonation.PaidAmount", "CommitteeDonationCategory.CommitteeDonationCategoryId", "CommitteeDonationCategory.DonationCategory",
+             "CommitteeMember.CommitteeMemberId", "Account.AccountID", "Account.Deleted_Income"],
+            "NOT EXISTS (SELECT 1 FROM dbo.[CommitteeMoneyReceipt] m INNER JOIN dbo.[Account] a ON a.[AccountID] = m.[AccountId] WHERE m.[CommitteeMoneyReceiptId] = t.[CommitteeMoneyReceiptId])"
+            + " OR NOT EXISTS (SELECT 1 FROM dbo.[CommitteeDonation] d INNER JOIN dbo.[CommitteeDonationCategory] dc ON dc.[CommitteeDonationCategoryId] = d.[CommitteeDonationCategoryId]"
+            + " INNER JOIN dbo.[CommitteeMember] cm ON cm.[CommitteeMemberId] = d.[CommitteeMemberId] WHERE d.[CommitteeDonationId] = t.[CommitteeDonationId] AND dc.[DonationCategory] IS NOT NULL)",
+            """
+UPDATE a SET a.[Deleted_Income] = a.[Deleted_Income] + s.Amt
+FROM dbo.[Account] a
+INNER JOIN (SELECT m.[AccountId] AS AccountID, SUM(ISNULL(t.[PaidAmount], 0)) AS Amt
+            FROM dbo.[CommitteePaymentRecord] t INNER JOIN @ids i ON i.Id = t.[CommitteePaymentRecordId]
+            INNER JOIN dbo.[CommitteeMoneyReceipt] m ON m.[CommitteeMoneyReceiptId] = t.[CommitteeMoneyReceiptId]
+            GROUP BY m.[AccountId]) s ON s.AccountID = a.[AccountID];
+UPDATE d SET d.[PaidAmount] = d.[PaidAmount] - s.Amt
+FROM dbo.[CommitteeDonation] d
+INNER JOIN (SELECT t.[CommitteeDonationId] AS DonationId, SUM(ISNULL(t.[PaidAmount], 0)) AS Amt
+            FROM dbo.[CommitteePaymentRecord] t INNER JOIN @ids i ON i.Id = t.[CommitteePaymentRecordId]
+            GROUP BY t.[CommitteeDonationId]) s ON s.DonationId = d.[CommitteeDonationId];
+UPDATE m SET m.[TotalAmount] = m.[TotalAmount] - s.Amt
+FROM dbo.[CommitteeMoneyReceipt] m
+INNER JOIN (SELECT t.[CommitteeMoneyReceiptId] AS ReceiptId, SUM(ISNULL(t.[PaidAmount], 0)) AS Amt
+            FROM dbo.[CommitteePaymentRecord] t INNER JOIN @ids i ON i.Id = t.[CommitteePaymentRecordId]
+            GROUP BY t.[CommitteeMoneyReceiptId]) s ON s.ReceiptId = m.[CommitteeMoneyReceiptId];
+""")
+    ];
+
+    /// <summary>Tables a delete trigger reads or updates: they must still exist when the trigger runs.</summary>
+    private static IEnumerable<(string Triggered, string Lookup)> TriggerLookups()
+    {
+        foreach (var g in GuardSpecs)
+        {
+            foreach (var table in g.Needs.Select(n => n[..n.IndexOf('.')]).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!table.Equals(g.Table, StringComparison.OrdinalIgnoreCase))
+                    yield return (g.Table, table);
+            }
+        }
+        yield return ("CommitteeDonation", "CommitteeMember");
+        yield return ("SMS_Recharge_Record", "SMS");
+    }
+
+    private static TriggerGuard? GuardFor(Meta meta, TableInfo table, List<string> triggers)
+    {
+        if (triggers.Count == 0)
+            return null;
+        var spec = GuardSpecs.FirstOrDefault(g => g.Table.Equals(table.Name, StringComparison.OrdinalIgnoreCase));
+        if (spec is null || !meta.HasColumn(spec.Table, spec.Key))
+            return null;
+        foreach (var need in spec.Needs)
+        {
+            var dot = need.IndexOf('.');
+            if (!meta.HasColumn(need[..dot], need[(dot + 1)..]))
+                return null;
+        }
+        return new TriggerGuard(spec.Key, spec.Unsafe, spec.Compensate);
+    }
+
     private static bool IsKept(string mode, string table)
     {
         if (GlobalKeep.Contains(table)
@@ -350,6 +489,15 @@ ORDER BY RegistrationID;
             if (!mustPrecede.TryGetValue(fk.Parent, out var set))
                 mustPrecede[fk.Parent] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             set.Add(fk.Child);
+        }
+        foreach (var (triggered, lookup) in TriggerLookups())
+        {
+            if (!plan.ContainsKey(triggered) || !plan.ContainsKey(lookup)
+                || triggered.Equals(lookup, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!mustPrecede.TryGetValue(lookup, out var set))
+                mustPrecede[lookup] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            set.Add(triggered);
         }
 
         int Rank(string name)
@@ -405,6 +553,7 @@ ORDER BY RegistrationID;
                 BatchSize = batch,
                 UsesYear = session,
                 DeleteTriggers = triggers,
+                Guard = GuardFor(meta, t, triggers),
                 CleanAccountLog = triggered && hasAccountLog && !t.Name.Equals("Account_Log", StringComparison.OrdinalIgnoreCase)
             });
         }
@@ -643,6 +792,13 @@ DELETE FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID; SET @n += @@ROWCOUNT;
         SqlConnection? con = null;
         try
         {
+            // 1) Rows the legacy delete trigger cannot log (e.g. account / category / class row missing):
+            //    removed first, trigger bypassed only inside that batch's transaction, with the
+            //    trigger's own balance updates applied by us (so SESSION keeps Account totals right).
+            if (step.Guard is not null)
+                await DeleteBypassedAsync(job, step, step.Guard.Unsafe, step.Guard);
+
+            // 2) Normal batches: the trigger fires as in the app.
             while (true)
             {
                 con ??= await OpenAsync();
@@ -677,13 +833,14 @@ DELETE FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID; SET @n += @@ROWCOUNT;
                 }
                 catch (SqlException ex) when ((job.Mode is "FULL" or "PURGE") && !step.BypassTried && RaisedByTrigger(ex, step))
                 {
-                    // A legacy delete trigger failed (e.g. missing class/role lookup for Account_Log).
-                    // Last resort for FULL/PURGE only: switch off THIS table's DELETE trigger(s)
-                    // just while this school's remaining rows go, then switch them back on.
+                    // FULL/PURGE only (the whole ledger goes, balances do not matter): the trigger still
+                    // failed on rows the guard did not foresee -> remove this school's remaining rows
+                    // with the trigger bypassed per batch transaction.
                     step.BypassTried = true;
+                    job.Note($"{step.Name}: delete trigger failed ({Short(ex.Message)}); removing the rest with the trigger bypassed per batch");
                     await DisposeAsync(con);
                     con = null;
-                    await DeleteWithTriggerBypassAsync(job, step, ex);
+                    await DeleteBypassedAsync(job, step, "1 = 1", null);
                     break;
                 }
 
@@ -726,13 +883,15 @@ DELETE FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID; SET @n += @@ROWCOUNT;
         }
     }
 
+    /// <summary>
+    /// One batch: DELETE only runs when at least one row exists (locked first). A DELETE that
+    /// matches 0 rows still fires the AFTER DELETE trigger with an empty DELETED table, and the
+    /// single-row money triggers (AccountIN/OUT_Record, Expenditure, Extra_Income) then insert a
+    /// NULL SchoolID into Account_Log and fail.
+    /// </summary>
     private static async Task<int> DeleteBatchAsync(SqlConnection con, ResetJob job, ResetStep step, int batch)
     {
-        await using var cmd = new SqlCommand($"""
-SET NOCOUNT ON; SET XACT_ABORT ON; SET LOCK_TIMEOUT 30000; SET DEADLOCK_PRIORITY LOW;
-DELETE TOP (@BatchSize) FROM dbo.{Q(step.Table)} WHERE {step.Filter};
-SET @Affected = @@ROWCOUNT;
-""", con)
+        await using var cmd = new SqlCommand(BatchSql(step), con)
         {
             CommandTimeout = BatchTimeoutSeconds
         };
@@ -742,6 +901,114 @@ SET @Affected = @@ROWCOUNT;
         affected.Direction = ParameterDirection.Output;
         await cmd.ExecuteNonQueryAsync();
         return affected.Value is int i ? i : 0;
+    }
+
+    internal static string BatchSql(string table, string filter) => $"""
+SET NOCOUNT ON; SET XACT_ABORT ON; SET LOCK_TIMEOUT 30000; SET DEADLOCK_PRIORITY LOW;
+SET @Affected = 0;
+BEGIN TRAN;
+IF EXISTS (SELECT 1 FROM dbo.{Q(table)} WITH (UPDLOCK, ROWLOCK) WHERE {filter})
+BEGIN
+    DELETE TOP (@BatchSize) FROM dbo.{Q(table)} WHERE {filter};
+    SET @Affected = @@ROWCOUNT;
+END
+COMMIT;
+""";
+
+    private static string BatchSql(ResetStep step) => BatchSql(step.Table, step.Filter);
+
+    /// <summary>
+    /// Deletes rows matching <paramref name="predicate"/> with the table's DELETE trigger(s) disabled
+    /// INSIDE one transaction per batch. DISABLE TRIGGER holds a schema lock on the table until COMMIT,
+    /// so no other session (other schools, normal app use) can touch the table while the trigger is
+    /// off; on any error the transaction rolls back and the trigger is on again.
+    /// </summary>
+    internal static string BypassSql(string table, string filter, IReadOnlyList<string> triggers, string predicate, TriggerGuard? guard)
+    {
+        var disable = string.Join("\n", triggers.Select(t => $"DISABLE TRIGGER dbo.{Q(t)} ON dbo.{Q(table)};"));
+        var enable = string.Join("\n", triggers.Select(t => $"ENABLE TRIGGER dbo.{Q(t)} ON dbo.{Q(table)};"));
+        var body = guard is null
+            ? $"""
+DELETE TOP (@BatchSize) FROM dbo.{Q(table)} WHERE {filter};
+SET @Affected = @@ROWCOUNT;
+"""
+            : $"""
+DECLARE @ids TABLE (Id INT NOT NULL PRIMARY KEY);
+INSERT INTO @ids (Id)
+SELECT TOP (@BatchSize) t.{Q(guard.Key)} FROM dbo.{Q(table)} t WHERE {filter} AND ({predicate});
+-- what the bypassed trigger would have done to balances / totals
+{guard.Compensate}
+DELETE t FROM dbo.{Q(table)} t INNER JOIN @ids i ON i.Id = t.{Q(guard.Key)};
+SET @Affected = @@ROWCOUNT;
+""";
+        return $"""
+SET NOCOUNT ON; SET XACT_ABORT ON; SET LOCK_TIMEOUT 30000; SET DEADLOCK_PRIORITY LOW;
+SET @Affected = 0;
+IF NOT EXISTS (SELECT 1 FROM dbo.{Q(table)} t WHERE {filter} AND ({predicate}))
+    RETURN;
+BEGIN TRAN;
+{disable}
+{body}
+{enable}
+COMMIT;
+""";
+    }
+
+    private async Task DeleteBypassedAsync(ResetJob job, ResetStep step, string predicate, TriggerGuard? guard)
+    {
+        if (step.DeleteTriggers.Count == 0)
+            return;
+        var sql = BypassSql(step.Table, step.Filter, step.DeleteTriggers, predicate, guard);
+        var lockRetries = 0;
+        SqlConnection? con = null;
+        try
+        {
+            while (true)
+            {
+                con ??= await OpenAsync();
+                int n;
+                try
+                {
+                    await using var cmd = new SqlCommand(sql, con) { CommandTimeout = BatchTimeoutSeconds };
+                    BindCommon(cmd, job, step.UsesYear);
+                    cmd.Parameters.Add("@BatchSize", SqlDbType.Int).Value = TriggerBatch;
+                    var affected = cmd.Parameters.Add("@Affected", SqlDbType.Int);
+                    affected.Direction = ParameterDirection.Output;
+                    await cmd.ExecuteNonQueryAsync();
+                    n = affected.Value is int i ? i : 0;
+                }
+                catch (SqlException ex) when ((IsLockConflict(ex) || ex.Number == -2 || IsTransient(ex)) && lockRetries < 8)
+                {
+                    lockRetries++;
+                    await DisposeAsync(con);
+                    con = null;
+                    await Task.Delay(1500 * lockRetries);
+                    continue;
+                }
+                catch (SqlException ex) when (IsPermission(ex))
+                {
+                    throw new InvalidOperationException(
+                        $"Some {step.Table} rows cannot go through its legacy delete trigger (their account / category / class row is missing), "
+                        + $"and switching that trigger off for them needs ALTER permission on dbo.{step.Table}: {Short(ex.Message)}");
+                }
+                if (n > 0)
+                {
+                    job.Update(() =>
+                    {
+                        step.Deleted += n;
+                        if (step.Total >= 0 && step.Deleted > step.Total)
+                            step.Total = step.Deleted;
+                    });
+                }
+                lockRetries = 0;
+                if (n < TriggerBatch)
+                    break;
+            }
+        }
+        finally
+        {
+            await DisposeAsync(con);
+        }
     }
 
     /// <summary>Removes Account_Log rows that ledger delete triggers just wrote for this school.</summary>
@@ -772,111 +1039,6 @@ SET @Affected = @@ROWCOUNT;
         {
             _log.LogDebug(ex, "Account_Log cleanup deferred to sweep.");
         }
-    }
-
-    private async Task DeleteWithTriggerBypassAsync(ResetJob job, ResetStep step, SqlException original)
-    {
-        var disabled = new List<string>();
-        try
-        {
-            await using (var con = await OpenAsync())
-            {
-                foreach (var trigger in step.DeleteTriggers)
-                {
-                    try
-                    {
-                        await using var cmd = new SqlCommand(
-                            $"SET LOCK_TIMEOUT 30000; DISABLE TRIGGER dbo.{Q(trigger)} ON dbo.{Q(step.Table)};", con)
-                        {
-                            CommandTimeout = 60
-                        };
-                        await cmd.ExecuteNonQueryAsync();
-                        disabled.Add(trigger);
-                        job.TrackDisabled(step.Table, trigger, true);
-                    }
-                    catch (SqlException ex)
-                    {
-                        throw new InvalidOperationException(
-                            $"{Short(original.Message)} | Delete trigger {trigger} could not be bypassed: {Short(ex.Message)}");
-                    }
-                }
-            }
-
-            job.Note($"{step.Name}: delete trigger failed ({Short(original.Message)}); removing remaining rows with the trigger briefly off");
-            var lockRetries = 0;
-            SqlConnection? con2 = null;
-            try
-            {
-                while (true)
-                {
-                    con2 ??= await OpenAsync();
-                    int n;
-                    try
-                    {
-                        n = await DeleteBatchAsync(con2, job, step, DefaultBatch);
-                    }
-                    catch (SqlException ex) when ((IsLockConflict(ex) || ex.Number == -2) && lockRetries < 8)
-                    {
-                        lockRetries++;
-                        await DisposeAsync(con2);
-                        con2 = null;
-                        await Task.Delay(1500 * lockRetries);
-                        continue;
-                    }
-                    job.Update(() =>
-                    {
-                        step.Deleted += n;
-                        if (step.Total >= 0 && step.Deleted > step.Total)
-                            step.Total = step.Deleted;
-                    });
-                    if (n < DefaultBatch)
-                        break;
-                }
-            }
-            finally
-            {
-                await DisposeAsync(con2);
-            }
-        }
-        finally
-        {
-            foreach (var trigger in disabled)
-                await EnableTriggerAsync(job, step.Table, trigger);
-        }
-    }
-
-    private async Task EnableTriggerAsync(ResetJob job, string table, string trigger)
-    {
-        for (var attempt = 0; attempt < 6; attempt++)
-        {
-            try
-            {
-                await using var con = await OpenAsync();
-                await using var cmd = new SqlCommand(
-                    $"SET LOCK_TIMEOUT 30000; ENABLE TRIGGER dbo.{Q(trigger)} ON dbo.{Q(table)};", con)
-                {
-                    CommandTimeout = 60
-                };
-                await cmd.ExecuteNonQueryAsync();
-                job.TrackDisabled(table, trigger, false);
-                return;
-            }
-            catch (Exception ex)
-            {
-                _log.LogError(ex, "Could not re-enable trigger {Trigger} on {Table} (attempt {Attempt}).", trigger, table, attempt + 1);
-                await Task.Delay(2000 * (attempt + 1));
-            }
-        }
-    }
-
-    private async Task EnsureTriggersEnabledAsync(ResetJob job)
-    {
-        foreach (var (table, trigger) in job.DisabledTriggers())
-            await EnableTriggerAsync(job, table, trigger);
-        var still = job.DisabledTriggers();
-        if (still.Count > 0)
-            job.Fail("Triggers", "Delete trigger(s) are still disabled, enable them manually: "
-                                 + string.Join(", ", still.Select(x => x.Table + "." + x.Trigger)));
     }
 
     private async Task RunCustomStepAsync(ResetJob job, ResetStep step)
@@ -1255,6 +1417,7 @@ WHERE tr.parent_class = 1 AND tr.is_disabled = 0 AND te.type_desc = N'DELETE'
         public List<string> DeleteTriggers { get; init; } = [];
         public bool CleanAccountLog { get; init; }
         public bool BypassTried { get; set; }
+        public TriggerGuard? Guard { get; init; }
         public string Status { get; set; } = "Pending";
         public long Total { get; set; } = -1;
         public long Deleted { get; set; }
@@ -1265,7 +1428,6 @@ WHERE tr.parent_class = 1 AND tr.is_disabled = 0 AND te.type_desc = N'DELETE'
     {
         private readonly object _sync = new();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
-        private readonly HashSet<(string Table, string Trigger)> _disabled = [];
         private bool _dirty = true;
         private int _current = -1;
         private string? _label;
@@ -1321,17 +1483,6 @@ WHERE tr.parent_class = 1 AND tr.is_disabled = 0 AND te.type_desc = N'DELETE'
         });
 
         public void Note(string note) => Update(() => _note = note);
-
-        public void TrackDisabled(string table, string trigger, bool disabled) => Update(() =>
-        {
-            if (disabled) _disabled.Add((table, trigger));
-            else _disabled.Remove((table, trigger));
-        });
-
-        public List<(string Table, string Trigger)> DisabledTriggers()
-        {
-            lock (_sync) return _disabled.ToList();
-        }
 
         public void Fail(string step, string message) => Update(() =>
         {
