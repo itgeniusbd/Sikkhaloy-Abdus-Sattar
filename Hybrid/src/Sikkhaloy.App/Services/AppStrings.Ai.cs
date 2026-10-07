@@ -180,7 +180,8 @@ public static partial class AppStrings
         ["ai.drive.noOption"] = "Not found on the page: {0}",
         ["ai.drive.noRow"] = "Row not on the page: {0}",
         ["ai.drive.locked"] = "Marks input is locked for this exam.",
-        ["ai.drive.printing"] = "Opening the receipt print…"
+        ["ai.drive.printing"] = "Opening the receipt print…",
+        ["ai.drive.slow"] = "The page's save has not answered for 3 minutes. Check the page (and the saved data) before trying again; the credits stay charged until it is known.",
     };
 
     private static readonly Dictionary<string, string> AiBn = new(StringComparer.OrdinalIgnoreCase)
@@ -352,6 +353,7 @@ public static partial class AppStrings
         ["ai.drive.noOption"] = "পেজে পাওয়া যায়নি: {0}",
         ["ai.drive.noRow"] = "পেজে এই সারি নেই: {0}",
         ["ai.drive.locked"] = "এই পরীক্ষার নম্বর ইনপুট লক করা আছে।",
-        ["ai.drive.printing"] = "রসিদের প্রিন্ট খুলছি…"
+        ["ai.drive.printing"] = "রসিদের প্রিন্ট খুলছি…",
+        ["ai.drive.slow"] = "পেজের সেভ ৩ মিনিটেও উত্তর দেয়নি। আবার চেষ্টার আগে পেজ (আর সেভ হওয়া ডেটা) দেখে নিন; নিশ্চিত না হওয়া পর্যন্ত ক্রেডিট কাটা থাকবে।",
     };
 }

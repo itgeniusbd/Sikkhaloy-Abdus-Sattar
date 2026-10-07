@@ -455,23 +455,12 @@
     public string AgentRoute => "/sms/send";
     public bool AgentReady => booted && !busy;
 
-    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
-    {
-        var result = AgentStepResult.Done;
-        await InvokeAsync(async () =>
-        {
-            result = await ApplyAgentStepAsync(step);
-            StateHasChanged();
-        });
-        return result;
-    }
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => ApplyAgentStepAsync(step), ex => AgentStepResult.Stop(ex.Message));
 
-    public async Task<AgentSubmitResult> AgentSubmitAsync()
-    {
-        var result = new AgentSubmitResult();
-        await InvokeAsync(async () => result = await SendCoreAsync());
-        return result;
-    }
+    // AgentCallAsync re-renders when the save ends (busy overlay / spinner cleared on screen)
+    public Task<AgentSubmitResult> AgentSubmitAsync() =>
+        AgentCallAsync(SendCoreAsync, ex => new AgentSubmitResult { Message = ex.Message });
 
     private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
     {

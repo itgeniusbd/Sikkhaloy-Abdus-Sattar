@@ -52,6 +52,11 @@ public enum AgentDriveState { Idle, Loading, Opening, Filling, Asking, Saving, D
 public sealed class AgentPageDriver : IAsyncDisposable
 {
     private const int ReadyTimeoutMs = 20_000;
+    /// <summary>Highlight / scroll calls are decoration only: never wait long for the browser.</summary>
+    private static readonly TimeSpan JsTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ImportTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>The page's own save normally takes seconds; after this the run stops waiting (no refund, see below).</summary>
+    private static readonly TimeSpan SubmitTimeout = TimeSpan.FromMinutes(3);
     private static readonly HashSet<string> VisualTools =
     [
         "draft_marks", "draft_sms", "draft_fee_collect", "draft_notice", "draft_homework"
@@ -68,6 +73,7 @@ public sealed class AgentPageDriver : IAsyncDisposable
     private TaskCompletionSource<bool>? _answer;
     private CancellationTokenSource? _cts;
     private bool _prefLoaded;
+    private bool _moduleFailed;
     private int _runId;
 
     public AgentPageDriver(IAgentApiClient api, AppSession session, AiAssistantState ai, AppLocale locale, NavigationManager nav, IJSRuntime js)
@@ -146,8 +152,8 @@ public sealed class AgentPageDriver : IAsyncDisposable
             return;
         try
         {
-            VisualOn = await m.InvokeAsync<bool>("getPref");
-            Narrow = await m.InvokeAsync<int>("width") is > 0 and < 340;
+            VisualOn = await m.InvokeAsync<bool>("getPref", JsTimeout);
+            Narrow = await m.InvokeAsync<int>("width", JsTimeout) is > 0 and < 340;
             _prefLoaded = true;
         }
         catch (Exception) { /* keep defaults */ }
@@ -159,7 +165,7 @@ public sealed class AgentPageDriver : IAsyncDisposable
         var m = await ModuleAsync();
         if (m is not null)
         {
-            try { await m.InvokeVoidAsync("setPref", on); } catch (Exception) { /* ignore */ }
+            try { await m.InvokeVoidAsync("setPref", JsTimeout, on); } catch (Exception) { /* ignore */ }
         }
         Notify();
     }
@@ -306,9 +312,9 @@ public sealed class AgentPageDriver : IAsyncDisposable
             State = AgentDriveState.Saving;
             Notify();
             var commit = await _api.VisualCommitAsync(token, new AgentVisualRequest { ActionId = card.ActionId, Token = card.Token }, CancellationToken.None);
-            _ai.SetMeter(commit.Meter);
             if (!commit.Succeeded)
             {
+                _ai.SetMeter(commit.Meter);
                 var status = CardStatusFor(commit.Error);
                 if (status is not null)
                     card.Status = status;
@@ -322,7 +328,17 @@ public sealed class AgentPageDriver : IAsyncDisposable
             try
             {
                 await FocusAsync(submit?.Target, true);
-                result = await target.AgentSubmitAsync();
+                // success is only what the page's own save returned (its real API result)
+                result = await target.AgentSubmitAsync().WaitAsync(SubmitTimeout);
+            }
+            catch (TimeoutException)
+            {
+                // the save may still finish on the page: do not refund or claim success; the action stays Executing
+                _ai.SetMeter(commit.Meter);
+                var slow = _locale.T("ai.drive.slow");
+                _ai.Items.Add(new AiChatItem { Role = "error", Text = slow });
+                Finish(AgentDriveState.Failed, slow);
+                return;
             }
             catch (Exception ex)
             {
@@ -337,7 +353,8 @@ public sealed class AgentPageDriver : IAsyncDisposable
                 Message = result.Message,
                 ReceiptNo = result.ReceiptNo
             }, CancellationToken.None);
-            _ai.SetMeter(fin.Meter);
+            // the panel's credit meter changes only now, after the page's save answered (failed save = refunded)
+            _ai.SetMeter(fin.Meter ?? commit.Meter);
 
             if (result.Ok)
             {
@@ -448,15 +465,16 @@ public sealed class AgentPageDriver : IAsyncDisposable
 
     private async Task<IJSObjectReference?> ModuleAsync()
     {
-        if (_module is not null)
+        if (_module is not null || _moduleFailed)
             return _module;
         try
         {
-            _module = await _js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-drive.js?v=1");
+            _module = await _js.InvokeAsync<IJSObjectReference>("import", ImportTimeout, "./_content/Sikkhaloy.App/ai-drive.js?v=2");
         }
         catch (Exception)
         {
-            _module = null; // prerendering / old WebView: run without decoration
+            _module = null; // prerendering / old WebView / script not reachable: run without decoration
+            _moduleFailed = true;
         }
         return _module;
     }
@@ -465,21 +483,21 @@ public sealed class AgentPageDriver : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(key) || await ModuleAsync() is not { } m)
             return;
-        try { await m.InvokeAsync<bool>("focus", key, smooth); } catch (Exception) { /* ignore */ }
+        try { await m.InvokeAsync<bool>("focus", JsTimeout, key, smooth); } catch (Exception) { /* ignore */ }
     }
 
     private async Task MarkAsync(string? key, bool on)
     {
         if (await ModuleAsync() is not { } m)
             return;
-        try { await m.InvokeAsync<bool>("mark", key ?? "", on); } catch (Exception) { /* ignore */ }
+        try { await m.InvokeAsync<bool>("mark", JsTimeout, key ?? "", on); } catch (Exception) { /* ignore */ }
     }
 
     private async Task DrivingAsync(bool on)
     {
         if (await ModuleAsync() is not { } m)
             return;
-        try { await m.InvokeVoidAsync("driving", on); } catch (Exception) { /* ignore */ }
+        try { await m.InvokeVoidAsync("driving", JsTimeout, on); } catch (Exception) { /* ignore */ }
     }
 
     private void Notify() => Changed?.Invoke();

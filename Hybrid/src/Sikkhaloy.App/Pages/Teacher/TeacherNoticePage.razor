@@ -229,21 +229,16 @@
     public string AgentRoute => "/teacher/notice";
     public bool AgentReady => booted && !busy;
 
-    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
-    {
-        var result = AgentStepResult.Done;
-        await InvokeAsync(() =>
-        {
-            result = ApplyAgentStep(step);
-            StateHasChanged();
-        });
-        return result;
-    }
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => Task.FromResult(ApplyAgentStep(step)), ex => AgentStepResult.Stop(ex.Message));
 
     /// <summary>Visual-mode submit = the page's own Submit button.</summary>
     public async Task<AgentSubmitResult> AgentSubmitAsync()
     {
-        await InvokeAsync(SaveAsync);
+        // AgentCallAsync re-renders when the save ends (busy overlay / spinner cleared on screen)
+        var thrown = await AgentCallAsync<string?>(async () => { await SaveAsync(); return null; }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
         return saved
             ? new AgentSubmitResult { Ok = true, Message = Locale.T("tch.noticeSaved") }
             : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("att.failed") : popupText };

@@ -397,21 +397,16 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     public string AgentRoute => "/student-mgmt/notice";
     public bool AgentReady => booted && !busy;
 
-    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
-    {
-        var result = AgentStepResult.Done;
-        await InvokeAsync(() =>
-        {
-            result = ApplyAgentStep(step);
-            StateHasChanged();
-        });
-        return result;
-    }
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => Task.FromResult(ApplyAgentStep(step)), ex => AgentStepResult.Stop(ex.Message));
 
     /// <summary>Visual-mode submit = the page's own Publish button.</summary>
     public async Task<AgentSubmitResult> AgentSubmitAsync()
     {
-        await InvokeAsync(PublishAsync);
+        // AgentCallAsync re-renders when the save ends (busy overlay / spinner cleared on screen)
+        var thrown = await AgentCallAsync<string?>(async () => { await PublishAsync(); return null; }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
         return published
             ? new AgentSubmitResult { Ok = true, Message = Locale.T("sm.okNotice") }
             : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("si.failed") : popupText };
