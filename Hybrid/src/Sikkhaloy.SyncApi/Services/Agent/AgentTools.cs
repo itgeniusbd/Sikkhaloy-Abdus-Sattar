@@ -20,14 +20,21 @@ public static class AgentToolNames
     public const string DraftSms = "draft_sms";
     public const string MarksOptions = "marks_options";
     public const string DraftMarks = "draft_marks";
+    public const string AttendanceToday = "attendance_today";
+    public const string DuesSummary = "dues_summary";
+    public const string ResultsSummary = "results_summary";
+    public const string FindPage = "find_page";
+    public const string DraftAbsentSms = "draft_absent_sms";
+    public const string DraftDueSms = "draft_due_sms";
 
     public static readonly string[] All =
     [
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
-        DraftNotice, DraftHomework, DraftSms, DraftMarks
+        AttendanceToday, DuesSummary, ResultsSummary, FindPage,
+        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms
     ];
 
-    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks;
+    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms;
 
     /// <summary>Read helpers used while preparing a draft (calling them does not make a turn billable on its own).</summary>
     public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions;
@@ -36,7 +43,7 @@ public static class AgentToolNames
     {
         DraftNotice => "notice",
         DraftHomework => "homework",
-        DraftSms => "sms",
+        DraftSms or DraftAbsentSms or DraftDueSms => "sms",
         DraftMarks => "marks",
         _ => ""
     };
@@ -45,7 +52,7 @@ public static class AgentToolNames
     {
         DraftNotice => AiTaskKeys.Notice,
         DraftHomework => AiTaskKeys.Homework,
-        DraftSms => AiTaskKeys.Sms,
+        DraftSms or DraftAbsentSms or DraftDueSms => AiTaskKeys.Sms,
         DraftMarks => AiTaskKeys.Marks,
         _ => AiTaskKeys.Answer
     };
@@ -123,11 +130,16 @@ public sealed partial class AgentTools
     private readonly AgentPermissionGuard _guard;
     private readonly ExamService _exams;
     private readonly TeacherPortalService _teacher;
+    private readonly ReportsService _reports;
+    private readonly PaymentSmsService _paymentSms;
 
     public AgentTools(
         EduConnectionFactory connections, MasterDataService masters, SmsOfficeService sms,
-        StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher)
+        StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher,
+        ReportsService reports, PaymentSmsService paymentSms)
     {
+        _reports = reports;
+        _paymentSms = paymentSms;
         _connections = connections;
         _masters = masters;
         _sms = sms;
@@ -186,7 +198,7 @@ public sealed partial class AgentTools
                 ("source", Enum("নম্বর কোথা থেকে: text = টাইপ/পেস্ট (ডিফল্ট), ocr = আগে পাঠানো মার্কশিটের ছবি থেকে পড়া", "text", "ocr")),
                 ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে)" })),
             "exam_id", "class_id", "subject_id", "entries"),
-        _ => throw new ArgumentOutOfRangeException(nameof(name))
+        _ => InsightDefinition(name)
     };
 
     private static LlmToolDef Def(string name, string description, JsonObject parameters, params string[] required)
@@ -231,6 +243,14 @@ public sealed partial class AgentTools
         {
             case AgentToolNames.MarksOptions:
                 return await MarksOptionsAsync(s, args, ct);
+            case AgentToolNames.AttendanceToday:
+                return await AttendanceTodayAsync(s, args, ct);
+            case AgentToolNames.DuesSummary:
+                return await DuesSummaryAsync(s, args, ct);
+            case AgentToolNames.ResultsSummary:
+                return await ResultsSummaryAsync(s, args, ct);
+            case AgentToolNames.FindPage:
+                return await FindPageAsync(s, args, ct);
             case AgentToolNames.ListClasses:
             {
                 var classes = await AllowedClassesAsync(s, ct);
@@ -296,6 +316,8 @@ public sealed partial class AgentTools
             AgentToolNames.DraftHomework => await DraftNoticeAsync(s, args, homework: true, ct),
             AgentToolNames.DraftSms => await DraftSmsAsync(s, args, settings, ct),
             AgentToolNames.DraftMarks => await DraftMarksAsync(s, args, rawUserText, ct),
+            AgentToolNames.DraftAbsentSms => await DraftAbsentSmsAsync(s, args, settings, ct),
+            AgentToolNames.DraftDueSms => await DraftDueSmsAsync(s, args, settings, ct),
             _ => Fail("অজানা টুল।")
         };
     }
@@ -608,6 +630,10 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
             }
             case AgentToolNames.DraftMarks:
                 return await ExecuteMarksAsync(s, payloadJson, ct);
+            case AgentToolNames.DraftAbsentSms:
+                return await ExecuteAbsentSmsAsync(s, payloadJson, ct);
+            case AgentToolNames.DraftDueSms:
+                return await ExecuteDueSmsAsync(s, payloadJson, ct);
             default:
                 return new ExecOutcome { Error = "unknown tool" };
         }

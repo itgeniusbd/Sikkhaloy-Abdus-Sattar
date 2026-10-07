@@ -18,6 +18,11 @@ public sealed class AgentPermissionGuard
     public const string RouteNotice = "/student-mgmt/notice";
     public const string RouteAiBilling = "/ai/billing";
     public const string RouteMarksInput = "/exam/input";
+    public const string RouteCurrentDue = "/accounts/reports/current-due";
+    public const string RouteAttendanceRecords = "/attendance/student/records";
+    public const string RouteAttendanceManual = "/attendance/student/manual";
+    public const string RouteMerit = "/exam/merit";
+    public const string RouteResultCard = "/exam/result-card";
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -48,12 +53,20 @@ public sealed class AgentPermissionGuard
             return false;
         if (IsAdmin(s))
             return true;
+        return (await MenuAsync(s, ct)).ContainsRoute(route);
+    }
+
+    /// <summary>The office user's own menu (Admin: every page). Empty for anyone else. Cached per request scope.</summary>
+    public async Task<MenuTreeDto> MenuAsync(SessionSnapshot s, CancellationToken ct)
+    {
+        if (!IsOfficeUser(s))
+            return new MenuTreeDto();
         if (_menu is null || _menuFor != s.RegistrationID)
         {
             _menu = await _masters.GetMenuAsync(s, ct);
             _menuFor = s.RegistrationID;
         }
-        return _menu.ContainsRoute(route);
+        return _menu;
     }
 
     /// <summary>Can this user run <paramref name="toolName"/> (optionally for an SMS audience)?</summary>
@@ -78,6 +91,18 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.MarksOptions:
             case AgentToolNames.DraftMarks:
                 return await HasRouteAsync(s, RouteMarksInput, ct);
+            case AgentToolNames.FindPage:
+                return true; // searches only the user's own menu
+            case AgentToolNames.AttendanceToday:
+                return await HasRouteAsync(s, RouteAttendanceRecords, ct) || await HasRouteAsync(s, RouteAttendanceManual, ct);
+            case AgentToolNames.DuesSummary:
+            case AgentToolNames.DraftDueSms:
+                return await HasRouteAsync(s, RouteCurrentDue, ct); // the Current Due page also sends the due SMS
+            case AgentToolNames.ResultsSummary:
+                return await HasRouteAsync(s, RouteMerit, ct) || await HasRouteAsync(s, RouteResultCard, ct);
+            case AgentToolNames.DraftAbsentSms:
+                // manual attendance page sends absent SMS; SMS page can text any class anyway
+                return await HasRouteAsync(s, RouteAttendanceManual, ct) || await HasRouteAsync(s, RouteSmsSend, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;
@@ -99,6 +124,9 @@ public sealed class AgentPermissionGuard
         AgentToolNames.DraftHomework => true,
         AgentToolNames.MarksOptions => true,   // TeacherPortalService limits to own TecherSubject class + subject
         AgentToolNames.DraftMarks => true,
+        AgentToolNames.AttendanceToday => true, // own TecherSubject classes only
+        AgentToolNames.ResultsSummary => true,  // own classes / exams only
+        AgentToolNames.FindPage => true,        // teacher portal pages only
         _ => false
     };
 

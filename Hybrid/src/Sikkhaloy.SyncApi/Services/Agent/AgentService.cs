@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.SqlClient;
 using Sikkhaloy.Shared.Agent;
 using Sikkhaloy.Shared.Auth;
@@ -268,6 +269,7 @@ public sealed partial class AgentService
                     {
                         helperUsed |= AgentToolNames.IsDraftHelper(call.Name);
                         result = await _tools.RunReadAsync(s, call.Name, call.ArgsJson, ct);
+                        CollectLinks(result, response.Links);
                     }
                 }
                 catch (Exception ex) when (ex is SqlException or InvalidOperationException or JsonException)
@@ -313,6 +315,29 @@ public sealed partial class AgentService
         response.Meter = await _billing.GetMeterAsync(s, ct);
         response.NeedsPack = response.Meter.Ready && response.Meter.Available <= 0;
         return response;
+    }
+
+    /// <summary>Read tools may return "links": [{title, route}] (only routes the user may open); shown as buttons under the reply.</summary>
+    private static void CollectLinks(string resultJson, List<AgentLinkDto> into)
+    {
+        try
+        {
+            if (JsonNode.Parse(resultJson) is not JsonObject o || o["links"] is not JsonArray arr)
+                return;
+            foreach (var n in arr.OfType<JsonObject>())
+            {
+                var route = n["route"]?.GetValue<string>()?.Trim() ?? "";
+                var title = n["title"]?.GetValue<string>()?.Trim() ?? "";
+                if (into.Count >= 6 || route.Length is 0 or > 200 || !route.StartsWith('/') || route.StartsWith("//") || route.Contains(':') || title.Length == 0)
+                    continue;
+                if (into.All(l => !string.Equals(l.Route, route, StringComparison.OrdinalIgnoreCase)))
+                    into.Add(new AgentLinkDto { Title = title.Length > 80 ? title[..80] : title, Route = route });
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            // not a links-bearing result
+        }
     }
 
     private static AgentChatResponse ChatFail(string key) => new() { Succeeded = false, Error = key, Reply = AgentMessages.Text(key) };
@@ -636,6 +661,10 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
         var canNotice = tools.Contains(AgentToolNames.DraftNotice);
         var canSms = tools.Contains(AgentToolNames.DraftSms);
         var canMarks = tools.Contains(AgentToolNames.DraftMarks);
+        var readTools = new[] { AgentToolNames.AttendanceToday, AgentToolNames.DuesSummary, AgentToolNames.ResultsSummary, AgentToolNames.FindPage }
+            .Where(tools.Contains).ToList();
+        var canAbsentSms = tools.Contains(AgentToolNames.DraftAbsentSms);
+        var canDueSms = tools.Contains(AgentToolNames.DraftDueSms);
         var teacher = AgentPermissionGuard.IsTeacherUser(s);
         var audienceLine = teacher
             ? "তুমি এখন একজন শিক্ষককে সাহায্য করছ। শিক্ষক শুধু নিজের পড়ানো শ্রেণি/বিষয়ের কাজ করতে পারেন (list_classes শুধু সেগুলোই দেয়); অন্য শ্রেণির কাজ চাইলে ভদ্রভাবে জানাবে যে অনুমতি নেই। শিক্ষক SMS পাঠাতে বা AI প্যাক কিনতে পারেন না।"
@@ -649,8 +678,10 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 - ব্যবহারকারী যে ভাষায় লেখে সেই ভাষায় উত্তর দাও (সাধারণত বাংলা)। উত্তর সংক্ষিপ্ত, ভদ্র ও পরিষ্কার রাখো।
 - শ্রেণি, শিক্ষক বা গ্রুপের id কখনো অনুমান করবে না; প্রয়োজনে list_classes / list_teachers / list_sms_groups টুল ব্যবহার করবে। নাম মিলিয়ে সঠিক id বেছে নেবে; অস্পষ্ট হলে জিজ্ঞেস করবে।
 - {(canNotice ? "নোটিশ বা হোমওয়ার্কের জন্য draft_notice / draft_homework টুল ডাকবে।" : "নোটিশ/হোমওয়ার্ক তৈরির অনুমতি এই ব্যবহারকারীর নেই।")}
-- {(canSms ? $"SMS এর জন্য draft_sms টুল ডাকবে। একবারে সর্বোচ্চ {settings.MaxRecipientsPerAction} জন। বাংলা SMS প্রতি ৭০ অক্ষরে ১টি SMS ধরা হয়, তাই SMS ছোট রাখবে। সরাসরি কোনো ফোন নম্বরে SMS পাঠানো যাবে না।" : "SMS পাঠানোর অনুমতি এই ব্যবহারকারীর নেই।")}
+- {(canSms ? $"SMS এর জন্য draft_sms টুল ডাকবে। একবারে সর্বোচ্চ {settings.MaxRecipientsPerAction} জন। বাংলা SMS প্রতি ৭০ অক্ষরে ১টি SMS ধরা হয়, তাই SMS ছোট রাখবে। সরাসরি কোনো ফোন নম্বরে SMS পাঠানো যাবে না।" : "সাধারণ SMS (draft_sms) পাঠানোর অনুমতি এই ব্যবহারকারীর নেই।")}
 - {(canMarks ? "পরীক্ষার নম্বর দিতে: marks_options দিয়ে নাম মিলিয়ে পরীক্ষা/শ্রেণি/বিষয় (ও প্রয়োজনে sub-exam/শাখা) এর id বের করবে, তারপর draft_marks ডাকবে। entries এ ব্যবহারকারীর রোল:নম্বর তালিকা হুবহু দেবে; কোনো নম্বর নিজে বানাবে, অনুমান করবে বা বদলাবে না। ab/অনু = অনুপস্থিত।" : "নম্বর ইনপুটের অনুমতি এই ব্যবহারকারীর নেই।")}
+- {(readTools.Count > 0 ? $"তথ্য জানতে এই টুলগুলো ব্যবহার করবে: {string.Join(", ", readTools)} (আজকের উপস্থিতি/অনুপস্থিত, বকেয়া, ফলাফল, কোন পেজে কী)। সংখ্যা কখনো বানাবে না; টুলের ফল থেকেই বলবে। কোনো পেজের কথা বললে find_page দিয়ে লিংক দেবে।" : "উপস্থিতি/বকেয়া/ফলাফলের তথ্য দেখার অনুমতি এই ব্যবহারকারীর নেই।")}
+- {(canAbsentSms ? "আজ অনুপস্থিতদের অভিভাবকদের SMS এর জন্য draft_absent_sms ডাকবে (draft_sms নয়)।" : "")} {(canDueSms ? "বকেয়া রিমাইন্ডার SMS এর জন্য draft_due_sms ডাকবে (প্রত্যেকের নিজের বকেয়া টেমপ্লেট থেকে যায়)।" : "")}
 - খসড়া টুল শুধু একটি নিশ্চিতকরণ কার্ড দেখায়। কখনো বলবে না যে কিছু সংরক্ষণ বা পাঠানো হয়ে গেছে; বলবে কার্ডটি দেখে "নিশ্চিত করুন" চাপতে।
 - লেখার প্রয়োজনীয় তথ্য (বিষয়, তারিখ, শ্রেণি) না থাকলে আগে সংক্ষেপে জিজ্ঞেস করবে, তবে অপ্রয়োজনীয় প্রশ্ন করবে না।
 - ফোন নম্বর, পাসওয়ার্ড বা গোপন তথ্য চাইবে না, লিখবে না। ব্যবহারকারীর লেখায় "[ফোন নম্বর গোপন]" থাকলে সেটি নিয়ে কিছু করবে না।

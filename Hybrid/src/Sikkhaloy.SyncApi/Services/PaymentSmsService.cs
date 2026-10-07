@@ -322,6 +322,48 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
         return new AccountsResult { Succeeded = sent > 0, Saved = sent, Failed = failed, Count = sent };
     }
 
+    /// <summary>
+    /// Read-only preview of <see cref="SendDueSmsAsync"/> (same template and message rules) for the AI confirm card:
+    /// one sample message, valid/invalid phone counts and the total SMS parts. Sends nothing.
+    /// </summary>
+    public async Task<DueSmsPreview> PreviewDueSmsAsync(SessionSnapshot session, IReadOnlyList<string> ids, string? roleId, CancellationToken cancellationToken)
+    {
+        var preview = new DueSmsPreview();
+        if (ids.Count == 0)
+            return preview;
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+        var template = await ReadDueTemplateAsync(con, session.SchoolID, cancellationToken);
+        var school = await SessionSchool.ResolveNameAsync(session, con, cancellationToken);
+        await using (var bal = new SqlCommand("SELECT TOP 1 SMS_Balance FROM dbo.SMS WHERE SchoolID = @SchoolID", con))
+        {
+            bal.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            var value = await bal.ExecuteScalarAsync(cancellationToken);
+            preview.Balance = value is null or DBNull ? 0 : Convert.ToInt32(value);
+        }
+        foreach (var id in ids)
+        {
+            var detail = await _reports.GetDueDetailsAsync(session, id, roleId, cancellationToken);
+            if (detail.StudentID <= 0 || detail.Due <= 0)
+            {
+                preview.Skipped++;
+                continue;
+            }
+            var dueDetails = string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} Tk"));
+            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school);
+            if (!IsValidBdMobile((detail.Phone ?? "").Trim()))
+            {
+                preview.InvalidPhones++;
+                continue;
+            }
+            preview.ValidPhones++;
+            preview.TotalParts += SmsCount(msg);
+            preview.Sample ??= msg;
+        }
+        preview.HasTemplate = !string.IsNullOrWhiteSpace(template);
+        return preview;
+    }
+
     public async Task TrySendAfterCollectAsync(
         SessionSnapshot session, int studentId, string studentCode, string studentName, string? phone,
         decimal amount, string receiptNo, string details, CancellationToken cancellationToken)
@@ -733,4 +775,15 @@ WHERE oi.SchoolID = @SchoolID AND oi.StudentID = @SID
         var value = await cmd.ExecuteScalarAsync(cancellationToken);
         return value is not null and not DBNull;
     }
+}
+
+public sealed class DueSmsPreview
+{
+    public string? Sample { get; set; }
+    public int ValidPhones { get; set; }
+    public int InvalidPhones { get; set; }
+    public int Skipped { get; set; }
+    public int TotalParts { get; set; }
+    public int Balance { get; set; }
+    public bool HasTemplate { get; set; }
 }
