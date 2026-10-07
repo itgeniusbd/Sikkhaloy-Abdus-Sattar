@@ -16,12 +16,14 @@ public sealed partial class AiBillingService
     private readonly EduConnectionFactory _connections;
     private readonly IAiProviderStatus _providers;
     private readonly LocalOfficeMode _local;
+    private readonly ShurjoPayOrderClient _orders;
 
-    public AiBillingService(EduConnectionFactory connections, IAiProviderStatus providers, LocalOfficeMode local)
+    public AiBillingService(EduConnectionFactory connections, IAiProviderStatus providers, LocalOfficeMode local, ShurjoPayOrderClient orders)
     {
         _connections = connections;
         _providers = providers;
         _local = local;
+        _orders = orders;
     }
 
     public IAiProviderStatus Providers => _providers;

@@ -1,6 +1,6 @@
 namespace Sikkhaloy.App.Services;
 
-public static class AppStrings
+public static partial class AppStrings
 {
     private static readonly Dictionary<string, string> En = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -8974,7 +8974,7 @@ public static class AppStrings
     public static string Get(string language, string key, params object[] args)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? Bn : En;
-        if (!table.TryGetValue(key, out var value) && !En.TryGetValue(key, out value))
+        if (!table.TryGetValue(key, out var value) && !TryAi(language, key, out value) && !En.TryGetValue(key, out value))
             value = key;
         if (args.Length == 0)
             return value;
@@ -8992,6 +8992,8 @@ public static class AppStrings
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? Bn : En;
         if (table.TryGetValue(key, out var value))
+            return value;
+        if (TryAi(language, key, out value))
             return value;
         if (En.TryGetValue(key, out value))
             return value;

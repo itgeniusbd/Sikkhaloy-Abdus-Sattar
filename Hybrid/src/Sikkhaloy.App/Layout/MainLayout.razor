@@ -185,6 +185,10 @@ else
                         }
                     </a>
                 }
+                @if (!Session.Access.IsBlocked)
+                {
+                    <AiMeterChip />
+                }
                 <LanguageSwitch />
                 <span class="badge @(online ? "on" : "off")" title="@StatusHint">@(online ? Locale.T("online") : Locale.T("offline"))</span>
                 @if (!Host.IsWeb)
@@ -230,6 +234,10 @@ else
         </main>
     </div>
     <GoToTop />
+    @if (!Session.Access.IsBlocked)
+    {
+        <AiAssistantPanel />
+    }
 </div>
 <ExamBusyOverlay Busy="@SyncOverlay" Title="@Locale.T("sync.loginTitle")" Message="@Locale.T("sync.loginWait")" />
 @if (showAdminNotice)

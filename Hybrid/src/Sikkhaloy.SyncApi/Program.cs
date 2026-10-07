@@ -58,6 +58,7 @@ builder.Services.AddScoped<AuthorityInvoiceService>();
 builder.Services.AddScoped<AuthorityAdminService>();
 // AI assistant (Phase 1): provider keys only from config (appsettings.Secrets.json / env), never from DB or client.
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.IAiProviderStatus, Sikkhaloy.SyncApi.Services.Agent.ConfigAiProviderStatus>();
+builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.ShurjoPayOrderClient>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AiBillingService>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.Llm.ILlmProvider, Sikkhaloy.SyncApi.Services.Agent.Llm.GeminiProvider>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.Llm.LlmProviderFactory>();

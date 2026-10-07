@@ -1,0 +1,454 @@
+@inherits LocaleAwareComponent
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@inject AiAssistantState Ai
+@inject AppSession Session
+@inject IAgentApiClient AgentApi
+@inject NavigationManager Nav
+
+@if (Ai.Visible)
+{
+    @if (!Ai.IsOpen)
+    {
+        <button type="button" class="ai-fab" title="@Locale.T("ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/></svg>
+            <span>@Locale.T("ai.title")</span>
+            @if (Ai.UnreadNotifications.Count > 0)
+            {
+                <i class="ai-fab-dot" aria-hidden="true"></i>
+            }
+        </button>
+    }
+    else
+    {
+        <div class="ai-backdrop" @onclick="Close"></div>
+        <aside class="ai-panel" role="dialog" aria-modal="true" aria-label="@Locale.T("ai.title")">
+            <header class="ai-head">
+                <span class="ai-head-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+                </span>
+                <div class="ai-head-copy">
+                    <strong>@Locale.T("ai.title")</strong>
+                    @if (Ai.Meter is { } m)
+                    {
+                        <a href="ai/billing" class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)" @onclick="Close">
+                            @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
+                        </a>
+                    }
+                </div>
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@Ai.Busy" @onclick="NewChat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                </button>
+            </header>
+
+            @if (Ai.UnreadNotifications.Count > 0)
+            {
+                <div class="ai-notes">
+                    @foreach (var n in Ai.UnreadNotifications.Take(3))
+                    {
+                        <p>@n.Message</p>
+                    }
+                    <div class="ai-notes-actions">
+                        <a href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                        <button type="button" @onclick="MarkReadAsync">@Locale.T("ai.markRead")</button>
+                    </div>
+                </div>
+            }
+
+            <div class="ai-scroll">
+                <div class="ai-msgs">
+                    <div class="ai-msg is-assistant">
+                        <div class="ai-bubble">@Locale.T("ai.welcome")</div>
+                    </div>
+                    @if (Ai.Items.Count == 0)
+                    {
+                        <div class="ai-examples">
+                            @foreach (var key in new[] { "ai.example1", "ai.example2", "ai.example3" })
+                            {
+                                var sample = Locale.T(key);
+                                <button type="button" disabled="@Ai.Busy" @onclick="() => UseExample(sample)">@sample</button>
+                            }
+                        </div>
+                    }
+                    @foreach (var item in Ai.Items)
+                    {
+                        <div class="ai-msg is-@item.Role">
+                            @if (!string.IsNullOrWhiteSpace(item.Text))
+                            {
+                                <div class="ai-bubble">@item.Text</div>
+                            }
+                            @foreach (var card in item.Cards)
+                            {
+                                @CardView((item, card))
+                            }
+                            @if (item.Links.Count > 0)
+                            {
+                                <div class="ai-links">
+                                    @foreach (var link in item.Links)
+                                    {
+                                        <a href="@link.Route.TrimStart('/')" @onclick="Close">@link.Title</a>
+                                    }
+                                </div>
+                            }
+                            @if (item.NeedsPack)
+                            {
+                                <a class="ai-pack-cta" href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                            }
+                            @if (item.CreditsCharged > 0)
+                            {
+                                <small class="ai-charged">@Locale.T("ai.charged", item.CreditsCharged)</small>
+                            }
+                        </div>
+                    }
+                    @if (Ai.Busy)
+                    {
+                        <div class="ai-msg is-assistant">
+                            <div class="ai-bubble ai-typing"><i></i><i></i><i></i> @Locale.T("ai.thinking")</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
+                <textarea rows="2" maxlength="2000" placeholder="@Locale.T("ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Ai.Busy"></textarea>
+                <button type="submit" class="ai-send" disabled="@(Ai.Busy || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg>
+                    <span>@Locale.T("ai.send")</span>
+                </button>
+            </form>
+        </aside>
+    }
+}
+
+@code {
+    private string input = "";
+    private long busyCardId;
+    private readonly Dictionary<long, EditState> editing = [];
+
+    private sealed class EditState
+    {
+        public string Title { get; set; } = "";
+        public string Text { get; set; } = "";
+    }
+
+    private RenderFragment CardView((AiChatItem Item, AgentConfirmCard Card) x) => __builder =>
+    {
+        var card = x.Card;
+        var expired = card.Status == "Proposed" && card.ExpiresAt <= DateTimeOffset.UtcNow;
+        var status = expired ? "Expired" : card.Status;
+        var open = status == "Proposed";
+        var busy = busyCardId == card.ActionId;
+        var isEditing = open && editing.ContainsKey(card.ActionId);
+        <div class="ai-card is-@card.Kind @(open ? null : "is-closed")">
+            <div class="ai-card-head">
+                <span class="ai-card-kind">@Locale.T("ai.kind." + card.Kind)</span>
+                @if (card.Kind == "sms" && !string.IsNullOrWhiteSpace(card.Audience))
+                {
+                    <span class="ai-card-aud">@Locale.T("ai.audience." + card.Audience)</span>
+                }
+                @if (!open)
+                {
+                    <span class="ai-card-status is-@status.ToLowerInvariant()">@Locale.T("ai.status." + status)</span>
+                }
+            </div>
+            @if (isEditing)
+            {
+                var ed = editing[card.ActionId];
+                @if (card.Kind != "sms")
+                {
+                    <label class="ai-field">
+                        <span>@Locale.T("ai.fieldTitle")</span>
+                        <input type="text" maxlength="200" @bind="ed.Title" disabled="@busy" />
+                    </label>
+                }
+                <label class="ai-field">
+                    <span>@Locale.T("ai.fieldText")</span>
+                    <textarea rows="5" maxlength="@(card.Kind == "sms" ? 700 : 6000)" @bind="ed.Text" disabled="@busy"></textarea>
+                </label>
+            }
+            else
+            {
+                @if (!string.IsNullOrWhiteSpace(card.Title))
+                {
+                    <h4 class="ai-card-title">@card.Title</h4>
+                }
+                <p class="ai-card-text">@card.Text</p>
+            }
+            <dl class="ai-card-facts">
+                @if (card.ClassNames.Count > 0)
+                {
+                    <dt>@Locale.T("ai.classes")</dt>
+                    <dd>@string.Join(", ", card.ClassNames)</dd>
+                }
+                @if (card.Kind == "sms")
+                {
+                    <dt>@Locale.T("ai.kind.sms")</dt>
+                    <dd>
+                        @Locale.T("ai.recipients", card.RecipientCount)
+                        @if (card.SampleNames.Count > 0)
+                        {
+                            <small> (@Locale.T("ai.sampleNames", string.Join(", ", card.SampleNames)))</small>
+                        }
+                        <br />
+                        <span class="@(card.SmsLow ? "ai-bad" : null)">@Locale.T("ai.smsCost", card.RecipientCount, card.SmsParts, card.SmsTotal, card.SmsBalance, card.SmsBalanceAfter)</span>
+                    </dd>
+                }
+            </dl>
+            <div class="ai-card-cost @(card.CreditsLow ? "is-low" : null)">
+                <strong>@Locale.T("ai.cost", card.Credits, card.ModelName, card.TaskWeight, card.Multiplier)</strong>
+                <span>@Locale.T("ai.wallet", card.FreeLeft, card.FreeQuota, card.PaidBalance)</span>
+                @if (open)
+                {
+                    <span>@Locale.T("ai.expires", Dhaka(card.ExpiresAt))</span>
+                }
+            </div>
+            @if (card.SmsLocalMode)
+            {
+                <p class="ai-card-warn">@Locale.T("ai.testMode")</p>
+            }
+            @foreach (var w in card.Warnings)
+            {
+                <p class="ai-card-warn">@w</p>
+            }
+            @if (open)
+            {
+                <div class="ai-card-actions">
+                    @if (isEditing)
+                    {
+                        <button type="button" class="ai-btn is-primary" disabled="@busy" @onclick="() => SaveEditAsync(x.Item, card)">@Locale.T("ai.saveDraft")</button>
+                        <button type="button" class="ai-btn" disabled="@busy" @onclick="() => { editing.Remove(card.ActionId); }">@Locale.T("ai.cancel")</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
+                        <button type="button" class="ai-btn" disabled="@busy" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                        <button type="button" class="ai-btn is-ghost" disabled="@busy" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Ai.Changed += OnChanged;
+        Session.Changed += OnSessionChanged;
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await Ai.RefreshAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnSessionChanged() => _ = InvokeAsync(() => Ai.RefreshAsync());
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(() => Ai.RefreshAsync());
+
+    private static string Dhaka(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(6)).ToString("hh:mm tt");
+
+    private void Open()
+    {
+        Ai.IsOpen = true;
+        Ai.Notify();
+    }
+
+    private void Close()
+    {
+        Ai.IsOpen = false;
+        Ai.Notify();
+    }
+
+    private void NewChat()
+    {
+        editing.Clear();
+        Ai.NewConversation();
+    }
+
+    private void UseExample(string sample) => input = sample;
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && (e.CtrlKey || e.MetaKey))
+            await SendAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        var text = (input ?? "").Trim();
+        if (text.Length == 0 || Ai.Busy || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = text });
+        input = "";
+        Ai.Busy = true;
+        Ai.Notify();
+        try
+        {
+            var r = await AgentApi.ChatAsync(Session.AccessToken, new AgentChatRequest { ConversationId = Ai.ConversationId, Message = text });
+            if (r.ConversationId != Guid.Empty)
+                Ai.ConversationId = r.ConversationId;
+            Ai.SetMeter(r.Meter);
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = r.Succeeded ? "assistant" : "error",
+                Text = string.IsNullOrWhiteSpace(r.Reply) ? (r.Error ?? Locale.T("ai.unavailable")) : r.Reply,
+                Cards = r.Cards ?? [],
+                Links = r.Links ?? [],
+                NeedsPack = r.NeedsPack,
+                CreditsCharged = r.CreditsCharged
+            });
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+    }
+
+    private void StartEdit(AgentConfirmCard card)
+    {
+        editing[card.ActionId] = new EditState { Title = card.Title, Text = card.Text };
+    }
+
+    private async Task SaveEditAsync(AiChatItem item, AgentConfirmCard card)
+    {
+        if (!editing.TryGetValue(card.ActionId, out var ed) || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        JsonObject args;
+        try { args = JsonNode.Parse(string.IsNullOrWhiteSpace(card.ArgsJson) ? "{}" : card.ArgsJson) as JsonObject ?? new JsonObject(); }
+        catch { args = new JsonObject(); }
+        if (card.Kind == "sms")
+        {
+            args["text"] = ed.Text ?? "";
+        }
+        else
+        {
+            args["title"] = ed.Title ?? "";
+            args["body"] = ed.Text ?? "";
+        }
+        busyCardId = card.ActionId;
+        try
+        {
+            var r = await AgentApi.ProposeAsync(Session.AccessToken, new AgentProposeRequest
+            {
+                ConversationId = Ai.ConversationId,
+                ReplacesActionId = card.ActionId,
+                ReplacesToken = card.Token,
+                ToolName = card.ToolName,
+                ArgsJson = args.ToJsonString()
+            });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded && r.Card is not null)
+            {
+                editing.Remove(card.ActionId);
+                var index = item.Cards.IndexOf(card);
+                if (index >= 0)
+                    item.Cards[index] = r.Card;
+                else
+                    item.Cards.Add(r.Card);
+            }
+            else
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task ConfirmAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        Ai.Notify();
+        try
+        {
+            var r = await AgentApi.ConfirmAsync(Session.AccessToken, new AgentConfirmRequest { ActionId = card.ActionId, Token = card.Token });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded)
+            {
+                card.Status = "Executed";
+                Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged });
+            }
+            else
+            {
+                card.Status = r.Error switch
+                {
+                    "ai.actionExpired" => "Expired",
+                    "ai.failed" => "Failed",
+                    "ai.actionNotPending" or "ai.actionNotFound" or "ai.badToken" or "ai.tampered" or "ai.sessionChanged" => "Cancelled",
+                    _ => card.Status
+                };
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task CancelAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        try
+        {
+            var r = await AgentApi.CancelAsync(Session.AccessToken, new AgentCancelRequest { ActionId = card.ActionId, Token = card.Token });
+            if (r.Succeeded || r.Error is "ai.actionNotFound" or "ai.actionNotPending" or "ai.actionExpired")
+                card.Status = r.Error == "ai.actionExpired" ? "Expired" : "Cancelled";
+            else
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable") });
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task MarkReadAsync()
+    {
+        Ai.MarkNotificationsReadLocal();
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try { await AgentApi.MarkNotificationsReadAsync(Session.AccessToken); }
+        catch { /* best effort */ }
+    }
+
+    public override void Dispose()
+    {
+        Ai.Changed -= OnChanged;
+        Session.Changed -= OnSessionChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+        base.Dispose();
+    }
+}

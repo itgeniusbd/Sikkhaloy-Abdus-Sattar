@@ -1,0 +1,147 @@
+using Sikkhaloy.LocalData.Sync;
+using Sikkhaloy.Shared.Agent;
+
+namespace Sikkhaloy.App.Services;
+
+/// <summary>One chat bubble in the AI assistant panel.</summary>
+public sealed class AiChatItem
+{
+    /// <summary>user / assistant / error / info</summary>
+    public string Role { get; set; } = "assistant";
+    public string Text { get; set; } = "";
+    public List<AgentConfirmCard> Cards { get; set; } = [];
+    public List<AgentLinkDto> Links { get; set; } = [];
+    public bool NeedsPack { get; set; }
+    public int CreditsCharged { get; set; }
+}
+
+/// <summary>
+/// AI assistant state shared by the header meter chip, the floating chat panel and /ai/billing
+/// (scoped per circuit on Web, singleton in the MAUI client). Only Admin / Sub-Admin office users see the assistant.
+/// </summary>
+public sealed class AiAssistantState
+{
+    private readonly IAgentApiClient _api;
+    private readonly AppSession _session;
+    private string _userKey = "";
+    private DateTimeOffset _loadedAt = DateTimeOffset.MinValue;
+    private bool _loading;
+
+    public AiAssistantState(IAgentApiClient api, AppSession session)
+    {
+        _api = api;
+        _session = session;
+    }
+
+    public AgentStatusDto? Status { get; private set; }
+    public AiMeterDto? Meter { get; private set; }
+    public Guid? ConversationId { get; set; }
+    public List<AiChatItem> Items { get; } = [];
+    public bool IsOpen { get; set; }
+    public bool Busy { get; set; }
+
+    public event Action? Changed;
+
+    public bool IsOfficeUser
+    {
+        get
+        {
+            var role = _session.Current?.Role;
+            return _session.IsAuthenticated
+                   && !_session.IsAuthority && !_session.IsStudent && !_session.IsTeacher
+                   && (string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(role, "Sub-Admin", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>The assistant (button + meter) is visible only when the server says the user may use it.</summary>
+    public bool Visible => IsOfficeUser && Status?.Allowed == true && Meter?.Ready == true;
+
+    public List<AiNotificationDto> UnreadNotifications =>
+        Status?.Notifications.Where(x => !x.Read).ToList() ?? [];
+
+    private string CurrentUserKey =>
+        _session.Current is { } s ? $"{s.SchoolID}:{s.RegistrationID}:{s.Role}" : "";
+
+    /// <summary>Loads /api/agent/status at most once a minute (or when the signed-in user changes).</summary>
+    public async Task RefreshAsync(bool force = false)
+    {
+        var key = CurrentUserKey;
+        if (!string.Equals(key, _userKey, StringComparison.Ordinal))
+        {
+            Reset();
+            _userKey = key;
+            force = true;
+        }
+        if (!IsOfficeUser || string.IsNullOrWhiteSpace(_session.AccessToken))
+        {
+            if (Status is not null || Meter is not null)
+            {
+                Status = null;
+                Meter = null;
+                Changed?.Invoke();
+            }
+            return;
+        }
+        if (_loading || (!force && DateTimeOffset.UtcNow - _loadedAt < TimeSpan.FromSeconds(60)))
+            return;
+        _loading = true;
+        try
+        {
+            var status = await _api.GetStatusAsync(_session.AccessToken);
+            if (!string.Equals(CurrentUserKey, key, StringComparison.Ordinal))
+                return;
+            Status = status;
+            Meter = status.Meter;
+            _loadedAt = DateTimeOffset.UtcNow;
+        }
+        catch
+        {
+            // Network / server not updated yet: keep the assistant hidden silently.
+        }
+        finally
+        {
+            _loading = false;
+        }
+        Changed?.Invoke();
+    }
+
+    public void SetMeter(AiMeterDto? meter)
+    {
+        if (meter is null)
+            return;
+        Meter = meter;
+        if (Status is not null)
+            Status.Meter = meter;
+        Changed?.Invoke();
+    }
+
+    public void MarkNotificationsReadLocal()
+    {
+        if (Status is null)
+            return;
+        foreach (var n in Status.Notifications)
+            n.Read = true;
+        Changed?.Invoke();
+    }
+
+    public void NewConversation()
+    {
+        ConversationId = null;
+        Items.Clear();
+        Changed?.Invoke();
+    }
+
+    public void Notify() => Changed?.Invoke();
+
+    private void Reset()
+    {
+        Status = null;
+        Meter = null;
+        ConversationId = null;
+        Items.Clear();
+        IsOpen = false;
+        Busy = false;
+        _loadedAt = DateTimeOffset.MinValue;
+    }
+}

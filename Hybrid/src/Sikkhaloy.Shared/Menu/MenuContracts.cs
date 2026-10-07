@@ -208,6 +208,13 @@ public static class HybridMenuRoutes
             return;
         }
 
+        if (lower.TrimStart('/') == "ai/billing")
+        {
+            link.Route = AiBillingRoute;
+            link.Ready = true;
+            return;
+        }
+
         if (lower.Contains("student-info/guardian-contact"))
         {
             link.Route = GuardianContactRoute;
@@ -1467,6 +1474,27 @@ public static class HybridMenuRoutes
         EnsureInventory(tree);
         EnsureAttendanceGuideline(tree);
         EnsureGuardianContact(tree);
+        EnsureAiBilling(tree);
+    }
+
+    private const string AiBillingRoute = "/ai/billing";
+
+    /// <summary>
+    /// Hybrid-only page "AI Balance &amp; Packs" (LinkID -9501): added right after "SMS Recharge" for every user who
+    /// can recharge SMS, so the same people can buy AI credit packs (and sub-admins pass the per-page check).
+    /// </summary>
+    private static void EnsureAiBilling(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (lists.Any(links => links.Any(link => RouteIs(link, AiBillingRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/sms/recharge")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/sms/recharge"));
+        target.Insert(at + 1, Link(-9501, "AI Balance & Packs", AiBillingRoute));
     }
 
     private const string GuardianContactRoute = "/student-info/guardian-contact";

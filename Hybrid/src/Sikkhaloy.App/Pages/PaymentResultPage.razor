@@ -52,6 +52,7 @@
     private bool IsCancel => Norm is "cancel" or "cancelled";
     private bool IsCancelOrFail => !IsSuccess;
     private bool IsSms => string.Equals(Kind, "sms", StringComparison.OrdinalIgnoreCase);
+    private bool IsAi => string.Equals(Kind, "ai", StringComparison.OrdinalIgnoreCase);
 
     private string StatusClass => IsSuccess ? "is-ok" : IsCancel ? "is-cancel" : "is-fail";
     private string StatusIcon => IsSuccess ? "✓" : IsCancel ? "!" : "×";
@@ -67,7 +68,7 @@
         IsCancel ? Locale.T("pay.cancelLead") :
         Locale.T("pay.failLead");
 
-    private string PrimaryLabel => IsSms ? Locale.T("pay.backSms") : Locale.T("pay.backInvoice");
+    private string PrimaryLabel => IsAi ? Locale.T("pay.backAi") : IsSms ? Locale.T("pay.backSms") : Locale.T("pay.backInvoice");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -78,6 +79,6 @@
         }
     }
 
-    private void GoPrimary() => Nav.NavigateTo(IsSms ? "/sms/recharge" : "/invoice/due");
+    private void GoPrimary() => Nav.NavigateTo(IsAi ? "/ai/billing" : IsSms ? "/sms/recharge" : "/invoice/due");
     private void GoHome() => Nav.NavigateTo("/");
 }

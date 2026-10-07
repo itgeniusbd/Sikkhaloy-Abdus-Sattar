@@ -24,6 +24,8 @@ builder.Services.AddScoped<AdminFeedbackInbox>();
 builder.Services.AddScoped<TeacherFeedbackInbox>();
 builder.Services.AddScoped<OfflineAuthService>();
 builder.Services.AddScoped<ISyncApiClient, SyncApiClient>();
+builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
+builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<SyncEngine>();
 builder.Services.AddScoped<SyncLoopService>();
 builder.Services.AddScoped<LocalDbPath>();

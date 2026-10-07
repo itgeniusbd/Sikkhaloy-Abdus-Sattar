@@ -81,6 +81,8 @@ public partial class App : System.Windows.Application
             options.UseSqlite($"Data Source={LocalDbContext.DefaultDatabasePath()}"));
         collection.AddSingleton<OfflineAuthService>();
         collection.AddSingleton<ISyncApiClient, SyncApiClient>();
+        collection.AddSingleton<IAgentApiClient, AgentApiClient>();
+        collection.AddSingleton<Sikkhaloy.App.Services.AiAssistantState>();
         collection.AddSingleton<SyncEngine>();
         collection.AddSingleton<SyncLoopService>();
         collection.AddSingleton(sp => new HybridUpdateService(configuration["Update:InfoUrl"], sp.GetRequiredService<SyncEngine>()));
