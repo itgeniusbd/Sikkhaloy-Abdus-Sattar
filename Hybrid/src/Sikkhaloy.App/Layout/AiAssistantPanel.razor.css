@@ -827,3 +827,46 @@
     color: #b91c1c;
     font-weight: 600;
 }
+/* sub-exam columns (Subjective / Objective / Practical ...): one cell per sub-exam, highlighted per cell */
+.ai-marks.ai-marks-subs td:nth-child(n+3),
+.ai-marks.ai-marks-subs th:nth-child(n+3) {
+    text-align: center;
+}
+
+.ai-marks .ai-mfull {
+    font-weight: 400;
+    color: #64748b;
+    font-size: .72rem;
+}
+
+.ai-marks .ai-mold {
+    display: block;
+    color: #64748b;
+    font-size: .68rem;
+    line-height: 1.1;
+}
+
+.ai-marks tbody td.is-err {
+    background-color: #fee2e2 !important;
+    color: #991b1b !important;
+    font-weight: 700;
+}
+
+.ai-marks tbody td.is-lowconf {
+    background-color: #fef9c3 !important;
+    color: #713f12 !important;
+}
+
+.ai-marks tbody td.is-over {
+    background-color: #e0f2fe !important;
+    color: #0c4a6e !important;
+}
+
+.ai-marks tbody td.is-below {
+    color: #b91c1c !important;
+    font-weight: 600;
+}
+
+.ai-marks tbody td.is-blank {
+    color: #94a3b8 !important;
+}

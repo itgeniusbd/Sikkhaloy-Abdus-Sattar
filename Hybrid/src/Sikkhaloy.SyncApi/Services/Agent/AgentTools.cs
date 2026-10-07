@@ -210,16 +210,21 @@ public sealed partial class AgentTools
                 ("group_ids", IntArr("audience=contacts হলে কন্টাক্ট গ্রুপের id"))),
             "text", "audience"),
         AgentToolNames.MarksOptions => Def(name,
-            "নম্বর ইনপুটের জন্য পরীক্ষা, শ্রেণি, বিষয়, sub-exam, শাখা/গ্রুপ/শিফটের তালিকা (id, name)। ধাপে ধাপে ডাকো: আগে কিছু না দিয়ে (পরীক্ষা), তারপর exam_id (শ্রেণি), তারপর exam_id+class_id (বিষয়), তারপর subject_id সহ (sub-exam)।",
-            Obj(("exam_id", Int("পরীক্ষার id (ঐচ্ছিক)")), ("class_id", Int("শ্রেণির id (ঐচ্ছিক)")), ("subject_id", Int("বিষয়ের id (ঐচ্ছিক)")))),
+            "নম্বর ইনপুটের জন্য পরীক্ষা, শ্রেণি, বিষয়, sub-exam, শাখা/গ্রুপ/শিফটের তালিকা (id, name)। ধাপে ধাপে ডাকো: আগে কিছু না দিয়ে (পরীক্ষা), তারপর exam_id (শ্রেণি), তারপর exam_id+class_id (বিষয়), তারপর subject_id সহ (sub-exam)। "
+            + "নাম জানলে exam_name / class_name / subject_name দিলে সার্ভার বানান ভুলসহ মিলিয়ে matched এ id দেয় (যেমন 'GENARAL KNOWDEGE' = General Knowledge, 'চতুর্থ' = Four)।",
+            Obj(("exam_id", Int("পরীক্ষার id (ঐচ্ছিক)")), ("class_id", Int("শ্রেণির id (ঐচ্ছিক)")), ("subject_id", Int("বিষয়ের id (ঐচ্ছিক)")),
+                ("exam_name", Str("পরীক্ষার নাম যেভাবে লেখা (ঐচ্ছিক)")), ("class_name", Str("শ্রেণির নাম যেভাবে লেখা (ঐচ্ছিক)")), ("subject_name", Str("বিষয়ের নাম যেভাবে লেখা (ঐচ্ছিক)")))),
         AgentToolNames.DraftMarks => Def(name,
-            "পরীক্ষার নম্বর ইনপুটের প্রিভিউ টেবিল ও নিশ্চিতকরণ কার্ড তৈরি করে (রোল মিলিয়ে, পূর্ণমান/অনুপস্থিত/লক যাচাই করে)। নিশ্চিত না করা পর্যন্ত কিছু সংরক্ষণ হয় না।",
+            "পরীক্ষার নম্বর ইনপুটের প্রিভিউ টেবিল ও নিশ্চিতকরণ কার্ড তৈরি করে (রোল মিলিয়ে, প্রতিটি sub-exam এর পূর্ণমান/অনুপস্থিত/লক যাচাই করে)। নিশ্চিত না করা পর্যন্ত কিছু সংরক্ষণ হয় না। "
+            + "বিষয়ের sub-exam (যেমন সাবজেক্টিভ/অবজেক্টিভ/প্র্যাক্টিক্যাল) থাকলে সব কলাম একই কার্ডে: sub_exam_ids কলামের ক্রমে, entries প্রতি লাইনে 'রোল:নম্বর1/নম্বর2/...'।",
             Obj(("exam_id", Int("পরীক্ষার id (marks_options থেকে)")), ("class_id", Int("শ্রেণির id")), ("subject_id", Int("বিষয়ের id")),
-                ("sub_exam_id", Int("sub-exam এর id; বিষয়ের sub-exam থাকলে বাধ্যতামূলক")),
+                ("sub_exam_ids", IntArr("বিষয়ের sub-exam থাকলে বাধ্যতামূলক: entries এর নম্বর-কলামগুলোর sub-exam id, বাম থেকে ক্রমানুসারে (একটি কলাম হলে একটিই id)")),
+                ("sub_exam_id", Int("পুরনো একক sub-exam id (sub_exam_ids না দিলে)")),
+                ("columns", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "sub_exam_ids না জানলে কলামগুলোর শিরোনাম ক্রমানুসারে (যেমন [\"সাবজেক্টিভ\",\"অবজেক্টিভ\"]); সার্ভার sub-exam এর সাথে মিলাবে" }),
                 ("section_id", Int("শাখার id (ঐচ্ছিক)")), ("group_id", Int("গ্রুপের id (ঐচ্ছিক)")), ("shift_id", Int("শিফটের id (ঐচ্ছিক)")),
-                ("entries", Str("ব্যবহারকারীর দেওয়া রোল ও নম্বরের তালিকা হুবহু, যেমন \"1:45, 2:38, 3:ab\" (ab = অনুপস্থিত); বাংলা অঙ্কও চলবে")),
+                ("entries", Str("ব্যবহারকারীর দেওয়া রোল ও নম্বরের তালিকা হুবহু। sub-exam নেই/একটি: \"1:45, 2:38, 3:ab\"। একাধিক sub-exam: প্রতি লাইনে (বা ; দিয়ে আলাদা) একজন \"1:46/25; 2:70/30; 4:ab\" (কলাম sub_exam_ids এর ক্রমে; ফাঁকা ঘর _ ; ab = অনুপস্থিত, শুধু ab দিলে সব কলামে অনুপস্থিত); বাংলা অঙ্কও চলবে")),
                 ("source", Enum("নম্বর কোথা থেকে: text = টাইপ/পেস্ট (ডিফল্ট), ocr = আগে পাঠানো মার্কশিটের ছবি থেকে পড়া", "text", "ocr")),
-                ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে)" })),
+                ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে); একটি ঘর হলে \"রোল#কলাম\" যেমন \"3#2\"" })),
             "exam_id", "class_id", "subject_id", "entries"),
         _ => InsightDefinition(name)
     };

@@ -279,7 +279,17 @@ else if (Ai.Visible)
             @if (card.Marks is { } mk && !isEditing)
             {
                 <div class="ai-marks-sum">
-                    <span>@Locale.T("ai.marksFull", MarksNum(mk.FullMark), MarksNum(mk.PassMark))</span>
+                    @if (mk.Columns.Count == 0)
+                    {
+                        <span>@Locale.T("ai.marksFull", MarksNum(mk.FullMark), MarksNum(mk.PassMark))</span>
+                    }
+                    else
+                    {
+                        @foreach (var col in mk.Columns)
+                        {
+                            <span>@Locale.T("ai.marksSubFull", col.Name, MarksNum(col.FullMark), MarksNum(col.PassMark))</span>
+                        }
+                    }
                     <span>@Locale.T("ai.marksCount", mk.ToSave, mk.SheetStudents, mk.Absent)</span>
                     @if (!string.IsNullOrWhiteSpace(mk.FilterName))
                     {
@@ -291,22 +301,60 @@ else if (Ai.Visible)
                     }
                 </div>
                 <div class="ai-marks-wrap">
-                    <table class="ai-marks">
-                        <thead>
-                            <tr><th>@Locale.T("ai.mRoll")</th><th>@Locale.T("ai.mName")</th><th>@Locale.T("ai.mMarks")</th><th>@Locale.T("ai.mOld")</th></tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var r in mk.Rows)
-                            {
-                                <tr class="@MarksRowClass(r)" title="@r.Error">
-                                    <td>@r.Roll</td>
-                                    <td>@(r.Error ?? r.Name)</td>
-                                    <td>@(r.Absent ? Locale.T("ai.mAbsent") : MarksNum(r.Marks))</td>
-                                    <td>@(r.HasOld ? (r.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(r.OldMarks)) : "—")</td>
+                    @if (mk.Columns.Count == 0)
+                    {
+                        <table class="ai-marks">
+                            <thead>
+                                <tr><th>@Locale.T("ai.mRoll")</th><th>@Locale.T("ai.mName")</th><th>@Locale.T("ai.mMarks")</th><th>@Locale.T("ai.mOld")</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in mk.Rows)
+                                {
+                                    <tr class="@MarksRowClass(r)" title="@r.Error">
+                                        <td>@r.Roll</td>
+                                        <td>@(r.Error ?? r.Name)</td>
+                                        <td>@(r.Absent ? Locale.T("ai.mAbsent") : MarksNum(r.Marks))</td>
+                                        <td>@(r.HasOld ? (r.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(r.OldMarks)) : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    else
+                    {
+                        <table class="ai-marks ai-marks-subs">
+                            <thead>
+                                <tr>
+                                    <th>@Locale.T("ai.mRoll")</th>
+                                    <th>@Locale.T("ai.mName")</th>
+                                    @foreach (var col in mk.Columns)
+                                    {
+                                        <th title="@(string.IsNullOrWhiteSpace(col.Header) ? null : col.Header)">@col.Name <span class="ai-mfull">/@MarksNum(col.FullMark)</span>@(col.Guessed ? " ?" : "")</th>
+                                    }
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in mk.Rows)
+                                {
+                                    <tr class="@(r.Error is not null ? "is-err" : null)" title="@r.Error">
+                                        <td>@r.Roll</td>
+                                        <td>@(r.Error ?? r.Name)</td>
+                                        @for (var j = 0; j < mk.Columns.Count; j++)
+                                        {
+                                            var c = j < r.Cells.Count ? r.Cells[j] : null;
+                                            <td class="@MarksCellClass(c)" title="@c?.Error">
+                                                @MarksCellText(c)
+                                                @if (c is not null && c.HasOld && (c.Blank || c.OldAbsent != c.Absent || (!c.Absent && c.OldMarks != c.Marks)))
+                                                {
+                                                    <span class="ai-mold">@Locale.T("ai.mWas", c.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(c.OldMarks))</span>
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
                 </div>
             }
             @if (card.Fee is { } fee)
@@ -540,6 +588,20 @@ else if (Ai.Visible)
         : r.HasOld && (r.OldAbsent != r.Absent || (!r.Absent && r.OldMarks != r.Marks)) ? "is-over"
         : r.Below ? "is-below"
         : null;
+
+    private static string? MarksCellClass(AgentMarksCell? c) =>
+        c is null || c.Blank ? (c?.LowConfidence == true ? "is-lowconf" : "is-blank")
+        : c.Error is not null ? "is-err"
+        : c.LowConfidence ? "is-lowconf"
+        : c.HasOld && (c.OldAbsent != c.Absent || (!c.Absent && c.OldMarks != c.Marks)) ? "is-over"
+        : c.Below ? "is-below"
+        : null;
+
+    private string MarksCellText(AgentMarksCell? c) =>
+        c is null || c.Blank ? "—"
+        : c.Absent ? Locale.T("ai.mAbsent")
+        : c.Error is not null ? MarksNum(c.Marks) + " ✕"
+        : MarksNum(c.Marks);
 
     private static string Dhaka(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(6)).ToString("hh:mm tt");
 

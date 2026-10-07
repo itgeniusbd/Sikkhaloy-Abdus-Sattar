@@ -164,7 +164,40 @@ public sealed class AgentMarksPreview
     public int LowConfidence { get; set; }
     /// <summary>"text" (typed / pasted) or "ocr" (photo).</summary>
     public string Source { get; set; } = "text";
+    /// <summary>
+    /// Sub-exam columns (Subjective / Objective / Practical ...) when the subject has sub-exams; each row then carries
+    /// one <see cref="AgentMarksRow.Cells"/> entry per column. Empty for a subject without sub-exams (single Marks column).
+    /// </summary>
+    public List<AgentMarksColumn> Columns { get; set; } = [];
     public List<AgentMarksRow> Rows { get; set; } = [];
+}
+
+public sealed class AgentMarksColumn
+{
+    public int SubExamId { get; set; }
+    public string Name { get; set; } = "";
+    public double FullMark { get; set; }
+    public double PassMark { get; set; }
+    /// <summary>Header printed on the photo / typed by the user that was mapped to this sub-exam (info only).</summary>
+    public string Header { get; set; } = "";
+    /// <summary>True when the column was matched by elimination (the only column / sub-exam left); check it.</summary>
+    public bool Guessed { get; set; }
+}
+
+/// <summary>One sub-exam cell of a marks preview row.</summary>
+public sealed class AgentMarksCell
+{
+    public double? Marks { get; set; }
+    public bool Absent { get; set; }
+    /// <summary>No value given: the old value stays unchanged.</summary>
+    public bool Blank { get; set; }
+    public double? OldMarks { get; set; }
+    public bool OldAbsent { get; set; }
+    public bool HasOld { get; set; }
+    public bool Below { get; set; }
+    public bool LowConfidence { get; set; }
+    /// <summary>Bengali error (e.g. above full marks); this cell is not saved.</summary>
+    public string? Error { get; set; }
 }
 
 public sealed class AgentMarksRow
@@ -181,6 +214,8 @@ public sealed class AgentMarksRow
     public bool LowConfidence { get; set; }
     /// <summary>Bengali error text; row is not saved when set.</summary>
     public string? Error { get; set; }
+    /// <summary>Per sub-exam cells, same order as <see cref="AgentMarksPreview.Columns"/> (empty without sub-exams).</summary>
+    public List<AgentMarksCell> Cells { get; set; } = [];
 }
 
 /// <summary>Re-propose an action from the panel (e.g. after "Edit") without an LLM call. Free; abuse-limited.</summary>

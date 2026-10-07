@@ -772,7 +772,8 @@ All work is local commits on `feature/ai-agent` (not pushed, not deployed). `dot
 | A2 | Authority 'AI' invoice paid -> `AI_Pack_Purchase` = Paid (after payment commit, best-effort + lazy sync on AI pages) | 1de4982 |
 | A3 | Server-side page guard on legacy `sms/send` + `student-mgmt/notices` (`Agent:LegacyGuard:Mode`, default **log**); notice ClassIDs must belong to the school | f19208c |
 | B | Marks entry: `marks_options` + `draft_marks`, typed/pasted roll:marks (Bengali/English digits), preview table card (full mark, absent, duplicate/unknown roll, overwrite, `Marks_Input_Locked`), save via ExamService (office) / TeacherPortalService (teacher, own subjects) | 7169733 |
-| C1 | OCR: mark-sheet photo -> Gemini vision (JSON) -> same marks card(s), one per sub-exam column, low-confidence rows highlighted; priced `ocr_marks` (weight 2) x multiplier on confirm; image only in memory | 5c0d2fc |
+| C1 | OCR: mark-sheet photo -> Gemini vision (JSON) -> same marks card (one card, one column per sub-exam since C1b), low-confidence cells highlighted; priced `ocr_marks` (weight 2) x multiplier on confirm; image only in memory | 5c0d2fc |
+| C1b | Sub-exam marks (any number of sub-exams, e.g. Subjective / Objective / Practical / CQ / MCQ): tolerant name matching (`NameMatch`: case/spacing, Bengali/English digits and ordinals, Bengali subject words, small typos such as "GENARAL KNOWDEGE"); OCR returns per-column headers + values; columns mapped to the subject's DB sub-exams by name/alias (`SubExamMatcher`: সাবজেক্টিভ/CQ/লিখিত, অবজেক্টিভ/MCQ/নৈর্ব্যক্তিক, প্র্যাক্টিক্যাল/ব্যবহারিক, ...), ambiguous columns -> a specific question; ONE card with a column per sub-exam, per-cell full-mark validation (over-full cells red and not saved), blank = unchanged, `ab` = absent; typed path `draft_marks` with `sub_exam_ids` + `roll:m1/m2/m3`; `marks_options` accepts names. Saved like `/exam/input` "all sub-exams" mode (SaveInputMarksRequest.AllSubExams, full/pass marks from the server sheet) via ExamService / TeacherPortalService | (sub-exam marks commit) |
 | C2 | Voice input: Web Speech API (`bn-BD` / `en-US`) via `_content/Sikkhaloy.App/ai-voice.js`; mic hidden when unsupported; permission errors handled | 7f1aada |
 | C3 | Read tools `attendance_today`, `dues_summary` (ReportsService.GetCurrentDueAsync), `results_summary` (merit list), `find_page` (links from the user's own menu); drafts `draft_absent_sms` (PaymentSmsService.TrySendManualAttendanceAsync, skips already-sent today) and `draft_due_sms` (PaymentSmsService.SendDueSmsAsync, school Due template) | 3b3a113 |
 | Fix | Assistant button always visible for office users/teachers; the panel explains when AI is not installed/disabled/unreachable | 6f12cc5 |
@@ -784,7 +785,7 @@ All work is local commits on `feature/ai-agent` (not pushed, not deployed). `dot
 1. `Hybrid/Database/AI_Agent_Tables.sql`
 2. `Hybrid/Database/AI_Agent_Seed.sql`
 
-No new SQL was needed for A1-D3 (C3/OCR/D1-D3 reuse `AI_Agent_Action`; OCR extraction is logged as ToolName `ocr_extract`).
+No new SQL was needed for A1-D3 and C1b (C3/OCR/D1-D3 reuse `AI_Agent_Action`; OCR extraction is logged as ToolName `ocr_extract`).
 
 ### Configuration keys (server, SyncApi)
 | Key | Default | Notes |
@@ -816,6 +817,7 @@ Per-task credit weights: model `TaskWeightsJson` -> `AI_Billing_Settings.ToolWei
 ### Known risks / decisions
 - Office marks save (ExamService.SaveInputMarksAsync) has no lock check of its own; the agent checks `Marks_Input_Locked` at draft and again at confirm.
 - Teacher scope in the agent is stricter than the teacher portal (notices only to own TecherSubject classes).
+- Sub-exam marks: a card only touches the sub-exams it shows; a sub-exam not on the card (e.g. Practical not on the sheet) keeps its old marks. A column matched only by elimination is flagged on the card. No new SQL.
 - OCR extraction call is not charged if the user never confirms (bounded by `Agent:OcrDailyLimit` and the daily draft limit).
 - Absent SMS uses the existing attendance SMS flow (English default text "... is marked Absent on ..." unless a custom text is given); sent count is verified from `SMS_OtherInfo` afterwards.
 - Due SMS text comes from the school's Due template and cannot be edited from the card.
