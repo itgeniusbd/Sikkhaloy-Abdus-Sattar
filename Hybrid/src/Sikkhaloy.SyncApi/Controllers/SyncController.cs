@@ -1101,9 +1101,11 @@ public sealed class SyncController : ControllerBase
 
     [HttpPost("student-mgmt/notices")]
     public async Task<ActionResult<StudentInfoResult>> SmSaveNotice(
-        [FromBody] SaveNoticeRequest request, CancellationToken cancellationToken)
+        [FromBody] SaveNoticeRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
+        if (!await guard.AllowNoticeSaveAsync(session, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
         return Ok(await _studentMgmt.SaveNoticeAsync(session, request, cancellationToken));
     }
 
@@ -2443,9 +2445,11 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("sms/send")]
-    public async Task<ActionResult<SmsResult>> SmsSend([FromBody] SendOfficeSmsRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<SmsResult>> SmsSend([FromBody] SendOfficeSmsRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
+        if (!await guard.AllowSmsSendAsync(session, request?.Mode, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new SmsResult { Succeeded = false, Error = "auth.forbidden" });
         return Ok(await _officeSms.SendAsync(session, request, cancellationToken));
     }
 

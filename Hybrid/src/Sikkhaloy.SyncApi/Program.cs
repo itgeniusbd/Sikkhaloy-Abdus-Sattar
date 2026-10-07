@@ -67,6 +67,7 @@ builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentPermissionGuard
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentStore>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentTools>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentService>();
+builder.Services.AddScoped<LegacyEndpointGuard>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");

@@ -1003,6 +1003,16 @@ ORDER BY n.InsertDate DESC
 
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        // Every class must belong to the signed-in school (the UI only offers the school's own classes).
+        await using (var chk = new SqlCommand(
+            $"SELECT COUNT(DISTINCT ClassID) FROM dbo.CreateClass WHERE SchoolID = @SchoolID AND ClassID IN ({string.Join(",", classIds.Select((_, i) => "@C" + i))})", con))
+        {
+            chk.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            for (var i = 0; i < classIds.Count; i++)
+                chk.Parameters.AddWithValue("@C" + i, classIds[i]);
+            if (ToInt(await chk.ExecuteScalarAsync(cancellationToken)) != classIds.Count)
+                return Fail("sm.badClass");
+        }
         await using var tx = (SqlTransaction)await con.BeginTransactionAsync(cancellationToken);
         try
         {
