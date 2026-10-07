@@ -46,6 +46,7 @@ else
                 }
             </a>
             <LanguageSwitch />
+            <AiMeterChip />
             <a class="sp-avatar" href="teacher/profile" title="@Locale.T("tch.profile")">
                 @if (!string.IsNullOrWhiteSpace(photoUrl))
                 {
@@ -111,6 +112,7 @@ else
         <NavLink href="teacher/routine">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
         <NavLink href="teacher/more">@MoreIco @Locale.T("stu.navMore")</NavLink>
     </nav>
+    <AiAssistantPanel />
 </div>
 </CascadingValue>
 }

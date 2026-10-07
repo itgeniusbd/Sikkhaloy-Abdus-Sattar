@@ -195,7 +195,7 @@ public sealed class AgentTools
         {
             case AgentToolNames.ListClasses:
             {
-                var classes = await _masters.GetClassesAsync(s, ct);
+                var classes = await AllowedClassesAsync(s, ct);
                 return JsonSerializer.Serialize(new
                 {
                     classes = classes.OrderBy(c => c.SortOrder).Take(MaxListRows).Select(c => new { id = c.ClassID, name = c.Name })
@@ -436,13 +436,45 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
         var want = requested.Where(x => x > 0).Distinct().ToList();
         if (want.Count == 0)
             return ([], [], "কোন শ্রেণির জন্য তা বলুন (list_classes থেকে id)।");
-        var classes = await _masters.GetClassesAsync(s, ct);
+        var classes = await AllowedClassesAsync(s, ct);
         var byId = classes.Where(c => c.ClassID > 0).GroupBy(c => c.ClassID).ToDictionary(g => g.Key, g => g.First());
         var missing = want.Where(id => !byId.ContainsKey(id)).ToList();
         if (missing.Count > 0)
-            return ([], [], "কিছু শ্রেণির id এই প্রতিষ্ঠানে নেই। list_classes থেকে সঠিক id নিন।");
+            return ([], [], AgentPermissionGuard.IsTeacherUser(s)
+                ? "আপনি শুধু নিজের পড়ানো শ্রেণিগুলোর জন্য এটি করতে পারেন। list_classes থেকে সঠিক id নিন।"
+                : "কিছু শ্রেণির id এই প্রতিষ্ঠানে নেই। list_classes থেকে সঠিক id নিন।");
         var ordered = want.Select(id => byId[id]).OrderBy(c => c.SortOrder).ToList();
         return (ordered.Select(c => c.ClassID).ToList(), ordered.Select(c => c.Name).ToList(), null);
+    }
+
+    /// <summary>
+    /// Classes this user may target: office users get every class of the school; a teacher gets only the classes
+    /// they teach (dbo.TecherSubject, same scoping as the teacher portal marks / subjects pages).
+    /// </summary>
+    internal async Task<List<SchoolClassDto>> AllowedClassesAsync(SessionSnapshot s, CancellationToken ct)
+    {
+        var classes = (await _masters.GetClassesAsync(s, ct)).ToList();
+        if (!AgentPermissionGuard.IsTeacherUser(s))
+            return AgentPermissionGuard.IsOfficeUser(s) ? classes : [];
+        var own = await TeacherClassIdsAsync(s, ct);
+        return classes.Where(c => own.Contains(c.ClassID)).ToList();
+    }
+
+    internal async Task<HashSet<int>> TeacherClassIdsAsync(SessionSnapshot s, CancellationToken ct)
+    {
+        var set = new HashSet<int>();
+        if (!AgentPermissionGuard.IsTeacherUser(s))
+            return set;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand(
+            "SELECT DISTINCT ClassID FROM dbo.TecherSubject WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID AND ClassID IS NOT NULL", con);
+        cmd.Parameters.AddWithValue("@SchoolID", s.SchoolID);
+        cmd.Parameters.AddWithValue("@TeacherID", s.TeacherID);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            set.Add(Convert.ToInt32(r["ClassID"]));
+        return set;
     }
 
     private async Task<Dictionary<int, int>> GroupCountsAsync(int schoolId, CancellationToken ct)

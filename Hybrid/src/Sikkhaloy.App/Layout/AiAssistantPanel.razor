@@ -31,9 +31,18 @@
                     <strong>@Locale.T("ai.title")</strong>
                     @if (Ai.Meter is { } m)
                     {
-                        <a href="ai/billing" class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)" @onclick="Close">
-                            @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
-                        </a>
+                        @if (Ai.CanOpenBilling)
+                        {
+                            <a href="ai/billing" class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)" @onclick="Close">
+                                @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
+                            </a>
+                        }
+                        else
+                        {
+                            <span class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)">
+                                @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
+                            </span>
+                        }
                     }
                 </div>
                 <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@Ai.Busy" @onclick="NewChat">
@@ -52,7 +61,10 @@
                         <p>@n.Message</p>
                     }
                     <div class="ai-notes-actions">
-                        <a href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                        @if (Ai.CanOpenBilling)
+                        {
+                            <a href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                        }
                         <button type="button" @onclick="MarkReadAsync">@Locale.T("ai.markRead")</button>
                     </div>
                 </div>
@@ -61,12 +73,12 @@
             <div class="ai-scroll">
                 <div class="ai-msgs">
                     <div class="ai-msg is-assistant">
-                        <div class="ai-bubble">@Locale.T("ai.welcome")</div>
+                        <div class="ai-bubble">@Locale.T(Ai.IsTeacherUser ? "ai.tWelcome" : "ai.welcome")</div>
                     </div>
                     @if (Ai.Items.Count == 0)
                     {
                         <div class="ai-examples">
-                            @foreach (var key in new[] { "ai.example1", "ai.example2", "ai.example3" })
+                            @foreach (var key in ExampleKeys)
                             {
                                 var sample = Locale.T(key);
                                 <button type="button" disabled="@Ai.Busy" @onclick="() => UseExample(sample)">@sample</button>
@@ -95,7 +107,14 @@
                             }
                             @if (item.NeedsPack)
                             {
-                                <a class="ai-pack-cta" href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                                @if (Ai.CanOpenBilling)
+                                {
+                                    <a class="ai-pack-cta" href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                                }
+                                else
+                                {
+                                    <span class="ai-pack-cta">@Locale.T("ai.askOffice")</span>
+                                }
                             }
                             @if (item.CreditsCharged > 0)
                             {
@@ -126,6 +145,10 @@
 @code {
     private string input = "";
     private long busyCardId;
+
+    private string[] ExampleKeys => Ai.IsTeacherUser
+        ? ["ai.tExample1", "ai.tExample2", "ai.tExample3"]
+        : ["ai.example1", "ai.example2", "ai.example3"];
     private readonly Dictionary<long, EditState> editing = [];
 
     private sealed class EditState

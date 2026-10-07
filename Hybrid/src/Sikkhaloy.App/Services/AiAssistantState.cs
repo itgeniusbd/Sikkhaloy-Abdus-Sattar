@@ -17,7 +17,7 @@ public sealed class AiChatItem
 
 /// <summary>
 /// AI assistant state shared by the header meter chip, the floating chat panel and /ai/billing
-/// (scoped per circuit on Web, singleton in the MAUI client). Only Admin / Sub-Admin office users see the assistant.
+/// (scoped per circuit on Web, singleton in the MAUI client). Admin / Sub-Admin office users and teachers see the assistant.
 /// </summary>
 public sealed class AiAssistantState
 {
@@ -54,8 +54,18 @@ public sealed class AiAssistantState
         }
     }
 
+    /// <summary>Teacher-portal user: may use the assistant for own classes / subjects; no billing page, no SMS.</summary>
+    public bool IsTeacherUser =>
+        _session.IsAuthenticated && _session.IsTeacher && !_session.IsAuthority && !_session.IsStudent;
+
+    /// <summary>Office user or teacher.</summary>
+    public bool IsAgentUser => IsOfficeUser || IsTeacherUser;
+
+    /// <summary>Only office users can open /ai/billing (teachers consume the school wallet but cannot buy).</summary>
+    public bool CanOpenBilling => IsOfficeUser;
+
     /// <summary>The assistant (button + meter) is visible only when the server says the user may use it.</summary>
-    public bool Visible => IsOfficeUser && Status?.Allowed == true && Meter?.Ready == true;
+    public bool Visible => IsAgentUser && Status?.Allowed == true && Meter?.Ready == true;
 
     public List<AiNotificationDto> UnreadNotifications =>
         Status?.Notifications.Where(x => !x.Read).ToList() ?? [];
@@ -73,7 +83,7 @@ public sealed class AiAssistantState
             _userKey = key;
             force = true;
         }
-        if (!IsOfficeUser || string.IsNullOrWhiteSpace(_session.AccessToken))
+        if (!IsAgentUser || string.IsNullOrWhiteSpace(_session.AccessToken))
         {
             if (Status is not null || Meter is not null)
             {

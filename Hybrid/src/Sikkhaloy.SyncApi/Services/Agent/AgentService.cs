@@ -62,7 +62,7 @@ public sealed class AgentService
     /// <summary>Common gate. Returns an error key or null.</summary>
     private async Task<(string? Error, Ctx? Ctx)> GateAsync(SessionSnapshot s, bool needLlm, CancellationToken ct)
     {
-        if (!AgentPermissionGuard.IsOfficeUser(s))
+        if (!AgentPermissionGuard.IsAgentUser(s))
             return ("ai.forbidden", null);
         if (!await _billing.IsReadyAsync(ct))
             return ("ai.notInstalled", null);
@@ -84,7 +84,7 @@ public sealed class AgentService
     {
         var dto = new AgentStatusDto
         {
-            Allowed = AgentPermissionGuard.IsOfficeUser(s),
+            Allowed = AgentPermissionGuard.IsAgentUser(s),
             Configured = _llm.AnyReady
         };
         if (!dto.Allowed)
@@ -610,7 +610,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 
     public async Task<AgentActionResult> CancelAsync(SessionSnapshot s, AgentCancelRequest? request, CancellationToken ct)
     {
-        if (!AgentPermissionGuard.IsOfficeUser(s))
+        if (!AgentPermissionGuard.IsAgentUser(s))
             return ActionFail("ai.forbidden");
         if (!await _billing.IsReadyAsync(ct))
             return ActionFail("ai.notInstalled");
@@ -634,8 +634,13 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
         var today = AiTime.DhakaToday.ToString("dd MMMM yyyy, dddd", CultureInfo.GetCultureInfo("bn-BD"));
         var canNotice = tools.Contains(AgentToolNames.DraftNotice);
         var canSms = tools.Contains(AgentToolNames.DraftSms);
+        var teacher = AgentPermissionGuard.IsTeacherUser(s);
+        var audienceLine = teacher
+            ? "তুমি এখন একজন শিক্ষককে সাহায্য করছ। শিক্ষক শুধু নিজের পড়ানো শ্রেণি/বিষয়ের কাজ করতে পারেন (list_classes শুধু সেগুলোই দেয়); অন্য শ্রেণির কাজ চাইলে ভদ্রভাবে জানাবে যে অনুমতি নেই। শিক্ষক SMS পাঠাতে বা AI প্যাক কিনতে পারেন না।"
+            : "তুমি এখন একজন অফিস ব্যবহারকারীকে (Admin/Sub-Admin) সাহায্য করছ; তিনি শুধু সেই কাজগুলোই করতে পারেন যেগুলোর পেজে তার অনুমতি আছে।";
         return $"""
-তুমি "শিক্ষালয় AI সহকারী" — বাংলাদেশের স্কুল/মাদ্রাসা ব্যবস্থাপনা সফটওয়্যার শিক্ষালয়ের অফিস ব্যবহারকারীদের সাহায্যকারী।
+তুমি "শিক্ষালয় AI সহকারী" — বাংলাদেশের স্কুল/মাদ্রাসা ব্যবস্থাপনা সফটওয়্যার শিক্ষালয়ের ব্যবহারকারীদের সাহায্যকারী।
+{audienceLine}
 প্রতিষ্ঠান: {s.SchoolName}। ব্যবহারকারী: {(string.IsNullOrWhiteSpace(s.DisplayName) ? s.UserName : s.DisplayName)} ({s.Role})। আজ: {today} (বাংলাদেশ সময়)।
 
 নিয়ম:
