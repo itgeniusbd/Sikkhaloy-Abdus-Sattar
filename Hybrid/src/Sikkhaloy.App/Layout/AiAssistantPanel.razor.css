@@ -1190,3 +1190,167 @@
             display: none;
         }
 }
+
+/* ---- workflow roadmap checklist (workflow_guide) ---- */
+.ai-roadmap {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 14px;
+    background: #fff;
+    border: 1px solid #c7d2fe;
+    color: #0f172a;
+}
+
+.ai-roadmap-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    margin-bottom: 0.5rem;
+}
+
+    .ai-roadmap-head strong {
+        font-size: 0.92rem;
+        color: #3730a3;
+    }
+
+    .ai-roadmap-head small {
+        color: #64748b;
+        font-size: 0.74rem;
+    }
+
+.ai-rm-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.ai-rm-step {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    padding: 0.45rem 0.5rem;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+
+    .ai-rm-step.is-done {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+    }
+
+    .ai-rm-step.is-partial {
+        background: #fffbeb;
+        border-color: #fde68a;
+    }
+
+    .ai-rm-step.is-todo {
+        background: #fff;
+        border-color: #c7d2fe;
+    }
+
+.ai-rm-icon {
+    flex: 0 0 auto;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #475569;
+}
+
+.ai-rm-step.is-done .ai-rm-icon {
+    background: #16a34a;
+    color: #fff;
+}
+
+.ai-rm-step.is-partial .ai-rm-icon {
+    background: #f59e0b;
+    color: #fff;
+}
+
+.ai-rm-step.is-todo .ai-rm-icon {
+    background: #eef2ff;
+    color: #4f46e5;
+}
+
+.ai-rm-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.ai-rm-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: baseline;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.ai-rm-status {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.ai-rm-step.is-done .ai-rm-status {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.ai-rm-step.is-partial .ai-rm-status {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.ai-rm-step.is-todo .ai-rm-status {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.ai-rm-optional {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: #64748b;
+}
+
+.ai-rm-detail {
+    color: #475569;
+    font-size: 0.76rem;
+    line-height: 1.35;
+}
+
+.ai-rm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+}
+
+.ai-btn.is-small {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.76rem;
+}
+
+.ai-rm-note {
+    display: block;
+    margin-top: 0.4rem;
+    color: #64748b;
+    font-size: 0.72rem;
+}

@@ -53,6 +53,30 @@ public sealed partial class AgentService
         };
     }
 
+    /// <summary>
+    /// page_steps save / print approved in the app ("Yes"): claims the step's action row and charges the rest of the
+    /// tier. The app reports the click through <see cref="VisualFinishAsync"/> (failed click = automatic refund).
+    /// </summary>
+    public async Task<AgentActionResult> StepCommitAsync(SessionSnapshot s, AgentVisualRequest? request, CancellationToken ct)
+    {
+        var (fail, action, ctx) = await ValidateWriteAsync(s, request?.ActionId ?? 0, request?.Token, ct);
+        if (fail is not null || action is null || ctx is null)
+            return fail ?? ActionFail("ai.actionNotFound");
+        if (action.ToolName != AgentToolNames.PageSteps)
+            return ActionFail("ai.actionNotFound");
+
+        var quote = QuoteFromAction(action, ctx);
+        var chargeFail = await ClaimAndChargeAsync(s, action, ctx, quote, visual: true, ct);
+        if (chargeFail is not null)
+            return chargeFail;
+        return new AgentActionResult
+        {
+            Succeeded = true,
+            CreditsCharged = quote.Credits,
+            Meter = await _billing.GetMeterAsync(s, ct)
+        };
+    }
+
     public async Task<AgentActionResult> VisualFinishAsync(SessionSnapshot s, AgentVisualFinishRequest? request, CancellationToken ct)
     {
         if (!AgentPermissionGuard.IsAgentUser(s))

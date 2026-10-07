@@ -60,9 +60,11 @@ public sealed partial class AgentTools
     };
 
     /// <summary>
-    /// Validates a client-action call. Returns the JSON the model sees and the action for the app (null = nothing to do).
+    /// Validates a client-action call. Returns the JSON the model sees, the action for the app (null = nothing to do)
+    /// and, for page_steps that press a save / print button, the action category whose tier is charged when the user
+    /// says "Yes" (AgentActionTiers.KeyForRoute; null = only the message credit).
     /// </summary>
-    public async Task<(string Result, AgentClientAction? Action)> ClientActionAsync(SessionSnapshot s, string name, string? argsJson, AgentPageContext? page, CancellationToken ct)
+    public async Task<(string Result, AgentClientAction? Action, string? ChargeKey)> ClientActionAsync(SessionSnapshot s, string name, string? argsJson, AgentPageContext? page, CancellationToken ct)
     {
         JsonObject args;
         try { args = JsonNode.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson) as JsonObject ?? new JsonObject(); }
@@ -90,22 +92,23 @@ public sealed partial class AgentTools
             if (then.Length > 0)
                 action.Steps.Add(new AgentUiStep { Op = "then", Value = BanglaText.MaskPhones(then) });
             if (action.Query.Length == 0 && action.Route is null && action.ReceiptNo is null)
-                return (Error("কোন পেজ খুলতে হবে তা বোঝা যায়নি।"), null);
+                return (Error("কোন পেজ খুলতে হবে তা বোঝা যায়নি।"), null, null);
             return (JsonSerializer.Serialize(new
             {
                 status = "opening",
                 note = "অ্যাপ নিজে পেজটি খুঁজে খুলবে (একাধিক মিললে ব্যবহারকারী বেছে নেবেন, অনুমতি না থাকলে জানাবে)। উত্তরে সংক্ষেপে বলো 'পেজটি খুলছি'; খোলা হয়ে গেছে বলে দাবি করবে না।"
                     + (then.Length > 0 ? " পেজ খোলার পর অ্যাপ নিজে পরের নির্দেশটি পাঠাবে; এখন page_steps ডাকবে না।" : "")
-            }, AgentStore.Json), action);
+            }, AgentStore.Json), action, null);
         }
 
         // page_steps
         if (page is null || page.Controls.Count == 0)
-            return (Error("বর্তমান পেজের কোনো কন্ট্রোল জানা নেই। ব্যবহারকারীকে পেজটি খুলতে বলো বা open_page ব্যবহার করো।"), null);
+            return (Error("বর্তমান পেজের কোনো কন্ট্রোল জানা নেই। ব্যবহারকারীকে পেজটি খুলতে বলো বা open_page ব্যবহার করো।"), null, null);
         var byId = page.Controls.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var steps = new List<AgentUiStep>();
         var problems = new List<string>();
         var confirm = new List<string>();
+        var chargeable = false;
         var nodes = args["steps"] as JsonArray ?? new JsonArray();
         foreach (var node in nodes.OfType<JsonObject>().Take(MaxPageSteps + 5))
         {
@@ -142,6 +145,12 @@ public sealed partial class AgentTools
                 }
                 if (op is ("click" or "print") && (control.Write || control.Danger))
                     confirm.Add((control.Danger ? "⚠ " : "") + control.Label);
+                if (op is ("click" or "print") && (control.Write || control.Print || op == "print"))
+                    chargeable = true;
+            }
+            else
+            {
+                chargeable = true; // print with the page's own print button
             }
             if (steps.Count >= MaxPageSteps)
             {
@@ -151,7 +160,8 @@ public sealed partial class AgentTools
             steps.Add(new AgentUiStep { Op = op, Control = control?.Id ?? "", Label = control?.Label, Value = BanglaText.MaskPhones(value) });
         }
         if (steps.Count == 0)
-            return (Error("কোনো বৈধ ধাপ নেই: " + string.Join("; ", problems.Take(5))), null);
+            return (Error("কোনো বৈধ ধাপ নেই: " + string.Join("; ", problems.Take(5))), null, null);
+        var chargeKey = chargeable ? AgentActionTiers.KeyForRoute(page.Route) : null;
         return (JsonSerializer.Serialize(new
         {
             status = "steps_sent",
@@ -159,8 +169,10 @@ public sealed partial class AgentTools
             asks_first = confirm.Count > 0 ? confirm : null,
             skipped = problems.Count > 0 ? problems.Take(5) : null,
             note = "অ্যাপ ধাপগুলো পেজে করে দেখাবে" + (confirm.Count > 0 ? "; সংরক্ষণ/পাঠানো/মুছে ফেলার বাটনের আগে ব্যবহারকারীর অনুমতি নেবে" : "")
-                + "। উত্তরে সংক্ষেপে বলো কী করা হচ্ছে; হয়ে গেছে বলে দাবি করবে না।"
-        }, AgentStore.Json), new AgentClientAction { Type = "page_steps", Route = SafeRoute(page.Route), Steps = steps });
+                + "। উত্তরে সংক্ষেপে বলো কী করা হচ্ছে; হয়ে গেছে বলে দাবি করবে না।",
+            action_category = chargeKey,
+            credit_note = chargeKey is null ? null : "সংরক্ষণ/প্রিন্ট সফল হলে এই কাজের বাকি ক্রেডিট কাটা হবে (না হলে ফেরত)।"
+        }, AgentStore.Json), new AgentClientAction { Type = "page_steps", Route = SafeRoute(page.Route), Steps = steps }, chargeKey);
     }
 
     /// <summary>Office: menu route (Admin: all) or a receipt implied by a parent page; teachers: their portal pages.</summary>

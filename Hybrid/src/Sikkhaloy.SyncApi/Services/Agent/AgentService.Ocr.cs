@@ -10,8 +10,10 @@ namespace Sikkhaloy.SyncApi.Services.Agent;
 
 /// <summary>
 /// Phase 3 OCR: photo of a mark sheet -> Gemini vision -> the same marks preview / confirm card as typed entry,
-/// with uncertain cells highlighted. Priced as ocr_marks (default weight 2) x model multiplier, charged only when
-/// the user confirms. The image lives in memory for the single provider call and is never stored or logged.
+/// with uncertain cells highlighted. The photo is a submitted message: 1 credit (answer tier) x the OCR model's
+/// multiplier right away (refunded only if the provider gives no answer); the marks card is priced as ocr_marks
+/// (tier 5) in total, so confirming it charges the rest (4 x multiplier), refunded if the save fails.
+/// The image lives in memory for the single provider call and is never stored or logged.
 /// </summary>
 public sealed partial class AgentService
 {
@@ -95,7 +97,9 @@ public sealed partial class AgentService
             var quote = _billing.Quote(ctx.Models, settings, ctx.Wallet, AiTaskKeys.OcrMarks);
             if (quote is null)
                 return ChatFail("ai.noModel");
-            if (ctx.Wallet.Available < quote.Credits)
+            // the photo message itself: answer tier x the OCR model's multiplier, charged now
+            var turnQuote = AiModelResolver.Build(quote.Model, settings, AiTaskKeys.Answer);
+            if (ctx.Wallet.Available < turnQuote.Credits)
             {
                 var low = ChatFail("ai.noBalance");
                 low.NeedsPack = true;
@@ -107,6 +111,16 @@ public sealed partial class AgentService
                 return ChatFail("ai.notConfigured");
 
             var conversationId = await _store.EnsureConversationAsync(s, request.ConversationId, ct);
+            var (turnCharged, chargeError, turnActionId) = await ChargeTurnAsync(s, conversationId, turnQuote, "ocr_turn", ct);
+            if (chargeError is not null)
+            {
+                var low = ChatFail(chargeError);
+                low.ConversationId = conversationId;
+                low.NeedsPack = chargeError == "ai.noBalance";
+                low.Meter = await _billing.GetMeterAsync(s, ct);
+                return low;
+            }
+            ctx.Wallet = await ReloadWalletAsync(s, settings, ct);
 
             // Candidate lists so the model can map the printed header to ids (no student data is sent).
             var f0 = await _tools.MarksFiltersAsync(s, request.ExamId, request.ClassId, request.SubjectId, null, null, null, ct);
@@ -162,9 +176,11 @@ public sealed partial class AgentService
                 _log.LogWarning("AI OCR provider error {Kind}: {Error}", llm.ErrorKind, llm.Error);
                 var fail = ChatFail(llm.ErrorKind == LlmErrorKind.NotConfigured ? "ai.notConfigured" : "ai.providerError");
                 fail.ConversationId = conversationId;
+                await RefundTurnAsync(s, turnActionId, "OCR provider error: no answer", ct);
+                fail.Meter = await _billing.GetMeterAsync(s, ct);
                 return fail;
             }
-            var response = new AgentChatResponse { ConversationId = conversationId };
+            var response = new AgentChatResponse { ConversationId = conversationId, CreditsCharged = turnCharged };
             if (sheet is null || sheet.Rows.Count == 0)
             {
                 response.Succeeded = true;

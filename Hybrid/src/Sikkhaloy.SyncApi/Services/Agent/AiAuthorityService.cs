@@ -53,13 +53,15 @@ public sealed class AiAuthorityService
         var settings = await AiBillingService.LoadSettingsAsync(con, null, ct);
         var packs = await AiBillingService.LoadPacksAsync(con, null, activeOnly: false, settings, ct);
         var models = await AiBillingService.LoadModelsAsync(con, null, ct);
-        var rpc = AiBillingService.RevenuePerCredit(packs);
+        var rpc = AiBillingService.RevenuePerCredit(settings);
         dto.Ready = true;
         dto.Settings = ToSettingsDto(settings);
         dto.Packs = packs;
         dto.Models = models.Select(m => AiBillingService.ToModelDto(m, settings, rpc, _providers)).ToList();
         dto.MinRevenuePerCredit = Math.Round(rpc, 4);
         dto.Warnings = BuildWarnings(settings, packs, models, dto.Models);
+        if (!await AiBillingService.HasCreditColumnsAsync(con, null, ct))
+            dto.Warnings.Insert(0, "ক্রেডিটের দাম / সর্বনিম্ন কেনা / নতুন চার্জ টিয়ার এখনো ডাটাবেসে নেই: Database\\AI_Agent_Update_Credits.sql চালান (আগে @Apply = 0 দিয়ে দেখে নিন)।");
         return dto;
     }
 
@@ -68,8 +70,8 @@ public sealed class AiAuthorityService
         var list = new List<string>();
         if (!_providers.IsConfigured(ConfigAiProviderStatus.Google))
             list.Add("Gemini API key কনফিগার করা নেই (Agent:Providers:Google:ApiKey / Gemini:ApiKey)। AI সহকারী বন্ধ থাকবে।");
-        if (!packs.Any(p => p.IsActive))
-            list.Add("কোনো সক্রিয় প্যাক নেই — প্রতিষ্ঠান ক্রেডিট কিনতে পারবে না।");
+        if (settings.PricePerCredit <= 0)
+            list.Add("প্রতি ক্রেডিটের দাম সেট করা নেই — প্রতিষ্ঠান ক্রেডিট কিনতে পারবে না।");
         var today = AiTime.DhakaToday;
         var def = settings.DefaultModelID is { } id ? models.FirstOrDefault(m => m.ModelID == id) : null;
         if (def is null)
@@ -116,7 +118,10 @@ public sealed class AiAuthorityService
         ChatPerDayLimit = s.ChatPerDayLimit,
         MaxToolRounds = s.MaxToolRounds,
         MaxOutputTokens = s.MaxOutputTokens,
-        PendingActionMinutes = s.PendingActionMinutes
+        PendingActionMinutes = s.PendingActionMinutes,
+        PricePerCredit = s.PricePerCredit,
+        MinPurchaseCredits = s.MinPurchaseCredits,
+        MaxPurchaseCredits = s.MaxPurchaseCredits
     };
 
     private static AiSettings ToSettings(AiBillingSettingsDto d) => new()
@@ -143,7 +148,10 @@ public sealed class AiAuthorityService
         ChatPerDayLimit = d.ChatPerDayLimit,
         MaxToolRounds = d.MaxToolRounds,
         MaxOutputTokens = d.MaxOutputTokens,
-        PendingActionMinutes = d.PendingActionMinutes
+        PendingActionMinutes = d.PendingActionMinutes,
+        PricePerCredit = d.PricePerCredit,
+        MinPurchaseCredits = d.MinPurchaseCredits,
+        MaxPurchaseCredits = d.MaxPurchaseCredits
     };
 
     // ------------------------------------------------------------------ settings
@@ -181,6 +189,11 @@ UPDATE dbo.AI_Billing_Settings SET
     DailyDraftLimitPerUser = @DayDraft, ChatPerMinuteLimit = @Min, ChatPerDayLimit = @Day, MaxToolRounds = @Rounds,
     MaxOutputTokens = @MaxOut, PendingActionMinutes = @Pending, UpdatedBy = @RegID, UpdatedAt = SYSDATETIME()
 WHERE SettingsID = 1;
+-- purchase settings exist after AI_Agent_Update_Credits.sql (dynamic so this also runs before that script)
+IF COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL
+    EXEC sys.sp_executesql
+        N'UPDATE dbo.AI_Billing_Settings SET PricePerCredit = @P, MinPurchaseCredits = @MinB, MaxPurchaseCredits = @MaxB WHERE SettingsID = 1',
+        N'@P DECIMAL(10,2), @MinB INT, @MaxB INT', @P = @Price, @MinB = @MinBuy, @MaxB = @MaxBuy;
 """, con, tx))
             {
                 cmd.Parameters.AddWithValue("@Quota", d.DefaultMonthlyFreeQuota);
@@ -206,6 +219,11 @@ WHERE SettingsID = 1;
                 cmd.Parameters.AddWithValue("@Rounds", d.MaxToolRounds);
                 cmd.Parameters.AddWithValue("@MaxOut", d.MaxOutputTokens);
                 cmd.Parameters.AddWithValue("@Pending", d.PendingActionMinutes);
+                cmd.Parameters.Add("@Price", System.Data.SqlDbType.Decimal).Value = d.PricePerCredit;
+                cmd.Parameters["@Price"].Precision = 10;
+                cmd.Parameters["@Price"].Scale = 2;
+                cmd.Parameters.AddWithValue("@MinBuy", d.MinPurchaseCredits);
+                cmd.Parameters.AddWithValue("@MaxBuy", d.MaxPurchaseCredits);
                 cmd.Parameters.AddWithValue("@RegID", s.RegistrationID);
                 await cmd.ExecuteNonQueryAsync(ct);
             }
@@ -222,8 +240,7 @@ WHERE SettingsID = 1;
         // margin warnings with the new settings (token averages / exchange rate / default model may have changed)
         var result = new AiResult { Succeeded = true, Message = "সেটিংস সংরক্ষণ হয়েছে।" };
         var settings = ToSettings(d);
-        var packs = await AiBillingService.LoadPacksAsync(con, null, activeOnly: false, settings, ct);
-        var rpc = AiBillingService.RevenuePerCredit(packs);
+        var rpc = AiBillingService.RevenuePerCredit(settings);
         foreach (var m in models.Where(x => x.IsEnabled))
         {
             var dto = AiBillingService.ToModelDto(m, settings, rpc, _providers);
@@ -237,9 +254,12 @@ WHERE SettingsID = 1;
     {
         if (d.DefaultMonthlyFreeQuota is < 0 or > 100000) return "মাসিক ফ্রি কোটা ০ থেকে ১,০০,০০০ এর মধ্যে হতে হবে।";
         if (d.LowBalancePercent is < 1 or > 99) return "লো-ব্যালেন্স শতাংশ ১–৯৯ এর মধ্যে হতে হবে।";
-        if (d.MaxFreeTurnsPerAction is < 1 or > 100) return "একটি কাজে ফ্রি টার্ন ১–১০০ এর মধ্যে হতে হবে।";
+        if (d.MaxFreeTurnsPerAction is < 1 or > 100) d.MaxFreeTurnsPerAction = 10; // unused now
         if (d.ToolWeightsJson.Length > 1000 || !AiWeights.IsValidJsonObject(d.ToolWeightsJson) || !WeightsArePositive(d.ToolWeightsJson))
-            return "টুল ওজন সঠিক JSON অবজেক্ট হতে হবে, যেমন {\"ocr_marks\":2} (মান ১ বা বেশি)।";
+            return $"কাজভিত্তিক ক্রেডিট (টিয়ার) সঠিক নয়: প্রতিটি মান {AgentActionTiers.MinCredits}–{AgentActionTiers.MaxCredits} এর মধ্যে পূর্ণসংখ্যা হতে হবে।";
+        if (d.PricePerCredit is < 0.01m or > 1000m) return "প্রতি ক্রেডিটের দাম ০.০১–১০০০ ৳ এর মধ্যে হতে হবে।";
+        if (d.MinPurchaseCredits is < 1 or > 100000) return "সর্বনিম্ন কেনা ক্রেডিট ১–১,০০,০০০ এর মধ্যে হতে হবে।";
+        if (d.MaxPurchaseCredits < d.MinPurchaseCredits || d.MaxPurchaseCredits > 1_000_000) return "সর্বোচ্চ কেনা ক্রেডিট সর্বনিম্নের সমান বা বেশি এবং ১০,০০,০০০ এর মধ্যে হতে হবে।";
         if (d.UsdToBdt is <= 0 or > 1000) return "ডলার রেট সঠিক নয়।";
         if (d.AvgInputTokens < 0 || d.AvgOutputTokens < 0 || d.OcrInputTokens < 0 || d.OcrOutputTokens < 0) return "টোকেন সংখ্যা ঋণাত্মক হতে পারে না।";
         if (d.MinMarginWarnPercent is < 0 or > 95) return "সর্বনিম্ন মার্জিন ০–৯৫% এর মধ্যে হতে হবে।";
@@ -261,7 +281,7 @@ WHERE SettingsID = 1;
             using var doc = JsonDocument.Parse(json);
             foreach (var p in doc.RootElement.EnumerateObject())
             {
-                if (p.Value.ValueKind != JsonValueKind.Number || !p.Value.TryGetInt32(out var n) || n < 1 || n > 100)
+                if (p.Value.ValueKind != JsonValueKind.Number || !p.Value.TryGetInt32(out var n) || n < AgentActionTiers.MinCredits || n > AgentActionTiers.MaxCredits)
                     return false;
             }
             return true;
@@ -500,11 +520,11 @@ END
             NextCostOutputPer1M = m.NextCostOutputPer1M, NextCostFrom = m.NextCostFrom, CostVerifiedAt = m.CostVerifiedAt,
             Status = m.Status, DeprecatedAfter = m.DeprecatedAfter, FallbackModelID = m.FallbackModelID, IsEnabled = m.IsEnabled, SortOrder = m.SortOrder
         };
-        var rpc = AiBillingService.RevenuePerCredit(packs);
+        var rpc = AiBillingService.RevenuePerCredit(settings);
         var dto = AiBillingService.ToModelDto(row, settings, rpc, _providers);
         var warnings = new List<string>();
         if (dto.MarginLevel != "ok")
-            warnings.Add($"মার্জিন {dto.MarginPercent}%" + (dto.OcrMarginPercent is { } om ? $", OCR {om}%" : "") + $" (সবচেয়ে সস্তা প্যাক ধরে, প্রতি ক্রেডিট {Math.Round(rpc, 2)} ৳)");
+            warnings.Add($"মার্জিন {dto.MarginPercent}%" + (dto.OcrMarginPercent is { } om ? $", OCR {om}%" : "") + $" (প্রতি ক্রেডিট {Math.Round(rpc, 2)} ৳ ধরে)");
         var forced = false;
         if (m.IsEnabled && dto.MarginLevel == "loss")
         {

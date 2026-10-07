@@ -3,8 +3,11 @@
     Idempotent: inserts only what is missing and never overwrites values changed later from the Authority panel.
 
     Defaults (all editable later from /authority/ai-billing):
-      - Monthly free quota 100 credits per institution
-      - Pack "AI 200" = 200 credits for 200 BDT
+      - Monthly free quota 20 credits per institution (credits v2)
+      - Every message 1 credit; actions 2-5 credits in total (tier map in ToolWeightsJson, column default)
+      - Custom purchase: any number of credits at 1 ৳ each, minimum 10 (PricePerCredit / MinPurchaseCredits)
+      - Legacy pack "AI 200" = 200 credits for 200 BDT (hidden in the UI)
+      - Then run AI_Agent_Update_Credits.sql (@Apply = 0 preview, then 1) on installs made before credits v2
       - Model catalog per AI-Agent-Plan.md section 4.10; global default model = Gemini 3.1 Flash-Lite (x1)
       - Only Google (Gemini) models are enabled: Phase 1 ships the Gemini adapter only.
         OpenAI / Anthropic rows stay disabled until their adapter + API key exist.
@@ -59,9 +62,11 @@ WHERE m.FallbackModelID IS NULL;
 GO
 
 /* ---------- Global settings row (DefaultMonthlyFreeQuota = 100 by column default) ---------- */
+/* Credits v2: 20 free credits a month; tiers / price per credit / min purchase come from the column defaults
+   (AI_Agent_Tables.sql). An existing install gets them from AI_Agent_Update_Credits.sql (run after this file). */
 IF NOT EXISTS (SELECT 1 FROM dbo.AI_Billing_Settings WHERE SettingsID = 1)
     INSERT INTO dbo.AI_Billing_Settings (SettingsID, DefaultMonthlyFreeQuota, DefaultModelID)
-    SELECT 1, 100, (SELECT TOP (1) ModelID FROM dbo.AI_Model WHERE Provider = N'Google' AND ProviderModelId = N'gemini-3.1-flash-lite');
+    SELECT 1, 20, (SELECT TOP (1) ModelID FROM dbo.AI_Model WHERE Provider = N'Google' AND ProviderModelId = N'gemini-3.1-flash-lite');
 GO
 
 UPDATE dbo.AI_Billing_Settings
@@ -69,7 +74,8 @@ SET DefaultModelID = (SELECT TOP (1) ModelID FROM dbo.AI_Model WHERE Provider = 
 WHERE SettingsID = 1 AND DefaultModelID IS NULL;
 GO
 
-/* ---------- Default pack: 200 credits = 200 BDT ---------- */
+/* ---------- Default pack: 200 credits = 200 BDT (legacy: the app now sells any number of credits at PricePerCredit;
+   packs are hidden in the UI and kept only for old purchase rows) ---------- */
 IF NOT EXISTS (SELECT 1 FROM dbo.AI_Pack)
     INSERT INTO dbo.AI_Pack (PackName, Credits, PriceBdt, IsActive, SortOrder)
     VALUES (N'AI 200', 200, 200.00, 1, 1);

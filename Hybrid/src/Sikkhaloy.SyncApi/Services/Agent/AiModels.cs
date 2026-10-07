@@ -1,14 +1,21 @@
 using System.Text.Json;
+using Sikkhaloy.Shared.Agent;
 
 namespace Sikkhaloy.SyncApi.Services.Agent;
 
 /// <summary>Row of dbo.AI_Billing_Settings with safe fallbacks when the row is missing.</summary>
 public sealed class AiSettings
 {
-    public int DefaultMonthlyFreeQuota { get; set; } = 100;
+    public int DefaultMonthlyFreeQuota { get; set; } = 20;
     public int LowBalancePercent { get; set; } = 80;
+    /// <summary>Not used any more: every submitted message is charged (column kept for old databases).</summary>
     public int MaxFreeTurnsPerAction { get; set; } = 10;
-    public string ToolWeightsJson { get; set; } = "{\"ocr_marks\":2}";
+    /// <summary>Credit tier per action category (AgentActionTiers keys).</summary>
+    public string ToolWeightsJson { get; set; } = AgentActionTiers.DefaultJson();
+    /// <summary>BDT per purchased credit (custom purchase; also the revenue basis for margin checks).</summary>
+    public decimal PricePerCredit { get; set; } = 1m;
+    public int MinPurchaseCredits { get; set; } = 10;
+    public int MaxPurchaseCredits { get; set; } = 100000;
     public bool IsEnabled { get; set; } = true;
     public int? DefaultModelID { get; set; }
     public decimal UsdToBdt { get; set; } = 123.20m;
@@ -77,14 +84,23 @@ public sealed class AiWalletState
     public int Available => FreeLeft + Math.Max(0, PaidBalance);
 }
 
-/// <summary>Credits quoted for one task: weight x model multiplier (locked at proposal time).</summary>
+/// <summary>
+/// Credits quoted for one task (locked at proposal time). TaskWeight = the category's credit tier; every submitted
+/// message costs the "answer" tier (1) x multiplier; an action costs its tier x multiplier in total, i.e. the
+/// message credit plus <see cref="Credits"/> = (tier - answer tier) x multiplier charged when it executes.
+/// </summary>
 public sealed class AiQuote
 {
     public AiModelRow Model { get; set; } = new();
     public string TaskKey { get; set; } = AiTaskKeys.Chat;
     public int TaskWeight { get; set; } = 1;
     public int Multiplier { get; set; } = 1;
-    public int Credits => Math.Max(1, TaskWeight) * Math.Max(1, Multiplier);
+    /// <summary>Credits this quote charges: a message turn = answer tier x multiplier; an action = the rest of its tier x multiplier (may be 0).</summary>
+    public int Credits { get; set; } = 1;
+    /// <summary>The message credit (answer tier x multiplier) already charged before an action's confirm.</summary>
+    public int TurnCredits { get; set; } = 1;
+    /// <summary>Whole cost of the task including the message credit.</summary>
+    public int TotalCredits => AiTaskKeys.IsTurn(TaskKey) ? Credits : TurnCredits + Credits;
     /// <summary>True when the school's chosen model was unusable and a fallback was picked.</summary>
     public bool Switched { get; set; }
 }
@@ -92,18 +108,21 @@ public sealed class AiQuote
 public static class AiTaskKeys
 {
     public const string Chat = "chat";
-    public const string Answer = "answer";
-    public const string Notice = "notice";
-    public const string Homework = "homework";
-    public const string Sms = "sms";
-    public const string OcrMarks = "ocr_marks";
-    public const string Marks = "marks";
+    public const string Answer = AgentActionTiers.Answer;
+    public const string Notice = AgentActionTiers.Notice;
+    public const string Homework = AgentActionTiers.Homework;
+    public const string Sms = AgentActionTiers.Sms;
+    public const string OcrMarks = AgentActionTiers.OcrMarks;
+    public const string Marks = AgentActionTiers.Marks;
     /// <summary>Fee / payment collection card (draft_fee_collect).</summary>
-    public const string Fee = "fee";
-    /// <summary>Class routine generation (draft_class_routine). Built-in weight 2.</summary>
-    public const string Routine = "routine";
-    /// <summary>Exam routine generation (draft_exam_routine). Built-in weight 2.</summary>
-    public const string ExamRoutine = "exam_routine";
+    public const string Fee = AgentActionTiers.Fee;
+    /// <summary>Class routine generation (draft_class_routine). Tier 4.</summary>
+    public const string Routine = AgentActionTiers.Routine;
+    /// <summary>Exam routine generation (draft_exam_routine). Tier 4.</summary>
+    public const string ExamRoutine = AgentActionTiers.ExamRoutine;
+
+    /// <summary>A plain message turn (question / guide / open page), not an action.</summary>
+    public static bool IsTurn(string? taskKey) => taskKey is Chat or Answer;
 }
 
 public sealed record AiConsumeResult(bool Ok, string? Error, int FromFree, int FromPaid, int FreeUsedAfter, int PaidAfter);
@@ -114,7 +133,7 @@ internal static class AiWeights
     /// Code defaults used when neither the model's TaskWeightsJson nor AI_Billing_Settings.ToolWeightsJson names the task
     /// (both stay the place to change a weight; a value there always wins).
     /// </summary>
-    public const string BuiltIn = "{\"ocr_marks\":2,\"routine\":2,\"exam_routine\":2}";
+    public static readonly string BuiltIn = AgentActionTiers.DefaultJson();
 
     /// <summary>Reads a positive integer weight for <paramref name="taskKey"/> from a JSON object like {"ocr_marks":2}.</summary>
     public static int? Read(string? json, string taskKey)

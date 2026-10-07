@@ -22,6 +22,13 @@ public sealed class AgentUiRunResult
     public bool Stopped { get; set; }
     public bool Declined { get; set; }
     public bool Printed { get; set; }
+    /// <summary>The action credit was asked for (once, right before the first save / print click).</summary>
+    public bool Charged { get; set; }
+    /// <summary>Why the charge was refused (no balance ...); the click was not made.</summary>
+    public string? ChargeError { get; set; }
+    /// <summary>The charged save / print click itself succeeded (false = refund).</summary>
+    public bool ChargeOk { get; set; }
+    internal bool ChargeOkSet { get; set; }
 }
 
 /// <summary>
@@ -48,6 +55,7 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
     private IJSObjectReference? _module;
     private bool _moduleFailed;
     private TaskCompletionSource<bool>? _answer;
+    private Func<Task<string?>>? _beforeCharge;
     private CancellationTokenSource? _cts;
     private AgentPageContext? _last;
 
@@ -170,8 +178,12 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
 
     // ------------------------------------------------------------------ steps
 
-    /// <summary>Applies the assistant's steps on the open page (ids from the page context it was given).</summary>
-    public async Task<AgentUiRunResult> RunAsync(IReadOnlyList<AgentUiStep> input)
+    /// <summary>
+    /// Applies the assistant's steps on the open page (ids from the page context it was given).
+    /// <paramref name="beforeCharge"/> runs once, right before the first save / print click (after the user's Yes);
+    /// it charges the action's credits and returns an error text to stop without clicking.
+    /// </summary>
+    public async Task<AgentUiRunResult> RunAsync(IReadOnlyList<AgentUiStep> input, Func<Task<string?>>? beforeCharge = null)
     {
         var result = new AgentUiRunResult();
         var steps = input.Where(s => s.Op is "set" or "choose" or "check" or "uncheck" or "click" or "print").Take(MaxSteps).ToList();
@@ -183,6 +195,7 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
             return result;
         }
         Running = true;
+        _beforeCharge = beforeCharge;
         StepIndex = 0;
         StepTotal = steps.Count;
         _cts?.Dispose();
@@ -212,6 +225,11 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
                     result.Declined = true;
                     break;
                 }
+                if (outcome == ChargeFailed)
+                {
+                    result.Skipped.Add(result.ChargeError ?? "");
+                    break;
+                }
                 if (outcome == "ok")
                     result.Done++;
                 else if (outcome is not null)
@@ -232,6 +250,7 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
         finally
         {
             Running = false;
+            _beforeCharge = null;
             Ask = null;
             Status = null;
             try { await m.InvokeAsync<bool>("target", JsTimeout, "", false); } catch (Exception) { /* ignore */ }
@@ -276,6 +295,39 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
             .OrderByDescending(x => x.score)
             .Select(x => x.c)
             .FirstOrDefault();
+    }
+
+    private const string ChargeFailed = "\u0001charge";
+
+    /// <summary>First save / print click of the run: ask the server to charge the action (null = go on).</summary>
+    private async Task<string?> ChargeOnceAsync(AgentUiRunResult result)
+    {
+        if (_beforeCharge is null || result.Charged)
+            return null;
+        result.Charged = true;
+        string? error;
+        try
+        {
+            error = await _beforeCharge();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        if (error is null)
+            return null;
+        result.ChargeError = error;
+        return ChargeFailed;
+    }
+
+    /// <summary>Records whether the charged click went through (only the first charged click counts).</summary>
+    private static void MarkCharged(AgentUiRunResult result, string r)
+    {
+        if (result.Charged && result.ChargeError is null && !result.ChargeOkSet)
+        {
+            result.ChargeOk = r == "ok";
+            result.ChargeOkSet = true;
+        }
     }
 
     /// <summary>"ok", "declined", null (nothing to report) or a short reason why the step was skipped.</summary>
@@ -334,8 +386,11 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
             case "print":
                 if (!(c.Kind == "button" && c.Print))
                     return _locale.T("ai.ui.noPrint");
+                if (await ChargeOnceAsync(result) is { } printCharge)
+                    return printCharge;
                 r = await m.InvokeAsync<string>("click", JsTimeout, c.Id);
                 if (r == "ok") result.Printed = true;
+                MarkCharged(result, r);
                 break;
             case "click":
             {
@@ -368,8 +423,13 @@ public sealed partial class AgentUiDriver : IAsyncDisposable
                     if (!yes)
                         return "declined";
                 }
+                var chargeable = c.Write || c.Print;
+                if (chargeable && await ChargeOnceAsync(result) is { } clickCharge)
+                    return clickCharge;
                 r = await m.InvokeAsync<string>("click", JsTimeout, c.Id);
                 if (r == "ok" && c.Print) result.Printed = true;
+                if (chargeable)
+                    MarkCharged(result, r);
                 break;
             }
             default:

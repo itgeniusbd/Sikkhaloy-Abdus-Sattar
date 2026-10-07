@@ -34,11 +34,12 @@ public static class AgentToolNames
     public const string DraftExamRoutine = "draft_exam_routine";
     public const string OpenPage = "open_page";
     public const string PageSteps = "page_steps";
+    public const string WorkflowGuide = "workflow_guide";
 
     public static readonly string[] All =
     [
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
-        AttendanceToday, DuesSummary, ResultsSummary, FindPage, FeeDues, RoutineOptions, ExamRoutineOptions,
+        AttendanceToday, DuesSummary, ResultsSummary, FindPage, WorkflowGuide, FeeDues, RoutineOptions, ExamRoutineOptions,
         DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine, DraftExamRoutine,
         OpenPage, PageSteps
     ];
@@ -233,6 +234,7 @@ public sealed partial class AgentTools
                 ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে); একটি ঘর হলে \"রোল#কলাম\" যেমন \"3#2\"" })),
             "exam_id", "class_id", "subject_id", "entries"),
         AgentToolNames.OpenPage or AgentToolNames.PageSteps => PageDefinition(name),
+        AgentToolNames.WorkflowGuide => WorkflowDefinition(name),
         _ => InsightDefinition(name)
     };
 
@@ -286,6 +288,8 @@ public sealed partial class AgentTools
                 return await ResultsSummaryAsync(s, args, ct);
             case AgentToolNames.FindPage:
                 return await FindPageAsync(s, args, ct);
+            case AgentToolNames.WorkflowGuide:
+                return await WorkflowGuideAsync(s, args, null, ct);
             case AgentToolNames.FeeDues:
                 return await FeeDuesAsync(s, args, ct);
             case AgentToolNames.RoutineOptions:

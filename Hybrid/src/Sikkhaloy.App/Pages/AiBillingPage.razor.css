@@ -367,3 +367,92 @@
         width: 100%;
     }
 }
+
+/* ---- custom credit purchase ---- */
+.aib-buy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.9rem;
+}
+
+.aib-buy-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.84rem;
+    color: #475569;
+}
+
+    .aib-buy-field input {
+        width: 10rem;
+        padding: 0.55rem 0.7rem;
+        border-radius: 10px;
+        border: 1px solid #c7d2fe;
+        font-size: 1.05rem;
+        font-weight: 600;
+        color: #0f172a;
+        background: #fff;
+    }
+
+.aib-buy-total {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 10rem;
+}
+
+    .aib-buy-total small {
+        color: #64748b;
+        font-size: 0.78rem;
+    }
+
+    .aib-buy-total strong {
+        font-size: 1.35rem;
+        color: #3730a3;
+    }
+
+    .aib-buy-total span {
+        color: #475569;
+        font-size: 0.78rem;
+    }
+
+.aib-buy-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.7rem;
+}
+
+.aib-chip {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid #c7d2fe;
+    background: #fff;
+    color: #3730a3;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+    .aib-chip.is-on {
+        background: #4f46e5;
+        border-color: #4f46e5;
+        color: #fff;
+    }
+
+    .aib-chip:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+.aib-buy-err {
+    margin: 0.5rem 0 0;
+    color: #b91c1c;
+    font-size: 0.84rem;
+}
+
+.aib-costs td:last-child,
+.aib-costs th:last-child {
+    text-align: right;
+    width: 6rem;
+}

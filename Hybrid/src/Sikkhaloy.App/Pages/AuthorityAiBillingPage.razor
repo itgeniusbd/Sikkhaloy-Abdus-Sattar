@@ -49,15 +49,14 @@
                         @p.Provider: @(p.Supported ? (p.Configured ? L("ready", "প্রস্তুত") : L("API key missing", "API key নেই")) : L("not supported yet", "এখনো সমর্থিত নয়"))
                     </span>
                 }
-                <span class="aab-pill">@L("Min revenue / credit", "প্রতি ক্রেডিটে সর্বনিম্ন আয়"): @sheet.MinRevenuePerCredit.ToString("0.####") ৳</span>
+                <span class="aab-pill">@L("Revenue / credit", "প্রতি ক্রেডিটে আয়"): @sheet.MinRevenuePerCredit.ToString("0.####") ৳</span>
             </div>
 
             <h2>@L("Credits & quota", "ক্রেডিট ও কোটা")</h2>
             <div class="aab-grid">
                 <label class="aab-check"><input type="checkbox" @bind="settings.IsEnabled" /> @L("AI assistant enabled (global)", "AI সহকারী চালু (সব প্রতিষ্ঠান)")</label>
-                <label><span>@L("Monthly free credits (default)", "মাসিক ফ্রি ক্রেডিট (ডিফল্ট)")</span><input type="number" min="0" @bind="settings.DefaultMonthlyFreeQuota" /></label>
+                <label><span>@L("Monthly free credits (default, recommended 20)", "মাসিক ফ্রি ক্রেডিট (ডিফল্ট, প্রস্তাবিত ২০)")</span><input type="number" min="0" @bind="settings.DefaultMonthlyFreeQuota" /></label>
                 <label><span>@L("Low-balance alert at % used", "কত % ব্যবহারে লো-ব্যালেন্স সতর্কতা")</span><input type="number" min="1" max="99" @bind="settings.LowBalancePercent" /></label>
-                <label><span>@L("Free follow-up turns per action", "একটি কাজে ফ্রি ফলো-আপ টার্ন")</span><input type="number" min="1" @bind="settings.MaxFreeTurnsPerAction" /></label>
                 <label>
                     <span>@L("Default model", "ডিফল্ট মডেল")</span>
                     <select @bind="settings.DefaultModelID">
@@ -68,8 +67,36 @@
                         }
                     </select>
                 </label>
-                <label class="aab-wide"><span>@L("Task weights JSON", "টাস্ক ওজন (JSON)")</span><input type="text" @bind="settings.ToolWeightsJson" placeholder='{"ocr_marks":2}' /></label>
             </div>
+
+            <h2>@L("Buying credits", "ক্রেডিট কেনা")</h2>
+            <div class="aab-grid">
+                <label><span>@L("Price per credit (৳)", "প্রতি ক্রেডিটের দাম (৳)")</span><input type="number" min="0.01" max="1000" step="0.01" @bind="settings.PricePerCredit" /></label>
+                <label><span>@L("Minimum purchase (credits)", "সর্বনিম্ন কেনা (ক্রেডিট)")</span><input type="number" min="1" max="100000" @bind="settings.MinPurchaseCredits" /></label>
+                <label><span>@L("Maximum purchase (credits)", "সর্বোচ্চ কেনা (ক্রেডিট)")</span><input type="number" min="1" max="1000000" @bind="settings.MaxPurchaseCredits" /></label>
+            </div>
+            <p class="aab-muted">@L("Institutions type any number of credits (like an SMS top-up): total = credits × price + gateway fee. Example:", "প্রতিষ্ঠান যেকোনো সংখ্যক ক্রেডিট লিখে কিনবে (SMS রিচার্জের মতো): মোট = ক্রেডিট × দাম + গেটওয়ে ফি। উদাহরণ:") @Math.Max(1, settings.MinPurchaseCredits) × @settings.PricePerCredit.ToString("0.##") = @((Math.Max(1, settings.MinPurchaseCredits) * settings.PricePerCredit).ToString("0.##")) ৳</p>
+
+            <h2>@L("Credits per task (tiers)", "প্রতি কাজের ক্রেডিট (স্তর)")</h2>
+            <p class="aab-muted">@L("Each message costs the first tier. An action costs its tier in total: the message credit at once, the rest when it runs (refunded if it fails). The model multiplier applies on top.", "প্রতিটি বার্তায় প্রথম স্তরের ক্রেডিট। কোনো কাজে মোট তার স্তরের ক্রেডিট: বার্তায় একবার, বাকিটা কাজ সফল হলে (ব্যর্থ হলে ফেরত)। মডেলের গুণক এর উপর প্রযোজ্য।")</p>
+            <div class="aab-table-wrap">
+                <table class="aab-table aab-tiers">
+                    <thead><tr><th>@L("Task", "কাজ")</th><th>@L("Key", "কী")</th><th>@L("Credits", "ক্রেডিট")</th><th>@L("Default", "ডিফল্ট")</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in AgentActionTiers.All)
+                        {
+                            <tr>
+                                <td>@L(t.LabelEn, t.LabelBn)</td>
+                                <td><code>@t.Key</code></td>
+                                <td><input type="number" class="aab-num" min="@AgentActionTiers.MinCredits" max="@AgentActionTiers.MaxCredits" value="@TierOf(t.Key)" @onchange="e => SetTier(t.Key, e.Value)" /></td>
+                                <td>@t.DefaultCredits</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="aab-muted">@L("Unknown actions cost", "তালিকার বাইরের কাজ") @AgentActionTiers.UnknownActionCredits @L("credits.", "ক্রেডিট।")
+                <button type="button" class="aab-link-btn" disabled="@busy" @onclick="ResetTiers">@L("Reset to defaults", "ডিফল্টে ফেরান")</button></p>
 
             <h2>@L("Cost & margin", "খরচ ও মার্জিন")</h2>
             <div class="aab-grid">
@@ -415,7 +442,7 @@
     private static readonly (string Key, string En, string Bn)[] Tabs =
     [
         ("settings", "Settings", "সেটিংস"),
-        ("packs", "Packs", "প্যাক"),
+        // packs are replaced by custom credit purchase (price per credit); the packs tab stays in code but is hidden
         ("models", "Models", "মডেল"),
         ("institutions", "Institutions", "প্রতিষ্ঠান"),
         ("report", "Report", "রিপোর্ট")
@@ -484,6 +511,7 @@
             if (!Online()) return;
             sheet = await AgentApi.GetAuthorityAiAsync(Session.AccessToken);
             settings = sheet.Settings;
+            LoadTiers();
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally
@@ -502,9 +530,54 @@
             await LoadReportAsync();
     }
 
+    // ---------------- tiers (ToolWeightsJson)
+
+    private Dictionary<string, int> tiers = new(StringComparer.OrdinalIgnoreCase);
+
+    private void LoadTiers()
+    {
+        tiers = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(settings.ToolWeightsJson) ? "{}" : settings.ToolWeightsJson) is System.Text.Json.Nodes.JsonObject o)
+            {
+                foreach (var (k, v) in o)
+                {
+                    if (v is System.Text.Json.Nodes.JsonValue jv && jv.TryGetValue<decimal>(out var d))
+                        tiers[k] = (int)Math.Round(d, MidpointRounding.AwayFromZero);
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // invalid JSON: start from the defaults
+        }
+    }
+
+    private int TierOf(string key) => tiers.TryGetValue(key, out var v) ? v : AgentActionTiers.DefaultOf(key);
+
+    private void SetTier(string key, object? value)
+    {
+        if (int.TryParse(value?.ToString(), out var n))
+            tiers[key] = Math.Clamp(n, AgentActionTiers.MinCredits, AgentActionTiers.MaxCredits);
+    }
+
+    private void ResetTiers() => tiers = AgentActionTiers.All.ToDictionary(t => t.Key, t => t.DefaultCredits, StringComparer.OrdinalIgnoreCase);
+
+    private string TiersJson()
+    {
+        var o = new System.Text.Json.Nodes.JsonObject();
+        foreach (var t in AgentActionTiers.All)
+            o[t.Key] = TierOf(t.Key);
+        foreach (var (k, v) in tiers.Where(x => AgentActionTiers.All.All(t => !string.Equals(t.Key, x.Key, StringComparison.OrdinalIgnoreCase))).OrderBy(x => x.Key))
+            o[k] = v; // keys added later on the server (kept)
+        return o.ToJsonString();
+    }
+
     private async Task SaveSettingsAsync()
     {
         if (!Online()) return;
+        settings.ToolWeightsJson = TiersJson();
         busy = true;
         try
         {

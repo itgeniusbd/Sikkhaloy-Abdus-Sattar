@@ -3,7 +3,9 @@ namespace Sikkhaloy.SyncApi.Services.Agent;
 /// <summary>
 /// Picks the model for a request and quotes credits (plan 4.11 / 4.12):
 /// school task model (OCR) -> school default -> fallback chain (max 3 hops, cycle-safe) -> global default -> first usable.
-/// Credits = task weight x model multiplier; weight from model TaskWeightsJson -> settings ToolWeightsJson -> AiWeights.BuiltIn -> 1.
+/// Credits: weight = the category's credit tier from model TaskWeightsJson -> settings ToolWeightsJson ->
+/// AgentActionTiers defaults (unknown action 2). A message turn costs the answer tier (1) x multiplier; an action
+/// costs its tier x multiplier in total (message credit + the rest on successful execution).
 /// </summary>
 public static class AiModelResolver
 {
@@ -70,18 +72,32 @@ public static class AiModelResolver
         return null;
     }
 
-    public static AiQuote Build(AiModelRow model, AiSettings settings, string taskKey, bool switched = false) => new()
+    public static AiQuote Build(AiModelRow model, AiSettings settings, string taskKey, bool switched = false)
     {
-        Model = model,
-        TaskKey = taskKey,
-        TaskWeight = TaskWeight(model, settings, taskKey),
-        Multiplier = Math.Max(1, model.Multiplier),
-        Switched = switched
-    };
+        var key = taskKey == AiTaskKeys.Chat ? AiTaskKeys.Answer : taskKey;
+        var multiplier = Math.Max(1, model.Multiplier);
+        var weight = TaskWeight(model, settings, key);
+        var turn = TaskWeight(model, settings, AiTaskKeys.Answer) * multiplier;
+        return new AiQuote
+        {
+            Model = model,
+            TaskKey = taskKey,
+            TaskWeight = weight,
+            Multiplier = multiplier,
+            TurnCredits = turn,
+            Credits = AiTaskKeys.IsTurn(taskKey) ? turn : Math.Max(0, weight * multiplier - turn),
+            Switched = switched
+        };
+    }
 
+    /// <summary>Credit tier of a task: model TaskWeightsJson -> settings ToolWeightsJson -> AgentActionTiers default (unknown action 2).</summary>
     public static int TaskWeight(AiModelRow model, AiSettings settings, string taskKey) =>
-        Math.Max(1, AiWeights.Read(model.TaskWeightsJson, taskKey) ?? AiWeights.Read(settings.ToolWeightsJson, taskKey)
-                    ?? AiWeights.Read(AiWeights.BuiltIn, taskKey) ?? 1);
+        Math.Clamp(AiWeights.Read(model.TaskWeightsJson, taskKey) ?? AiWeights.Read(settings.ToolWeightsJson, taskKey)
+                   ?? Sikkhaloy.Shared.Agent.AgentActionTiers.DefaultOf(taskKey),
+            Sikkhaloy.Shared.Agent.AgentActionTiers.MinCredits, Sikkhaloy.Shared.Agent.AgentActionTiers.MaxCredits);
+
+    /// <summary>Revenue per credit for margin checks: the custom purchase price (falls back to 1 BDT).</summary>
+    public static decimal RevenuePerCredit(AiSettings settings) => settings.PricePerCredit > 0 ? settings.PricePerCredit : 1m;
 
     /// <summary>Worst-case revenue per credit: the cheapest active pack (BDT per credit). Falls back to 1 BDT.</summary>
     public static decimal MinRevenuePerCredit(IEnumerable<(int Credits, decimal PriceBdt, bool IsActive)> packs)

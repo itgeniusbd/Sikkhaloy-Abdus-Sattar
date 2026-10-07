@@ -16,6 +16,8 @@ public interface IAgentApiClient
     Task<AgentVisualPlanResult> VisualPlanAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
     Task<AgentActionResult> VisualCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
     Task<AgentActionResult> VisualFinishAsync(string accessToken, AgentVisualFinishRequest request, CancellationToken ct = default);
+    Task<AgentChatResponse> ChargeTurnAsync(string accessToken, AgentChargeTurnRequest request, CancellationToken ct = default);
+    Task<AgentActionResult> StepCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
     Task<AiMeterDto> GetMeterAsync(string accessToken, CancellationToken ct = default);
     Task<AiBillingPageDto> GetBillingAsync(string accessToken, CancellationToken ct = default);
     Task<AiBuyResult> BuyPackAsync(string accessToken, AiBuyRequest request, CancellationToken ct = default);
@@ -105,6 +107,12 @@ public sealed class AgentApiClient : IAgentApiClient
 
     public Task<AgentActionResult> VisualFinishAsync(string accessToken, AgentVisualFinishRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/visual/finish", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);
+
+    public Task<AgentChatResponse> ChargeTurnAsync(string accessToken, AgentChargeTurnRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/charge-turn", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);
+
+    public Task<AgentActionResult> StepCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/step/commit", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);
 
     public Task<AiMeterDto> GetMeterAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/sync/ai/meter", accessToken, null, _ => new AiMeterDto { Ready = false }, ct);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -12,6 +13,9 @@ namespace Sikkhaloy.SyncApi.Services.Agent;
 /// AI agent orchestration: chat (LLM + function calling), propose (re-draft without LLM), confirm (atomic credit
 /// deduction, then execute, refund on failure) and cancel. Every write goes through a single-use, expiring
 /// confirm card. School / session / user always come from the JWT session.
+/// Credits: every submitted message costs the answer tier (1) x model multiplier, charged before the AI call
+/// (refunded only when the AI provider gives no answer at all). An action costs its tier (AgentActionTiers) in
+/// total: the rest (tier - 1) x multiplier is charged when it executes and refunded if it fails.
 /// </summary>
 public sealed partial class AgentService
 {
@@ -45,8 +49,28 @@ public sealed partial class AgentService
     {
         public AiSettings Settings { get; init; } = new();
         public List<AiModelRow> Models { get; init; } = [];
-        public AiWalletState Wallet { get; init; } = new();
+        public AiWalletState Wallet { get; set; } = new();
     }
+
+    // ------------------------------------------------------------------ open_page "then" continuations (not charged again)
+
+    private static readonly ConcurrentDictionary<string, (int SchoolID, int RegistrationID, Guid ConversationID, DateTime Expires)> Continuations = new();
+
+    private static string IssueContinuation(SessionSnapshot s, Guid conversationId)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var old in Continuations.Where(kv => kv.Value.Expires < now).Select(kv => kv.Key).ToList())
+            Continuations.TryRemove(old, out _);
+        var token = AgentStore.NewToken();
+        Continuations[token] = (s.SchoolID, s.RegistrationID, conversationId, now.AddMinutes(5));
+        return token;
+    }
+
+    /// <summary>Single use; a missing / foreign / expired token (or another server instance) simply means the turn is charged.</summary>
+    private static bool UseContinuation(SessionSnapshot s, Guid? conversationId, string? token) =>
+        !string.IsNullOrWhiteSpace(token) && conversationId is { } conv
+        && Continuations.TryRemove(token, out var c)
+        && c.SchoolID == s.SchoolID && c.RegistrationID == s.RegistrationID && c.ConversationID == conv && c.Expires >= DateTime.UtcNow;
 
     private async Task<Ctx> LoadAsync(SessionSnapshot s, CancellationToken ct)
     {
@@ -131,7 +155,9 @@ public sealed partial class AgentService
         var quote = _billing.Quote(models, settings, ctx.Wallet, AiTaskKeys.Answer);
         if (quote is null)
             return ChatFail("ai.noModel");
-        if (ctx.Wallet.Available < quote.Credits)
+        // the app's follow-up after an open_page "then" belongs to the same user message: not charged again
+        var continuation = UseContinuation(s, request?.ConversationId, request?.ContinueToken);
+        if (!continuation && ctx.Wallet.Available < quote.Credits)
         {
             var low = ChatFail("ai.noBalance");
             low.NeedsPack = true;
@@ -143,9 +169,66 @@ public sealed partial class AgentService
             return ChatFail("ai.notConfigured");
 
         var conversationId = await _store.EnsureConversationAsync(s, request?.ConversationId, ct);
+
+        // ---- every submitted message costs credits right away (answer tier x multiplier), even if nothing is done
+        long turnActionId = 0;
+        var turnCharged = 0;
+        if (!continuation)
+        {
+            var (charged, chargeError, actionId) = await ChargeTurnAsync(s, conversationId, quote, "chat", ct);
+            if (chargeError is not null)
+            {
+                var low = ChatFail(chargeError == "ai.noBalance" ? "ai.noBalance" : chargeError);
+                low.ConversationId = conversationId;
+                low.NeedsPack = chargeError == "ai.noBalance";
+                low.Meter = await _billing.GetMeterAsync(s, ct);
+                return low;
+            }
+            turnActionId = actionId;
+            turnCharged = charged;
+            ctx.Wallet = await ReloadWalletAsync(s, settings, ct);
+        }
+
+        try
+        {
+            return await RunChatAsync(s, request, ctx, quote, provider, conversationId, text, counts, turnActionId, turnCharged, ct);
+        }
+        catch (Exception ex) when (turnActionId > 0 && ex is not OperationCanceledException)
+        {
+            // no answer at all (unexpected failure): the message credit goes back
+            await RefundTurnAsync(s, turnActionId, "chat failed: " + ex.GetType().Name, ct);
+            throw;
+        }
+    }
+
+    private async Task<AiWalletState> ReloadWalletAsync(SessionSnapshot s, AiSettings settings, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        return await AiBillingService.GetWalletAsync(con, s.SchoolID, settings, ct);
+    }
+
+    /// <summary>Gives the message credit back when the AI provider produced no answer (never for a normal reply).</summary>
+    private async Task RefundTurnAsync(SessionSnapshot s, long actionId, string note, CancellationToken ct)
+    {
+        try
+        {
+            await _billing.RefundAsync(s.SchoolID, s.RegistrationID, actionId, note, CancellationToken.None);
+            await _store.FinishActionAsync(actionId, s.SchoolID, AgentActionStatus.Failed, null, note, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        {
+            _log.LogWarning(ex, "AI turn refund failed (action {ActionId})", actionId);
+        }
+    }
+
+    private async Task<AgentChatResponse> RunChatAsync(
+        SessionSnapshot s, AgentChatRequest? request, Ctx ctx, AiQuote quote, ILlmProvider provider, Guid conversationId, string text,
+        AgentStore.UserCounts counts, long turnActionId, int turnCharged, CancellationToken ct)
+    {
+        var settings = ctx.Settings;
+        var models = ctx.Models;
         var history = await _store.LoadHistoryAsync(conversationId, s.SchoolID, ct);
-        var streak = await _store.GetFreeTurnStreakAsync(conversationId, ct);
-        var previousUserText = history.LastOrDefault(m => m.Role == "user" && m.ToolResults.Count == 0)?.Text;
 
         var userMessage = new LlmMessage { Role = "user", Text = BanglaText.MaskPhones(text) };
         var turn = new List<(string Role, LlmMessage Message)> { ("user", userMessage) };
@@ -160,7 +243,7 @@ public sealed partial class AgentService
         };
 
         var response = new AgentChatResponse { ConversationId = conversationId };
-        var helperUsed = false;
+        var stepCharges = new List<(AgentClientAction Action, string Key)>();
         var draftsThisTurn = 0;
         var switchedOnce = false;
         string? reply = null;
@@ -196,6 +279,9 @@ public sealed partial class AgentService
                 _log.LogWarning("AI provider error {Kind}: {Error}", llm.ErrorKind, llm.Error);
                 var fail = ChatFail(llm.ErrorKind == LlmErrorKind.NotConfigured ? "ai.notConfigured" : "ai.providerError");
                 fail.ConversationId = conversationId;
+                if (turnActionId > 0)
+                    await RefundTurnAsync(s, turnActionId, "provider error: no answer", ct);
+                fail.Meter = await _billing.GetMeterAsync(s, ct);
                 return fail;
             }
 
@@ -237,10 +323,14 @@ public sealed partial class AgentService
                     else if (AgentToolNames.IsClientAction(call.Name))
                     {
                         // carried out by the app (open a page / act on the open page): nothing runs here
-                        var (json, action) = await _tools.ClientActionAsync(s, call.Name, call.ArgsJson, request?.Page, ct);
+                        var (json, action, chargeKey) = await _tools.ClientActionAsync(s, call.Name, call.ArgsJson, request?.Page, ct);
                         result = json;
                         if (action is not null && response.Actions.Count < 3)
+                        {
                             response.Actions.Add(action);
+                            if (chargeKey is not null)
+                                stepCharges.Add((action, chargeKey));
+                        }
                     }
                     else if (AgentToolNames.IsDraft(call.Name))
                     {
@@ -267,6 +357,7 @@ public sealed partial class AgentService
                                     recipients = card.RecipientCount,
                                     sms_total = card.SmsTotal,
                                     credits_on_confirm = card.Credits,
+                                    credits_total = card.CreditsTotal,
                                     warnings = card.Warnings,
                                     summary = string.IsNullOrWhiteSpace(card.Summary) ? null : card.Summary,
                                     note = "কিছুই এখনো সংরক্ষণ/পাঠানো হয়নি। ব্যবহারকারী কার্ডে 'নিশ্চিত করুন' চাপলে তবেই হবে।"
@@ -276,9 +367,19 @@ public sealed partial class AgentService
                     }
                     else
                     {
-                        helperUsed |= AgentToolNames.IsDraftHelper(call.Name);
-                        result = await _tools.RunReadAsync(s, call.Name, call.ArgsJson, ct);
-                        CollectLinks(result, response.Links);
+                        if (call.Name == AgentToolNames.WorkflowGuide)
+                        {
+                            // step costs with the model answering this chat (tier x multiplier)
+                            var model = quote.Model;
+                            result = await _tools.WorkflowGuideAsync(s, ParseArgs(call.ArgsJson),
+                                key => AiModelResolver.Build(model, settings, key).TotalCredits, ct);
+                            CollectRoadmap(result, response.Roadmaps);
+                        }
+                        else
+                        {
+                            result = await _tools.RunReadAsync(s, call.Name, call.ArgsJson, ct);
+                            CollectLinks(result, response.Links);
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is SqlException or InvalidOperationException or JsonException)
@@ -294,15 +395,11 @@ public sealed partial class AgentService
             turn.Add(("tool", toolMessage));
         }
 
-        // ---- billing for the turn: cards are free; clarifying turns in an action flow are free up to the limit
-        var actionFlow = helperUsed || BanglaText.LooksLikeActionIntent(text) || BanglaText.LooksLikeActionIntent(previousUserText);
-        // a turn that opens a page or acts on the open page is a normal Q&A step (always charged once, like an answer)
-        var billable = response.Actions.Count > 0
-                       || (response.Cards.Count == 0 && !(actionFlow && streak < Math.Max(0, settings.MaxFreeTurnsPerAction)));
-        if (response.Cards.Count > 0 || billable)
-            streak = 0;
-        else
-            streak++;
+        // ---- the message credit was charged before the AI call; actions charge the rest of their tier when they run
+        foreach (var open in response.Actions.Where(a => a.Type == "open_page" && a.Steps.Any(x => x.Op == "then")))
+            open.ContinueToken = IssueContinuation(s, conversationId);
+        foreach (var (action, key) in stepCharges)
+            await AttachStepChargeAsync(s, conversationId, action, key, ctx, ct);
 
         if (string.IsNullOrWhiteSpace(reply))
         {
@@ -313,15 +410,11 @@ public sealed partial class AgentService
                     : "দুঃখিত, অনুরোধটি বুঝতে পারিনি। একটু অন্যভাবে বলবেন?";
         }
 
-        await _store.SaveTurnAsync(conversationId, s.SchoolID, turn, streak, ct);
+        await _store.SaveTurnAsync(conversationId, s.SchoolID, turn, 0, ct);
 
-        if (billable)
-        {
-            var charged = await ChargeTurnAsync(s, conversationId, quote, ct);
-            response.CreditsCharged = charged;
-            if (charged > 0)
-                await _billing.CheckThresholdsAsync(s.SchoolID, ct);
-        }
+        response.CreditsCharged = turnCharged;
+        if (turnCharged > 0)
+            await _billing.CheckThresholdsAsync(s.SchoolID, ct);
 
         response.Succeeded = true;
         response.Reply = reply!.Trim();
@@ -353,10 +446,113 @@ public sealed partial class AgentService
         }
     }
 
+    private static JsonObject ParseArgs(string? argsJson)
+    {
+        try
+        {
+            return JsonNode.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            return new JsonObject();
+        }
+    }
+
     private static AgentChatResponse ChatFail(string key) => new() { Succeeded = false, Error = key, Reply = AgentMessages.Text(key) };
 
-    /// <summary>Charges one Q&amp;A turn (answer weight x model multiplier) as an executed Read action.</summary>
-    private async Task<int> ChargeTurnAsync(SessionSnapshot s, Guid conversationId, AiQuote quote, CancellationToken ct)
+    /// <summary>Workflow roadmap returned by workflow_guide ("roadmap" object) -> checklist in the panel.</summary>
+    private static void CollectRoadmap(string resultJson, List<AgentRoadmapDto> into)
+    {
+        try
+        {
+            if (into.Count >= 2 || JsonNode.Parse(resultJson) is not JsonObject o || o["roadmap"] is not JsonObject map)
+                return;
+            var dto = map.Deserialize<AgentRoadmapDto>(AgentStore.Json);
+            if (dto is null || dto.Steps.Count == 0)
+                return;
+            foreach (var step in dto.Steps)
+            {
+                // only safe in-app routes (already filtered to pages the user may open)
+                var route = AgentTools.SafeRoute(step.Route);
+                step.Route = route ?? "";
+            }
+            into.RemoveAll(r => r.Key == dto.Key);
+            into.Add(dto);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            // not a roadmap result
+        }
+    }
+
+    /// <summary>
+    /// page_steps that press a save / print button: a single-use action row for the rest of the tier, charged when the
+    /// user says "Yes" in the app (step commit) and refunded if the click could not be done (visual finish).
+    /// </summary>
+    private async Task AttachStepChargeAsync(SessionSnapshot s, Guid conversationId, AgentClientAction action, string key, Ctx ctx, CancellationToken ct)
+    {
+        var q = _billing.Quote(ctx.Models, ctx.Settings, ctx.Wallet, key);
+        if (q is null || q.Credits <= 0)
+            return;
+        var token = AgentStore.NewToken();
+        var payload = JsonSerializer.Serialize(new { route = action.Route, key, steps = action.Steps.Count }, AgentStore.Json);
+        var id = await _store.InsertActionAsync(new AgentActionRow
+        {
+            ConversationID = conversationId,
+            SchoolID = s.SchoolID,
+            EducationYearID = s.EducationYearID,
+            RegistrationID = s.RegistrationID,
+            UserName = s.UserName,
+            Role = s.Role,
+            ToolName = AgentToolNames.PageSteps,
+            Kind = "Write",
+            Status = AgentActionStatus.Proposed,
+            PayloadJson = payload,
+            PayloadHash = AgentStore.Sha256Hex(payload),
+            ConfirmTokenHash = AgentStore.Sha256Hex(token),
+            ModelID = q.Model.ModelID,
+            TaskWeight = q.TaskWeight,
+            Multiplier = q.Multiplier,
+            CreditsQuoted = q.Credits
+        }, Math.Clamp(ctx.Settings.PendingActionMinutes, 1, 60), ct);
+        action.ChargeActionId = id;
+        action.ChargeToken = token;
+        action.ChargeCredits = q.Credits;
+        action.ChargeTotal = q.TotalCredits;
+    }
+
+    /// <summary>The app answered a message itself (local "open X page" shortcut): it still costs one message credit.</summary>
+    public async Task<AgentChatResponse> ChargeLocalTurnAsync(SessionSnapshot s, AgentChargeTurnRequest? request, CancellationToken ct)
+    {
+        var (gate, ctx) = await GateAsync(s, needLlm: false, ct);
+        if (gate is not null || ctx is null)
+            return ChatFail(gate ?? "ai.disabled");
+        var quote = _billing.Quote(ctx.Models, ctx.Settings, ctx.Wallet, AiTaskKeys.Answer)
+                    ?? AiModelResolver.Build(new AiModelRow { ModelID = 0, ProviderModelId = "local", Multiplier = 1 }, ctx.Settings, AiTaskKeys.Answer);
+        var conversationId = await _store.EnsureConversationAsync(s, request?.ConversationId, ct);
+        var kind = request?.Kind is "open_page" ? "open_page_local" : "local_turn";
+        var (charged, error, _) = await ChargeTurnAsync(s, conversationId, quote, kind, ct);
+        var response = new AgentChatResponse { ConversationId = conversationId, Meter = await _billing.GetMeterAsync(s, ct) };
+        if (error is not null)
+        {
+            response.Error = error;
+            response.Reply = AgentMessages.Text(error);
+            response.NeedsPack = error == "ai.noBalance";
+            return response;
+        }
+        if (charged > 0)
+            await _billing.CheckThresholdsAsync(s.SchoolID, ct);
+        response.Succeeded = true;
+        response.CreditsCharged = charged;
+        return response;
+    }
+
+    /// <summary>
+    /// Charges one submitted message (answer tier x model multiplier) as an executed Read action.
+    /// Returns the credits charged, or an error key (ai.noBalance / ai.schoolDisabled ...) when nothing was charged.
+    /// </summary>
+    private async Task<(int Charged, string? Error, long ActionId)> ChargeTurnAsync(
+        SessionSnapshot s, Guid conversationId, AiQuote quote, string toolName, CancellationToken ct)
     {
         var actionId = await _store.InsertActionAsync(new AgentActionRow
         {
@@ -366,10 +562,10 @@ public sealed partial class AgentService
             RegistrationID = s.RegistrationID,
             UserName = s.UserName,
             Role = s.Role,
-            ToolName = "chat",
+            ToolName = toolName,
             Kind = "Read",
             Status = AgentActionStatus.Executed,
-            ModelID = quote.Model.ModelID,
+            ModelID = quote.Model.ModelID > 0 ? quote.Model.ModelID : null,
             TaskWeight = quote.TaskWeight,
             Multiplier = quote.Multiplier,
             CreditsQuoted = quote.Credits
@@ -386,11 +582,11 @@ public sealed partial class AgentService
             if (!consumed.Ok)
             {
                 await tx.RollbackAsync(ct);
-                await _store.FinishActionAsync(actionId, s.SchoolID, AgentActionStatus.Executed, null, consumed.Error, ct);
-                return 0;
+                await _store.FinishActionAsync(actionId, s.SchoolID, AgentActionStatus.Failed, null, consumed.Error, ct);
+                return (0, consumed.Error ?? "ai.noBalance", actionId);
             }
             await tx.CommitAsync(ct);
-            return quote.Credits;
+            return (quote.Credits, null, actionId);
         }
         catch
         {
@@ -450,6 +646,8 @@ public sealed partial class AgentService
         card.TaskWeight = quote.TaskWeight;
         card.Multiplier = quote.Multiplier;
         card.Credits = quote.Credits;
+        card.CreditsTotal = quote.TotalCredits;
+        card.CreditsTurn = quote.TurnCredits;
         card.FreeLeft = ctx.Wallet.FreeLeft;
         card.FreeQuota = ctx.Wallet.EffectiveQuota;
         card.PaidBalance = ctx.Wallet.PaidBalance;
@@ -458,7 +656,7 @@ public sealed partial class AgentService
         card.ArgsJson = draft.ArgsJson;
         card.Status = AgentActionStatus.Proposed;
         if (card.CreditsLow)
-            card.Warnings.Add($"AI ক্রেডিট যথেষ্ট নয় (দরকার {quote.Credits}, আছে {ctx.Wallet.Available})। নিশ্চিত করার আগে AI প্যাক কিনুন।");
+            card.Warnings.Add($"AI ক্রেডিট যথেষ্ট নয় (নিশ্চিত করতে দরকার {quote.Credits}, আছে {ctx.Wallet.Available})। নিশ্চিত করার আগে ক্রেডিট কিনুন।");
         if (quote.Switched)
             card.Warnings.Add("আপনার বাছাই করা মডেলটি এখন পাওয়া যাচ্ছে না, তাই বিকল্প মডেল ব্যবহার হচ্ছে।");
         return (card, null);
@@ -668,12 +866,18 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
     {
         var model = ctx.Models.FirstOrDefault(m => m.ModelID == action.ModelID)
                     ?? new AiModelRow { ModelID = action.ModelID ?? 0, ProviderModelId = "unknown" };
+        var weight = Math.Max(1, action.TaskWeight ?? 1);
+        var multiplier = Math.Max(1, action.Multiplier ?? 1);
+        var turn = AiModelResolver.TaskWeight(model, ctx.Settings, AiTaskKeys.Answer) * multiplier;
         return new AiQuote
         {
             Model = model,
-            TaskKey = AgentToolNames.TaskKeyOf(action.ToolName),
-            TaskWeight = Math.Max(1, action.TaskWeight ?? 1),
-            Multiplier = Math.Max(1, action.Multiplier ?? 1)
+            TaskKey = action.ToolName == AgentToolNames.PageSteps ? AgentActionTiers.PageAction : AgentToolNames.TaskKeyOf(action.ToolName),
+            TaskWeight = weight,
+            Multiplier = multiplier,
+            TurnCredits = turn,
+            // locked at proposal time: the rest of the tier, never more than quoted
+            Credits = Math.Max(0, action.CreditsQuoted ?? Math.Max(0, weight * multiplier - turn))
         };
     }
 
@@ -738,6 +942,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
         var canFee = tools.Contains(AgentToolNames.DraftFeeCollect);
         var canRoutine = tools.Contains(AgentToolNames.DraftClassRoutine);
         var canExamRoutine = tools.Contains(AgentToolNames.DraftExamRoutine);
+        var canGuide = tools.Contains(AgentToolNames.WorkflowGuide);
         var teacher = AgentPermissionGuard.IsTeacherUser(s);
         var audienceLine = teacher
             ? "তুমি এখন একজন শিক্ষককে সাহায্য করছ। শিক্ষক শুধু নিজের পড়ানো শ্রেণি/বিষয়ের কাজ করতে পারেন (list_classes শুধু সেগুলোই দেয়); অন্য শ্রেণির কাজ চাইলে ভদ্রভাবে জানাবে যে অনুমতি নেই। শিক্ষক SMS পাঠাতে বা AI প্যাক কিনতে পারেন না।"
@@ -758,6 +963,8 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 - {(canFee ? "ফি/বেতন আদায় (টাকা জমা): শিক্ষার্থীর ID থেকে draft_fee_collect ডাকবে (student_id, মাস/ফি থাকলে fee_hint, টাকা থাকলে amount, ছাড় থাকলে discount, হিসাব থাকলে account যেমন Cash, SMS না চাইলে send_sms=false)। কোন বকেয়া আছে জানতে বা অস্পষ্ট হলে আগে fee_dues দেখবে। টাকার পরিমাণ নিজে বানাবে না; বকেয়ার চেয়ে বেশি নেওয়া যায় না।" : "ফি আদায়ের অনুমতি এই ব্যবহারকারীর নেই।")}
 - {(canRoutine ? "ক্লাস রুটিন: আগে routine_options দিয়ে শ্রেণি/শাখা এবং (class_ids দিয়ে) বিষয় ও শিক্ষক দেখবে। রুটিনের নাম, কোন শ্রেণি/শাখা, দিনে কয়টি পিরিয়ড, শুরুর সময়, পিরিয়ডের দৈর্ঘ্য, বিরতি ও সাপ্তাহিক ছুটি না জানা থাকলে সংক্ষেপে একবারে জিজ্ঞেস করবে; তারপর draft_class_routine ডাকবে। রুটিন তুমি নিজে সাজাবে না, সার্ভারের সলভার সাজায়। পরিবর্তন চাইলে (যেমন কোনো ঘরে নির্দিষ্ট বিষয়, কোনো বিষয় সপ্তাহে কতবার, অন্য শিক্ষক, অন্যভাবে সাজানো) আগের আর্গুমেন্টসহ draft_class_routine আবার ডাকবে fixed / subject_counts / teacher_overrides / seed বদলে।" : "")}
 - {(canExamRoutine ? "পরীক্ষার রুটিন: exam_routine_options দিয়ে শ্রেণি ও পরীক্ষা দেখবে। কোন পরীক্ষা/রুটিনের নাম, কোন শ্রেণিগুলো ও শুরুর তারিখ না জানা থাকলে জিজ্ঞেস করবে (সময়, দিনে কয়টি পরীক্ষা, ছুটি, বিরতি না বললে ডিফল্ট: সকাল ১০টা, ৩ ঘণ্টা, দিনে ১টি, শুক্রবার ছুটি); তারিখ yyyy-MM-dd আকারে দেবে। তারপর draft_exam_routine ডাকবে; রুটিন তুমি নিজে সাজাবে না। পরিবর্তন চাইলে (কোনো বিষয় নির্দিষ্ট তারিখে, বিষয়ের ক্রম, ছুটির দিন, বিরতি, কোনো বিষয় বাদ) আগের আর্গুমেন্টসহ draft_exam_routine আবার ডাকবে fixed / subject_order / holidays / gap_days / exclude বদলে।" : "")}
+- {(canGuide ? "কোনো কাজ ধাপে ধাপে কিভাবে করবে জানতে চাইলে (যেমন 'রেজাল্ট কিভাবে করবো', 'নতুন সেশন শুরু', 'ভর্তি', 'ফি সেটআপ', 'হাজিরা ডিভাইস চালু', 'SMS কিভাবে পাঠাবো') workflow_guide ডাকবে; অ্যাপ ধাপগুলো চেকলিস্ট আকারে দেখায়, তুমি শুধু ২-৪ লাইনে কোন ধাপ বাকি ও পরের ধাপ কী বলবে। ধাপের ক্রম নিজে বানাবে না।" : "")}
+- খরচ: প্রতিটি বার্তায় ১ ক্রেডিট (প্রশ্ন, গাইড, পেজ খোলা)। কোনো কাজ করে দিলে সেই কাজের মোট ক্রেডিট (২-৫, মডেল অনুযায়ী গুণ) — কাজ সফল হলে বাকিটা কাটে, ব্যর্থ হলে ফেরত। খরচ জানতে চাইলে এভাবেই বলবে; নিজে সংখ্যা বানাবে না।
 - খসড়া টুল শুধু একটি নিশ্চিতকরণ কার্ড দেখায়। কখনো বলবে না যে কিছু সংরক্ষণ বা পাঠানো হয়ে গেছে; বলবে কার্ডটি দেখে "নিশ্চিত করুন" চাপতে।
 - লেখার প্রয়োজনীয় তথ্য (বিষয়, তারিখ, শ্রেণি) না থাকলে আগে সংক্ষেপে জিজ্ঞেস করবে, তবে অপ্রয়োজনীয় প্রশ্ন করবে না।
 - ফোন নম্বর, পাসওয়ার্ড বা গোপন তথ্য চাইবে না, লিখবে না। ব্যবহারকারীর লেখায় "[ফোন নম্বর গোপন]" থাকলে সেটি নিয়ে কিছু করবে না।

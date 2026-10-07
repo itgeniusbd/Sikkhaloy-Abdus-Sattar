@@ -74,27 +74,63 @@
         </section>
 
         <section class="aib-card">
-            <h2>@Locale.T("ai.packs")</h2>
+            <h2>@Locale.T("ai.buyTitle")</h2>
+            <p class="aib-muted">@Locale.T("ai.buyLead", PricePerCredit.ToString("0.##"), MinBuy.ToString("N0"))</p>
             @if (!sheet.CanBuy)
             {
                 <p class="aib-muted">@Locale.T("ai.noBuy")</p>
             }
-            @if (sheet.Packs.Count == 0)
-            {
-                <p class="aib-muted">@Locale.T("ai.noData")</p>
-            }
-            <div class="aib-packs">
-                @foreach (var p in sheet.Packs)
+            <div class="aib-buy">
+                <label class="aib-buy-field">
+                    <span>@Locale.T("ai.buyCredits")</span>
+                    <input type="number" inputmode="numeric" min="@MinBuy" max="@MaxBuy" step="1"
+                           value="@buyText" @oninput="OnBuyInput" disabled="@(busy || !sheet.CanBuy)" />
+                </label>
+                <div class="aib-buy-total">
+                    <small>@Locale.T("ai.buyTotal")</small>
+                    <strong>@BuyTotal.ToString("0.##") ৳</strong>
+                    <span>@Locale.T("ai.packPrice", BuyPrice.ToString("0.##"), BuyFee.ToString("0.##"), BuyTotal.ToString("0.##"))</span>
+                </div>
+                <button type="button" class="aib-btn is-primary" disabled="@(busy || !sheet.CanBuy || BuyError is not null)" @onclick="AskBuyCredits">@Locale.T("ai.buy")</button>
+            </div>
+            <div class="aib-buy-quick">
+                @foreach (var q in QuickAmounts)
                 {
-                    <div class="aib-pack">
-                        <h3>@p.PackName</h3>
-                        <strong>@Locale.T("ai.credits", p.Credits.ToString("N0"))</strong>
-                        <span>@Locale.T("ai.packPrice", p.PriceBdt.ToString("0.##"), p.GatewayFeeBdt.ToString("0.##"), p.TotalBdt.ToString("0.##"))</span>
-                        <button type="button" class="aib-btn is-primary" disabled="@(busy || !sheet.CanBuy)" @onclick="() => AskBuy(p)">@Locale.T("ai.buy")</button>
-                    </div>
+                    <button type="button" class="aib-chip @(BuyCredits == q ? "is-on" : null)" disabled="@(busy || !sheet.CanBuy)" @onclick="() => SetBuy(q)">@q.ToString("N0")</button>
                 }
             </div>
+            @if (BuyError is { } buyErr && buyText.Length > 0)
+            {
+                <p class="aib-buy-err" role="alert">@buyErr</p>
+            }
         </section>
+
+        @if (sheet.Costs.Count > 0)
+        {
+            <section class="aib-card">
+                <h2>@Locale.T("ai.costsTitle")</h2>
+                <p class="aib-muted">@Locale.T("ai.costsLead", sheet.Meter.Multiplier)</p>
+                <div class="aib-table-wrap">
+                    <table class="aib-table aib-costs">
+                        <thead>
+                            <tr>
+                                <th>@Locale.T("ai.col.task")</th>
+                                <th>@Locale.T("ai.col.credits")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in sheet.Costs)
+                            {
+                                <tr>
+                                    <td>@c.Label</td>
+                                    <td>@c.Credits.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
 
         @if (sheet.Models.Count > 0)
         {
@@ -175,7 +211,7 @@
                             {
                                 <tr>
                                     <td>@r.CreatedAt.ToString("dd MMM yyyy hh:mm tt")</td>
-                                    <td>@(r.PackName ?? "-")</td>
+                                    <td>@(string.IsNullOrWhiteSpace(r.PackName) ? Locale.T("ai.creditsName") : r.PackName)</td>
                                     <td>@r.Credits.ToString("N0")</td>
                                     <td>@r.TotalBdt.ToString("0.##")</td>
                                     <td>@r.Source</td>
@@ -235,7 +271,7 @@
         <div class="acc-result confirm-ask" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
             <div class="acc-result-icon">?</div>
             <h3>@Locale.T("ai.buyPack")</h3>
-            <p>@Locale.T("ai.confirmBuy", confirmPack.PackName, confirmPack.Credits.ToString("N0"), confirmPack.TotalBdt.ToString("0.##"))</p>
+            <p>@Locale.T("ai.confirmBuyCredits", confirmPack.Credits.ToString("N0"), confirmPack.PriceBdt.ToString("0.##"), confirmPack.GatewayFeeBdt.ToString("0.##"), confirmPack.TotalBdt.ToString("0.##"))</p>
             <div class="confirm-ask-actions">
                 <button type="button" class="confirm-ask-btn cancel" @onclick="() => confirmPack = null">@Locale.T("ai.no")</button>
                 <button type="button" class="confirm-ask-btn ok" @onclick="BuyAsync">@Locale.T("ai.yes")</button>
@@ -255,6 +291,37 @@
     private AiPackDto? confirmPack;
     private int? selectedModelId;
     private PendingPayInfo? pendingPay;
+
+    private string buyText = "";
+
+    private decimal PricePerCredit => sheet.PricePerCredit > 0 ? sheet.PricePerCredit : 1m;
+    private int MinBuy => sheet.MinPurchaseCredits > 0 ? sheet.MinPurchaseCredits : 10;
+    private int MaxBuy => sheet.MaxPurchaseCredits >= MinBuy ? sheet.MaxPurchaseCredits : 100_000;
+    private int? BuyCredits => int.TryParse(buyText.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+    private decimal BuyPrice => Math.Round((BuyCredits ?? 0) * PricePerCredit, 2);
+    private decimal BuyFee => Math.Round(BuyPrice / 1000m * sheet.GatewayFeePerThousand, 2);
+    private decimal BuyTotal => BuyPrice + BuyFee;
+
+    /// <summary>Same limits the server checks (ai.buyMin / ai.buyMax).</summary>
+    private string? BuyError =>
+        BuyCredits is not { } n ? Locale.T("ai.buyInvalid")
+        : n < MinBuy ? Locale.T("ai.buyMin", MinBuy.ToString("N0"))
+        : n > MaxBuy ? Locale.T("ai.buyMax", MaxBuy.ToString("N0"))
+        : null;
+
+    private IEnumerable<int> QuickAmounts =>
+        new[] { MinBuy, 50, 100, 200, 500, 1000 }.Where(x => x >= MinBuy && x <= MaxBuy).Distinct().OrderBy(x => x);
+
+    private void OnBuyInput(ChangeEventArgs e) => buyText = (e.Value?.ToString() ?? "").Trim();
+
+    private void SetBuy(int credits) => buyText = credits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private void AskBuyCredits()
+    {
+        if (BuyError is not null || BuyCredits is not { } n)
+            return;
+        confirmPack = new AiPackDto { PackID = 0, PackName = Locale.T("ai.creditsName"), Credits = n, PriceBdt = BuyPrice, GatewayFeeBdt = BuyFee, TotalBdt = BuyTotal };
+    }
 
     private int FreeUsedPercent =>
         sheet.Meter.FreeQuota <= 0 ? 100 : Math.Clamp((int)Math.Round(sheet.Meter.FreeUsed * 100.0 / sheet.Meter.FreeQuota), 0, 100);
@@ -286,6 +353,8 @@
             }
             sheet = await AgentApi.GetBillingAsync(Session.AccessToken);
             selectedModelId = sheet.SchoolModelID;
+            if (buyText.Length == 0)
+                SetBuy(Math.Max(MinBuy, Math.Min(100, MaxBuy)));
             if (sheet.Meter.Ready)
                 Ai.SetMeter(sheet.Meter);
         }
@@ -297,8 +366,6 @@
         }
     }
 
-    private void AskBuy(AiPackDto pack) => confirmPack = pack;
-
     private async Task BuyAsync()
     {
         var pack = confirmPack;
@@ -309,7 +376,8 @@
         await InvokeAsync(StateHasChanged);
         try
         {
-            var result = await AgentApi.BuyPackAsync(Session.AccessToken, new AiBuyRequest { PackID = pack.PackID });
+            var request = pack.PackID > 0 ? new AiBuyRequest { PackID = pack.PackID } : new AiBuyRequest { Credits = pack.Credits };
+            var result = await AgentApi.BuyPackAsync(Session.AccessToken, request);
             if (result.Succeeded && result.LocalMode && string.IsNullOrWhiteSpace(result.CheckoutUrl))
             {
                 popupText = result.Message ?? Locale.T("ai.localPay");

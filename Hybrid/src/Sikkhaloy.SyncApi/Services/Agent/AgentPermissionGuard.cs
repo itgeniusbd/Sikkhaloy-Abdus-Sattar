@@ -99,6 +99,8 @@ public sealed class AgentPermissionGuard
                 return await HasRouteAsync(s, RouteMarksInput, ct);
             case AgentToolNames.FindPage:
                 return true; // searches only the user's own menu
+            case AgentToolNames.WorkflowGuide:
+                return true; // read-only counts; steps are filtered to pages the user may open
             case AgentToolNames.OpenPage:
             case AgentToolNames.PageSteps:
                 return true; // carried out by the app with the user's own page access (MainLayout page check, catalog = own menu)
@@ -148,6 +150,7 @@ public sealed class AgentPermissionGuard
         AgentToolNames.AttendanceToday => true, // own TecherSubject classes only
         AgentToolNames.ResultsSummary => true,  // own classes / exams only
         AgentToolNames.FindPage => true,        // teacher portal pages only
+        AgentToolNames.WorkflowGuide => true,   // only teacher-portal steps (marks input), no school-wide numbers
         AgentToolNames.OpenPage => true,        // teacher portal pages only (app catalog + server route check)
         AgentToolNames.PageSteps => true,       // acts on the open teacher page through its own controls
         _ => false

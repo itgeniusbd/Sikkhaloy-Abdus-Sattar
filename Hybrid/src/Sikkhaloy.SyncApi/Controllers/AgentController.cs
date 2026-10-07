@@ -58,6 +58,16 @@ public sealed class AgentController : ControllerBase
     public async Task<ActionResult<AgentActionResult>> VisualCommit([FromBody] AgentVisualRequest? request, CancellationToken ct) =>
         Ok(await _agent.VisualCommitAsync(JwtTokenService.FromPrincipal(User), request, ct));
 
+    /// <summary>The app answered a message itself (local "open X page"): charge the message credit.</summary>
+    [HttpPost("charge-turn")]
+    public async Task<ActionResult<AgentChatResponse>> ChargeTurn([FromBody] AgentChargeTurnRequest? request, CancellationToken ct) =>
+        Ok(await _agent.ChargeLocalTurnAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    /// <summary>page_steps save / print "Yes": charge the rest of the action's tier (finish via visual/finish).</summary>
+    [HttpPost("step/commit")]
+    public async Task<ActionResult<AgentActionResult>> StepCommit([FromBody] AgentVisualRequest? request, CancellationToken ct) =>
+        Ok(await _agent.StepCommitAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
     /// <summary>Visual mode result of the page's save: Executed, or Failed with an automatic refund.</summary>
     [HttpPost("visual/finish")]
     public async Task<ActionResult<AgentActionResult>> VisualFinish([FromBody] AgentVisualFinishRequest? request, CancellationToken ct) =>

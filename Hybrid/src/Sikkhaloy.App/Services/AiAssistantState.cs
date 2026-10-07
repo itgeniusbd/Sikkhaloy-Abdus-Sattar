@@ -11,6 +11,8 @@ public sealed class AiChatItem
     public string Text { get; set; } = "";
     public List<AgentConfirmCard> Cards { get; set; } = [];
     public List<AgentLinkDto> Links { get; set; } = [];
+    /// <summary>workflow_guide checklists (status per step, open / "AI করে দিক" buttons).</summary>
+    public List<AgentRoadmapDto> Roadmaps { get; set; } = [];
     public bool NeedsPack { get; set; }
     public int CreditsCharged { get; set; }
     /// <summary>Links are pages to open beside the panel (open_page quick-pick / suggestions), not "go there and close".</summary>

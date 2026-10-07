@@ -7,6 +7,11 @@ public sealed class AgentChatRequest
     public string Message { get; set; } = "";
     /// <summary>The page open in the app right now (route, title, its controls) so "select class 4" / "search" / "print" apply to it.</summary>
     public AgentPageContext? Page { get; set; }
+    /// <summary>
+    /// One-time token from an open_page action with a "then" part: the follow-up turn the app sends once the page is
+    /// open belongs to the same user message and is not charged again.
+    /// </summary>
+    public string? ContinueToken { get; set; }
 }
 
 public sealed class AgentChatResponse
@@ -24,6 +29,44 @@ public sealed class AgentChatResponse
     public bool NeedsPack { get; set; }
     public int CreditsCharged { get; set; }
     public AiMeterDto? Meter { get; set; }
+    /// <summary>Workflow roadmaps (workflow_guide): ordered steps with status, page links and "let AI do it" prompts.</summary>
+    public List<AgentRoadmapDto> Roadmaps { get; set; } = [];
+}
+
+/// <summary>Charge one submitted message that the app answered itself (local "open X page" shortcut).</summary>
+public sealed class AgentChargeTurnRequest
+{
+    public Guid? ConversationId { get; set; }
+    /// <summary>open_page (local page-open shortcut).</summary>
+    public string Kind { get; set; } = "open_page";
+}
+
+/// <summary>Ordered roadmap for a workflow (e.g. exam / result) with the school's current state per step.</summary>
+public sealed class AgentRoadmapDto
+{
+    public string Key { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public List<AgentRoadmapStep> Steps { get; set; } = [];
+    /// <summary>Extra lines (e.g. steps hidden because the user has no access to their pages).</summary>
+    public List<string> Notes { get; set; } = [];
+}
+
+public sealed class AgentRoadmapStep
+{
+    public int No { get; set; }
+    public string Title { get; set; } = "";
+    /// <summary>done / partial / todo / unknown</summary>
+    public string Status { get; set; } = "unknown";
+    public string Detail { get; set; } = "";
+    public bool Optional { get; set; }
+    /// <summary>Page to open (only a page the user may open), or empty.</summary>
+    public string Route { get; set; } = "";
+    public string RouteTitle { get; set; } = "";
+    /// <summary>Message sent to the assistant for "AI করে দিক" (empty = the assistant cannot do this step).</summary>
+    public string AgentPrompt { get; set; } = "";
+    /// <summary>Total credits when the assistant does this step (tier x model multiplier).</summary>
+    public int Credits { get; set; }
 }
 
 public sealed class AgentLinkDto
@@ -66,7 +109,12 @@ public sealed class AgentConfirmCard
     public string TierLabel { get; set; } = "";
     public int TaskWeight { get; set; } = 1;
     public int Multiplier { get; set; } = 1;
+    /// <summary>Charged on confirm (the action's tier minus the 1 credit already charged for the message), x multiplier.</summary>
     public int Credits { get; set; } = 1;
+    /// <summary>Total for the whole action (tier x multiplier), including the message credit.</summary>
+    public int CreditsTotal { get; set; }
+    /// <summary>Already charged for the message that produced this card.</summary>
+    public int CreditsTurn { get; set; }
     public int FreeLeft { get; set; }
     public int FreeQuota { get; set; }
     public int PaidBalance { get; set; }
@@ -411,6 +459,16 @@ public sealed class AgentClientAction
     public string? From { get; set; }
     public string? To { get; set; }
     public List<AgentUiStep> Steps { get; set; } = [];
+    /// <summary>open_page with a "then" part: pass back as <see cref="AgentChatRequest.ContinueToken"/> (not charged again).</summary>
+    public string? ContinueToken { get; set; }
+    /// <summary>
+    /// page_steps that press a save / print button: the action row charged when the user says "Yes" (rest of the tier),
+    /// finished after the click (refund when the click could not be done). 0 = nothing extra to charge.
+    /// </summary>
+    public long ChargeActionId { get; set; }
+    public string? ChargeToken { get; set; }
+    public int ChargeCredits { get; set; }
+    public int ChargeTotal { get; set; }
 }
 
 public sealed class AgentUiStep

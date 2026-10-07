@@ -56,8 +56,22 @@ public sealed partial class AiBillingService
         };
     }
 
-    internal static decimal RevenuePerCredit(IEnumerable<AiPackDto> packs) =>
-        AiModelResolver.MinRevenuePerCredit(packs.Select(p => (p.Credits, p.PriceBdt, p.IsActive)));
+    /// <summary>Revenue per credit for margin checks: the custom purchase price per credit (fixed packs are retired).</summary>
+    internal static decimal RevenuePerCredit(AiSettings settings) => AiModelResolver.RevenuePerCredit(settings);
+
+    /// <summary>Credits per action category for this school's model (tier x multiplier, message credit included).</summary>
+    internal static List<AiActionCostDto> Costs(AiQuote? answer, AiSettings settings) =>
+        answer is null
+            ? []
+            : AgentActionTiers.All.Select(t => new AiActionCostDto
+            {
+                Key = t.Key,
+                Label = t.LabelBn,
+                Credits = AiModelResolver.Build(answer.Model, settings, t.Key).TotalCredits
+            }).ToList();
+
+    /// <summary>Price (BDT, before the gateway fee) of a custom purchase.</summary>
+    internal static decimal PriceOf(int credits, AiSettings settings) => Math.Round(credits * settings.PricePerCredit, 2);
 
     // ------------------------------------------------------------------ page
 
@@ -77,11 +91,17 @@ public sealed partial class AiBillingService
         var models = await LoadModelsAsync(con, null, ct);
         var wallet = await GetWalletAsync(con, s.SchoolID, settings, ct);
         var packs = await LoadPacksAsync(con, null, activeOnly: true, settings, ct);
-        dto.Meter = BuildMeter(wallet, settings, Quote(models, settings, wallet, AiTaskKeys.Answer));
+        var answer = Quote(models, settings, wallet, AiTaskKeys.Answer);
+        dto.Meter = BuildMeter(wallet, settings, answer);
         dto.Packs = packs;
+        dto.PricePerCredit = settings.PricePerCredit;
+        dto.MinPurchaseCredits = settings.MinPurchaseCredits;
+        dto.MaxPurchaseCredits = settings.MaxPurchaseCredits;
+        dto.GatewayFeePerThousand = settings.GatewayFeePerThousand;
+        dto.Costs = Costs(answer, settings);
         dto.SchoolModelID = wallet.DefaultModelID;
         dto.OcrModelID = wallet.OcrModelID;
-        var revenue = RevenuePerCredit(packs);
+        var revenue = RevenuePerCredit(settings);
         var today = AiTime.DhakaToday;
         dto.Models = models
             .Where(m => AiModelResolver.IsUsable(m, AiTaskKeys.Answer, _providers.IsReady, today))
@@ -224,12 +244,30 @@ VALUES (@Type, @EntityID, @SchoolID, @Old, @New, @Forced, @Reason, @RegID)
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         var settings = await LoadSettingsAsync(con, null, ct);
-        var packs = await LoadPacksAsync(con, null, activeOnly: true, settings, ct);
-        var pack = packs.FirstOrDefault(p => p.PackID == (request?.PackID ?? 0));
-        if (pack is null)
-            return new AiBuyResult { Error = "ai.packNotFound", Message = "প্যাকটি পাওয়া যায়নি।" };
-        if (pack.PriceBdt <= 0)
-            return new AiBuyResult { Error = "ai.packNotFound", Message = "এই প্যাকটি অনলাইনে কেনা যায় না।" };
+        AiPackDto? pack;
+        if (request is { Credits: not 0 })
+        {
+            // custom amount (like an SMS balance top-up): whole credits between the min and max settings
+            var credits = request.Credits;
+            if (credits < settings.MinPurchaseCredits)
+                return new AiBuyResult { Error = "ai.buyMin", Message = $"কমপক্ষে {settings.MinPurchaseCredits} ক্রেডিট কিনতে হবে।" };
+            if (credits > settings.MaxPurchaseCredits)
+                return new AiBuyResult { Error = "ai.buyMax", Message = $"একবারে সর্বোচ্চ {settings.MaxPurchaseCredits} ক্রেডিট কেনা যায়।" };
+            var price = PriceOf(credits, settings);
+            if (price <= 0)
+                return new AiBuyResult { Error = "ai.buyMin", Message = "ক্রেডিটের দাম সেট করা নেই। কর্তৃপক্ষের সাথে যোগাযোগ করুন।" };
+            var fee = GatewayFee(price, settings);
+            pack = new AiPackDto { PackID = 0, PackName = "AI Credits", Credits = credits, PriceBdt = price, GatewayFeeBdt = fee, TotalBdt = price + fee };
+        }
+        else
+        {
+            var packs = await LoadPacksAsync(con, null, activeOnly: true, settings, ct);
+            pack = packs.FirstOrDefault(p => p.PackID == (request?.PackID ?? 0));
+            if (pack is null)
+                return new AiBuyResult { Error = "ai.packNotFound", Message = $"কত ক্রেডিট কিনবেন লিখুন (কমপক্ষে {settings.MinPurchaseCredits})।" };
+            if (pack.PriceBdt <= 0)
+                return new AiBuyResult { Error = "ai.packNotFound", Message = "এই প্যাকটি অনলাইনে কেনা যায় না।" };
+        }
 
         // Local / dev office: no live gateway and no credit (same as SMS recharge "localPay").
         if (_local.IsLocal)
@@ -245,7 +283,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);
 """, con))
         {
             ins.Parameters.AddWithValue("@SchoolID", s.SchoolID);
-            ins.Parameters.AddWithValue("@PackID", pack.PackID);
+            ins.Parameters.AddWithValue("@PackID", pack.PackID > 0 ? pack.PackID : DBNull.Value);
             ins.Parameters.AddWithValue("@Credits", pack.Credits);
             ins.Parameters.AddWithValue("@Price", pack.PriceBdt);
             ins.Parameters.AddWithValue("@Fee", pack.GatewayFeeBdt);
@@ -350,7 +388,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);
             decimal price;
             string status, orderId, packName;
             await using (var get = new SqlCommand("""
-SELECT p.SchoolID, p.PackID, p.Credits, p.PriceBdt, p.Status, p.OrderID, p.RegistrationID, ISNULL(k.PackName, N'AI') AS PackName
+SELECT p.SchoolID, p.PackID, p.Credits, p.PriceBdt, p.Status, p.OrderID, p.RegistrationID, k.PackName
 FROM dbo.AI_Pack_Purchase AS p WITH (UPDLOCK, HOLDLOCK)
 LEFT JOIN dbo.AI_Pack AS k ON k.PackID = p.PackID
 WHERE p.PurchaseID = @ID
@@ -371,7 +409,7 @@ WHERE p.PurchaseID = @ID
                 status = AiDb.Str(r, "Status");
                 orderId = AiDb.Str(r, "OrderID");
                 regId = AiDb.NInt(r, "RegistrationID") ?? (regFromNote > 0 ? regFromNote : null);
-                packName = AiDb.Str(r, "PackName");
+                packName = AiDb.Str(r, "PackName"); // empty for a custom-amount purchase
             }
 
             if (status == "Paid")
@@ -454,7 +492,9 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);
                     inv.Parameters.AddWithValue("@Cat", Convert.ToInt32(categoryId));
                     inv.Parameters.AddWithValue("@SchoolID", schoolId);
                     inv.Parameters.AddWithValue("@Now", now);
-                    inv.Parameters.AddWithValue("@For", Trim($"AI Credit Pack: {packName} ({credits} credits) ({now:d MMM yyyy})", 250));
+                    inv.Parameters.AddWithValue("@For", Trim(packId > 0 && packName.Length > 0
+                        ? $"AI Credit Pack: {packName} ({credits} credits) ({now:d MMM yyyy})"
+                        : $"AI Credits: {credits} credits ({now:d MMM yyyy})", 250));
                     inv.Parameters.AddWithValue("@Total", price);
                     inv.Parameters.AddWithValue("@Month", now.ToString("MMM yyyy", CultureInfo.InvariantCulture));
                     inv.Parameters.AddWithValue("@Unit", credits);
@@ -534,7 +574,7 @@ WHERE PurchaseID = @ID
                 await done.ExecuteNonQueryAsync(ct);
             }
 
-            await AddNotificationAsync(con, tx, schoolId, "Purchase", $"AI প্যাক কেনা সফল: {credits} ক্রেডিট যোগ হয়েছে।", ct);
+            await AddNotificationAsync(con, tx, schoolId, "Purchase", $"AI ক্রেডিট কেনা সফল: {credits} ক্রেডিট যোগ হয়েছে।", ct);
             await tx.CommitAsync(ct);
             return true;
         }

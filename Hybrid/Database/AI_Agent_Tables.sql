@@ -4,7 +4,10 @@
 
     - Idempotent: every object is created only when missing; safe to run more than once.
     - Run on the database the SyncApi uses (ConnectionStrings:EduHybrid, else Edu).
-    - Run order: 1) AI_Agent_Tables.sql  2) AI_Agent_Seed.sql
+    - Run order: 1) AI_Agent_Tables.sql  2) AI_Agent_Seed.sql  3) AI_Agent_Update_Credits.sql (@Apply = 0 preview, then 1)
+    - Credits v2: every message = 1 credit, actions 2-5 credits in total (ToolWeightsJson tier map), 20 free credits
+      a month, custom purchase at PricePerCredit (min MinPurchaseCredits). Older installs get the new columns and
+      values from AI_Agent_Update_Credits.sql.
     - No existing table is altered. Nothing here is executed automatically by the app.
 */
 SET ANSI_NULLS ON;
@@ -54,10 +57,11 @@ BEGIN
     (
         SettingsID                  INT NOT NULL CONSTRAINT PK_AI_Billing_Settings PRIMARY KEY
                                         CONSTRAINT DF_AI_Billing_Settings_ID DEFAULT (1),
-        DefaultMonthlyFreeQuota     INT NOT NULL CONSTRAINT DF_AI_BS_Quota DEFAULT (100),
+        DefaultMonthlyFreeQuota     INT NOT NULL CONSTRAINT DF_AI_BS_Quota DEFAULT (20),
         LowBalancePercent           INT NOT NULL CONSTRAINT DF_AI_BS_LowPct DEFAULT (80),
-        MaxFreeTurnsPerAction       INT NOT NULL CONSTRAINT DF_AI_BS_FreeTurns DEFAULT (10),
-        ToolWeightsJson             NVARCHAR(1000) NOT NULL CONSTRAINT DF_AI_BS_Weights DEFAULT (N'{"ocr_marks":2}'),
+        MaxFreeTurnsPerAction       INT NOT NULL CONSTRAINT DF_AI_BS_FreeTurns DEFAULT (10),        -- unused since credits v2 (every message is charged)
+        -- action tiers: total credits per task (answer = every message); must match Sikkhaloy.Shared.Agent.AgentActionTiers
+        ToolWeightsJson             NVARCHAR(1000) NOT NULL CONSTRAINT DF_AI_BS_Weights DEFAULT (N'{"answer":1,"notice":2,"homework":2,"fee":2,"exam_name":2,"receipt_print":2,"setting":2,"page_action":2,"sms":3,"marks_distribution":3,"admit_card":3,"seat_plan":3,"collect_paper":3,"result_card":3,"marks":4,"routine":4,"exam_routine":4,"ocr_marks":5,"result_publish":5}'),
         IsEnabled                   BIT NOT NULL CONSTRAINT DF_AI_BS_Enabled DEFAULT (1),
         DefaultModelID              INT NULL CONSTRAINT FK_AI_BS_Model REFERENCES dbo.AI_Model (ModelID),
         UsdToBdt                    DECIMAL(10,4) NOT NULL CONSTRAINT DF_AI_BS_Usd DEFAULT (123.20),
@@ -77,10 +81,15 @@ BEGIN
         MaxToolRounds               INT NOT NULL CONSTRAINT DF_AI_BS_Rounds DEFAULT (5),
         MaxOutputTokens             INT NOT NULL CONSTRAINT DF_AI_BS_MaxOut DEFAULT (1024),
         PendingActionMinutes        INT NOT NULL CONSTRAINT DF_AI_BS_Pending DEFAULT (10),
+        PricePerCredit              DECIMAL(10,2) NOT NULL CONSTRAINT DF_AI_BS_Price DEFAULT (1.00),   -- ৳ per purchased credit
+        MinPurchaseCredits          INT NOT NULL CONSTRAINT DF_AI_BS_MinBuy DEFAULT (10),
+        MaxPurchaseCredits          INT NOT NULL CONSTRAINT DF_AI_BS_MaxBuy DEFAULT (100000),
         UpdatedBy                   INT NULL,
         UpdatedAt                   DATETIME2 NOT NULL CONSTRAINT DF_AI_BS_UpdatedAt DEFAULT (SYSDATETIME()),
         CONSTRAINT CK_AI_Billing_Settings_One CHECK (SettingsID = 1),
-        CONSTRAINT CK_AI_Billing_Settings_Quota CHECK (DefaultMonthlyFreeQuota >= 0)
+        CONSTRAINT CK_AI_Billing_Settings_Quota CHECK (DefaultMonthlyFreeQuota >= 0),
+        CONSTRAINT CK_AI_BS_Price CHECK (PricePerCredit > 0),
+        CONSTRAINT CK_AI_BS_Buy CHECK (MinPurchaseCredits >= 1 AND MaxPurchaseCredits >= MinPurchaseCredits)
     );
 END
 GO

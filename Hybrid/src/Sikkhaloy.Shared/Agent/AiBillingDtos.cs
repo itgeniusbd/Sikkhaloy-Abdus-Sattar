@@ -130,11 +130,30 @@ public sealed class AiBillingPageDto
     public bool LocalMode { get; set; }
     public bool CanBuy { get; set; }
     public bool CanChangeModel { get; set; }
+
+    // custom credit purchase (any number of credits, like an SMS balance top-up)
+    public decimal PricePerCredit { get; set; } = 1m;
+    public int MinPurchaseCredits { get; set; } = 10;
+    public int MaxPurchaseCredits { get; set; } = 100000;
+    /// <summary>Gateway fee per 1,000 BDT added on top for the buyer (19 = 1.9%).</summary>
+    public decimal GatewayFeePerThousand { get; set; } = 19m;
+    /// <summary>Credits per action category (tier x the school's model multiplier) for the "how much does it cost" table.</summary>
+    public List<AiActionCostDto> Costs { get; set; } = [];
+}
+
+public sealed class AiActionCostDto
+{
+    public string Key { get; set; } = "";
+    public string Label { get; set; } = "";
+    public int Credits { get; set; }
 }
 
 public sealed class AiBuyRequest
 {
+    /// <summary>Legacy fixed pack (kept for old clients). Ignored when <see cref="Credits"/> is set.</summary>
     public int PackID { get; set; }
+    /// <summary>Custom amount: any whole number of credits between the minimum and maximum purchase settings.</summary>
+    public int Credits { get; set; }
 }
 
 public sealed class AiBuyResult
@@ -170,10 +189,16 @@ public sealed class AiResult
 
 public sealed class AiBillingSettingsDto
 {
-    public int DefaultMonthlyFreeQuota { get; set; } = 100;
+    public int DefaultMonthlyFreeQuota { get; set; } = 20;
     public int LowBalancePercent { get; set; } = 80;
+    /// <summary>No longer used (every submitted message is charged); kept for old rows / clients.</summary>
     public int MaxFreeTurnsPerAction { get; set; } = 10;
-    public string ToolWeightsJson { get; set; } = "{\"ocr_marks\":2}";
+    /// <summary>Credit tier per action category, e.g. {"answer":1,"notice":2,...} (see AgentActionTiers).</summary>
+    public string ToolWeightsJson { get; set; } = AgentActionTiers.DefaultJson();
+    /// <summary>Price of one purchased credit (BDT).</summary>
+    public decimal PricePerCredit { get; set; } = 1m;
+    public int MinPurchaseCredits { get; set; } = 10;
+    public int MaxPurchaseCredits { get; set; } = 100000;
     public bool IsEnabled { get; set; } = true;
     public int? DefaultModelID { get; set; }
     public decimal UsdToBdt { get; set; } = 123.20m;

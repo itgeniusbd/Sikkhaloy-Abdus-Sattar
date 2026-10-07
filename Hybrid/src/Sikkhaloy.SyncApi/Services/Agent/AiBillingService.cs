@@ -88,7 +88,20 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.AI_Model', N'U') IS NOT NULL
         s.MaxToolRounds = Clamp(AiDb.Int(r, "MaxToolRounds", s.MaxToolRounds), 1, 8);
         s.MaxOutputTokens = Clamp(AiDb.Int(r, "MaxOutputTokens", s.MaxOutputTokens), 128, 8192);
         s.PendingActionMinutes = Clamp(AiDb.Int(r, "PendingActionMinutes", s.PendingActionMinutes), 1, 60);
+        // custom credit purchase (columns added by AI_Agent_Update_Credits.sql; code defaults until then)
+        var price = AiDb.Dec(r, "PricePerCredit", s.PricePerCredit);
+        s.PricePerCredit = price > 0 ? price : 1m;
+        s.MinPurchaseCredits = Clamp(AiDb.Int(r, "MinPurchaseCredits", s.MinPurchaseCredits), 1, 1_000_000);
+        s.MaxPurchaseCredits = Clamp(AiDb.Int(r, "MaxPurchaseCredits", s.MaxPurchaseCredits), s.MinPurchaseCredits, 1_000_000);
         return s;
+    }
+
+    /// <summary>True once AI_Agent_Update_Credits.sql added the purchase settings (price per credit, min / max purchase).</summary>
+    internal static async Task<bool> HasCreditColumnsAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL THEN 1 ELSE 0 END", con, tx);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 
     internal static async Task<List<AiModelRow>> LoadModelsAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
@@ -280,6 +293,8 @@ FROM dbo.AI_School_Wallet WHERE SchoolID = @SchoolID;
         SqlConnection con, SqlTransaction tx, int schoolId, int registrationId, long actionId, AiQuote quote,
         int effectiveQuota, CancellationToken ct)
     {
+        if (quote.Credits <= 0)
+            return new AiConsumeResult(true, null, 0, 0, 0, 0); // tier fully covered by the message credit: nothing more to charge
         await using var cmd = new SqlCommand("""
 DECLARE @Used INT, @Paid INT, @Period DATE, @Enabled BIT;
 SELECT @Used = FreeUsed, @Paid = PaidBalance, @Period = PeriodMonth, @Enabled = IsEnabled
@@ -460,7 +475,7 @@ VALUES (@SchoolID, @RegistrationID, @ConversationID, @ModelID, @Model, @In, @Out
             if (w.Available <= 0)
             {
                 await NotifyOnceAsync(con, schoolId, "ZeroNotifiedAt", "Zero",
-                    "AI ক্রেডিট শেষ: এই মাসের ফ্রি কোটা ও কেনা ব্যালেন্স দুটোই শেষ। AI সহকারী চালু রাখতে প্যাক কিনুন।", ct);
+                    "AI ক্রেডিট শেষ: এই মাসের ফ্রি কোটা ও কেনা ব্যালেন্স দুটোই শেষ। AI সহকারী চালু রাখতে ক্রেডিট কিনুন।", ct);
             }
             else if (IsLow(w, settings))
             {

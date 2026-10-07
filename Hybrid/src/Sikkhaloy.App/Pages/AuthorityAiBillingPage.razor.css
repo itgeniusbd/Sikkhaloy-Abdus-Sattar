@@ -278,3 +278,24 @@
         border: 1px solid #cbd5e1;
         border-radius: 8px;
     }
+
+/* ---- action tiers ---- */
+.aab-tiers code {
+    font-size: 0.78rem;
+    color: #475569;
+}
+
+.aab-link-btn {
+    border: 0;
+    background: none;
+    padding: 0 0.3rem;
+    color: #4f46e5;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+    .aab-link-btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
