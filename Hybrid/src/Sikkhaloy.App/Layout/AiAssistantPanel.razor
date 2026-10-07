@@ -284,22 +284,30 @@ else if (Ai.Visible)
                 <span>@Locale.T("ai.drive.pref")</span>
             </label>
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
-                <label class="ai-tool @(Locked ? "is-disabled" : "")" title="@Locale.T("ai.ocrPhoto")">
-                    <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Locked" class="ai-file" />
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-                </label>
-                @if (voiceSupported)
-                {
-                    <button type="button" class="ai-tool @(listening ? "is-on" : "") @(Ai.Busy ? "is-disabled" : "")" disabled="@Ai.Busy"
-                            title="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-label="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" @onclick="ToggleVoiceAsync">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
-                    </button>
-                }
-                <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Locked"></textarea>
-                <button type="submit" class="ai-send" disabled="@(Locked || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg>
-                    <span>@Locale.T("ai.send")</span>
-                </button>
+                <div class="ai-compose @(Locked ? "is-disabled" : null) @(listening ? "is-listening" : null)">
+                    <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" disabled="@Locked" enterkeyhint="send"></textarea>
+                    <div class="ai-compose-bar">
+                        <label class="ai-tool @(Locked ? "is-disabled" : null)" title="@Locale.T("ai.ocrPhoto")">
+                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Locked" class="ai-file" aria-label="@Locale.T("ai.ocrPhoto")" title="@Locale.T("ai.ocrPhoto")" />
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h2.6l1.7-2.5h7.4l1.7 2.5H20v10H4z"/><circle cx="12" cy="13.3" r="3.2"/></svg>
+                        </label>
+                        @if (voiceSupported)
+                        {
+                            <button type="button" class="ai-tool @(listening ? "is-on" : null)" disabled="@Ai.Busy"
+                                    title="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-label="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-pressed="@(listening ? "true" : "false")" @onclick="ToggleVoiceAsync">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+                            </button>
+                            @if (listening)
+                            {
+                                <span class="ai-rec-time" role="timer" aria-live="off">@VoiceClock / @VoiceMaxText</span>
+                            }
+                        }
+                        <span class="ai-compose-gap"></span>
+                        <button type="submit" class="ai-send" disabled="@(Locked || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")" aria-label="@Locale.T("ai.send")">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>
+                        </button>
+                    </div>
+                </div>
             </form>
         </aside>
     }
@@ -622,13 +630,36 @@ else if (Ai.Visible)
     private DotNetObjectReference<AiAssistantPanel>? voiceRef;
     private bool voiceSupported;
     private bool listening;
+    /// <summary>The user tapped stop: the last final text from the engine is still accepted.</summary>
+    private bool voiceStopping;
+    private DateTime listenStart;
     private string voiceBase = "";
+    /// <summary>One recording lasts until the mic is tapped again, at most this long.</summary>
+    private const int VoiceMaxSeconds = 180;
+
+    private string VoiceClock => Clock(DateTime.UtcNow - listenStart);
+    private static string VoiceMaxText => Clock(TimeSpan.FromSeconds(VoiceMaxSeconds));
+    private static string Clock(TimeSpan t)
+    {
+        var sec = Math.Clamp((int)t.TotalSeconds, 0, 5999);
+        return $"{sec / 60:00}:{sec % 60:00}";
+    }
+
+    private async Task VoiceTickAsync()
+    {
+        while (listening)
+        {
+            await Task.Delay(1000);
+            if (listening)
+                await InvokeAsync(StateHasChanged);
+        }
+    }
 
     private async Task InitVoiceAsync()
     {
         try
         {
-            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js");
+            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js?v=2");
             voiceSupported = await voiceModule.InvokeAsync<bool>("supported");
         }
         catch (Exception)
@@ -647,14 +678,21 @@ else if (Ai.Visible)
         {
             if (listening)
             {
-                await voiceModule.InvokeVoidAsync("stop");
                 listening = false;
+                voiceStopping = true; // the engine still delivers the last final words
+                await voiceModule.InvokeVoidAsync("stop");
                 return;
             }
             voiceRef ??= DotNetObjectReference.Create(this);
             voiceBase = (input ?? "").Trim();
-            listening = await voiceModule.InvokeAsync<bool>("start", voiceRef, Locale.IsBengali ? "bn-BD" : "en-US");
-            if (!listening)
+            voiceStopping = false;
+            listening = await voiceModule.InvokeAsync<bool>("start", voiceRef, Locale.IsBengali ? "bn-BD" : "en-US", VoiceMaxSeconds);
+            if (listening)
+            {
+                listenStart = DateTime.UtcNow;
+                _ = VoiceTickAsync();
+            }
+            else
                 Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
         }
         catch (Exception)
@@ -667,8 +705,8 @@ else if (Ai.Visible)
     [JSInvokable]
     public Task OnVoiceText(string? text, bool final)
     {
-        if (!listening)
-            return Task.CompletedTask; // stopped by the user or by Send: ignore late results
+        if (!listening && !voiceStopping)
+            return Task.CompletedTask; // sent / cancelled: ignore late results
         var heard = (text ?? "").Trim();
         if (heard.Length > 0)
         {
@@ -676,7 +714,23 @@ else if (Ai.Visible)
             input = combined.Length > 2000 ? combined[..2000] : combined;
         }
         if (final)
+        {
             listening = false;
+            voiceStopping = false;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Recording ended: user (tap / send), max length, or the browser kept refusing to continue.</summary>
+    [JSInvokable]
+    public Task OnVoiceEnded(string? reason)
+    {
+        listening = false;
+        voiceStopping = false;
+        if (reason == "max")
+            Ai.Items.Add(new AiChatItem { Role = "info", Text = Locale.T("ai.voiceMax", VoiceMaxSeconds / 60) });
+        else if (reason == "browser")
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceBrowserStop") });
         return InvokeAsync(StateHasChanged);
     }
 
@@ -684,6 +738,7 @@ else if (Ai.Visible)
     public Task OnVoiceError(string? error)
     {
         listening = false;
+        voiceStopping = false;
         var key = error switch
         {
             "not-allowed" or "service-not-allowed" or "audio-capture" => "ai.voiceDenied",
@@ -820,11 +875,7 @@ else if (Ai.Visible)
 
     private void UseExample(string sample) => input = sample;
 
-    private async Task OnKeyDown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter" && (e.CtrlKey || e.MetaKey))
-            await SendAsync();
-    }
+    // Enter / Shift+Enter in the composer: handled in ai-voice.js (Enter submits the form, IME-safe).
 
     private Task SendAsync() => SendTextAsync((input ?? "").Trim(), auto: false);
 
