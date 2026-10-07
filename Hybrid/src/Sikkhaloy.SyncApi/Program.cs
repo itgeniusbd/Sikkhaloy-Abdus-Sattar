@@ -56,6 +56,9 @@ builder.Services.AddScoped<AuthorityService>();
 builder.Services.AddScoped<AuthorityBasicService>();
 builder.Services.AddScoped<AuthorityInvoiceService>();
 builder.Services.AddScoped<AuthorityAdminService>();
+// AI assistant (Phase 1): provider keys only from config (appsettings.Secrets.json / env), never from DB or client.
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Agent.IAiProviderStatus, Sikkhaloy.SyncApi.Services.Agent.ConfigAiProviderStatus>();
+builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AiBillingService>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");
