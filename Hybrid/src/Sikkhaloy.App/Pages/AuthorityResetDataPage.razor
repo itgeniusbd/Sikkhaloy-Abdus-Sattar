@@ -4,6 +4,7 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
+@inject AuthorityAccess Access
 
 <div class="ui-page rd-page">
     <header class="ui-head">
@@ -310,6 +311,11 @@
     {
         if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
         if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        if (!await Access.CanOpenAsync(AuthorityPageCatalog.ResetData))
+        {
+            Nav.NavigateTo("authority/no-access/" + AuthorityPageCatalog.ResetData, replace: true);
+            return;
+        }
         await SetBusyAsync(Locale.T("ab.loading"));
         try
         {

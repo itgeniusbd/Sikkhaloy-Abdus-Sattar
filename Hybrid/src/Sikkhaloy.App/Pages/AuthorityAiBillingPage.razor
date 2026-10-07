@@ -4,6 +4,7 @@
 @inject AppSession Session
 @inject IAgentApiClient AgentApi
 @inject NavigationManager Nav
+@inject AuthorityAccess Access
 
 <div class="ui-page aab-page">
     <header class="ui-head">
@@ -445,6 +446,11 @@
     {
         if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
         if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        if (!await Access.CanOpenAsync(AuthorityPageCatalog.AiBilling))
+        {
+            Nav.NavigateTo("authority/no-access/" + AuthorityPageCatalog.AiBilling, replace: true);
+            return;
+        }
         await LoadPageAsync();
     }
 

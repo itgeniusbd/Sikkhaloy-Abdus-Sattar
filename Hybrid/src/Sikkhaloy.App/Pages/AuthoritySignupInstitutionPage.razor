@@ -4,6 +4,7 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
+@inject AuthorityAccess Access
 @using Microsoft.AspNetCore.Components.Forms
 
 <div class="ui-page si-signup">
@@ -224,6 +225,11 @@
     {
         if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
         if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        if (!await Access.CanOpenAsync(AuthorityPageCatalog.SignupInstitution))
+        {
+            Nav.NavigateTo("authority/no-access/" + AuthorityPageCatalog.SignupInstitution, replace: true);
+            return;
+        }
         await SetBusyAsync(Locale.T("ab.loading"));
         try
         {

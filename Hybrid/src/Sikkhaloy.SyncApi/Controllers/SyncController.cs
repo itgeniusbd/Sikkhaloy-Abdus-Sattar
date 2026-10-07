@@ -3290,10 +3290,27 @@ public sealed class SyncController : ControllerBase
         return session.IsAuthority ? null : Forbid();
     }
 
+    private AuthorityPageGuard PageGuard => HttpContext.RequestServices.GetRequiredService<AuthorityPageGuard>();
+
+    /// <summary>
+    /// Page Access check for authority pages: main Authority always passes; a Sub-Authority needs the page granted
+    /// in /authority/page-access (see AuthorityPageCatalog / AuthorityPageGuard).
+    /// </summary>
+    private async Task<ActionResult?> AuthorityPageForbidAsync(SessionSnapshot session, string slug, CancellationToken cancellationToken) =>
+        await PageGuard.AllowsAsync(session, slug, cancellationToken) ? null : Forbid();
+
+    [HttpGet("authority/my-pages")]
+    public async Task<ActionResult<AuthorityMyPagesDto>> AuthorityMyPages(CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        return Ok(await PageGuard.GetMyPagesAsync(session, cancellationToken));
+    }
+
     [HttpGet("authority/signup/lookups")]
     public async Task<ActionResult<SignupLookupsDto>> AuthoritySignupLookups(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetSignupLookupsAsync(session, cancellationToken));
     }
 
@@ -3302,6 +3319,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] SignupUserRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.CreateSignupUserAsync(session, request, cancellationToken));
     }
 
@@ -3310,6 +3328,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] SignupInstitutionRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.CreateInstitutionAsync(session, request, cancellationToken));
     }
 
@@ -3318,6 +3337,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] SignupLoginSmsRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.ResendSignupLoginSmsAsync(session, request, cancellationToken));
     }
 
@@ -3380,6 +3400,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<ResetSchoolOptionDto>>> AuthorityResetSchools(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetSchoolsAsync(session, cancellationToken));
     }
 
@@ -3388,6 +3409,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetYearsAsync(session, schoolId, cancellationToken));
     }
 
@@ -3396,6 +3418,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, [FromQuery] string? mode, [FromQuery] int educationYearId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.PreviewResetAsync(session, schoolId, mode ?? "", educationYearId, cancellationToken));
     }
 
@@ -3404,6 +3427,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetProgressAsync(session, schoolId, cancellationToken));
     }
 
@@ -3412,6 +3436,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] ResetExecuteRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.StartResetAsync(session, request, cancellationToken));
     }
 
@@ -3420,6 +3445,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, [FromQuery] string? yearIds, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.PreviewResetImagesAsync(session, schoolId, ParseIds(yearIds), cancellationToken));
     }
 
@@ -3428,6 +3454,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] ResetImageRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.DeleteResetImagesAsync(session, request, cancellationToken));
     }
 
@@ -3927,6 +3954,8 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<AuthUnreadDto>> AuthorityUnread(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (!await PageGuard.AllowsAsync(session, AuthorityPageCatalog.Messages, cancellationToken))
+            return Ok(new AuthUnreadDto()); // no inbox access: no badge, no 403 from the header poll
         return Ok(await _authority.GetUnreadAsync(session, cancellationToken));
     }
 
@@ -3934,6 +3963,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<AuthMessagePageDto>> AuthorityMessages(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.GetMessagesAsync(session, cancellationToken));
     }
 
@@ -3942,6 +3972,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] AuthMessageReadRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.MarkMessageReadAsync(session, request, cancellationToken));
     }
 
@@ -3950,6 +3981,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] AuthNoticeIdRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.DeleteContactAsync(session, request?.Id ?? 0, cancellationToken));
     }
 
@@ -3958,6 +3990,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] AuthNoticeIdRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.DeleteSupportAsync(session, request?.Id ?? 0, cancellationToken));
     }
 }

@@ -1,5 +1,6 @@
 @inherits LocaleAwareComponent
 @inject NavigationManager Nav
+@inject AuthorityAccess Access
 
 <nav class="sidebar-nav">
     <NavLink href="authority" Match="NavLinkMatch.All" class="menu-top">
@@ -11,7 +12,7 @@
         <span>@Locale.T("auth.m.instList")</span>
     </NavLink>
 
-    @foreach (var group in GroupsBefore)
+    @foreach (var group in GroupsBefore.Where(HasVisible))
     {
         <details class="menu-group" open="@IsOpen(group)">
             <summary>
@@ -21,7 +22,7 @@
                 </span>
             </summary>
             <div class="menu-tree">
-                @foreach (var link in group.Links)
+                @foreach (var link in group.Links.Where(Visible))
                 {
                     <NavLink href="@link.Href" class="@(IsSoon(link) ? "soon-link" : null)" Match="NavLinkMatch.All">
                         @Icon(link.Icon)
@@ -37,7 +38,7 @@
         <span>@Locale.T("auth.m.accounts")</span>
     </NavLink>
 
-    @foreach (var group in GroupsAfter)
+    @foreach (var group in GroupsAfter.Where(HasVisible))
     {
         <details class="menu-group" open="@IsOpen(group)">
             <summary>
@@ -47,7 +48,7 @@
                 </span>
             </summary>
             <div class="menu-tree">
-                @foreach (var link in group.Links)
+                @foreach (var link in group.Links.Where(Visible))
                 {
                     <NavLink href="@link.Href" class="@(IsSoon(link) ? "soon-link" : null)" Match="NavLinkMatch.All">
                         @Icon(link.Icon)
@@ -58,7 +59,7 @@
         </details>
     }
 
-    @foreach (var link in Roots)
+    @foreach (var link in Roots.Where(Visible))
     {
         <NavLink href="@link.Href" class="@($"menu-top{(IsSoon(link) ? " soon-link" : "")}")" Match="NavLinkMatch.All">
             @Icon(link.Icon)
@@ -69,6 +70,31 @@
 
 @code {
     [Parameter] public string Lang { get; set; } = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Access.Changed += OnAccessChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        await Access.RefreshAsync();
+    }
+
+    // Page Access: a Sub-Authority sees only the pages granted to it (main Authority sees all). While the list is
+    // loading the controlled entries stay hidden; if the server cannot be reached they show and the server decides.
+    private bool Visible(AuthMenuLink link) => Access.Allows(link.Slug) ?? Access.LoadFailed;
+
+    private bool HasVisible(AuthMenuGroup group) => group.Links.Any(Visible);
+
+    private void OnAccessChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(() => Access.RefreshAsync());
+
+    public override void Dispose()
+    {
+        Access.Changed -= OnAccessChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+        base.Dispose();
+    }
     private static readonly AuthMenuGroup[] GroupsBefore =
     [
         new("auth.m.basic", "basic",

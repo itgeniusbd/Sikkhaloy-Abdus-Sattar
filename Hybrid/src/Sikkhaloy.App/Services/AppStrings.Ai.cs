@@ -16,6 +16,8 @@ public static partial class AppStrings
         ["menu.AI Balance & Packs"] = "AI Balance & Packs",
         ["menu.AI Billing"] = "AI Billing",
         ["auth.m.aiBilling"] = "AI Billing",
+        ["auth.noAccess.kicker"] = "Page Access",
+        ["auth.noAccess.body"] = "Your account does not have access to this page. The main Authority account can grant it from Sub-Authority > Page Access.",
         ["pay.backAi"] = "Back to AI balance",
 
         ["ai.title"] = "AI Assistant",
@@ -226,6 +228,8 @@ public static partial class AppStrings
         ["menu.AI Balance & Packs"] = "AI ব্যালেন্স ও প্যাক",
         ["menu.AI Billing"] = "AI বিলিং",
         ["auth.m.aiBilling"] = "AI বিলিং",
+        ["auth.noAccess.kicker"] = "পেজ অ্যাক্সেস",
+        ["auth.noAccess.body"] = "এই পেজের অনুমতি আপনার অ্যাকাউন্টে নেই। মূল Authority অ্যাকাউন্ট Sub-Authority > Page Access থেকে অনুমতি দিতে পারবে।",
         ["pay.backAi"] = "AI ব্যালেন্সে ফিরুন",
 
         ["ai.title"] = "AI সহকারী",

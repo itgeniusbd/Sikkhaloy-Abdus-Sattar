@@ -55,6 +55,7 @@ builder.Services.AddScoped<SupportService>();
 builder.Services.AddScoped<AuthorityService>();
 // Background reset/purge jobs (authority > reset-data); singleton so jobs outlive the HTTP request.
 builder.Services.AddSingleton<InstitutionResetRunner>();
+builder.Services.AddSingleton<AuthorityPageGuard>();
 builder.Services.AddScoped<AuthorityBasicService>();
 builder.Services.AddScoped<AuthorityInvoiceService>();
 builder.Services.AddScoped<AuthorityAdminService>();

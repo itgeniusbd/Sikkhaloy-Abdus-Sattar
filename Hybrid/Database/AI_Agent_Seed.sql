@@ -9,6 +9,8 @@
       - Only Google (Gemini) models are enabled: Phase 1 ships the Gemini adapter only.
         OpenAI / Anthropic rows stay disabled until their adapter + API key exist.
       - Invoice category 'AI' (AAP_Invoice_Category) for pack purchases
+      - Authority pages 'AI Billing' (/authority/ai-billing) and 'Messages' (/authority/messages) in
+        Authority_Link_Pages so they can be granted in Page Access (no grants; same as Authority_Pages_Register.sql)
 */
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
@@ -77,4 +79,22 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.AAP_Invoice_Category WHERE InvoiceCategory = N'AI')
     INSERT INTO dbo.AAP_Invoice_Category (InvoiceCategory, Insert_Date)
     VALUES (N'AI', CAST(GETDATE() AS DATE));
+GO
+
+/* ---------- Authority pages for Page Access (/authority/page-access) ---------- */
+/* Main Authority always has them; a Sub-Authority only when granted. Nothing is granted here. */
+INSERT INTO dbo.Authority_Link_Category (Category, Ascending)
+SELECT DISTINCT v.Category, (SELECT ISNULL(MAX(Ascending), 0) + 1 FROM dbo.Authority_Link_Category)
+FROM (VALUES (N'/authority/ai-billing', N'Accounts'), (N'/authority/messages', N'Basic Option')) AS v (PageURL, Category)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Authority_Link_Category AS c WHERE LTRIM(RTRIM(c.Category)) = v.Category)
+  AND NOT EXISTS (SELECT 1 FROM dbo.Authority_Link_Pages AS x WHERE LTRIM(RTRIM(x.PageURL)) = v.PageURL);
+
+INSERT INTO dbo.Authority_Link_Pages (LinkCategoryID, SubCategoryID, RoleId, PageURL, PageTitle, Ascending)
+SELECT c.LinkCategoryID, NULL, NULL, v.PageURL, v.PageTitle,
+       (SELECT ISNULL(MAX(x.Ascending), 0) + 1 FROM dbo.Authority_Link_Pages AS x WHERE x.LinkCategoryID = c.LinkCategoryID)
+FROM (VALUES (N'/authority/ai-billing', N'AI Billing', N'Accounts'),
+             (N'/authority/messages',   N'Messages',   N'Basic Option')) AS v (PageURL, PageTitle, Category)
+CROSS APPLY (SELECT TOP (1) x.LinkCategoryID FROM dbo.Authority_Link_Category AS x
+             WHERE LTRIM(RTRIM(x.Category)) = v.Category ORDER BY x.LinkCategoryID) AS c
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Authority_Link_Pages AS x WHERE LTRIM(RTRIM(x.PageURL)) = v.PageURL);
 GO

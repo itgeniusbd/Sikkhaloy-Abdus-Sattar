@@ -1,0 +1,36 @@
+@page "/authority/no-access/{Slug}"
+@layout AuthorityLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject NavigationManager Nav
+
+@* Shown when a Sub-Authority opens an authority page that is not granted to it in Page Access. *@
+<div class="card ad-soon">
+    <p class="eyebrow" style="color: var(--indigo);">@Locale.T("auth.noAccess.kicker")</p>
+    <h1>@Title</h1>
+    <p>@Locale.T("auth.noAccess.body")</p>
+    <div class="toolbar" style="margin-top: 1rem;">
+        <a class="btn-primary" href="authority">@Locale.T("coming.back")</a>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+
+    private string Title =>
+        AuthorityMenu.TitleKeyFor(Slug) is { } key
+            ? Locale.T(key)
+            : Locale.T("auth.noAccess.kicker");
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (!Session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login", replace: true);
+            return;
+        }
+        if (!Session.IsAuthority)
+            Nav.NavigateTo("/dashboard", replace: true);
+    }
+}

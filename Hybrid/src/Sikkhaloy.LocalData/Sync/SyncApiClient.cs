@@ -719,6 +719,7 @@ public interface ISyncApiClient
     Task<AuthorityResult> SaveAuthorityNoticeAsync(string accessToken, AuthNoticeSaveRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityNoticeAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
@@ -4408,6 +4409,9 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
 
     public Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthUnreadDto>(accessToken, "api/sync/authority/messages/unread", cancellationToken);
+
+    public Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<AuthorityMyPagesDto>(accessToken, "api/sync/authority/my-pages", cancellationToken);
 
     public Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthMessagePageDto>(accessToken, "api/sync/authority/messages", cancellationToken);

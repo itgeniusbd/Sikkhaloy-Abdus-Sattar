@@ -4,6 +4,7 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
+@inject AuthorityAccess Access
 
 <div class="ui-page msg-page">
     <header class="ui-head">
@@ -187,6 +188,11 @@
     {
         if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
         if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        if (!await Access.CanOpenAsync(AuthorityPageCatalog.Messages))
+        {
+            Nav.NavigateTo("authority/no-access/" + AuthorityPageCatalog.Messages, replace: true);
+            return;
+        }
         await LoadAsync();
     }
 
