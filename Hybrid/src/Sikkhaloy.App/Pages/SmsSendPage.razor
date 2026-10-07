@@ -2,6 +2,8 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="sms-ui-page sms-send-page">
     <header class="sms-ui-hero">
@@ -31,23 +33,23 @@
 
     <section class="sms-ui-card">
         <div class="sms-ui-modes no-print">
-            <label class="@(mode == "selected" ? "is-on" : null)">
+            <label data-agent="sms-mode-selected" class="@(mode == "selected" ? "is-on" : null)">
                 <input type="radio" name="sms-mode" checked="@(mode == "selected")" @onchange="@(() => SetMode("selected"))" disabled="@busy" />
                 <span>@Locale.T("sms.modeSelected")</span>
             </label>
-            <label class="@(mode == "all" ? "is-on" : null)">
+            <label data-agent="sms-mode-all" class="@(mode == "all" ? "is-on" : null)">
                 <input type="radio" name="sms-mode" checked="@(mode == "all")" @onchange="@(() => SetMode("all"))" disabled="@busy" />
                 <span>@Locale.T("sms.modeAll")</span>
             </label>
-            <label class="@(mode == "numbers" ? "is-on" : null)">
+            <label data-agent="sms-mode-numbers" class="@(mode == "numbers" ? "is-on" : null)">
                 <input type="radio" name="sms-mode" checked="@(mode == "numbers")" @onchange="@(() => SetMode("numbers"))" disabled="@busy" />
                 <span>@Locale.T("sms.modeNumbers")</span>
             </label>
-            <label class="@(mode == "teachers" ? "is-on" : null)">
+            <label data-agent="sms-mode-teachers" class="@(mode == "teachers" ? "is-on" : null)">
                 <input type="radio" name="sms-mode" checked="@(mode == "teachers")" @onchange="@(() => SetMode("teachers"))" disabled="@busy" />
                 <span>@Locale.T("sms.modeTeachers")</span>
             </label>
-            <label class="@(mode == "committee" ? "is-on" : null)">
+            <label data-agent="sms-mode-committee" class="@(mode == "committee" ? "is-on" : null)">
                 <input type="radio" name="sms-mode" checked="@(mode == "committee")" @onchange="@(() => SetMode("committee"))" disabled="@busy" />
                 <span>@Locale.T("sms.modeCommittee")</span>
             </label>
@@ -56,7 +58,7 @@
         @if (mode == "selected")
         {
             <div class="sms-ui-filters no-print">
-                <select @bind="classInput" @bind:after="OnClassAsync" disabled="@busy">
+                <select data-agent="sms-class" @bind="classInput" @bind:after="OnClassAsync" disabled="@busy">
                     <option value="0">@Locale.T("si.selectClass")</option>
                     @foreach (var item in classes)
                     {
@@ -93,7 +95,7 @@
                         }
                     </select>
                 }
-                <input type="text" placeholder="@Locale.T("sms.idHint")" @bind="findIds" disabled="@busy" />
+                <input type="text" data-agent="sms-find" placeholder="@Locale.T("sms.idHint")" @bind="findIds" disabled="@busy" />
                 <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="FindIdsAsync">@Locale.T("si.find")</button>
             </div>
             <div class="sms-ui-table-wrap @(busy ? "is-busy" : null)">
@@ -117,7 +119,7 @@
                     }
                     @foreach (var row in students)
                     {
-                        <tr>
+                        <tr data-agent="@($"sms-s-{row.StudentID}")">
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
                             <td>@row.ID</td>
                             <td>@row.RollNo</td>
@@ -158,7 +160,7 @@
                     }
                     @foreach (var row in teachers)
                     {
-                        <tr>
+                        <tr data-agent="@($"sms-t-{row.EmployeeID}")">
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
                             <td>@row.ID</td>
                             <td>@row.Name</td>
@@ -223,9 +225,9 @@
             }
         </div>
         <p class="sms-ui-nb">@Locale.T("sms.nb")</p>
-        <textarea rows="5" placeholder="@Locale.T("sms.writeHere")" @bind="text" @bind:event="oninput" disabled="@busy"></textarea>
+        <textarea data-agent="sms-text" rows="5" placeholder="@Locale.T("sms.writeHere")" @bind="text" @bind:event="oninput" disabled="@busy"></textarea>
         <div class="sms-ui-counter">@Locale.T("sms.counter", text.Length, PerMessage, MessageCount)</div>
-        <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="SendAsync">@Locale.T("sms.send")</button>
+        <button type="button" data-agent="sms-send" class="sms-ui-btn" disabled="@busy" @onclick="SendAsync">@Locale.T("sms.send")</button>
     </section>
 </div>
 
@@ -270,7 +272,12 @@
         _ => 0
     };
 
-    protected override Task OnInitializedAsync() => BootAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Driver.Attach(this);
+        await BootAsync();
+        booted = true;
+    }
 
     private async Task BootAsync()
     {
@@ -393,13 +400,16 @@
         foreach (var row in committee) row.Selected = on;
     }
 
-    private async Task SendAsync()
+    private async Task SendAsync() => await SendCoreAsync();
+
+    /// <summary>The page's send (button and visual-mode submit use the same path).</summary>
+    private async Task<AgentSubmitResult> SendCoreAsync()
     {
-        if (string.IsNullOrWhiteSpace(text)) { Show(Locale.T("sms.needText"), true); return; }
+        if (string.IsNullOrWhiteSpace(text)) { Show(Locale.T("sms.needText"), true); return new AgentSubmitResult { Message = Locale.T("sms.needText") }; }
         await SetBusyAsync(Locale.T("sms.sending"));
         try
         {
-            if (!await OnlineAsync()) return;
+            if (!await OnlineAsync()) return new AgentSubmitResult { Message = Locale.T("subj.needOnline") };
             var request = new SendOfficeSmsRequest { Mode = mode, Text = text, Phones = phones };
             if (mode == "selected")
                 request.StudentIds = students.Where(x => x.Selected).Select(x => x.StudentID).ToList();
@@ -410,8 +420,9 @@
             var result = await Api.SendOfficeSmsAsync(Session.AccessToken!, request);
             if (!result.Succeeded)
             {
-                Show(FormatErr(result.Error, result.Balance, result.Message), true);
-                return;
+                var err = FormatErr(result.Error, result.Balance, result.Message);
+                Show(err, true);
+                return new AgentSubmitResult { Message = err };
             }
             text = "";
             balance = result.Balance;
@@ -421,9 +432,88 @@
             if (result.LocalMode)
                 msg += " " + Locale.T("sms.localSent");
             Show(msg);
+            return new AgentSubmitResult { Ok = true, Partial = result.Failed > 0, Message = msg };
         }
-        catch (Exception ex) { Show(ex.Message, true); }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+            return new AgentSubmitResult { Message = ex.Message };
+        }
         finally { busy = false; }
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/sms/send";
+    public bool AgentReady => booted && !busy;
+
+    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
+    {
+        var result = AgentStepResult.Done;
+        await InvokeAsync(async () =>
+        {
+            result = await ApplyAgentStepAsync(step);
+            StateHasChanged();
+        });
+        return result;
+    }
+
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var result = new AgentSubmitResult();
+        await InvokeAsync(async () => result = await SendCoreAsync());
+        return result;
+    }
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "select" when step.Field == "mode":
+                if (step.Value is not ("selected" or "teachers"))
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", step.Value));
+                await SetMode(step.Value);
+                break;
+            case "select" when step.Field == "class":
+                if (!classes.Any(x => x.ClassID == step.Id))
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("si.selectClass")));
+                classInput = step.Id.ToString();
+                await OnClassAsync();
+                if (popupError && !string.IsNullOrWhiteSpace(popupText)) return AgentStepResult.Stop(popupText);
+                break;
+            case "find":
+                findIds = step.Value;
+                await FindIdsAsync();
+                if (popupError && !string.IsNullOrWhiteSpace(popupText)) return AgentStepResult.Stop(popupText);
+                break;
+            case "pick" when step.Field == "student":
+            {
+                var row = students.FirstOrDefault(x => x.StudentID == step.Id);
+                if (row is null) return AgentStepResult.Skip(Locale.T("ai.drive.noRow", step.Id));
+                row.Selected = true;
+                break;
+            }
+            case "pick" when step.Field == "teacher":
+            {
+                var row = teachers.FirstOrDefault(x => x.EmployeeID == step.Id);
+                if (row is null) return AgentStepResult.Skip(Locale.T("ai.drive.noRow", step.Id));
+                row.Selected = true;
+                break;
+            }
+            case "text":
+                text = step.Value ?? "";
+                break;
+        }
+        return AgentStepResult.Done;
     }
 
     private void Show(string value, bool err = false) { popupText = value; popupError = err; }

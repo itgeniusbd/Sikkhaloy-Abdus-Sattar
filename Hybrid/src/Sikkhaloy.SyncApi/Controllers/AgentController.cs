@@ -47,4 +47,19 @@ public sealed class AgentController : ControllerBase
     [HttpPost("cancel")]
     public async Task<ActionResult<AgentActionResult>> Cancel([FromBody] AgentCancelRequest? request, CancellationToken ct) =>
         Ok(await _agent.CancelAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    /// <summary>Visual mode: validate the card (no charge) and return the page steps.</summary>
+    [HttpPost("visual/plan")]
+    public async Task<ActionResult<AgentVisualPlanResult>> VisualPlan([FromBody] AgentVisualRequest? request, CancellationToken ct) =>
+        Ok(await _agent.VisualPlanAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    /// <summary>Visual mode "Yes": claim the card and charge the credits; the page's own save runs next.</summary>
+    [HttpPost("visual/commit")]
+    public async Task<ActionResult<AgentActionResult>> VisualCommit([FromBody] AgentVisualRequest? request, CancellationToken ct) =>
+        Ok(await _agent.VisualCommitAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    /// <summary>Visual mode result of the page's save: Executed, or Failed with an automatic refund.</summary>
+    [HttpPost("visual/finish")]
+    public async Task<ActionResult<AgentActionResult>> VisualFinish([FromBody] AgentVisualFinishRequest? request, CancellationToken ct) =>
+        Ok(await _agent.VisualFinishAsync(JwtTokenService.FromPrincipal(User), request, ct));
 }

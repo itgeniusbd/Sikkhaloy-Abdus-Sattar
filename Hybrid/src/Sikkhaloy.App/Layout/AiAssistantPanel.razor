@@ -6,6 +6,7 @@
 @inject IAgentApiClient AgentApi
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject AgentPageDriver Driver
 
 @if (!Ai.Visible && Ai.ShowLauncher)
 {
@@ -50,7 +51,7 @@
 }
 else if (Ai.Visible)
 {
-    @if (!Ai.IsOpen)
+    @if (!Ai.IsOpen && !Driver.Active)
     {
         <button type="button" class="ai-fab" title="@Locale.T("ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/></svg>
@@ -63,8 +64,11 @@ else if (Ai.Visible)
     }
     else
     {
-        <div class="ai-backdrop" @onclick="Close"></div>
-        <aside class="ai-panel" role="dialog" aria-modal="true" aria-label="@Locale.T("ai.title")">
+        @if (!Driver.Active)
+        {
+            <div class="ai-backdrop" @onclick="Close"></div>
+        }
+        <aside class="ai-panel @(Driver.Active ? "is-driving" : null) @(Driver.Active && stripOpen ? "is-strip-open" : null)" role="dialog" aria-modal="@(Driver.Active ? "false" : "true")" aria-label="@Locale.T("ai.title")">
             <header class="ai-head">
                 <span class="ai-head-ico" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
@@ -87,13 +91,62 @@ else if (Ai.Visible)
                         }
                     }
                 </div>
-                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@Ai.Busy" @onclick="NewChat">
+                @if (Driver.Active)
+                {
+                    <button type="button" class="ai-head-btn ai-strip-toggle" title="@Locale.T("ai.title")" aria-expanded="@(stripOpen ? "true" : "false")" @onclick="() => stripOpen = !stripOpen">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="@(stripOpen ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6")"/></svg>
+                    </button>
+                }
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@(Ai.Busy || Driver.Active)" @onclick="NewChat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                 </button>
-                <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
-                </button>
+                @if (!Driver.Running && Driver.State != AgentDriveState.Asking)
+                {
+                    <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                    </button>
+                }
             </header>
+
+            @if (Driver.Active)
+            {
+                <div class="ai-drive is-@Driver.State.ToString().ToLowerInvariant()" role="status" aria-live="polite">
+                    <div class="ai-drive-line">
+                        @if (Driver.Running)
+                        {
+                            <span class="ai-drive-spin" aria-hidden="true"></span>
+                        }
+                        <strong>@DriveStatus</strong>
+                    </div>
+                    @if (Driver.StepTotal > 0 && Driver.State is AgentDriveState.Filling or AgentDriveState.Asking or AgentDriveState.Saving)
+                    {
+                        <div class="ai-drive-bar"><span style="width:@(DrivePercent)%"></span></div>
+                    }
+                    @if (Driver.State == AgentDriveState.Asking)
+                    {
+                        <p class="ai-drive-hint">@Locale.T("ai.drive.askHint", Driver.Plan?.Credits ?? Driver.Card?.Credits ?? 1)</p>
+                    }
+                    @foreach (var w in Driver.Warnings)
+                    {
+                        <p class="ai-drive-warn">@w</p>
+                    }
+                    <div class="ai-drive-actions">
+                        @if (Driver.State == AgentDriveState.Asking)
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Driver.Answer(true)">@Locale.T("ai.yes")</button>
+                            <button type="button" class="ai-btn" @onclick="() => Driver.Answer(false)">@Locale.T("ai.no")</button>
+                        }
+                        else if (Driver.State is AgentDriveState.Loading or AgentDriveState.Opening or AgentDriveState.Filling)
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Driver.Stop">@Locale.T("ai.drive.stop")</button>
+                        }
+                        else if (!Driver.Running)
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Driver.DismissAsync">@Locale.T("ai.drive.close")</button>
+                        }
+                    </div>
+                </div>
+            }
 
             @if (Ai.UnreadNotifications.Count > 0)
             {
@@ -173,6 +226,10 @@ else if (Ai.Visible)
                 </div>
             </div>
 
+            <label class="ai-visual-pref">
+                <input type="checkbox" checked="@Driver.VisualOn" disabled="@Driver.Active" @onchange="OnVisualPref" />
+                <span>@Locale.T("ai.drive.pref")</span>
+            </label>
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
                 <label class="ai-tool @(Ai.Busy ? "is-disabled" : "")" title="@Locale.T("ai.ocrPhoto")">
                     <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Ai.Busy" class="ai-file" />
@@ -455,12 +512,24 @@ else if (Ai.Visible)
                     }
                     else
                     {
-                        <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
+                        @if (Driver.PreferVisual(card))
+                        {
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                            <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.drive.direct")</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
+                            @if (AgentPageDriver.Supports(card) && Driver.VisualOn)
+                            {
+                                <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                            }
+                        }
                         @if (EditableInPanel(card))
                         {
-                            <button type="button" class="ai-btn" disabled="@busy" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                            <button type="button" class="ai-btn" disabled="@(busy || DriveBusy)" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
                         }
-                        <button type="button" class="ai-btn is-ghost" disabled="@busy" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
+                        <button type="button" class="ai-btn is-ghost" disabled="@(busy || DriveBusy)" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
                     }
                 </div>
             }
@@ -471,6 +540,7 @@ else if (Ai.Visible)
     {
         base.OnInitialized();
         Ai.Changed += OnChanged;
+        Driver.Changed += OnChanged;
         Session.Changed += OnSessionChanged;
         Nav.LocationChanged += OnLocationChanged;
     }
@@ -481,6 +551,8 @@ else if (Ai.Visible)
         {
             await Ai.RefreshAsync();
             await InitVoiceAsync();
+            await Driver.LoadPrefAsync();
+            StateHasChanged();
         }
     }
 
@@ -620,11 +692,51 @@ else if (Ai.Visible)
         Ai.Notify();
     }
 
-    private void Close()
+    private async Task Close()
     {
+        if (Driver.Running || Driver.State == AgentDriveState.Asking)
+            return;
+        if (Driver.Active)
+            await Driver.DismissAsync();
         Ai.IsOpen = false;
         Ai.Notify();
     }
+
+    // ------------------------------------------------------------------ visual (on-page) mode
+
+    /// <summary>Mobile: the docked strip is collapsed to the status line unless opened.</summary>
+    private bool stripOpen;
+
+    private string DriveStatus => Driver.State switch
+    {
+        AgentDriveState.Loading => Locale.T("ai.drive.loading"),
+        AgentDriveState.Opening => Locale.T("ai.drive.opening"),
+        AgentDriveState.Filling => Locale.T("ai.drive.phase." + (string.IsNullOrWhiteSpace(Driver.Phase) ? "filter" : Driver.Phase), Driver.PhaseIndex, Driver.PhaseTotal),
+        AgentDriveState.Asking => Locale.T("ai.drive.ask"),
+        AgentDriveState.Saving => Locale.T("ai.drive.saving"),
+        _ => Driver.Message ?? ""
+    };
+
+    /// <summary>A run is in progress (cards locked); a finished strip does not block the cards.</summary>
+    private bool DriveBusy => Driver.Running || Driver.State == AgentDriveState.Asking;
+
+    private int DrivePercent => Driver.StepTotal <= 0 ? 0
+        : Driver.State is AgentDriveState.Asking or AgentDriveState.Saving ? 100
+        : Math.Clamp(Driver.StepIndex * 100 / Driver.StepTotal, 0, 100);
+
+    private Task DriveAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || DriveBusy)
+            return Task.CompletedTask;
+        editing.Remove(card.ActionId);
+        stripOpen = false;
+        // runs in the background of this circuit: the panel stays usable (Yes / No / Stop) while the page is filled
+        _ = InvokeAsync(() => Driver.RunAsync(card));
+        return Task.CompletedTask;
+    }
+
+    private Task OnVisualPref(ChangeEventArgs e) =>
+        Driver.SetVisualAsync(e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
 
     private void NewChat()
     {
@@ -887,6 +999,7 @@ else if (Ai.Visible)
     public override void Dispose()
     {
         Ai.Changed -= OnChanged;
+        Driver.Changed -= OnChanged;
         Session.Changed -= OnSessionChanged;
         Nav.LocationChanged -= OnLocationChanged;
         if (voiceModule is not null)

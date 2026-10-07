@@ -4,6 +4,8 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="sp-page tch-nt-page">
     <section class="tch-nt-hero">
@@ -21,7 +23,7 @@
 
     <article class="tch-nt-card">
         <h2 class="tch-nt-sec"><span class="tch-nt-dot">@CapIco</span> @Locale.T("stu.class")</h2>
-        <div class="tch-nt-classes">
+        <div class="tch-nt-classes" data-agent="nt-classes">
             <label class="is-all @(AllSelected ? "is-on" : null)">
                 <input type="checkbox" checked="@AllSelected" disabled="@(busy || classes.Count == 0)" @onchange="ToggleAll" />
                 <span>@Locale.T("att.all")</span>
@@ -29,7 +31,7 @@
             @foreach (var cls in classes)
             {
                 var on = selected.Contains(cls.Id);
-                <label class="@(on ? "is-on" : null)">
+                <label class="@(on ? "is-on" : null)" data-agent="@($"nt-c-{cls.Id}")">
                     <input type="checkbox" checked="@on" @onchange="() => Toggle(cls.Id)" disabled="@busy" />
                     <span>@cls.Name</span>
                 </label>
@@ -39,7 +41,7 @@
 
     <article class="tch-nt-card">
         <h2 class="tch-nt-sec"><span class="tch-nt-dot">@DocIco</span> @Locale.T("tch.noticeType")</h2>
-        <div class="tch-nt-types">
+        <div class="tch-nt-types" data-agent="nt-type">
             <button type="button" class="@(!homework ? "is-on" : null)" disabled="@busy" @onclick="() => homework = false">
                 <span class="tch-nt-radio" aria-hidden="true"></span>
                 @Locale.T("tch.generalNotice")
@@ -55,7 +57,7 @@
         <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TitleIco</span> @Locale.T(homework ? "tch.subject" : "tch.noticeTitle")</h2>
         <label class="tch-nt-field">
             <span class="tch-nt-pen" aria-hidden="true">@PenIco</span>
-            <input @bind="title" disabled="@busy" placeholder="@Locale.T(homework ? "tch.subject" : "tch.noticeTitlePh")" />
+            <input data-agent="nt-title" @bind="title" disabled="@busy" placeholder="@Locale.T(homework ? "tch.subject" : "tch.noticeTitlePh")" />
         </label>
     </article>
 
@@ -63,7 +65,7 @@
         <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TextIco</span> @Locale.T(homework ? "tch.homework" : "tch.noticeBody")</h2>
         <label class="tch-nt-field is-area">
             <span class="tch-nt-pen" aria-hidden="true">@PenIco</span>
-            <textarea rows="4" @bind="body" disabled="@busy" placeholder="@Locale.T(homework ? "tch.hwBodyPh" : "tch.noticeBodyPh")"></textarea>
+            <textarea data-agent="nt-body" rows="4" @bind="body" disabled="@busy" placeholder="@Locale.T(homework ? "tch.hwBodyPh" : "tch.noticeBodyPh")"></textarea>
         </label>
     </article>
 
@@ -72,7 +74,7 @@
         {
             <div class="tch-progress" role="progressbar" aria-label="@Locale.T("stu.loading")"><span></span></div>
         }
-        <button type="button" class="tch-nt-go @(busy ? "is-busy" : null)" disabled="@busy" @onclick="SaveAsync">
+        <button type="button" data-agent="nt-save" class="tch-nt-go @(busy ? "is-busy" : null)" disabled="@busy" @onclick="SaveAsync">
             @if (busy)
             {
                 <span class="tch-submit-dot" aria-hidden="true"></span>
@@ -133,6 +135,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Session.IsTeacher) { Nav.NavigateTo(Session.HomePath, replace: true); return; }
+        Driver.Attach(this);
         try
         {
             if (!string.IsNullOrWhiteSpace(Session.AccessToken))
@@ -142,6 +145,7 @@
             }
         }
         catch { }
+        finally { booted = true; }
     }
 
     private void Toggle(int id)
@@ -162,6 +166,7 @@
 
     private async Task SaveAsync()
     {
+        saved = false;
         error = popupText = null;
         busy = true;
         await InvokeAsync(StateHasChanged);
@@ -179,6 +184,7 @@
                 ShowPopup(Locale.T(result.Error ?? "sm.needTitle"), true);
                 return;
             }
+            saved = true;
             title = body = "";
             homework = false;
             selected.Clear();
@@ -208,6 +214,65 @@
     {
         popupText = null;
         popupError = false;
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted, saved;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/teacher/notice";
+    public bool AgentReady => booted && !busy;
+
+    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
+    {
+        var result = AgentStepResult.Done;
+        await InvokeAsync(() =>
+        {
+            result = ApplyAgentStep(step);
+            StateHasChanged();
+        });
+        return result;
+    }
+
+    /// <summary>Visual-mode submit = the page's own Submit button.</summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        await InvokeAsync(SaveAsync);
+        return saved
+            ? new AgentSubmitResult { Ok = true, Message = Locale.T("tch.noticeSaved") }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("att.failed") : popupText };
+    }
+
+    private AgentStepResult ApplyAgentStep(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "select" when step.Field == "type":
+                homework = step.Flag;
+                break;
+            case "clear":
+                selected.Clear();
+                break;
+            case "pick":
+                if (!classes.Any(x => x.Id == step.Id))
+                    return AgentStepResult.Skip(Locale.T("ai.drive.noOption", Locale.T("stu.class")));
+                selected.Add(step.Id);
+                break;
+            case "text" when step.Field == "title":
+                title = step.Value ?? "";
+                break;
+            case "text" when step.Field == "body":
+                body = step.Value ?? "";
+                break;
+        }
+        return AgentStepResult.Done;
     }
 
     private static readonly RenderFragment MegaphoneIco = @<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11v2a1 1 0 0 0 1 1h2l6 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M6 15v2a2 2 0 0 0 2 2h1"/></svg>;

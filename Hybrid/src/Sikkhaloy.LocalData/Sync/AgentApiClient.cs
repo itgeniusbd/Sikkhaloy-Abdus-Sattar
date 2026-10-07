@@ -13,6 +13,9 @@ public interface IAgentApiClient
     Task<AgentActionResult> ProposeAsync(string accessToken, AgentProposeRequest request, CancellationToken ct = default);
     Task<AgentActionResult> ConfirmAsync(string accessToken, AgentConfirmRequest request, CancellationToken ct = default);
     Task<AgentActionResult> CancelAsync(string accessToken, AgentCancelRequest request, CancellationToken ct = default);
+    Task<AgentVisualPlanResult> VisualPlanAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
+    Task<AgentActionResult> VisualCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
+    Task<AgentActionResult> VisualFinishAsync(string accessToken, AgentVisualFinishRequest request, CancellationToken ct = default);
     Task<AiMeterDto> GetMeterAsync(string accessToken, CancellationToken ct = default);
     Task<AiBillingPageDto> GetBillingAsync(string accessToken, CancellationToken ct = default);
     Task<AiBuyResult> BuyPackAsync(string accessToken, AiBuyRequest request, CancellationToken ct = default);
@@ -93,6 +96,15 @@ public sealed class AgentApiClient : IAgentApiClient
 
     public Task<AgentActionResult> CancelAsync(string accessToken, AgentCancelRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/cancel", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);
+
+    public Task<AgentVisualPlanResult> VisualPlanAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/visual/plan", accessToken, request, e => new AgentVisualPlanResult { Error = "net", Message = e }, ct);
+
+    public Task<AgentActionResult> VisualCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/visual/commit", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);
+
+    public Task<AgentActionResult> VisualFinishAsync(string accessToken, AgentVisualFinishRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/visual/finish", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);
 
     public Task<AiMeterDto> GetMeterAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/sync/ai/meter", accessToken, null, _ => new AiMeterDto { Ready = false }, ct);

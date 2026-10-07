@@ -870,3 +870,160 @@
 .ai-marks tbody td.is-blank {
     color: #94a3b8 !important;
 }
+
+/* ------------------------------------------------------------------ visual (on-page) mode
+   The panel stays open beside the real page while the assistant fills it: no backdrop, docked to the right on wide
+   screens (ai-drive.js adds body padding so the page is not hidden) and a bottom strip on phones / narrow windows. */
+.ai-panel.is-driving {
+    width: 400px;
+    box-shadow: -8px 0 24px rgba(15, 23, 42, 0.16);
+}
+
+.ai-strip-toggle {
+    display: none;
+}
+
+.ai-drive {
+    margin: 0.55rem 0.7rem 0.2rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid #c7d2fe;
+    border-radius: 12px;
+    background: #eef2ff;
+    color: #1e1b4b;
+    font-size: 0.9rem;
+}
+
+    .ai-drive.is-asking {
+        border-color: #fdba74;
+        background: #fff7ed;
+        color: #7c2d12;
+    }
+
+    .ai-drive.is-done {
+        border-color: #86efac;
+        background: #f0fdf4;
+        color: #14532d;
+    }
+
+    .ai-drive.is-failed,
+    .ai-drive.is-stopped {
+        border-color: #fecaca;
+        background: #fef2f2;
+        color: #7f1d1d;
+    }
+
+.ai-drive-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+    .ai-drive-line strong {
+        font-weight: 700;
+        line-height: 1.35;
+    }
+
+.ai-drive-spin {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: ai-drive-rot 0.8s linear infinite;
+}
+
+@keyframes ai-drive-rot {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.ai-drive-bar {
+    height: 5px;
+    margin-top: 0.45rem;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.18);
+    overflow: hidden;
+}
+
+    .ai-drive-bar span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #4f46e5, #0f766e);
+        transition: width 0.25s ease;
+    }
+
+.ai-drive-hint,
+.ai-drive-warn {
+    margin: 0.4rem 0 0;
+    font-size: 0.82rem;
+    line-height: 1.4;
+}
+
+.ai-drive-warn {
+    color: #9a3412;
+}
+
+.ai-drive-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+}
+
+    .ai-drive-actions:empty {
+        display: none;
+    }
+
+.ai-visual-pref {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.85rem 0;
+    font-size: 0.8rem;
+    color: #475569;
+    cursor: pointer;
+}
+
+/* phones and narrow windows: collapse to a bottom strip (status + Yes / No); the arrow opens the chat */
+@media (max-width: 1099px) {
+    .ai-panel.is-driving {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100vw;
+        max-height: 42vh;
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -10px 28px rgba(15, 23, 42, 0.2);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+        .ai-panel.is-driving .ai-head {
+            padding-top: 0.5rem;
+            padding-bottom: 0.5rem;
+            border-radius: 14px 14px 0 0;
+        }
+
+        .ai-panel.is-driving .ai-head-meter,
+        .ai-panel.is-driving .ai-notes {
+            display: none;
+        }
+
+        .ai-panel.is-driving .ai-strip-toggle {
+            display: grid;
+        }
+
+        .ai-panel.is-driving:not(.is-strip-open) .ai-scroll,
+        .ai-panel.is-driving:not(.is-strip-open) .ai-input,
+        .ai-panel.is-driving:not(.is-strip-open) .ai-visual-pref {
+            display: none;
+        }
+
+        .ai-panel.is-driving.is-strip-open {
+            max-height: 80vh;
+            top: 20vh;
+        }
+}

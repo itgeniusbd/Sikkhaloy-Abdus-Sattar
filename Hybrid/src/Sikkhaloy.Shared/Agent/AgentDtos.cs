@@ -284,3 +284,75 @@ public sealed class AgentStatusDto
     public AiMeterDto? Meter { get; set; }
     public List<AiNotificationDto> Notifications { get; set; } = [];
 }
+// ---------------------------------------------------------------------- visual (on-page) execution
+
+/// <summary>
+/// Visual mode: instead of saving in the background, the assistant opens the real page and fills its own form step by
+/// step; the page's normal validation and save path run. Built server-side from the confirmed card's payload (ids
+/// only, never phone numbers). Credits: same as the background confirm (charged at "Yes", refunded on failure).
+/// </summary>
+public sealed class AgentPagePlan
+{
+    public long ActionId { get; set; }
+    public string ToolName { get; set; } = "";
+    /// <summary>marks / sms / fee / notice / homework</summary>
+    public string Kind { get; set; } = "";
+    /// <summary>Page route without query, e.g. "/exam/input" (always a page the user may open).</summary>
+    public string Route { get; set; } = "";
+    public List<AgentPageStep> Steps { get; set; } = [];
+    /// <summary>Fee: open the page's own receipt print after a successful save (only when the user asked).</summary>
+    public bool PrintAfter { get; set; }
+    public int Credits { get; set; }
+}
+
+/// <summary>One page action. The page applies it through its own state / handlers.</summary>
+public sealed class AgentPageStep
+{
+    /// <summary>select / row / pick / text / check / find / submit</summary>
+    public string Op { get; set; } = "";
+    /// <summary>Which control (exam, class, section, group, shift, subject, subExam, mode, findIds, title, body, sms, due, ...).</summary>
+    public string Field { get; set; } = "";
+    public string Value { get; set; } = "";
+    /// <summary>Row id (StudentClassID / StudentID / EmployeeID / PayOrderID / ClassID).</summary>
+    public int Id { get; set; }
+    public decimal Amount { get; set; }
+    public decimal Discount { get; set; }
+    public bool Flag { get; set; }
+    /// <summary>Marks cells for a "row" step (one per sub-exam; SubExamId 0 = no sub-exam).</summary>
+    public List<AgentPageCell> Cells { get; set; } = [];
+    /// <summary>Status-line phase: filter / marks / recipients / text / fee / classes / submit.</summary>
+    public string Phase { get; set; } = "";
+    /// <summary>data-agent key of the element to highlight / scroll to.</summary>
+    public string Target { get; set; } = "";
+}
+
+public sealed class AgentPageCell
+{
+    public int SubExamId { get; set; }
+    public double? Marks { get; set; }
+    public bool Absent { get; set; }
+}
+
+public sealed class AgentVisualRequest
+{
+    public long ActionId { get; set; }
+    public string Token { get; set; } = "";
+}
+
+public sealed class AgentVisualPlanResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
+    public AgentPagePlan? Plan { get; set; }
+}
+
+/// <summary>Reported by the client after the page's own save ran (after a successful visual commit).</summary>
+public sealed class AgentVisualFinishRequest
+{
+    public long ActionId { get; set; }
+    public bool Ok { get; set; }
+    public bool Partial { get; set; }
+    public string? Message { get; set; }
+    public string? ReceiptNo { get; set; }
+}

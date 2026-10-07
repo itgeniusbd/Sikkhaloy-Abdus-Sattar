@@ -502,90 +502,21 @@ public sealed partial class AgentService
 
     public async Task<AgentActionResult> ConfirmAsync(SessionSnapshot s, AgentConfirmRequest? request, CancellationToken ct)
     {
-        var (gate, ctx) = await GateAsync(s, needLlm: false, ct);
-        if (gate is not null || ctx is null)
-            return ActionFail(gate ?? "ai.disabled");
-        if (request is null || request.ActionId <= 0)
-            return ActionFail("ai.actionNotFound");
-
-        var action = await _store.GetActionAsync(request.ActionId, s, ct);
-        if (action is null || action.Kind != "Write" || string.IsNullOrWhiteSpace(action.PayloadJson))
-            return ActionFail("ai.actionNotFound");
-        if (action.Status != AgentActionStatus.Proposed)
-            return ActionFail(action.Status == AgentActionStatus.Expired ? "ai.actionExpired" : "ai.actionNotPending");
-        if (!AgentStore.TokenMatches(request.Token, action.ConfirmTokenHash))
-            return ActionFail("ai.badToken");
-        if (action.EducationYearID != s.EducationYearID)
-            return ActionFail("ai.sessionChanged");
-        if (!string.Equals(action.PayloadHash, AgentStore.Sha256Hex(action.PayloadJson), StringComparison.OrdinalIgnoreCase))
-            return ActionFail("ai.tampered");
-
-        string? audience = null;
-        if (action.ToolName == AgentToolNames.DraftSms)
-            audience = JsonSerializer.Deserialize<SmsPayload>(action.PayloadJson, AgentStore.Json)?.Audience;
-        if (!await _guard.CanUseToolAsync(s, action.ToolName, audience, ct))
-            return ActionFail("ai.toolForbidden");
-
-        var counts = await _store.GetCountsAsync(s, ct);
-        if (counts.WritesToday >= Math.Max(1, ctx.Settings.DailyWriteLimitPerUser))
-            return ActionFail("ai.dailyWriteLimit");
-        var recipients = action.RecipientCount ?? 0;
-        if (recipients > 0 && counts.RecipientsToday + recipients > Math.Max(1, ctx.Settings.DailyRecipientLimitPerUser))
-            return ActionFail("ai.dailyRecipientLimit");
-        if (recipients > Math.Max(1, ctx.Settings.MaxRecipientsPerAction))
-            return ActionFail("ai.dailyRecipientLimit");
+        var (fail, action, ctx) = await ValidateWriteAsync(s, request?.ActionId ?? 0, request?.Token, ct);
+        if (fail is not null || action is null || ctx is null)
+            return fail ?? ActionFail("ai.actionNotFound");
 
         // 1) claim the card + deduct credits atomically (single-use token, not expired)
         var quote = QuoteFromAction(action, ctx);
-        await using (var con = _connections.Create())
-        {
-            await con.OpenAsync(ct);
-            await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
-            try
-            {
-                await using (var claim = new SqlCommand("""
-UPDATE dbo.AI_Agent_Action
-SET Status = N'Executing', ConfirmedAt = SYSDATETIME(), ConfirmTokenHash = NULL
-WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
-  AND Status = N'Proposed' AND ExpiresAt >= SYSDATETIME() AND ConfirmTokenHash = @Hash
-""", con, tx))
-                {
-                    claim.Parameters.AddWithValue("@ID", action.ActionID);
-                    claim.Parameters.AddWithValue("@SchoolID", s.SchoolID);
-                    claim.Parameters.AddWithValue("@RegID", s.RegistrationID);
-                    claim.Parameters.AddWithValue("@Hash", action.ConfirmTokenHash!);
-                    if (await claim.ExecuteNonQueryAsync(ct) != 1)
-                    {
-                        await tx.RollbackAsync(ct);
-                        await _store.ExpireStaleAsync(s, ct);
-                        return ActionFail("ai.actionExpired");
-                    }
-                }
-
-                var wallet = await AiBillingService.GetWalletAsync(con, tx, s.SchoolID, ctx.Settings, ct);
-                var consumed = await AiBillingService.ConsumeAsync(con, tx, s.SchoolID, s.RegistrationID, action.ActionID, quote, wallet.EffectiveQuota, ct);
-                if (!consumed.Ok)
-                {
-                    await tx.RollbackAsync(ct); // card stays Proposed: user can buy a pack and confirm again
-                    var fail = ActionFail(consumed.Error ?? "ai.noBalance");
-                    fail.NeedsPack = consumed.Error == "ai.noBalance";
-                    fail.Meter = AiBillingService.BuildMeter(wallet, ctx.Settings, quote);
-                    return fail;
-                }
-                await tx.CommitAsync(ct);
-            }
-            catch
-            {
-                await tx.RollbackAsync(ct);
-                throw;
-            }
-        }
+        var chargeFail = await ClaimAndChargeAsync(s, action, ctx, quote, visual: false, ct);
+        if (chargeFail is not null)
+            return chargeFail;
 
         // 2) execute; refund on total failure (SMS partial success keeps the charge)
         ExecOutcome outcome;
         try
         {
-            outcome = await _tools.ExecuteAsync(s, action.ToolName, action.PayloadJson, ct);
+            outcome = await _tools.ExecuteAsync(s, action.ToolName, action.PayloadJson!, ct);
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or JsonException or HttpRequestException)
         {
@@ -621,6 +552,104 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
             Links = outcome.Links,
             Meter = await _billing.GetMeterAsync(s, ct)
         };
+    }
+
+    /// <summary>
+    /// Everything confirm checks before charging: card state, single-use token, session, payload hash, per-tool
+    /// permission and the daily write / recipient limits. Shared by the background confirm and visual mode.
+    /// </summary>
+    private async Task<(AgentActionResult? Fail, AgentActionRow? Action, Ctx? Ctx)> ValidateWriteAsync(
+        SessionSnapshot s, long actionId, string? token, CancellationToken ct)
+    {
+        var (gate, ctx) = await GateAsync(s, needLlm: false, ct);
+        if (gate is not null || ctx is null)
+            return (ActionFail(gate ?? "ai.disabled"), null, null);
+        if (actionId <= 0)
+            return (ActionFail("ai.actionNotFound"), null, null);
+
+        var action = await _store.GetActionAsync(actionId, s, ct);
+        if (action is null || action.Kind != "Write" || string.IsNullOrWhiteSpace(action.PayloadJson))
+            return (ActionFail("ai.actionNotFound"), null, null);
+        if (action.Status != AgentActionStatus.Proposed)
+            return (ActionFail(action.Status == AgentActionStatus.Expired ? "ai.actionExpired" : "ai.actionNotPending"), null, null);
+        if (!AgentStore.TokenMatches(token ?? "", action.ConfirmTokenHash))
+            return (ActionFail("ai.badToken"), null, null);
+        if (action.EducationYearID != s.EducationYearID)
+            return (ActionFail("ai.sessionChanged"), null, null);
+        if (!string.Equals(action.PayloadHash, AgentStore.Sha256Hex(action.PayloadJson), StringComparison.OrdinalIgnoreCase))
+            return (ActionFail("ai.tampered"), null, null);
+
+        string? audience = null;
+        if (action.ToolName == AgentToolNames.DraftSms)
+            audience = JsonSerializer.Deserialize<SmsPayload>(action.PayloadJson, AgentStore.Json)?.Audience;
+        if (!await _guard.CanUseToolAsync(s, action.ToolName, audience, ct))
+            return (ActionFail("ai.toolForbidden"), null, null);
+
+        var counts = await _store.GetCountsAsync(s, ct);
+        if (counts.WritesToday >= Math.Max(1, ctx.Settings.DailyWriteLimitPerUser))
+            return (ActionFail("ai.dailyWriteLimit"), null, null);
+        var recipients = action.RecipientCount ?? 0;
+        if (recipients > 0 && counts.RecipientsToday + recipients > Math.Max(1, ctx.Settings.DailyRecipientLimitPerUser))
+            return (ActionFail("ai.dailyRecipientLimit"), null, null);
+        if (recipients > Math.Max(1, ctx.Settings.MaxRecipientsPerAction))
+            return (ActionFail("ai.dailyRecipientLimit"), null, null);
+        return (null, action, ctx);
+    }
+
+    /// <summary>Visual-mode marker stored in ResultJson while the page's own save runs (see FinishVisualAsync).</summary>
+    internal const string VisualMarker = "{\"mode\":\"visual\"}";
+
+    /// <summary>
+    /// Claims the card (Proposed -> Executing, token cleared, not expired) and consumes the quoted credits in one
+    /// transaction. Returns null on success, or the failure to send back (card stays Proposed when credits are short).
+    /// </summary>
+    private async Task<AgentActionResult?> ClaimAndChargeAsync(
+        SessionSnapshot s, AgentActionRow action, Ctx ctx, AiQuote quote, bool visual, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var claim = new SqlCommand("""
+UPDATE dbo.AI_Agent_Action
+SET Status = N'Executing', ConfirmedAt = SYSDATETIME(), ConfirmTokenHash = NULL,
+    ResultJson = COALESCE(@Mode, ResultJson)
+WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
+  AND Status = N'Proposed' AND ExpiresAt >= SYSDATETIME() AND ConfirmTokenHash = @Hash
+""", con, tx))
+            {
+                claim.Parameters.AddWithValue("@ID", action.ActionID);
+                claim.Parameters.AddWithValue("@SchoolID", s.SchoolID);
+                claim.Parameters.AddWithValue("@RegID", s.RegistrationID);
+                claim.Parameters.AddWithValue("@Hash", action.ConfirmTokenHash!);
+                claim.Parameters.Add("@Mode", System.Data.SqlDbType.NVarChar, -1).Value = visual ? VisualMarker : DBNull.Value;
+                if (await claim.ExecuteNonQueryAsync(ct) != 1)
+                {
+                    await tx.RollbackAsync(ct);
+                    await _store.ExpireStaleAsync(s, ct);
+                    return ActionFail("ai.actionExpired");
+                }
+            }
+
+            var wallet = await AiBillingService.GetWalletAsync(con, tx, s.SchoolID, ctx.Settings, ct);
+            var consumed = await AiBillingService.ConsumeAsync(con, tx, s.SchoolID, s.RegistrationID, action.ActionID, quote, wallet.EffectiveQuota, ct);
+            if (!consumed.Ok)
+            {
+                await tx.RollbackAsync(ct); // card stays Proposed: user can buy a pack and confirm again
+                var fail = ActionFail(consumed.Error ?? "ai.noBalance");
+                fail.NeedsPack = consumed.Error == "ai.noBalance";
+                fail.Meter = AiBillingService.BuildMeter(wallet, ctx.Settings, quote);
+                return fail;
+            }
+            await tx.CommitAsync(ct);
+            return null;
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
     }
 
     private static AiQuote QuoteFromAction(AgentActionRow action, Ctx ctx)

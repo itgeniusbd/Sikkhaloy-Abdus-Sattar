@@ -5,6 +5,8 @@
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
 @inject SyncEngine Sync
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="card sa-page acc-page acc-mod-page pc-page @(ByDate ? "is-bydate" : "is-fast")" @key="_routeKey">
     <header class="pc-hero no-print">
@@ -26,7 +28,7 @@
                 <label class="pc-search-field">@Locale.T("att.searchStudent")
                     <span class="pc-search-box">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-                        <input class="si-find-input" type="text" autocomplete="off" spellcheck="false"
+                        <input class="si-find-input" data-agent="pc-find" type="text" autocomplete="off" spellcheck="false"
                                placeholder="@Locale.T("att.findId")"
                                value="@findId" disabled="@(busy || finding)"
                                @oninput="OnFindInput" @onkeydown="OnFindKey" />
@@ -160,14 +162,14 @@
                 <span class="pc-dock-k">@Locale.T("acc.totalPay")</span>
                 <div class="pc-dock-v">@PayTotal.ToString("0.##") @Locale.T("acc.tk")</div>
             </div>
-            <div class="pc-dock-item is-sms" title="@($"{Locale.T("acc.smsRemain")}: {smsBalance}. {Locale.T("acc.smsAfterSync")}")">
+            <div class="pc-dock-item is-sms" data-agent="pc-sms" title="@($"{Locale.T("acc.smsRemain")}: {smsBalance}. {Locale.T("acc.smsAfterSync")}")">
                 <span class="pc-dock-k">@Locale.T("acc.smsRemain"): @smsBalance</span>
                 <div class="pc-dock-v pc-sms-pills">
                     <label class="acc-check"><input type="radio" name="pc-sms" checked="@smsOn" @onchange="() => SetSmsAsync(true)" /><span>@Locale.T("acc.smsActive")</span></label>
                     <label class="acc-check"><input type="radio" name="pc-sms" checked="@(!smsOn)" @onchange="() => SetSmsAsync(false)" /><span>@Locale.T("acc.smsInactive")</span></label>
                 </div>
             </div>
-            <label class="pc-dock-item is-account">
+            <label class="pc-dock-item is-account" data-agent="pc-account">
                 <span class="pc-dock-k">@Locale.T("acc.account")</span>
                 <select @bind="accountInput" disabled="@busy">
                     <option value="0">@Locale.T("acc.account")</option>
@@ -189,7 +191,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
                     <span>@Locale.T("acc.addMorePay")</span>
                 </button>
-                <button type="button" class="pc-btn is-pay" disabled="@busy" @onclick="PayAsync">
+                <button type="button" class="pc-btn is-pay" data-agent="pc-pay" disabled="@busy" @onclick="PayAsync">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.15"/><path d="M6 12h.01M18 12h.01"/></svg>
                     <span>@(busy ? Locale.T("acc.paying") : Locale.T("acc.pay"))</span>
                 </button>
@@ -372,6 +374,7 @@
     {
         _routeKey = RouteKey();
         Nav.LocationChanged += OnLocationChanged;
+        Driver.Attach(this);
         var startId = Query("id");
         if (!string.IsNullOrWhiteSpace(startId))
             findId = startId;
@@ -382,7 +385,10 @@
     private async Task LoadLookupsAsync()
     {
         if (lookupsStarted || string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            lookupsDone = true;
             return;
+        }
         lookupsStarted = true;
         try
         {
@@ -415,6 +421,10 @@
                 return;
             ShowPopup(ex.Message ?? "", true);
             await InvokeAsync(StateHasChanged);
+        }
+        finally
+        {
+            lookupsDone = true;
         }
     }
 
@@ -455,6 +465,7 @@
     public override void Dispose()
     {
         Nav.LocationChanged -= OnLocationChanged;
+        Driver.Detach(this);
         base.Dispose();
     }
 
@@ -489,7 +500,7 @@
                     foreach (var row in rows)
                     {
                         var extra = row.StartDate.Date == row.EndDate.Date && row.StartDate.Date == DateTime.Today;
-                        <tr class="@(row.Selected ? "is-picked" : null) @(row.Overdue ? "is-overdue" : null) @(extra ? "is-extra" : null)">
+                        <tr data-agent="@($"pc-due-{row.PayOrderID}")" class="@(row.Selected ? "is-picked" : null) @(row.Overdue ? "is-overdue" : null) @(extra ? "is-extra" : null)">
                             <td>
                                 <label class="acc-check acc-check-only">
                                     <input type="checkbox" checked="@row.Selected" disabled="@busy" @onchange="e => SetDue(row, e)" />
@@ -611,6 +622,8 @@
                 return;
             }
             ClearDuePicks();
+            loadedDiscounts = bundle.CurrentDues.Concat(bundle.OtherDues).Concat(bundle.InventoryDues)
+                .GroupBy(x => x.PayOrderID).ToDictionary(g => g.Key, g => g.First().Discount);
             photoUrl = Session.Current is null ? null : Sync.GetStudentPhotoDataUrl(Session.Current.SchoolID, bundle.Student.StudentID);
         }
         catch (Exception ex) { ShowPopup(ex.Message, true); }
@@ -648,9 +661,12 @@
         finally { busy = false; }
     }
 
-    private async Task ConcessionAsync()
+    private async Task ConcessionAsync() => await ConcessionCoreAsync();
+
+    /// <summary>The page's concession save (button and visual-mode submit use the same path).</summary>
+    private async Task<AgentSubmitResult> ConcessionCoreAsync()
     {
-        if (bundle?.Student is null) return;
+        if (bundle?.Student is null) return new AgentSubmitResult { Message = Locale.T("acc.needStudentId") };
         var items = bundle.CurrentDues.Concat(bundle.OtherDues)
             .Where(x => x.Selected)
             .Select(x => new ConcessionItem
@@ -662,39 +678,53 @@
                 SetLateFee = true
             })
             .ToList();
-        if (items.Count == 0) { ShowPopup(Locale.T("acc.needRows"), true); return; }
-        if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return; }
+        if (items.Count == 0) { ShowPopup(Locale.T("acc.needRows"), true); return new AgentSubmitResult { Message = Locale.T("acc.needRows") }; }
+        if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return new AgentSubmitResult { Message = Locale.T("subj.needOnline") }; }
         busy = true;
         try
         {
             var result = await Api.SaveConcessionAsync(Session.AccessToken!, new SaveConcessionRequest { Items = items, Reason = "Concession" });
-            if (!result.Succeeded) { ShowPopup(Locale.T(result.Error ?? "acc.failed"), true); return; }
+            if (!result.Succeeded)
+            {
+                var err = Locale.T(result.Error ?? "acc.failed");
+                ShowPopup(err, true);
+                return new AgentSubmitResult { Message = err };
+            }
             ShowPopup(Locale.T("acc.saved"), false);
             await LoadStudentAsync(bundle.Student.ID);
+            return new AgentSubmitResult { Ok = true, Message = Locale.T("acc.saved") };
         }
-        catch (Exception ex) { ShowPopup(ex.Message, true); }
+        catch (Exception ex)
+        {
+            ShowPopup(ex.Message, true);
+            return new AgentSubmitResult { Message = ex.Message };
+        }
         finally { busy = false; }
     }
 
-    private async Task PayAsync()
+    private async Task PayAsync() => await PayCoreAsync();
+
+    /// <summary>The page's payment save (button and visual-mode submit use the same path).</summary>
+    private async Task<AgentSubmitResult> PayCoreAsync()
     {
-        if (bundle?.Student is null) return;
+        if (bundle?.Student is null) return new AgentSubmitResult { Message = Locale.T("acc.needStudentId") };
         var items = bundle.CurrentDues.Concat(bundle.OtherDues).Concat(bundle.InventoryDues)
             .Where(x => x.Selected && x.PayNow > 0)
             .Select(x => new CollectPaymentItem { PayOrderID = x.PayOrderID, PaidAmount = x.PayNow })
             .ToList();
-        if (items.Count == 0) { ShowPopup(Locale.T("acc.selectToPay"), true); return; }
-        if (AccountId <= 0) { ShowPopup(Locale.T("acc.needPay"), true); return; }
+        if (items.Count == 0) { ShowPopup(Locale.T("acc.selectToPay"), true); return new AgentSubmitResult { Message = Locale.T("acc.selectToPay") }; }
+        if (AccountId <= 0) { ShowPopup(Locale.T("acc.needPay"), true); return new AgentSubmitResult { Message = Locale.T("acc.needPay") }; }
         if (ByDate && paidDate.Date > DateTime.Today)
         {
             paidDate = DateTime.Today;
             ShowPopup(Locale.T("acc.futureDate"), true);
-            return;
+            return new AgentSubmitResult { Message = Locale.T("acc.futureDate") };
         }
-        if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return; }
+        if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return new AgentSubmitResult { Message = Locale.T("subj.needOnline") }; }
         busy = true;
         try
         {
+            var total = items.Sum(x => x.PaidAmount);
             var result = await Api.CollectPaymentAsync(Session.AccessToken!, new CollectPaymentRequest
             {
                 StudentID = bundle.Student.StudentID,
@@ -708,21 +738,127 @@
             });
             if (!result.Succeeded && !result.Queued)
             {
-                ShowPopup(Locale.T(result.Error ?? "acc.failed"), true);
-                return;
+                var err = Locale.T(result.Error ?? "acc.failed");
+                ShowPopup(err, true);
+                return new AgentSubmitResult { Message = err };
             }
+            var okText = Locale.T("acc.paidOk", result.ReceiptNo ?? "") + $" ({total:0.##} {Locale.T("acc.tk")})";
             if (!string.IsNullOrWhiteSpace(result.ReceiptNo))
             {
                 Nav.NavigateTo(ReceiptUrl(result.ReceiptNo));
-                return;
+                return new AgentSubmitResult { Ok = true, Message = okText, ReceiptNo = result.ReceiptNo };
             }
             if (result.Queued)
+            {
                 ShowPopup(Locale.T("sync.savedOffline"), false);
-            else
-                ShowPopup(Locale.T("acc.paidOk", result.ReceiptNo ?? ""), false);
+                return new AgentSubmitResult { Ok = true, Message = Locale.T("sync.savedOffline") };
+            }
+            ShowPopup(Locale.T("acc.paidOk", result.ReceiptNo ?? ""), false);
+            return new AgentSubmitResult { Ok = true, Message = okText };
         }
-        catch (Exception ex) { ShowPopup(ex.Message, true); }
+        catch (Exception ex)
+        {
+            ShowPopup(ex.Message, true);
+            return new AgentSubmitResult { Message = ex.Message };
+        }
         finally { busy = false; }
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool lookupsDone;
+    /// <summary>Concession on each pay order when the student was loaded (to see whether a concession save is needed).</summary>
+    private Dictionary<int, decimal> loadedDiscounts = [];
+
+    private IEnumerable<DueRowDto> AllDueRows => bundle is null ? []
+        : bundle.CurrentDues.Concat(bundle.OtherDues).Concat(bundle.InventoryDues);
+
+    public string AgentRoute => ByDate ? "/accounts/collect-by-date" : "/accounts/collect";
+    public bool AgentReady => lookupsDone && !busy && !finding;
+
+    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
+    {
+        var result = AgentStepResult.Done;
+        await InvokeAsync(async () =>
+        {
+            result = await ApplyAgentStepAsync(step);
+            StateHasChanged();
+        });
+        return result;
+    }
+
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var result = new AgentSubmitResult();
+        await InvokeAsync(async () => result = await AgentSaveAsync());
+        return result;
+    }
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        switch (step.Op)
+        {
+            case "find":
+                showAdd = showAll = showPrev = false;
+                findId = step.Value ?? "";
+                showSuggest = false;
+                await LoadStudentAsync(findId);
+                if (bundle?.Student is null)
+                    return AgentStepResult.Stop(popupText ?? Locale.T("acc.empty"));
+                if (step.Id > 0 && bundle.Student.StudentID != step.Id)
+                    return AgentStepResult.Stop(Locale.T("acc.empty"));
+                popupText = null;
+                break;
+            case "due":
+            {
+                var row = AllDueRows.FirstOrDefault(x => x.PayOrderID == step.Id);
+                if (row is null)
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noRow", Locale.T("acc.due")));
+                row.Selected = true;
+                if (step.Flag)
+                    row.Discount = step.Discount;
+                row.PayNow = step.Amount;
+                break;
+            }
+            case "select" when step.Field == "account":
+                if (!accounts.Any(x => x.AccountID == step.Id))
+                    return AgentStepResult.Skip(Locale.T("ai.drive.noOption", Locale.T("acc.account")));
+                accountInput = step.Id.ToString();
+                break;
+            case "check" when step.Field == "sms":
+                // this payment only (the radio's school-wide setting is not changed by the assistant)
+                smsOn = step.Flag;
+                break;
+        }
+        return AgentStepResult.Done;
+    }
+
+    /// <summary>Visual-mode submit: concession first when a discount changed (as the background confirm does), then pay.</summary>
+    private async Task<AgentSubmitResult> AgentSaveAsync()
+    {
+        if (bundle?.Student is null)
+            return new AgentSubmitResult { Message = Locale.T("acc.needStudentId") };
+        var picks = AllDueRows.Where(x => x.Selected).Select(x => (x.PayOrderID, x.PayNow)).ToList();
+        var discountChanged = bundle.CurrentDues.Concat(bundle.OtherDues)
+            .Any(x => x.Selected && loadedDiscounts.TryGetValue(x.PayOrderID, out var d) && d != x.Discount);
+        if (discountChanged)
+        {
+            var conc = await ConcessionCoreAsync();
+            if (!conc.Ok)
+                return conc;
+            foreach (var (id, pay) in picks)
+            {
+                var row = AllDueRows.FirstOrDefault(x => x.PayOrderID == id);
+                if (row is null)
+                    continue;
+                row.Selected = true;
+                row.PayNow = Math.Min(pay, Math.Max(0, row.Due));
+            }
+            await InvokeAsync(StateHasChanged);
+        }
+        if (!picks.Any(x => x.PayNow > 0))
+            return new AgentSubmitResult { Ok = discountChanged, Message = discountChanged ? Locale.T("acc.saved") : Locale.T("acc.selectToPay") };
+        return await PayCoreAsync();
     }
 
     private void ShowPopup(string text, bool error)

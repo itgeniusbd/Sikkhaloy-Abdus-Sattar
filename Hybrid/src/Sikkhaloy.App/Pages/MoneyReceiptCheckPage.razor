@@ -7,6 +7,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject SyncEngine Sync
+@inject AgentPageDriver Driver
 
 <div class="card sa-page si-info-page acc-page acc-mod-page mr-page mr-check-page @(hideIns ? "hide-ins" : null) @(hideDue ? "hide-due" : null) @(IsNarrow ? "mr-narrow" : null) @(printSize == "3" ? "mr-size-3" : printSize == "3.5" ? "mr-size-35" : null) @(ByDate ? "mr-bydate" : null)">
     <header class="sa-head no-print">
@@ -285,22 +286,60 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || optionsLoaded) return;
-        optionsLoaded = true;
+        if (firstRender)
+            Driver.Changed += OnDriverChanged;
+        if (firstRender && !optionsLoaded)
+        {
+            optionsLoaded = true;
+            try
+            {
+                var saved = await JS.InvokeAsync<ReceiptPrintOpts>("sikkhaloyReceiptPrintLoad");
+                if (saved is not null)
+                {
+                    printSize = NormalizeWidth(saved.Size);
+                    if (saved.TopSpace >= 0) topSpace = saved.TopSpace;
+                    if (saved.FontSize is >= 10 and <= 20) fontSize = saved.FontSize;
+                    hideIns = saved.HideIns;
+                    hideDue = saved.HideDue;
+                    await InvokeAsync(StateHasChanged);
+                    return; // print check runs after this re-render
+                }
+            }
+            catch
+            {
+            }
+        }
+        await TryAgentPrintAsync();
+    }
+
+    // AI visual mode: the user asked for a receipt print with the payment -> the page's own Print, once, after loading.
+    private bool agentPrinting;
+
+    private async Task TryAgentPrintAsync()
+    {
+        if (agentPrinting || busy || detail is null || !Driver.TakePrint(ReceiptNo))
+            return;
+        agentPrinting = true;
         try
         {
-            var saved = await JS.InvokeAsync<ReceiptPrintOpts>("sikkhaloyReceiptPrintLoad");
-            if (saved is null) return;
-            printSize = NormalizeWidth(saved.Size);
-            if (saved.TopSpace >= 0) topSpace = saved.TopSpace;
-            if (saved.FontSize is >= 10 and <= 20) fontSize = saved.FontSize;
-            hideIns = saved.HideIns;
-            hideDue = saved.HideDue;
-            await InvokeAsync(StateHasChanged);
+            await Task.Delay(350); // let the receipt finish rendering
+            await PrintAsync();
         }
         catch
         {
         }
+        finally
+        {
+            agentPrinting = false;
+        }
+    }
+
+    private void OnDriverChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public override void Dispose()
+    {
+        Driver.Changed -= OnDriverChanged;
+        base.Dispose();
     }
 
     protected override async Task OnParametersSetAsync()

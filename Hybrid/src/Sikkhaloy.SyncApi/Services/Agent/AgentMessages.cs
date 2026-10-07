@@ -34,7 +34,8 @@ public static class AgentMessages
         ["ai.ocrBadImage"] = "ছবিটি পড়া যায়নি। JPG/PNG ছবি দিন।",
         ["ai.ocrTooLarge"] = "ছবিটি অনেক বড়। ছোট (৪ MB এর কম) ছবি দিন।",
         ["ai.ocrDailyLimit"] = "আজকের ছবি থেকে নম্বর পড়ার সীমা শেষ। আগামীকাল আবার চেষ্টা করুন অথবা নম্বর লিখে দিন।",
-        ["ai.failed"] = "কাজটি সম্পন্ন হয়নি। ক্রেডিট ফেরত দেওয়া হয়েছে।"
+        ["ai.failed"] = "কাজটি সম্পন্ন হয়নি। ক্রেডিট ফেরত দেওয়া হয়েছে।",
+        ["ai.visualUnsupported"] = "এই কাজটি পেজে দেখিয়ে করা যায় না; সরাসরি নিশ্চিত করুন।"
     };
 
     public static string Text(string? key) =>

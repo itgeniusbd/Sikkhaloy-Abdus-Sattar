@@ -23,6 +23,10 @@ public sealed class FeePayload
     public int AccountID { get; set; }
     public string AccountName { get; set; } = "";
     public bool SendSms { get; set; }
+    /// <summary>True only when the user said whether to send the SMS (send_sms given); visual mode then sets the page's SMS option.</summary>
+    public bool SmsExplicit { get; set; }
+    /// <summary>The user asked for a receipt print (visual mode opens the receipt page's own print after saving).</summary>
+    public bool PrintReceipt { get; set; }
     public decimal TotalPay { get; set; }
     public decimal TotalDiscount { get; set; }
     public List<FeePayloadRow> Rows { get; set; } = [];
@@ -65,7 +69,8 @@ public sealed partial class AgentTools
                 ("amount", Num("মোট কত টাকা নেওয়া হচ্ছে (ঐচ্ছিক; না দিলে বাছাই করা বকেয়ার পুরোটা, ছাড় বাদে)")),
                 ("discount", Num("মোট ছাড় টাকা (ঐচ্ছিক)")),
                 ("account", Str("কোন হিসাবে জমা হবে, যেমন Cash, Bank, bKash (ঐচ্ছিক; না দিলে ডিফল্ট হিসাব)")),
-                ("send_sms", Bool("অভিভাবককে পেমেন্ট SMS যাবে কি না (ঐচ্ছিক; না দিলে প্রতিষ্ঠানের পেমেন্ট SMS সেটিং অনুযায়ী)"))),
+                ("send_sms", Bool("অভিভাবককে পেমেন্ট SMS যাবে কি না (ঐচ্ছিক; ব্যবহারকারী নিজে না বললে দেবেন না, তখন প্রতিষ্ঠানের পেমেন্ট SMS সেটিং অনুযায়ী)")),
+                ("print_receipt", Bool("ব্যবহারকারী রসিদ প্রিন্ট করতে বললে true (ঐচ্ছিক; পেজে দেখিয়ে করার সময় জমার পর পেজের প্রিন্ট খোলে)"))),
             "student_id"),
         _ => RoutineDefinition(name)
     };
@@ -346,7 +351,9 @@ public sealed partial class AgentTools
         if (account is null)
             return Fail(accountError ?? "হিসাব পাওয়া যায়নি।");
         var smsSetting = await _paymentSms.GetSettingAsync(s, ct);
-        var sendSms = (GetBool(args, "send_sms") ?? smsSetting.Active) && amount > 0;
+        var smsArg = GetBool(args, "send_sms");
+        var sendSms = (smsArg ?? smsSetting.Active) && amount > 0;
+        var printReceipt = GetBool(args, "print_receipt") == true && amount > 0;
 
         var payload = new FeePayload
         {
@@ -356,6 +363,8 @@ public sealed partial class AgentTools
             AccountID = account.AccountID,
             AccountName = account.AccountName,
             SendSms = sendSms,
+            SmsExplicit = smsArg is not null,
+            PrintReceipt = printReceipt,
             TotalPay = amount,
             TotalDiscount = discount,
             Rows = rows.Select(x => new FeePayloadRow
@@ -439,7 +448,8 @@ public sealed partial class AgentTools
                 amount,
                 discount,
                 account = account.AccountName,
-                send_sms = sendSms
+                send_sms = smsArg,
+                print_receipt = printReceipt ? true : (bool?)null
             }, AgentStore.Json),
             Card = card
         };

@@ -83,6 +83,8 @@ public partial class App : System.Windows.Application
         collection.AddSingleton<ISyncApiClient, SyncApiClient>();
         collection.AddSingleton<IAgentApiClient, AgentApiClient>();
         collection.AddSingleton<Sikkhaloy.App.Services.AiAssistantState>();
+        // scoped: one per BlazorWebView (needs that view's NavigationManager / IJSRuntime)
+        collection.AddScoped<Sikkhaloy.App.Services.AgentPageDriver>();
         collection.AddSingleton<SyncEngine>();
         collection.AddSingleton<SyncLoopService>();
         collection.AddSingleton(sp => new HybridUpdateService(configuration["Update:InfoUrl"], sp.GetRequiredService<SyncEngine>()));

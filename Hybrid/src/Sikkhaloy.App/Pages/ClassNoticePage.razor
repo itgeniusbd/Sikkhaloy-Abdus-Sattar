@@ -2,6 +2,8 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="card sa-page si-info-page si-signup-page sm-cc-page sm-notice-page students-card notice-page">
     <header class="sa-head no-print">
@@ -31,11 +33,11 @@
                     @Locale.T("sm.clearAll")
                 </button>
             </div>
-            <div class="notice-class-grid">
+            <div class="notice-class-grid" data-agent="nt-classes">
                 @foreach (var item in classes)
                 {
                     var on = classChecks.Contains(item.ClassID);
-                    <label class="notice-chip @(on ? "on" : null)">
+                    <label class="notice-chip @(on ? "on" : null)" data-agent="@($"nt-c-{item.ClassID}")">
                         <input type="checkbox" checked="@on" disabled="@busy"
                                @onchange="e => ToggleClass(item.ClassID, e)" />
                         <span>@item.Name</span>
@@ -45,21 +47,21 @@
         </div>
 
         <div class="notice-fields">
-            <div class="si-tabs">
+            <div class="si-tabs" data-agent="nt-type">
                 <button type="button" class="@(!isHomeWork ? "active" : null)" disabled="@busy"
                         @onclick="@(() => isHomeWork = false)">@Locale.T("sm.general")</button>
                 <button type="button" class="@(isHomeWork ? "active" : null)" disabled="@busy"
                         @onclick="@(() => isHomeWork = true)">@Locale.T("sm.homework")</button>
             </div>
             <label>@Locale.T("sm.title")
-                <input type="text" @bind="title" disabled="@busy" placeholder="@Locale.T("sm.title")" />
+                <input type="text" data-agent="nt-title" @bind="title" disabled="@busy" placeholder="@Locale.T("sm.title")" />
             </label>
             <label>@Locale.T("sm.body")
-                <textarea @bind="body" disabled="@busy" placeholder="@Locale.T("sm.body")"></textarea>
+                <textarea data-agent="nt-body" @bind="body" disabled="@busy" placeholder="@Locale.T("sm.body")"></textarea>
             </label>
             <div class="si-signup-foot">
                 <div class="sal-actions">
-                    <button type="button" class="sal-gen" disabled="@busy" @onclick="PublishAsync">@Locale.T("sm.publish")</button>
+                    <button type="button" class="sal-gen" data-agent="nt-save" disabled="@busy" @onclick="PublishAsync">@Locale.T("sm.publish")</button>
                 </div>
             </div>
         </div>
@@ -178,6 +180,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
     protected override async Task OnInitializedAsync()
     {
+        Driver.Attach(this);
         await SetBusyAsync("si.loading");
         try
         {
@@ -199,6 +202,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         finally
         {
             busy = false;
+            booted = true;
         }
     }
 
@@ -247,6 +251,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
     private async Task PublishAsync()
     {
+        published = false;
         error = null;
         popupText = "";
         if (string.IsNullOrWhiteSpace(title))
@@ -280,6 +285,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
             title = body = "";
             classChecks.Clear();
+            published = true;
             await LoadAsync();
             Show(Locale.T("sm.okNotice"), false);
         }
@@ -377,4 +383,63 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     }
 
     private void ClosePopup() => popupText = "";
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted, published;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/student-mgmt/notice";
+    public bool AgentReady => booted && !busy;
+
+    public async Task<AgentStepResult> AgentApplyAsync(AgentPageStep step)
+    {
+        var result = AgentStepResult.Done;
+        await InvokeAsync(() =>
+        {
+            result = ApplyAgentStep(step);
+            StateHasChanged();
+        });
+        return result;
+    }
+
+    /// <summary>Visual-mode submit = the page's own Publish button.</summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        await InvokeAsync(PublishAsync);
+        return published
+            ? new AgentSubmitResult { Ok = true, Message = Locale.T("sm.okNotice") }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("si.failed") : popupText };
+    }
+
+    private AgentStepResult ApplyAgentStep(AgentPageStep step)
+    {
+        popupText = "";
+        switch (step.Op)
+        {
+            case "select" when step.Field == "type":
+                isHomeWork = step.Flag;
+                break;
+            case "clear":
+                classChecks.Clear();
+                break;
+            case "pick":
+                if (!classes.Any(x => x.ClassID == step.Id))
+                    return AgentStepResult.Skip(Locale.T("ai.drive.noOption", Locale.T("sm.classes")));
+                classChecks.Add(step.Id);
+                break;
+            case "text" when step.Field == "title":
+                title = step.Value ?? "";
+                break;
+            case "text" when step.Field == "body":
+                body = step.Value ?? "";
+                break;
+        }
+        return AgentStepResult.Done;
+    }
 }
