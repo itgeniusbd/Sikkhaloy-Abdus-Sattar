@@ -347,6 +347,39 @@
     border-top: 1px solid #e2e8f0;
 }
 
+.ai-grid-title {
+    margin: .4rem 0 .2rem;
+    font-size: .8rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+.ai-grid-wrap {
+    max-height: 20rem;
+}
+
+.ai-grid th,
+.ai-grid td {
+    white-space: pre-line;
+    vertical-align: top;
+    font-size: .72rem;
+    line-height: 1.25;
+    min-width: 4.5rem;
+    border-right: 1px solid #f1f5f9;
+}
+
+.ai-grid tbody th {
+    position: sticky;
+    top: auto;
+    left: 0;
+    min-width: 3rem;
+    background: #f8fafc;
+}
+
+.ai-grid td.is-empty {
+    background: #fafafa;
+}
+
     .ai-card.is-closed {
         opacity: 0.78;
     }

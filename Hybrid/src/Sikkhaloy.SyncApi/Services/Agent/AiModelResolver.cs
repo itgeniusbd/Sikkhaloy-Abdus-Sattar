@@ -3,7 +3,7 @@ namespace Sikkhaloy.SyncApi.Services.Agent;
 /// <summary>
 /// Picks the model for a request and quotes credits (plan 4.11 / 4.12):
 /// school task model (OCR) -> school default -> fallback chain (max 3 hops, cycle-safe) -> global default -> first usable.
-/// Credits = task weight x model multiplier; weight from model TaskWeightsJson -> settings ToolWeightsJson -> 1.
+/// Credits = task weight x model multiplier; weight from model TaskWeightsJson -> settings ToolWeightsJson -> AiWeights.BuiltIn -> 1.
 /// </summary>
 public static class AiModelResolver
 {
@@ -80,7 +80,8 @@ public static class AiModelResolver
     };
 
     public static int TaskWeight(AiModelRow model, AiSettings settings, string taskKey) =>
-        Math.Max(1, AiWeights.Read(model.TaskWeightsJson, taskKey) ?? AiWeights.Read(settings.ToolWeightsJson, taskKey) ?? 1);
+        Math.Max(1, AiWeights.Read(model.TaskWeightsJson, taskKey) ?? AiWeights.Read(settings.ToolWeightsJson, taskKey)
+                    ?? AiWeights.Read(AiWeights.BuiltIn, taskKey) ?? 1);
 
     /// <summary>Worst-case revenue per credit: the cheapest active pack (BDT per credit). Falls back to 1 BDT.</summary>
     public static decimal MinRevenuePerCredit(IEnumerable<(int Credits, decimal PriceBdt, bool IsActive)> packs)

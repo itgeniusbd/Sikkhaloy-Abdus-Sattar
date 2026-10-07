@@ -28,20 +28,22 @@ public static class AgentToolNames
     public const string DraftDueSms = "draft_due_sms";
     public const string FeeDues = "fee_dues";
     public const string DraftFeeCollect = "draft_fee_collect";
+    public const string RoutineOptions = "routine_options";
+    public const string DraftClassRoutine = "draft_class_routine";
 
     public static readonly string[] All =
     [
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
-        AttendanceToday, DuesSummary, ResultsSummary, FindPage, FeeDues,
-        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect
+        AttendanceToday, DuesSummary, ResultsSummary, FindPage, FeeDues, RoutineOptions,
+        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine
     ];
 
     public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms
-        or DraftFeeCollect;
+        or DraftFeeCollect or DraftClassRoutine;
 
     /// <summary>Read helpers used while preparing a draft (calling them does not make a turn billable on its own).</summary>
     public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions
-        or FeeDues;
+        or FeeDues or RoutineOptions;
 
     public static string KindOf(string name) => name switch
     {
@@ -50,6 +52,7 @@ public static class AgentToolNames
         DraftSms or DraftAbsentSms or DraftDueSms => "sms",
         DraftMarks => "marks",
         DraftFeeCollect => "fee",
+        DraftClassRoutine => "routine",
         _ => ""
     };
 
@@ -60,6 +63,7 @@ public static class AgentToolNames
         DraftSms or DraftAbsentSms or DraftDueSms => AiTaskKeys.Sms,
         DraftMarks => AiTaskKeys.Marks,
         DraftFeeCollect => AiTaskKeys.Fee,
+        DraftClassRoutine => AiTaskKeys.Routine,
         _ => AiTaskKeys.Answer
     };
 }
@@ -141,13 +145,18 @@ public sealed partial class AgentTools
     private readonly ReportsService _reports;
     private readonly PaymentSmsService _paymentSms;
     private readonly AccountsService _accounts;
+    private readonly RoutineService _routines;
+    private readonly ClassStructureService _structure;
 
     public AgentTools(
         EduConnectionFactory connections, MasterDataService masters, SmsOfficeService sms,
         StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher,
-        ReportsService reports, PaymentSmsService paymentSms, AccountsService accounts)
+        ReportsService reports, PaymentSmsService paymentSms, AccountsService accounts, RoutineService routines,
+        ClassStructureService structure)
     {
         _accounts = accounts;
+        _routines = routines;
+        _structure = structure;
         _reports = reports;
         _paymentSms = paymentSms;
         _connections = connections;
@@ -263,6 +272,8 @@ public sealed partial class AgentTools
                 return await FindPageAsync(s, args, ct);
             case AgentToolNames.FeeDues:
                 return await FeeDuesAsync(s, args, ct);
+            case AgentToolNames.RoutineOptions:
+                return await RoutineOptionsAsync(s, args, ct);
             case AgentToolNames.ListClasses:
             {
                 var classes = await AllowedClassesAsync(s, ct);
@@ -331,6 +342,7 @@ public sealed partial class AgentTools
             AgentToolNames.DraftAbsentSms => await DraftAbsentSmsAsync(s, args, settings, ct),
             AgentToolNames.DraftDueSms => await DraftDueSmsAsync(s, args, settings, ct),
             AgentToolNames.DraftFeeCollect => await DraftFeeCollectAsync(s, args, ct),
+            AgentToolNames.DraftClassRoutine => await DraftClassRoutineAsync(s, args, ct),
             _ => Fail("অজানা টুল।")
         };
     }
@@ -649,6 +661,8 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
                 return await ExecuteDueSmsAsync(s, payloadJson, ct);
             case AgentToolNames.DraftFeeCollect:
                 return await ExecuteFeeCollectAsync(s, payloadJson, ct);
+            case AgentToolNames.DraftClassRoutine:
+                return await ExecuteClassRoutineAsync(s, payloadJson, ct);
             default:
                 return new ExecOutcome { Error = "unknown tool" };
         }

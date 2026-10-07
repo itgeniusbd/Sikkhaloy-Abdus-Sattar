@@ -67,7 +67,7 @@ public sealed partial class AgentTools
                 ("account", Str("কোন হিসাবে জমা হবে, যেমন Cash, Bank, bKash (ঐচ্ছিক; না দিলে ডিফল্ট হিসাব)")),
                 ("send_sms", Bool("অভিভাবককে পেমেন্ট SMS যাবে কি না (ঐচ্ছিক; না দিলে প্রতিষ্ঠানের পেমেন্ট SMS সেটিং অনুযায়ী)"))),
             "student_id"),
-        _ => throw new ArgumentOutOfRangeException(nameof(name))
+        _ => RoutineDefinition(name)
     };
 
     private static JsonObject Num(string d) => new() { ["type"] = "number", ["description"] = d };

@@ -345,6 +345,38 @@ else if (Ai.Visible)
                     <dd>@Money(fee.StudentTotalDue)</dd>
                 </dl>
             }
+            @foreach (var g in card.Grids)
+            {
+                @if (!string.IsNullOrWhiteSpace(g.Title))
+                {
+                    <div class="ai-grid-title">@g.Title</div>
+                }
+                <div class="ai-marks-wrap ai-grid-wrap">
+                    <table class="ai-marks ai-grid">
+                        <thead>
+                            <tr>
+                                <th>@g.Corner</th>
+                                @foreach (var col in g.Columns)
+                                {
+                                    <th>@col</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in g.Rows)
+                            {
+                                <tr>
+                                    <th>@row.Label</th>
+                                    @foreach (var cell in row.Cells)
+                                    {
+                                        <td class="@(string.IsNullOrEmpty(cell) ? "is-empty" : null)">@cell</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
             <div class="ai-card-cost @(card.CreditsLow ? "is-low" : null)">
                 <strong>@Locale.T("ai.cost", card.Credits, card.ModelName, card.TaskWeight, card.Multiplier)</strong>
                 <span>@Locale.T("ai.wallet", card.FreeLeft, card.FreeQuota, card.PaidBalance)</span>

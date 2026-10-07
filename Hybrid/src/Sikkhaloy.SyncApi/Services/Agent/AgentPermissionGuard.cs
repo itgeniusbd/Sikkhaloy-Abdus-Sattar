@@ -25,6 +25,8 @@ public sealed class AgentPermissionGuard
     public const string RouteResultCard = "/exam/result-card";
     public const string RouteFeeCollect = "/accounts/collect";
     public const string RouteFeeCollectByDate = "/accounts/collect-by-date";
+    public const string RouteRoutineCreate = "/routine/create";
+    public const string RouteRoutineAssign = "/routine/assign";
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -109,6 +111,10 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.DraftFeeCollect:
                 // same pages that collect fees by hand (Payment Collection); teachers never reach here
                 return await HasRouteAsync(s, RouteFeeCollect, ct) || await HasRouteAsync(s, RouteFeeCollectByDate, ct);
+            case AgentToolNames.RoutineOptions:
+            case AgentToolNames.DraftClassRoutine:
+                // saving needs both pages: Routine Create (name, days, periods) and Routine Assign (subjects/teachers)
+                return await HasRouteAsync(s, RouteRoutineCreate, ct) && await HasRouteAsync(s, RouteRoutineAssign, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;

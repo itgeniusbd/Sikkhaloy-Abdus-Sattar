@@ -81,6 +81,9 @@ public sealed class AgentConfirmCard
     /// <summary>Fee collection preview (Kind = fee). Null for other cards.</summary>
     public AgentFeePreview? Fee { get; set; }
 
+    /// <summary>Timetable previews (Kind = routine: one grid per class/section; Kind = examroutine: one grid of dates x classes).</summary>
+    public List<AgentGrid> Grids { get; set; } = [];
+
     /// <summary>Short plain-text summary of the draft for the assistant (used for follow-up edits by chat). No phone numbers.</summary>
     public string Summary { get; set; } = "";
 }
@@ -107,6 +110,21 @@ public sealed class AgentFeePreview
     public bool SendSms { get; set; }
     /// <summary>The school's saved payment-SMS setting (the default for SendSms).</summary>
     public bool SmsSetting { get; set; }
+}
+
+/// <summary>A simple preview table: column headers and labelled rows (cell text may contain line breaks).</summary>
+public sealed class AgentGrid
+{
+    public string Title { get; set; } = "";
+    public string Corner { get; set; } = "";
+    public List<string> Columns { get; set; } = [];
+    public List<AgentGridRow> Rows { get; set; } = [];
+}
+
+public sealed class AgentGridRow
+{
+    public string Label { get; set; } = "";
+    public List<string> Cells { get; set; } = [];
 }
 
 public sealed class AgentFeeRow

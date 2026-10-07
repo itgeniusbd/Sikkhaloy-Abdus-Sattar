@@ -100,12 +100,20 @@ public static class AiTaskKeys
     public const string Marks = "marks";
     /// <summary>Fee / payment collection card (draft_fee_collect).</summary>
     public const string Fee = "fee";
+    /// <summary>Class routine generation (draft_class_routine). Built-in weight 2.</summary>
+    public const string Routine = "routine";
 }
 
 public sealed record AiConsumeResult(bool Ok, string? Error, int FromFree, int FromPaid, int FreeUsedAfter, int PaidAfter);
 
 internal static class AiWeights
 {
+    /// <summary>
+    /// Code defaults used when neither the model's TaskWeightsJson nor AI_Billing_Settings.ToolWeightsJson names the task
+    /// (both stay the place to change a weight; a value there always wins).
+    /// </summary>
+    public const string BuiltIn = "{\"ocr_marks\":2,\"routine\":2,\"exam_routine\":2}";
+
     /// <summary>Reads a positive integer weight for <paramref name="taskKey"/> from a JSON object like {"ocr_marks":2}.</summary>
     public static int? Read(string? json, string taskKey)
     {
