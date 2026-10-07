@@ -40,10 +40,7 @@
             <div class="ad-filter-actions">
                 <button type="button" class="btn-primary" @onclick="Reload" disabled="@busy">@Locale.T("auth.searchBtn")</button>
                 <button type="button" class="ad-clear" @onclick="ClearAsync" disabled="@busy">@Locale.T("auth.clear")</button>
-                <button type="button" class="an-add" @onclick="OpenNoticeAsync" disabled="@busy">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 10v4h3l7 4V6L7 10H4zm13.5-1.8v7.6A4.2 4.2 0 0 0 17.5 8.2z"/></svg>
-                    @Locale.T("an.add")
-                </button>
+                <AuthorityNoticeManager Disabled="busy" />
             </div>
         </div>
     </section>
@@ -164,46 +161,6 @@
 </div>
 
 <ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@Locale.T("auth.wait")" />
-@if (showNotice)
-{
-    <div class="acc-result-back" @onclick="CloseNotice">
-        <div class="acc-result is-ok sms-modal ab-modal ad-pop ad-pop-wide an-modal" @onclick:stopPropagation="true">
-            <h3>@Locale.T("an.modal")</h3>
-            <div class="ab-form">
-                <label>@Locale.T("an.title")<input @bind="noticeTitle" disabled="@busy" /></label>
-                <div class="an-dates">
-                    <label>@Locale.T("an.from")<input type="date" @bind="noticeFrom" @bind:format="yyyy-MM-dd" disabled="@busy" /></label>
-                    <label>@Locale.T("an.to")<input type="date" @bind="noticeTo" @bind:format="yyyy-MM-dd" disabled="@busy" /></label>
-                </div>
-                <label>@Locale.T("an.text")<textarea rows="4" @bind="noticeText" disabled="@busy"></textarea></label>
-            </div>
-            <div class="al-inline">
-                <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SaveNoticeAsync">@Locale.T("an.submit")</button>
-                <button type="button" class="acc-btn" @onclick="CloseNotice">@Locale.T("ab.cancel")</button>
-            </div>
-            <h4 class="an-list-title">@Locale.T("an.list")</h4>
-            <div class="an-list">
-                @if (notices.Count == 0)
-                {
-                    <p class="muted">@Locale.T("an.empty")</p>
-                }
-                @foreach (var item in notices)
-                {
-                    <article class="an-item">
-                        <strong>@item.Title</strong>
-                        <p>@item.Notice</p>
-                        <span>@Locale.T("an.display"): @FmtDate(item.ShowDate) – @FmtDate(item.EndDate)</span>
-                        <span>@Locale.T("an.added"): @FmtDate(item.InsertDate)</span>
-                        <div>
-                            <button type="button" class="ab-link" disabled="@busy" @onclick="() => EditNotice(item)">@Locale.T("an.edit")</button>
-                            <button type="button" class="ab-link" disabled="@busy" @onclick="() => DeleteNoticeAsync(item.Id)">@Locale.T("ai.delete")</button>
-                        </div>
-                    </article>
-                }
-            </div>
-        </div>
-    </div>
-}
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
     <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
@@ -211,12 +168,10 @@
 
 @code {
     private AuthorityDashboardDto data = new();
-    private string search = "", validation = "", live = "", busyTitle = "", sortCol = "", popupText = "", noticeTitle = "", noticeText = "";
-    private DateTime? fromText, toText, noticeFrom, noticeTo;
-    private bool busy, sortAsc, showNotice, popupError;
+    private string search = "", validation = "", live = "", busyTitle = "", sortCol = "", popupText = "";
+    private DateTime? fromText, toText;
+    private bool busy, sortAsc, popupError;
     private string? message;
-    private int noticeId;
-    private List<AuthNoticeDto> notices = [];
     private CancellationTokenSource? liveCts;
 
     private IEnumerable<AuthorityInstitutionRowDto> VisibleRows => sortCol switch
@@ -332,109 +287,6 @@
 
     private static string RowClass(AuthorityInstitutionRowDto row) =>
         row.OnlineStatus switch { "now" => "is-now", "active" => "is-active", _ => "" };
-
-    private async Task OpenNoticeAsync()
-    {
-        ResetNoticeForm();
-        showNotice = true;
-        await LoadNoticesAsync();
-    }
-
-    private void CloseNotice()
-    {
-        showNotice = false;
-        ResetNoticeForm();
-    }
-
-    private void ResetNoticeForm()
-    {
-        noticeId = 0;
-        noticeTitle = noticeText = "";
-        noticeFrom = DateTime.Today;
-        noticeTo = DateTime.Today.AddYears(1);
-    }
-
-    private void EditNotice(AuthNoticeDto item)
-    {
-        noticeId = item.Id;
-        noticeTitle = item.Title;
-        noticeText = item.Notice;
-        noticeFrom = item.ShowDate?.Date ?? DateTime.Today;
-        noticeTo = item.EndDate?.Date ?? DateTime.Today;
-    }
-
-    private async Task LoadNoticesAsync()
-    {
-        if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
-        {
-            Show(Locale.T("subj.needOnline"), true);
-            return;
-        }
-        busyTitle = Locale.T("ab.loading");
-        busy = true;
-        try { notices = [.. await Api.GetAuthorityNoticesAsync(Session.AccessToken!)]; }
-        catch (Exception ex) { Show(string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("auth.fail") : ex.Message, true); }
-        finally { busy = false; }
-    }
-
-    private async Task SaveNoticeAsync()
-    {
-        if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
-        {
-            Show(Locale.T("subj.needOnline"), true);
-            return;
-        }
-        busyTitle = Locale.T("ab.saving");
-        busy = true;
-        try
-        {
-            var result = await Api.SaveAuthorityNoticeAsync(Session.AccessToken!, new AuthNoticeSaveRequest
-            {
-                Id = noticeId,
-                Title = noticeTitle,
-                Notice = noticeText,
-                From = noticeFrom?.ToString("yyyy-MM-dd") ?? "",
-                To = noticeTo?.ToString("yyyy-MM-dd") ?? ""
-            });
-            if (!result.Succeeded)
-            {
-                Show(Locale.T(result.Error ?? "ab.failed"), true);
-                return;
-            }
-            ResetNoticeForm();
-            await LoadNoticesAsync();
-            Show(Locale.T(result.Message ?? "an.saved"), false);
-        }
-        catch (Exception ex) { Show(ex.Message, true); }
-        finally { busy = false; }
-    }
-
-    private async Task DeleteNoticeAsync(int id)
-    {
-        if (!await JS.InvokeAsync<bool>("confirm", Locale.T("an.confirmDel")))
-            return;
-        if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
-        {
-            Show(Locale.T("subj.needOnline"), true);
-            return;
-        }
-        busy = true;
-        try
-        {
-            var result = await Api.DeleteAuthorityNoticeAsync(Session.AccessToken!, id);
-            if (!result.Succeeded)
-            {
-                Show(Locale.T(result.Error ?? "ab.failed"), true);
-                return;
-            }
-            if (noticeId == id)
-                ResetNoticeForm();
-            await LoadNoticesAsync();
-            Show(Locale.T(result.Message ?? "an.deleted"), false);
-        }
-        catch (Exception ex) { Show(ex.Message, true); }
-        finally { busy = false; }
-    }
 
     private void Show(string text, bool err) { popupText = text; popupError = err; }
     private void ClosePopup() => popupText = "";

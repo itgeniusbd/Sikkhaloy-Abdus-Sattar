@@ -23424,6 +23424,14 @@ a.sess-tile:hover {
 .an-item p { margin: 0 0 0.4rem; white-space: pre-wrap; color: #334155; }
 .an-item span { display: block; font-size: 0.8rem; color: #64748b; }
 .an-item div { margin-top: 0.4rem; display: flex; gap: 0.85rem; }
+.ax-hero-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.an-add.ax-notice-btn { height: 38px; padding: 0 0.85rem; border-radius: 10px; font-size: 0.86rem; }
+.an-modal .an-text { field-sizing: content; min-height: 6.5rem; max-height: 45vh; resize: vertical; }
+.an-editing { margin: -0.2rem 0 0.6rem; padding: 0.4rem 0.65rem; border-radius: 8px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: 0.86rem; }
+.an-error { margin: 0.2rem 0 0.6rem; color: #b91c1c; font-weight: 700; font-size: 0.88rem; }
+.an-item.is-editing { border-color: #f59e0b; background: #fffbeb; }
+.an-item.is-live { border-left: 4px solid #059669; }
+.an-item .an-del { color: #b91c1c; }
 .ad-mail {
     position: relative;
     width: 36px;
