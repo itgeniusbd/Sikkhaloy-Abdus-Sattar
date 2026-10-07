@@ -24,6 +24,13 @@
                 <button type="button" class="ad-clear" disabled="@busy" @onclick="ClearSchool">@Locale.T("auth.clear")</button>
             </div>
         }
+        @if (lastRun is not null && string.IsNullOrEmpty(phase))
+        {
+            <div class="ab-warn ab-last">
+                <span>@Locale.T("ab.lastFailed", ModeLabel(lastRun.Mode))</span>
+                <button type="button" class="ab-link" @onclick="ShowLastRun">@Locale.T("ab.details")</button>
+            </div>
+        }
         <label class="rd-search">
             <span>@Locale.T("ab.searchInst")</span>
             <input @bind="schoolQuery" @bind:event="oninput" placeholder="@Locale.T("ab.searchInstPh")" disabled="@busy" />
@@ -105,11 +112,11 @@
     }
 </div>
 
-@if (phase is "preview" or "running" or "done")
+@if (phase is "preview" or "running" or "done" or "error")
 {
     <div class="acc-result-back ab-modal-back">
         <div class="acc-result is-ok sms-modal ab-modal" @onclick:stopPropagation="true">
-            <h3>@(phase == "running" ? Locale.T("ab.runTitle") : phase == "done" ? Locale.T("ab.doneTitle") : Locale.T("ab.preview"))</h3>
+            <h3>@(phase switch { "running" => Locale.T("ab.runTitle"), "done" => Locale.T("ab.jobDone"), "error" => Locale.T("ab.errTitle"), _ => Locale.T("ab.preview") })</h3>
             @if (phase == "preview")
             {
                 @if (previewBusy)
@@ -162,23 +169,90 @@
             }
             else if (phase == "running")
             {
-                <p class="ab-timer">@elapsedText</p>
-                <p class="@(IsFinishing ? "ab-warn" : null)">@(IsFinishing ? Locale.T("ab.finishing") : Locale.T("ab.runHint"))</p>
-                <p class="ab-run-wait">@Locale.T("ab.runWait")</p>
-                <div class="ab-prog"><div style="width: @(DisplayPercent)%"></div></div>
-                <p class="ab-count">@Locale.T("ab.rowsDeleted", ShownDeleted.ToString("N0"), ShownTotal.ToString("N0"))</p>
-                @if (IsFinishing)
+                <div class="ab-modal-meta">
+                    <b>@(SelectedSchool?.Name ?? schoolId.ToString())</b>
+                    <span>@ModeLabel(progress.Mode ?? mode)</span>
+                    <span>@Locale.T("ab.phase." + (string.IsNullOrEmpty(progress.Phase) ? "Plan" : progress.Phase))</span>
+                </div>
+                <p class="ab-timer">@ElapsedText</p>
+                @if (progress.StepCount > 0 && progress.StepIndex > 0)
                 {
-                    <p class="muted">@Locale.T("ab.finishingNote")</p>
+                    <p class="ab-step">@Locale.T("ab.stepOf", progress.StepIndex, progress.StepCount, progress.Step)</p>
+                    @if (progress.StepTotal > 0 || progress.StepDeleted > 0)
+                    {
+                        <p class="ab-step-rows">@Locale.T("ab.stepRows", progress.StepDeleted.ToString("N0"), progress.StepTotal.ToString("N0"))</p>
+                    }
                 }
+                else
+                {
+                    <p class="ab-step">@(string.IsNullOrEmpty(progress.Step) ? Locale.T("ab.starting") : progress.Step)</p>
+                }
+                <div class="ab-prog"><div style="width: @(Math.Clamp(progress.Percent, 0, 100))%"></div></div>
+                <p class="ab-count">@Locale.T("ab.rowsDeleted", progress.DeletedRows.ToString("N0"), progress.TotalRows.ToString("N0")) · @(progress.Percent)%</p>
+                @if (pollFailures >= 3)
+                {
+                    <p class="ab-warn">@Locale.T("ab.pollRetry")</p>
+                }
+                <p class="muted ab-bg-note">@Locale.T("ab.runBg")</p>
                 <div class="ab-modal-foot">
                     <button type="button" class="acc-btn acc-btn-primary" @onclick="CloseModal">@Locale.T("ab.close")</button>
                 </div>
             }
             else
             {
-                <p>@doneMessage</p>
-                <button type="button" class="acc-btn acc-btn-primary" @onclick="CloseModal">@Locale.T("ab.close")</button>
+                <div class="ab-modal-meta">
+                    <b>@(SelectedSchool?.Name ?? schoolId.ToString())</b>
+                    <span>@ModeLabel(progress.Mode ?? mode)</span>
+                    <span>@ElapsedText</span>
+                </div>
+                @if (phase == "done")
+                {
+                    <p class="ab-done-msg">✔ @Locale.T("ab.jobDone") — @Locale.T("ab.rowsRemoved", progress.DeletedRows.ToString("N0"))</p>
+                }
+                else
+                {
+                    @if (!string.IsNullOrWhiteSpace(progress.ErrorStep))
+                    {
+                        <p class="ab-err-step">@Locale.T("ab.failedStep", progress.ErrorStep)</p>
+                    }
+                    <p class="ab-err-msg">@(progress.Interrupted ? Locale.T("ab.interrupted") : Err(progress.Message))</p>
+                    <p class="muted">@Locale.T("ab.rerunNote")</p>
+                }
+                @if (progress.Steps.Any(s => s.Deleted > 0 || s.Error is not null))
+                {
+                    <div class="ab-table-wrap">
+                        <table class="ad-table">
+                            <thead>
+                                <tr>
+                                    <th>@Locale.T("ab.colTable")</th>
+                                    <th>@Locale.T("ab.colRows")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in progress.Steps.Where(s => s.Deleted > 0 || s.Error is not null))
+                                {
+                                    <tr class="@(s.Error is not null ? "ab-step-err" : null)">
+                                        <td>
+                                            @s.Name
+                                            @if (s.Error is not null)
+                                            {
+                                                <small class="ab-step-err-msg">@s.Error</small>
+                                            }
+                                        </td>
+                                        <td>@(s.Total > s.Deleted ? $"{s.Deleted:N0} / {s.Total:N0}" : s.Deleted.ToString("N0"))</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                <div class="ab-modal-foot">
+                    @if (phase == "error" && CanRerun)
+                    {
+                        <button type="button" class="acc-btn is-danger" disabled="@busy" @onclick="RerunAsync">@Locale.T("ab.rerun")</button>
+                    }
+                    <button type="button" class="acc-btn acc-btn-primary" @onclick="CloseModal">@Locale.T("ab.close")</button>
+                </div>
             }
         </div>
     </div>
@@ -196,43 +270,26 @@
     private readonly HashSet<int> selectedYears = [];
     private int schoolId, yearId, confirmId;
     private string schoolQuery = "", fullConfirm = "", sessionConfirm = "", imageConfirm = "", purgeConfirm = "", purgeWord = "", mode = "";
-    private string phase = "", elapsedText = "0s", doneMessage = "";
+    private string phase = "";
     private bool busy, popupError, previewBusy;
     private string busyTitle = "", popupText = "";
     private ResetPreviewDto? preview;
     private ResetProgressDto progress = new();
+    private ResetProgressDto? lastRun;
     private DateTime runStarted;
+    private int pollFailures;
     private CancellationTokenSource? pollCts;
+    // what the user confirmed for the current run (used by "run again")
+    private string runMode = "", runWord = "";
+    private int runConfirmId, runYearId;
+    private List<int> runYears = [];
 
-    private long ShownTotal => progress.TotalRows > 0 ? progress.TotalRows : preview?.TotalRows ?? 0;
-    private long ShownDeleted
-    {
-        get
-        {
-            var total = ShownTotal;
-            var n = progress.DeletedRows;
-            if (total > 0 && n > total) n = total;
-            if (n < 0) n = 0;
-            return n;
-        }
-    }
+    private bool CanRerun => runConfirmId == schoolId && schoolId > 0 && !string.IsNullOrEmpty(runMode)
+                             && string.Equals(runMode, progress.Mode, StringComparison.OrdinalIgnoreCase);
 
-    private bool IsFinishing =>
-        phase == "running"
-        && !IsFinishedStatus
-        && (progress.Percent >= 85
-            || ShownTotal > 0 && ShownDeleted >= ShownTotal
-            || ShownTotal > 0 && ShownTotal - ShownDeleted <= 20);
-
-    private bool IsFinishedStatus =>
-        string.Equals(progress.Status, "Done", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(progress.Status, "Error", StringComparison.OrdinalIgnoreCase);
-
-    private int DisplayPercent =>
-        IsFinishedStatus && !string.Equals(progress.Status, "Error", StringComparison.OrdinalIgnoreCase) ? 100
-        : ShownTotal <= 0 ? progress.Percent
-        : IsFinishing ? Math.Min(99, Math.Max(progress.Percent, (int)Math.Round(100.0 * ShownDeleted / ShownTotal)))
-        : (int)Math.Min(99, Math.Round(100.0 * ShownDeleted / ShownTotal));
+    private string ElapsedText => FormatElapsed(progress.ElapsedSeconds > 0
+        ? TimeSpan.FromSeconds(progress.ElapsedSeconds)
+        : runStarted == default ? TimeSpan.Zero : DateTime.Now - runStarted);
 
     private ResetSchoolOptionDto? SelectedSchool => schools.FirstOrDefault(x => x.SchoolID == schoolId);
 
@@ -266,17 +323,20 @@
 
     private async Task PickSchoolAsync(int id)
     {
+        if (phase == "running") return;
         schoolId = id;
         await OnSchoolAsync();
     }
 
     private async Task ClearSchool()
     {
+        StopPolling();
         schoolId = 0;
         yearId = 0;
         years.Clear();
         selectedYears.Clear();
         schoolQuery = "";
+        lastRun = null;
         await Task.CompletedTask;
     }
 
@@ -285,15 +345,37 @@
         years.Clear();
         selectedYears.Clear();
         yearId = 0;
+        lastRun = null;
         if (schoolId <= 0) return;
         await SetBusyAsync(Locale.T("ab.loading"));
         try
         {
             if (!await OnlineAsync()) return;
             years.AddRange(await Api.GetAuthorityResetYearsAsync(Session.AccessToken!, schoolId));
+            // A job may still be running on the server (modal closed / page reloaded): attach to it.
+            var state = await Api.GetAuthorityResetProgressAsync(Session.AccessToken!, schoolId);
+            if (state.HasProgress && IsStatus(state, "Running"))
+            {
+                progress = state;
+                mode = state.Mode ?? "";
+                runStarted = DateTime.Now.AddSeconds(-state.ElapsedSeconds);
+                phase = "running";
+                StartPolling();
+            }
+            else if (state.HasProgress && IsStatus(state, "Error"))
+            {
+                lastRun = state;
+            }
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
+    }
+
+    private void ShowLastRun()
+    {
+        if (lastRun is null) return;
+        progress = lastRun;
+        phase = "error";
     }
 
     private void ToggleYear(int id, ChangeEventArgs e)
@@ -336,7 +418,7 @@
                 : await Api.PreviewAuthorityResetAsync(Session.AccessToken!, schoolId, mode, yearId);
             if (preview is null || !preview.Ok)
             {
-                Show(Err(preview?.Message) ?? Locale.T("ab.failed"), true);
+                Show(Err(preview?.Message), true);
                 phase = "";
             }
         }
@@ -344,130 +426,117 @@
         finally { previewBusy = false; busy = false; }
     }
 
-    private async Task RunAsync()
+    private Task RunAsync()
     {
-        if (mode == "IMAGES")
+        runMode = mode;
+        runConfirmId = confirmId;
+        runWord = purgeWord;
+        runYearId = yearId;
+        runYears = selectedYears.ToList();
+        return StartJobAsync();
+    }
+
+    private Task RerunAsync() => CanRerun ? StartJobAsync() : Task.CompletedTask;
+
+    /// <summary>Starts the server job (returns at once) and polls its progress until Done/Error.</summary>
+    private async Task StartJobAsync()
+    {
+        StopPolling();
+        mode = runMode;
+        await SetBusyAsync(Locale.T("ab.starting"));
+        try
         {
-            await SetBusyAsync(Locale.T("ab.saving"));
-            try
+            if (!await OnlineAsync()) return;
+            if (runMode == "IMAGES")
             {
-                if (!await OnlineAsync()) return;
                 var result = await Api.DeleteAuthorityResetImagesAsync(Session.AccessToken!, new ResetImageRequest
                 {
                     SchoolId = schoolId,
-                    ConfirmSchoolId = confirmId,
-                    EducationYearIds = selectedYears.ToList()
+                    ConfirmSchoolId = runConfirmId,
+                    EducationYearIds = runYears
                 });
                 if (result is null || !result.Ok)
                 {
-                    Show(Err(result?.Message) ?? Locale.T("ab.failed"), true);
+                    Show(Err(result?.Message), true);
                     return;
                 }
-                phase = "done";
-                doneMessage = result.Message ?? Locale.T("ab.saved");
-                Show(doneMessage, false);
             }
-            catch (Exception ex) { Show(ex.Message, true); }
-            finally { busy = false; }
-            return;
-        }
+            else
+            {
+                var result = await Api.StartAuthorityResetAsync(Session.AccessToken!, new ResetExecuteRequest
+                {
+                    SchoolId = schoolId,
+                    ConfirmSchoolId = runConfirmId,
+                    Mode = runMode,
+                    EducationYearId = runYearId,
+                    ConfirmWord = runWord,
+                    TotalRows = preview?.TotalRows ?? 0
+                });
+                if (!result.Succeeded)
+                {
+                    Show(Err(result.Error), true);
+                    return;
+                }
+            }
 
-        phase = "running";
-        runStarted = DateTime.Now;
-        progress = new ResetProgressDto
-        {
-            Ok = true,
-            HasProgress = true,
-            Status = "Running",
-            TotalRows = preview?.TotalRows ?? 0,
-            DeletedRows = 0,
-            Percent = 0
-        };
-        elapsedText = "0s";
-        pollCts?.Cancel();
-        pollCts = new CancellationTokenSource();
-        var token = pollCts.Token;
-        try
-        {
-            var result = await Api.StartAuthorityResetAsync(Session.AccessToken!, new ResetExecuteRequest
-            {
-                SchoolId = schoolId,
-                ConfirmSchoolId = confirmId,
-                Mode = mode,
-                EducationYearId = yearId,
-                ConfirmWord = purgeWord,
-                TotalRows = preview?.TotalRows ?? 0
-            });
-            if (!result.Succeeded)
-            {
-                phase = "";
-                Show(Err(result.Error) + result.Error, true);
-                return;
-            }
-            _ = TickAsync(token);
-            _ = PollAsync(token);
+            lastRun = null;
+            runStarted = DateTime.Now;
+            pollFailures = 0;
+            progress = new ResetProgressDto { Ok = true, HasProgress = true, Status = "Running", Mode = runMode, Phase = "Plan" };
+            phase = "running";
+            StartPolling();
         }
-        catch (Exception ex) { phase = ""; Show(ex.Message, true); }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
     }
 
-    private async Task TickAsync(CancellationToken token)
+    private void StartPolling()
     {
-        while (!token.IsCancellationRequested && phase == "running")
-        {
-            elapsedText = FormatElapsed(DateTime.Now - runStarted);
-            if (CountReached())
-            {
-                FinishUi(false);
-                return;
-            }
-            await InvokeAsync(StateHasChanged);
-            try { await Task.Delay(400, token); }
-            catch (TaskCanceledException) { return; }
-        }
+        pollCts?.Cancel();
+        pollCts = new CancellationTokenSource();
+        _ = PollAsync(pollCts.Token);
+    }
+
+    private void StopPolling()
+    {
+        pollCts?.Cancel();
+        pollCts = null;
     }
 
     private async Task PollAsync(CancellationToken token)
     {
+        var missing = 0;
         while (!token.IsCancellationRequested && phase == "running")
         {
+            try { await Task.Delay(1000, token); }
+            catch (OperationCanceledException) { return; }
+
             try
             {
                 using var one = CancellationTokenSource.CreateLinkedTokenSource(token);
-                one.CancelAfter(TimeSpan.FromSeconds(6));
+                one.CancelAfter(TimeSpan.FromSeconds(10));
                 var next = await Api.GetAuthorityResetProgressAsync(Session.AccessToken!, schoolId, one.Token);
-                elapsedText = FormatElapsed(DateTime.Now - runStarted);
+                if (token.IsCancellationRequested) return;
+                pollFailures = 0;
+                if (!next.HasProgress && ++missing >= 15)
+                {
+                    // the server no longer knows this job (restarted without a stored state)
+                    var lost = progress;
+                    lost.Status = "Error";
+                    lost.Interrupted = true;
+                    await InvokeAsync(() => Finish(lost));
+                    return;
+                }
                 if (next.HasProgress)
                 {
-                    if (next.TotalRows <= 0 && progress.TotalRows > 0)
-                        next.TotalRows = progress.TotalRows;
-                    var finished = string.Equals(next.Status, "Done", StringComparison.OrdinalIgnoreCase)
-                                   || string.Equals(next.Status, "Error", StringComparison.OrdinalIgnoreCase);
-                    var running = string.Equals(next.Status, "Running", StringComparison.OrdinalIgnoreCase);
-                    if (running && next.DeletedRows < progress.DeletedRows)
-                        next.DeletedRows = progress.DeletedRows;
-                    if (next.TotalRows > 0 && next.DeletedRows > next.TotalRows)
-                        next.DeletedRows = next.TotalRows;
-                    if (finished && next.DeletedRows < next.TotalRows)
-                        next.DeletedRows = next.TotalRows;
-                    if (next.TotalRows > 0)
-                    {
-                        next.Percent = finished && !string.Equals(next.Status, "Error", StringComparison.OrdinalIgnoreCase)
-                            ? 100
-                            : (int)Math.Min(99, Math.Round(100.0 * next.DeletedRows / next.TotalRows));
-                    }
+                    missing = 0;
                     progress = next;
-                    if (finished || CountReached())
+                    if (IsStatus(next, "Done") || IsStatus(next, "Error"))
                     {
-                        FinishUi(string.Equals(progress.Status, "Error", StringComparison.OrdinalIgnoreCase));
+                        await InvokeAsync(() => Finish(next));
                         return;
                     }
                 }
-                else if (CountReached())
-                {
-                    FinishUi(false);
-                    return;
-                }
-                await InvokeAsync(StateHasChanged);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -475,46 +544,52 @@
             }
             catch
             {
-                elapsedText = FormatElapsed(DateTime.Now - runStarted);
-                if (CountReached())
-                {
-                    FinishUi(false);
-                    return;
-                }
-                await InvokeAsync(StateHasChanged);
+                // server busy / network blip: keep the modal, show a retry note after a few misses
+                pollFailures++;
             }
-            try { await Task.Delay(800, token); }
-            catch (TaskCanceledException) { return; }
+            await InvokeAsync(StateHasChanged);
         }
     }
 
-    private bool CountReached() => ShownTotal > 0 && ShownDeleted >= ShownTotal;
-
-    private void FinishUi(bool error)
+    private void Finish(ResetProgressDto final)
     {
-        if (phase == "done") return;
-        pollCts?.Cancel();
-        progress.Status = error ? "Error" : "Done";
-        if (!error)
-        {
-            progress.DeletedRows = ShownTotal;
-            progress.Percent = 100;
-        }
-        doneMessage = string.IsNullOrWhiteSpace(progress.Message) ? Locale.T(error ? "ab.failed" : "ab.doneTitle") : progress.Message;
-        progress.Message = doneMessage;
-        phase = "done";
-        Show(doneMessage, error);
-        _ = InvokeAsync(StateHasChanged);
+        StopPolling();
+        progress = final;
+        var error = IsStatus(final, "Error");
+        phase = error ? "error" : "done";
+        if (error)
+            lastRun = final;
+        StateHasChanged();
     }
+
+    private static bool IsStatus(ResetProgressDto p, string status) =>
+        string.Equals(p.Status, status, StringComparison.OrdinalIgnoreCase);
+
+    private string ModeLabel(string? m) => (m ?? "").ToUpperInvariant() switch
+    {
+        "FULL" => Locale.T("ab.fullTitle"),
+        "SESSION" => Locale.T("ab.sessionTitle"),
+        "IMAGES" => Locale.T("ab.imgTitle"),
+        "PURGE" => Locale.T("ab.purgeTitle"),
+        _ => m ?? ""
+    };
 
     private void CloseModal()
     {
-        pollCts?.Cancel();
+        StopPolling();
         phase = "";
     }
 
+    public override void Dispose()
+    {
+        StopPolling();
+        base.Dispose();
+    }
+
     private static string FormatElapsed(TimeSpan ts) =>
-        ts.TotalMinutes >= 1 ? $"{(int)ts.TotalMinutes}m {ts.Seconds}s" : $"{ts.Seconds}s";
+        ts.TotalHours >= 1 ? $"{(int)ts.TotalHours}h {ts.Minutes}m {ts.Seconds}s"
+        : ts.TotalMinutes >= 1 ? $"{(int)ts.TotalMinutes}m {ts.Seconds}s"
+        : $"{ts.Seconds}s";
 
     private static string FmtBytes(long n)
     {

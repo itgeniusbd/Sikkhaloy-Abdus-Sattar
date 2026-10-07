@@ -21455,6 +21455,15 @@ a.sess-tile:hover {
 .ab-warn { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; padding: 0.6rem 0.8rem; border-radius: 8px; }
 .ab-timer { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .ab-run-wait { margin: 0.35rem 0 0.7rem; color: #0f766e; font-weight: 700; }
+.ab-step { margin: 0.35rem 0 0.2rem; font-weight: 700; color: #0f172a; word-break: break-word; }
+.ab-step-rows { margin: 0 0 0.6rem; color: #475569; font-variant-numeric: tabular-nums; }
+.ab-bg-note { margin: 0.6rem 0 0; font-size: 0.82rem; }
+.ab-done-msg { margin: 0.2rem 0 0.7rem; font-weight: 800; color: #15803d; }
+.ab-err-step { margin: 0.2rem 0 0.35rem; font-weight: 800; color: #b91c1c; word-break: break-word; }
+.ab-err-msg { margin: 0 0 0.5rem; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 0.55rem 0.75rem; border-radius: 8px; word-break: break-word; }
+.ab-step-err td { background: #fef2f2; }
+.ab-step-err-msg { display: block; color: #b91c1c; font-size: 0.75rem; white-space: normal; }
+.ab-last { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; margin: 0.6rem 0; }
 .ab-prog { height: 10px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
 .ab-prog > div {
     height: 100%;

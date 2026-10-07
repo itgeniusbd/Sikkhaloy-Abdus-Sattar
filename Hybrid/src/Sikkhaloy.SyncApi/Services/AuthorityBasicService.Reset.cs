@@ -1,7 +1,5 @@
 using System.Data;
-using System.Diagnostics;
 using Microsoft.Data.SqlClient;
-using Microsoft.Extensions.DependencyInjection;
 using Sikkhaloy.Shared.Auth;
 using Sikkhaloy.Shared.Authority;
 
@@ -159,25 +157,6 @@ ORDER BY EducationYearID DESC
         return dto;
     }
 
-    private static async Task<(long Remaining, int TablesCounted)> CountResetRemainingAsync(
-        SqlConnection con, int schoolId, string mode, int educationYearId, CancellationToken ct)
-    {
-        string[] tables =
-        [
-            "StudentsClass", "Student", "StudentRecord",
-            "Attendance_Record", "Attendance_Student", "Attendance_Leave",
-            "Income_PayOrder", "Income_PaymentRecord", "Income_MoneyReceipt",
-            "Exam_Obtain_Marks", "Exam_Result_of_Student", "Exam_Result_of_Subject",
-            "Exam_Name", "Teacher", "Subject", "CreateClass",
-            "Account_Log", "AccountIN_Record", "AccountOUT_Record",
-            "Expenditure", "Extra_Income",
-            "SMS_Send_Record", "SMS_OtherInfo",
-            "Employee_Info", "Employee_Payorder",
-            "Education_Year", "Registration", "AST", "SMS"
-        ];
-        var rows = await LoadResetTableCountsAsync(con, schoolId, mode, educationYearId, tables, nolock: true, ct);
-        return (rows.Sum(x => x.RowCnt), rows.Count);
-    }
 
     private static async Task<List<ResetTableCountDto>> LoadResetTableCountsAsync(
         SqlConnection con, int schoolId, string mode, int educationYearId, string[] tables, bool nolock, CancellationToken ct)
@@ -244,114 +223,59 @@ ORDER BY EducationYearID DESC
         SessionSnapshot session, int schoolId, CancellationToken ct)
     {
         Guard(session);
+        // The in-process job is authoritative (step, counts, errors).
+        var live = _resets.Snapshot(schoolId);
+        if (live is not null)
+            return live;
+
+        // No job in this process: report the last stored state (e.g. after a server restart).
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
-        await EnsureProgressTableAsync(con, ct);
         await using var cmd = new SqlCommand("""
-SELECT Mode, EducationYearID, TotalRows, DeletedRows, Status, Message, UpdatedAt
-FROM dbo.Institution_Reset_Progress WITH (NOLOCK)
-WHERE SchoolID = @SchoolID
+IF OBJECT_ID(N'dbo.Institution_Reset_Progress', N'U') IS NOT NULL
+    SELECT Mode, EducationYearID, TotalRows, DeletedRows, Status, Message,
+           DATEDIFF(SECOND, UpdatedAt, SYSUTCDATETIME()) AS AgeSeconds
+    FROM dbo.Institution_Reset_Progress WITH (NOLOCK)
+    WHERE SchoolID = @SchoolID;
 """, con);
+        cmd.CommandTimeout = 15;
         cmd.Parameters.AddWithValue("@SchoolID", schoolId);
-        string mode;
-        long deleted;
-        long total;
-        string status;
-        string? message;
-        int yearId;
-        await using (var reader = await cmd.ExecuteReaderAsync(ct))
-        {
-            if (!await reader.ReadAsync(ct))
-                return new ResetProgressDto { Ok = true, HasProgress = false };
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (reader.FieldCount == 0 || !await reader.ReadAsync(ct))
+            return new ResetProgressDto { Ok = true, HasProgress = false, SchoolId = schoolId };
 
-            deleted = L(reader["DeletedRows"]);
-            total = L(reader["TotalRows"]);
-            status = S(reader["Status"]);
-            mode = S(reader["Mode"]);
-            yearId = reader["EducationYearID"] is DBNull ? 0 : I(reader["EducationYearID"]);
-            message = reader["Message"] is DBNull ? null : S(reader["Message"]);
-        }
-
-        if (string.Equals(status, "Done", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(status, "Error", StringComparison.OrdinalIgnoreCase))
-        {
-            if (total > 0)
-                deleted = total;
-        }
-        else if (string.Equals(status, "Running", StringComparison.OrdinalIgnoreCase) && total > 0)
-        {
-            if (deleted >= total)
-            {
-                await TryEnableLedgerTriggersAsync(con, ct);
-                await FinishProgressAsync(con, schoolId, total, true,
-                    "Institution reset to new-signup state successfully.", ct);
-                status = "Done";
-                deleted = total;
-                message = "Institution reset to new-signup state successfully.";
-            }
-            else
-            {
-                var rawDeleted = deleted;
-                long remaining = -1;
-                try
-                {
-                    (remaining, _) = await CountResetRemainingAsync(con, schoolId, mode, yearId, ct);
-                }
-                catch
-                {
-                    remaining = -1;
-                }
-                if (remaining >= 0)
-                {
-                    var estimated = Math.Max(0, total - remaining);
-                    if (estimated > deleted)
-                        deleted = estimated;
-                }
-
-                if (deleted > total)
-                    deleted = total;
-
-                var leftoverOk = remaining >= 0 && remaining <= Math.Max(80, total / 20);
-                var mostlyGone = remaining == 0
-                                 || (leftoverOk && (rawDeleted >= total || deleted >= total * 85 / 100))
-                                 || deleted >= total;
-                if (mostlyGone)
-                {
-                    await TryEnableLedgerTriggersAsync(con, ct);
-                    await FinishProgressAsync(con, schoolId, total, true,
-                        "Institution reset to new-signup state successfully.", ct);
-                    status = "Done";
-                    deleted = total;
-                    message = "Institution reset to new-signup state successfully.";
-                }
-            }
-        }
-
-        if (total > 0 && deleted > total)
-            deleted = total;
-
-        var percent = 0;
-        if (total > 0)
-        {
-            percent = (int)Math.Min(100, Math.Round(100.0 * deleted / total));
-            if (string.Equals(status, "Running", StringComparison.OrdinalIgnoreCase) && percent >= 100)
-                percent = 99;
-        }
-
-        return new ResetProgressDto
+        var dto = new ResetProgressDto
         {
             Ok = true,
             HasProgress = true,
-            Mode = mode,
-            DeletedRows = deleted,
-            TotalRows = total,
-            Status = status,
-            Message = message,
-            Percent = percent
+            SchoolId = schoolId,
+            Mode = S(reader["Mode"]),
+            EducationYearId = reader["EducationYearID"] is DBNull ? null : I(reader["EducationYearID"]),
+            TotalRows = L(reader["TotalRows"]),
+            DeletedRows = L(reader["DeletedRows"]),
+            Status = S(reader["Status"]),
+            Message = reader["Message"] is DBNull ? null : S(reader["Message"])
         };
+        var age = reader["AgeSeconds"] is DBNull ? 0 : I(reader["AgeSeconds"]);
+        if (string.Equals(dto.Status, "Success", StringComparison.OrdinalIgnoreCase))
+            dto.Status = "Done";
+        if (string.Equals(dto.Status, "Running", StringComparison.OrdinalIgnoreCase) && age > 90)
+        {
+            // A running job writes a heartbeat every few seconds; a stale Running row means the
+            // process that ran it is gone. Deletes are idempotent: running the same mode again continues.
+            dto.Status = "Error";
+            dto.Interrupted = true;
+            dto.ErrorStep = dto.Message ?? "";
+            dto.Message = "Interrupted: the server stopped while this job was running. Run it again to continue.";
+        }
+        if (dto.Status == "Done")
+            dto.Percent = 100;
+        else if (dto.TotalRows > 0)
+            dto.Percent = (int)Math.Min(99, 100.0 * dto.DeletedRows / dto.TotalRows);
+        return dto;
     }
 
-    public async Task<AuthorityResult> StartResetAsync(
+    public Task<AuthorityResult> StartResetAsync(
         SessionSnapshot session, ResetExecuteRequest? request, CancellationToken ct)
     {
         Guard(session);
@@ -359,260 +283,19 @@ WHERE SchoolID = @SchoolID
         var mode = (request.Mode ?? "").Trim().ToUpperInvariant();
         var schoolId = request.SchoolId;
         if (schoolId <= 0)
-            return Fail("Invalid SchoolID.");
+            return Task.FromResult(Fail("Invalid SchoolID."));
         if (mode is not ("FULL" or "SESSION" or "PURGE"))
-            return Fail("Mode must be FULL, SESSION or PURGE.");
+            return Task.FromResult(Fail("Mode must be FULL, SESSION or PURGE."));
         if (request.ConfirmSchoolId != schoolId)
-            return Fail("Confirmation failed. Type the exact School ID (" + schoolId + ").");
+            return Task.FromResult(Fail("Confirmation failed. Type the exact School ID (" + schoolId + ")."));
         if (mode == "PURGE" && !string.Equals((request.ConfirmWord ?? "").Trim(), "DELETE", StringComparison.Ordinal))
-            return Fail("Type DELETE (capital letters) to confirm permanent delete.");
+            return Task.FromResult(Fail("Type DELETE (capital letters) to confirm permanent delete."));
         if (mode == "SESSION" && request.EducationYearId <= 0)
-            return Fail("Please select a session.");
+            return Task.FromResult(Fail("Please select a session."));
 
-        await using (var con = _connections.Create())
-        {
-            await con.OpenAsync(ct);
-            await UpsertProgressRunningAsync(con, schoolId, mode,
-                request.EducationYearId > 0 ? request.EducationYearId : null,
-                request.TotalRows, ct);
-        }
-
-        var yearId = request.EducationYearId;
-        var confirmId = request.ConfirmSchoolId;
-        var totalRows = request.TotalRows;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await using var scope = _scopes.CreateAsyncScope();
-                var inner = scope.ServiceProvider.GetRequiredService<AuthorityBasicService>();
-                await inner.ExecuteResetCoreAsync(schoolId, mode, yearId > 0 ? yearId : null, confirmId, totalRows);
-            }
-            catch (Exception ex)
-            {
-                try
-                {
-                    await using var con = _connections.Create();
-                    await con.OpenAsync();
-                    await FinishProgressAsync(con, schoolId, 0, false, ex.Message, CancellationToken.None);
-                }
-                catch
-                {
-                }
-            }
-        });
-
-        return Ok("started");
-    }
-
-    internal async Task ExecuteResetCoreAsync(
-        int schoolId, string mode, int? educationYearId, int confirmId, long totalRowsEstimate)
-    {
-        var sw = Stopwatch.StartNew();
-        await using var con = _connections.Create();
-        await con.OpenAsync();
-        await EnsureProgressTableAsync(con, CancellationToken.None);
-
-        await using var cmd = new SqlCommand("dbo.sp_ResetInstitutionData", con)
-        {
-            CommandType = CommandType.StoredProcedure,
-            CommandTimeout = 900
-        };
-        cmd.Parameters.AddWithValue("@SchoolID", schoolId);
-        cmd.Parameters.AddWithValue("@Mode", mode);
-        cmd.Parameters.AddWithValue("@EducationYearID", (object?)educationYearId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@ConfirmSchoolID", confirmId);
-        cmd.Parameters.AddWithValue("@TotalRowsEstimate", totalRowsEstimate > 0 ? totalRowsEstimate : DBNull.Value);
-        var deletedParam = cmd.Parameters.Add("@DeletedRows", SqlDbType.Int);
-        deletedParam.Direction = ParameterDirection.Output;
-        var msgParam = cmd.Parameters.Add("@Message", SqlDbType.NVarChar, 500);
-        msgParam.Direction = ParameterDirection.Output;
-
-        var status = "";
-        var message = "";
-        int? deletedFromResult = null;
-        var errorLine = 0;
-
-        try
-        {
-            await using (var reader = await cmd.ExecuteReaderAsync())
-            {
-                do
-                {
-                    if (!HasColumn(reader, "Status"))
-                        continue;
-                    if (!await reader.ReadAsync())
-                        continue;
-                    status = S(reader["Status"]);
-                    if (HasColumn(reader, "Message") && reader["Message"] is not DBNull)
-                        message = S(reader["Message"]);
-                    if (HasColumn(reader, "DeletedRows") && reader["DeletedRows"] is not DBNull)
-                        deletedFromResult = Convert.ToInt32(reader["DeletedRows"]);
-                    if (HasColumn(reader, "ErrorLine") && reader["ErrorLine"] is not DBNull)
-                        errorLine = Convert.ToInt32(reader["ErrorLine"]);
-                    break;
-                }
-                while (await reader.NextResultAsync());
-            }
-        }
-        catch (SqlException ex) when (IsExecuteDenied(ex))
-        {
-            await FinishProgressAsync(con, schoolId, 0, false,
-                "EXECUTE permission denied on sp_ResetInstitutionData. Run Database_Scripts/Grant_InstitutionReset_Execute.sql on the Edu database.",
-                CancellationToken.None);
-            return;
-        }
-
-        sw.Stop();
-        if (string.IsNullOrEmpty(message) && msgParam.Value is not null and not DBNull)
-            message = Convert.ToString(msgParam.Value) ?? "";
-
-        var deleted = deletedFromResult
-                      ?? (deletedParam.Value is DBNull or null ? 0 : Convert.ToInt32(deletedParam.Value));
-        if (deleted < 0) deleted = 0;
-
-        if (string.IsNullOrEmpty(status))
-        {
-            status = deleted > 0 ? "Success" : "Error";
-            if (string.IsNullOrEmpty(message))
-            {
-                message = deleted > 0
-                    ? "Completed (no status row returned)."
-                    : "No status result returned from stored procedure.";
-            }
-        }
-
-        if (errorLine > 0 && !string.IsNullOrEmpty(message))
-            message += " (line " + errorLine + ")";
-
-        var ok = string.Equals(status, "Success", StringComparison.OrdinalIgnoreCase);
-        if (totalRowsEstimate > 0)
-        {
-            if (deleted > totalRowsEstimate)
-                deleted = (int)Math.Min(int.MaxValue, totalRowsEstimate);
-            else if (ok && deleted < totalRowsEstimate)
-                deleted = (int)Math.Min(int.MaxValue, totalRowsEstimate);
-        }
-        if (ok && string.IsNullOrEmpty(message))
-            message = "Done in " + FormatElapsed(sw.Elapsed) + ". Deleted rows: " + deleted;
-        await FinishProgressAsync(con, schoolId, deleted, ok, message, CancellationToken.None);
-    }
-
-    private static async Task EnsureProgressTableAsync(SqlConnection con, CancellationToken ct)
-    {
-        await using var cmd = new SqlCommand("""
-IF OBJECT_ID(N'dbo.Institution_Reset_Progress', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.Institution_Reset_Progress
-    (
-        SchoolID         INT            NOT NULL CONSTRAINT PK_Institution_Reset_Progress PRIMARY KEY,
-        Mode             VARCHAR(20)    NOT NULL,
-        EducationYearID  INT            NULL,
-        TotalRows        BIGINT         NOT NULL CONSTRAINT DF_InstResetProg_Total DEFAULT (0),
-        DeletedRows      BIGINT         NOT NULL CONSTRAINT DF_InstResetProg_Deleted DEFAULT (0),
-        Status           NVARCHAR(20)   NOT NULL,
-        Message          NVARCHAR(500)  NULL,
-        UpdatedAt        DATETIME2(0)   NOT NULL CONSTRAINT DF_InstResetProg_Updated DEFAULT (SYSUTCDATETIME())
-    );
-END
-""", con);
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    private static async Task UpsertProgressRunningAsync(
-        SqlConnection con, int schoolId, string mode, int? educationYearId, long totalRows, CancellationToken ct)
-    {
-        await EnsureProgressTableAsync(con, ct);
-        await using var cmd = new SqlCommand("""
-MERGE dbo.Institution_Reset_Progress AS t
-USING (SELECT @SchoolID AS SchoolID) AS s ON t.SchoolID = s.SchoolID
-WHEN MATCHED THEN UPDATE SET
-    Mode = @Mode,
-    EducationYearID = @EducationYearID,
-    TotalRows = @TotalRows,
-    DeletedRows = 0,
-    Status = N'Running',
-    Message = NULL,
-    UpdatedAt = SYSUTCDATETIME()
-WHEN NOT MATCHED THEN INSERT
-    (SchoolID, Mode, EducationYearID, TotalRows, DeletedRows, Status, Message, UpdatedAt)
-VALUES
-    (@SchoolID, @Mode, @EducationYearID, @TotalRows, 0, N'Running', NULL, SYSUTCDATETIME());
-""", con);
-        cmd.Parameters.AddWithValue("@SchoolID", schoolId);
-        cmd.Parameters.AddWithValue("@Mode", mode);
-        cmd.Parameters.AddWithValue("@EducationYearID", (object?)educationYearId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@TotalRows", totalRows < 0 ? 0 : totalRows);
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    private static async Task FinishProgressAsync(
-        SqlConnection con, int schoolId, long deletedRows, bool ok, string message, CancellationToken ct)
-    {
-        try
-        {
-            await EnsureProgressTableAsync(con, ct);
-            await using var cmd = new SqlCommand("""
-UPDATE dbo.Institution_Reset_Progress
-SET DeletedRows = @DeletedRows,
-    Status = @Status,
-    Message = @Message,
-    UpdatedAt = SYSUTCDATETIME()
-WHERE SchoolID = @SchoolID
-  AND (@Ok = 1 OR Status = N'Running')
-""", con);
-            cmd.Parameters.AddWithValue("@SchoolID", schoolId);
-            cmd.Parameters.AddWithValue("@DeletedRows", deletedRows);
-            cmd.Parameters.AddWithValue("@Status", ok ? "Done" : "Error");
-            cmd.Parameters.AddWithValue("@Message", (object?)message ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@Ok", ok ? 1 : 0);
-            await cmd.ExecuteNonQueryAsync(ct);
-        }
-        catch
-        {
-        }
-    }
-
-    private static async Task TryEnableLedgerTriggersAsync(SqlConnection con, CancellationToken ct)
-    {
-        string[] tables =
-        [
-            "AccountIN_Record", "AccountOUT_Record", "Income_PaymentRecord", "Income_PayOrder",
-            "Income_MoneyReceipt", "Expenditure", "Extra_Income"
-        ];
-        foreach (var table in tables)
-        {
-            try
-            {
-                await using var cmd = new SqlCommand(
-                    "IF OBJECT_ID(N'dbo.' + @Table, N'U') IS NOT NULL EXEC(N'ENABLE TRIGGER ALL ON dbo.' + QUOTENAME(@Table));",
-                    con);
-                cmd.Parameters.AddWithValue("@Table", table);
-                await cmd.ExecuteNonQueryAsync(ct);
-            }
-            catch
-            {
-            }
-        }
-    }
-
-    private static bool HasColumn(SqlDataReader reader, string name)
-    {
-        for (var i = 0; i < reader.FieldCount; i++)
-        {
-            if (string.Equals(reader.GetName(i), name, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
-    private static string FormatElapsed(TimeSpan ts)
-    {
-        if (ts.TotalHours >= 1)
-            return $"{(int)ts.TotalHours}h {ts.Minutes}m {ts.Seconds}s";
-        if (ts.TotalMinutes >= 1)
-            return $"{(int)ts.TotalMinutes}m {ts.Seconds}s";
-        return $"{ts.Seconds}.{ts.Milliseconds:000}s";
+        // Runs in the background, independent of this HTTP request; the page polls /reset/progress.
+        var started = _resets.Start(schoolId, mode, mode == "SESSION" ? request.EducationYearId : 0);
+        return Task.FromResult(started.Ok ? Ok("started") : Fail(started.Error ?? "ab.failed"));
     }
 
     public async Task<ResetPreviewDto> PreviewResetImagesAsync(
@@ -636,36 +319,48 @@ WHERE SchoolID = @SchoolID
         Guard(session);
         request ??= new ResetImageRequest();
         var years = CleanYearIds(request.EducationYearIds);
-        if (request.SchoolId <= 0)
+        var schoolId = request.SchoolId;
+        if (schoolId <= 0)
             return new ResetPreviewDto { Ok = false, Message = "Invalid SchoolID." };
-        if (request.ConfirmSchoolId != request.SchoolId)
-            return new ResetPreviewDto { Ok = false, Message = "Confirmation failed. Type the exact School ID (" + request.SchoolId + ")." };
+        if (request.ConfirmSchoolId != schoolId)
+            return new ResetPreviewDto { Ok = false, Message = "Confirmation failed. Type the exact School ID (" + schoolId + ")." };
         if (years.Count == 0)
             return new ResetPreviewDto { Ok = false, Message = "ab.selectSession" };
 
-        await using var con = _connections.Create();
-        await con.OpenAsync(ct);
-        var preview = await LoadImagePreviewAsync(con, request.SchoolId, years, ct);
-        if (!preview.Ok)
-            return preview;
-
-        await using (var cmd = new SqlCommand())
+        await using (var con = _connections.Create())
         {
-            cmd.Connection = con;
-            cmd.CommandTimeout = 180;
-            BindImageSql(cmd, request.SchoolId, years, """
-UPDATE si
-SET si.Image = NULL, si.Guardian_Photo = NULL
-FROM dbo.Student_Image si
-INNER JOIN ImageTargets t ON t.StudentImageID = si.StudentImageID
-WHERE ISNULL(DATALENGTH(si.Image), 0) > 0 OR ISNULL(DATALENGTH(si.Guardian_Photo), 0) > 0
-""");
-            var n = await cmd.ExecuteNonQueryAsync(ct);
-            preview.TotalRows = n < 0 ? preview.TotalRows : n;
+            await con.OpenAsync(ct);
+            await using var name = new SqlCommand("SELECT SchoolName FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID", con);
+            name.Parameters.AddWithValue("@SchoolID", schoolId);
+            if (await name.ExecuteScalarAsync(ct) is not string schoolName || string.IsNullOrWhiteSpace(schoolName))
+                return new ResetPreviewDto { Ok = false, Message = "Institution not found." };
         }
 
-        preview.Message = "Cleared student/guardian photos. Records stay; only image bytes were removed.";
-        return preview;
+        // Background job: photos are cleared in chunks of 100 rows instead of one huge UPDATE
+        // (which hit the 2-minute HTTP timeout, was cancelled and rolled back every time).
+        var started = _resets.Start(schoolId, "IMAGES", 0, years,
+            (con, token) => LoadImageTargetIdsAsync(con, schoolId, years, token));
+        return started.Ok
+            ? new ResetPreviewDto { Ok = true, Status = "Started", SchoolId = schoolId, Mode = "IMAGES", Message = "ab.jobStarted" }
+            : new ResetPreviewDto { Ok = false, Message = started.Error ?? "ab.failed" };
+    }
+
+    private static async Task<List<int>> LoadImageTargetIdsAsync(
+        SqlConnection con, int schoolId, List<int> years, CancellationToken ct)
+    {
+        var ids = new List<int>();
+        await using var cmd = new SqlCommand { Connection = con, CommandTimeout = 300 };
+        BindImageSql(cmd, schoolId, years, """
+SELECT si.StudentImageID
+FROM dbo.Student_Image si
+INNER JOIN ImageTargets t ON t.StudentImageID = si.StudentImageID
+WHERE si.Image IS NOT NULL OR si.Guardian_Photo IS NOT NULL
+ORDER BY si.StudentImageID
+""");
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            ids.Add(Convert.ToInt32(reader[0]));
+        return ids;
     }
 
     private static async Task<ResetPreviewDto> LoadImagePreviewAsync(

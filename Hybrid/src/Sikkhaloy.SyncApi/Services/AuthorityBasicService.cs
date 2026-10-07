@@ -23,17 +23,20 @@ public sealed partial class AuthorityBasicService
     private readonly SmsOfficeService _sms;
     private readonly IConfiguration _config;
     private readonly IServiceScopeFactory _scopes;
+    private readonly InstitutionResetRunner _resets;
 
     public AuthorityBasicService(
         EduConnectionFactory connections,
         SmsOfficeService sms,
         IConfiguration config,
-        IServiceScopeFactory scopes)
+        IServiceScopeFactory scopes,
+        InstitutionResetRunner resets)
     {
         _connections = connections;
         _sms = sms;
         _config = config;
         _scopes = scopes;
+        _resets = resets;
     }
 
     private static void Guard(SessionSnapshot session)

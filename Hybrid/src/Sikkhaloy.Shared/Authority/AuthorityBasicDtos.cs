@@ -188,6 +188,33 @@ public sealed class ResetProgressDto
     public string Status { get; set; } = "Idle";
     public string? Message { get; set; }
     public int Percent { get; set; }
+    /// <summary>Background job id (server-side runner). Empty when only a stored DB row exists.</summary>
+    public string JobId { get; set; } = "";
+    public int SchoolId { get; set; }
+    public int? EducationYearId { get; set; }
+    /// <summary>Phase: Plan, Count, Delete, Cleanup, Finish.</summary>
+    public string Phase { get; set; } = "";
+    /// <summary>Current step label (usually a table name).</summary>
+    public string Step { get; set; } = "";
+    public int StepIndex { get; set; }
+    public int StepCount { get; set; }
+    public long StepDeleted { get; set; }
+    public long StepTotal { get; set; }
+    /// <summary>First failed step (table) when Status = Error.</summary>
+    public string ErrorStep { get; set; } = "";
+    public int ElapsedSeconds { get; set; }
+    public bool Interrupted { get; set; }
+    public List<ResetStepDto> Steps { get; set; } = [];
+}
+
+public sealed class ResetStepDto
+{
+    public string Name { get; set; } = "";
+    /// <summary>Pending, Running, Done, Error, Skipped.</summary>
+    public string Status { get; set; } = "Pending";
+    public long Deleted { get; set; }
+    public long Total { get; set; }
+    public string? Error { get; set; }
 }
 
 public sealed class ResetExecuteRequest
