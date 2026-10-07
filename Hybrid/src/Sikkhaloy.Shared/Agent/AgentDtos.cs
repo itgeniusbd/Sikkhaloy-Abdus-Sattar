@@ -77,6 +77,49 @@ public sealed class AgentConfirmCard
 
     /// <summary>Marks entry preview (Kind = marks). Null for other cards.</summary>
     public AgentMarksPreview? Marks { get; set; }
+
+    /// <summary>Fee collection preview (Kind = fee). Null for other cards.</summary>
+    public AgentFeePreview? Fee { get; set; }
+
+    /// <summary>Short plain-text summary of the draft for the assistant (used for follow-up edits by chat). No phone numbers.</summary>
+    public string Summary { get; set; } = "";
+}
+
+/// <summary>Fee collection preview: rows are the student's due pay orders picked for this receipt (oldest first).</summary>
+public sealed class AgentFeePreview
+{
+    public string StudentCode { get; set; } = "";
+    public string StudentName { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string RollNo { get; set; } = "";
+    public List<AgentFeeRow> Rows { get; set; } = [];
+    /// <summary>Total due of the picked rows before the new discount.</summary>
+    public decimal TotalDue { get; set; }
+    /// <summary>New discount given now (added to any existing concession).</summary>
+    public decimal TotalDiscount { get; set; }
+    /// <summary>Cash received now (receipt total).</summary>
+    public decimal TotalPay { get; set; }
+    /// <summary>Still due on the picked rows after this payment.</summary>
+    public decimal Remaining { get; set; }
+    /// <summary>The student's total due (all rows) before this payment.</summary>
+    public decimal StudentTotalDue { get; set; }
+    public string AccountName { get; set; } = "";
+    public bool SendSms { get; set; }
+    /// <summary>The school's saved payment-SMS setting (the default for SendSms).</summary>
+    public bool SmsSetting { get; set; }
+}
+
+public sealed class AgentFeeRow
+{
+    public string Fee { get; set; } = "";
+    public string PayFor { get; set; } = "";
+    public string YearName { get; set; } = "";
+    public DateTime EndDate { get; set; }
+    public bool Overdue { get; set; }
+    public decimal Due { get; set; }
+    public decimal Discount { get; set; }
+    public decimal Pay { get; set; }
+    public decimal Remaining { get; set; }
 }
 
 /// <summary>Validated marks preview shown on a marks confirm card (typed, pasted or OCR input).</summary>
@@ -173,6 +216,8 @@ public sealed class AgentActionResult
     public bool NeedsPack { get; set; }
     public AgentConfirmCard? Card { get; set; }
     public AiMeterDto? Meter { get; set; }
+    /// <summary>Links to open after an executed action (e.g. the money receipt). Only routes the user may open.</summary>
+    public List<AgentLinkDto> Links { get; set; } = [];
 }
 
 /// <summary>Panel bootstrap: is the assistant available for this user right now?</summary>

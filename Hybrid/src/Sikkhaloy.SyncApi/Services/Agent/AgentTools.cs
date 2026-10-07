@@ -26,18 +26,22 @@ public static class AgentToolNames
     public const string FindPage = "find_page";
     public const string DraftAbsentSms = "draft_absent_sms";
     public const string DraftDueSms = "draft_due_sms";
+    public const string FeeDues = "fee_dues";
+    public const string DraftFeeCollect = "draft_fee_collect";
 
     public static readonly string[] All =
     [
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
-        AttendanceToday, DuesSummary, ResultsSummary, FindPage,
-        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms
+        AttendanceToday, DuesSummary, ResultsSummary, FindPage, FeeDues,
+        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect
     ];
 
-    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms;
+    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms
+        or DraftFeeCollect;
 
     /// <summary>Read helpers used while preparing a draft (calling them does not make a turn billable on its own).</summary>
-    public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions;
+    public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions
+        or FeeDues;
 
     public static string KindOf(string name) => name switch
     {
@@ -45,6 +49,7 @@ public static class AgentToolNames
         DraftHomework => "homework",
         DraftSms or DraftAbsentSms or DraftDueSms => "sms",
         DraftMarks => "marks",
+        DraftFeeCollect => "fee",
         _ => ""
     };
 
@@ -54,6 +59,7 @@ public static class AgentToolNames
         DraftHomework => AiTaskKeys.Homework,
         DraftSms or DraftAbsentSms or DraftDueSms => AiTaskKeys.Sms,
         DraftMarks => AiTaskKeys.Marks,
+        DraftFeeCollect => AiTaskKeys.Fee,
         _ => AiTaskKeys.Answer
     };
 }
@@ -109,6 +115,8 @@ public sealed class ExecOutcome
     public int Sent { get; set; }
     public int Failed { get; set; }
     public string ResultJson { get; set; } = "{}";
+    /// <summary>Links shown under the result (e.g. the money receipt). Only routes the user may open.</summary>
+    public List<AgentLinkDto> Links { get; set; } = [];
 }
 
 /// <summary>
@@ -132,12 +140,14 @@ public sealed partial class AgentTools
     private readonly TeacherPortalService _teacher;
     private readonly ReportsService _reports;
     private readonly PaymentSmsService _paymentSms;
+    private readonly AccountsService _accounts;
 
     public AgentTools(
         EduConnectionFactory connections, MasterDataService masters, SmsOfficeService sms,
         StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher,
-        ReportsService reports, PaymentSmsService paymentSms)
+        ReportsService reports, PaymentSmsService paymentSms, AccountsService accounts)
     {
+        _accounts = accounts;
         _reports = reports;
         _paymentSms = paymentSms;
         _connections = connections;
@@ -251,6 +261,8 @@ public sealed partial class AgentTools
                 return await ResultsSummaryAsync(s, args, ct);
             case AgentToolNames.FindPage:
                 return await FindPageAsync(s, args, ct);
+            case AgentToolNames.FeeDues:
+                return await FeeDuesAsync(s, args, ct);
             case AgentToolNames.ListClasses:
             {
                 var classes = await AllowedClassesAsync(s, ct);
@@ -318,6 +330,7 @@ public sealed partial class AgentTools
             AgentToolNames.DraftMarks => await DraftMarksAsync(s, args, rawUserText, ct),
             AgentToolNames.DraftAbsentSms => await DraftAbsentSmsAsync(s, args, settings, ct),
             AgentToolNames.DraftDueSms => await DraftDueSmsAsync(s, args, settings, ct),
+            AgentToolNames.DraftFeeCollect => await DraftFeeCollectAsync(s, args, ct),
             _ => Fail("অজানা টুল।")
         };
     }
@@ -634,6 +647,8 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
                 return await ExecuteAbsentSmsAsync(s, payloadJson, ct);
             case AgentToolNames.DraftDueSms:
                 return await ExecuteDueSmsAsync(s, payloadJson, ct);
+            case AgentToolNames.DraftFeeCollect:
+                return await ExecuteFeeCollectAsync(s, payloadJson, ct);
             default:
                 return new ExecOutcome { Error = "unknown tool" };
         }

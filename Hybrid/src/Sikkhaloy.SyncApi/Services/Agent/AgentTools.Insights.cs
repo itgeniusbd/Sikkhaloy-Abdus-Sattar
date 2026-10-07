@@ -65,7 +65,7 @@ public sealed partial class AgentTools
             Obj(("class_ids", IntArr("শ্রেণির id (list_classes থেকে)")),
                 ("min_due", Int("ন্যূনতম বকেয়া টাকা (ঐচ্ছিক; ডিফল্ট ১)"))),
             "class_ids"),
-        _ => throw new ArgumentOutOfRangeException(nameof(name))
+        _ => FeeDefinition(name)
     };
 
     // ------------------------------------------------------------------ helpers

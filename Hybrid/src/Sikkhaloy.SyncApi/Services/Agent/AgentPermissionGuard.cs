@@ -23,6 +23,8 @@ public sealed class AgentPermissionGuard
     public const string RouteAttendanceManual = "/attendance/student/manual";
     public const string RouteMerit = "/exam/merit";
     public const string RouteResultCard = "/exam/result-card";
+    public const string RouteFeeCollect = "/accounts/collect";
+    public const string RouteFeeCollectByDate = "/accounts/collect-by-date";
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -103,6 +105,10 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.DraftAbsentSms:
                 // manual attendance page sends absent SMS; SMS page can text any class anyway
                 return await HasRouteAsync(s, RouteAttendanceManual, ct) || await HasRouteAsync(s, RouteSmsSend, ct);
+            case AgentToolNames.FeeDues:
+            case AgentToolNames.DraftFeeCollect:
+                // same pages that collect fees by hand (Payment Collection); teachers never reach here
+                return await HasRouteAsync(s, RouteFeeCollect, ct) || await HasRouteAsync(s, RouteFeeCollectByDate, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;

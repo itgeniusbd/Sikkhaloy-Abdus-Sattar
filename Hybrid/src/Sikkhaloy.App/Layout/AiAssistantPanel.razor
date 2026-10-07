@@ -251,7 +251,7 @@ else if (Ai.Visible)
                 {
                     <h4 class="ai-card-title">@card.Title</h4>
                 }
-                @if (card.Marks is null)
+                @if (card.Marks is null && card.Fee is null && !string.IsNullOrWhiteSpace(card.Text))
                 {
                     <p class="ai-card-text">@card.Text</p>
                 }
@@ -309,6 +309,42 @@ else if (Ai.Visible)
                     </table>
                 </div>
             }
+            @if (card.Fee is { } fee)
+            {
+                <div class="ai-marks-sum">
+                    <span>@Locale.T("ai.feeStudent", fee.StudentCode, fee.ClassName, fee.RollNo)</span>
+                </div>
+                <div class="ai-marks-wrap">
+                    <table class="ai-marks ai-fee">
+                        <thead>
+                            <tr><th>@Locale.T("ai.feeCol")</th><th>@Locale.T("ai.feeDue")</th><th>@Locale.T("ai.feeDisc")</th><th>@Locale.T("ai.feePay")</th><th>@Locale.T("ai.feeLeft")</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in fee.Rows)
+                            {
+                                <tr class="@(r.Remaining > 0 ? "is-over" : null)">
+                                    <td>@FeeRowLabel(r)</td>
+                                    <td>@Money(r.Due)</td>
+                                    <td>@Money(r.Discount)</td>
+                                    <td>@Money(r.Pay)</td>
+                                    <td>@Money(r.Remaining)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr><th>@Locale.T("ai.feeTotal")</th><th>@Money(fee.TotalDue)</th><th>@Money(fee.TotalDiscount)</th><th>@Money(fee.TotalPay)</th><th>@Money(fee.Remaining)</th></tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <dl class="ai-card-facts">
+                    <dt>@Locale.T("ai.feeAccount")</dt>
+                    <dd>@fee.AccountName</dd>
+                    <dt>@Locale.T("ai.feeSms")</dt>
+                    <dd>@Locale.T(fee.SendSms ? "ai.yes" : "ai.no")</dd>
+                    <dt>@Locale.T("ai.feeStudentDue")</dt>
+                    <dd>@Money(fee.StudentTotalDue)</dd>
+                </dl>
+            }
             <div class="ai-card-cost @(card.CreditsLow ? "is-low" : null)">
                 <strong>@Locale.T("ai.cost", card.Credits, card.ModelName, card.TaskWeight, card.Multiplier)</strong>
                 <span>@Locale.T("ai.wallet", card.FreeLeft, card.FreeQuota, card.PaidBalance)</span>
@@ -327,6 +363,10 @@ else if (Ai.Visible)
             }
             @if (open)
             {
+                @if (!EditableInPanel(card))
+                {
+                    <small class="ai-card-hint">@Locale.T("ai.editByChat")</small>
+                }
                 <div class="ai-card-actions">
                     @if (isEditing)
                     {
@@ -336,7 +376,10 @@ else if (Ai.Visible)
                     else
                     {
                         <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
-                        <button type="button" class="ai-btn" disabled="@busy" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                        @if (EditableInPanel(card))
+                        {
+                            <button type="button" class="ai-btn" disabled="@busy" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                        }
                         <button type="button" class="ai-btn is-ghost" disabled="@busy" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
                     }
                 </div>
@@ -445,6 +488,17 @@ else if (Ai.Visible)
     private void OnSessionChanged() => _ = InvokeAsync(() => Ai.RefreshAsync());
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         _ = InvokeAsync(() => Ai.RefreshAsync());
+
+    /// <summary>Fee and routine cards are changed by chat (the assistant re-drafts); the others have an inline editor.</summary>
+    private static bool EditableInPanel(AgentConfirmCard card) => card.Kind is "notice" or "homework" or "sms" or "marks";
+
+    private static string Money(decimal v) => v.ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FeeRowLabel(AgentFeeRow r)
+    {
+        var label = string.IsNullOrWhiteSpace(r.PayFor) ? r.Fee : r.Fee + " - " + r.PayFor;
+        return string.IsNullOrWhiteSpace(r.YearName) ? label : label + " (" + r.YearName + ")";
+    }
 
     private static string MarksNum(double? v) => v?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
@@ -678,7 +732,7 @@ else if (Ai.Visible)
             if (r.Succeeded)
             {
                 card.Status = "Executed";
-                Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged });
+                Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged, Links = r.Links ?? [] });
             }
             else
             {

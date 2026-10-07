@@ -313,6 +313,40 @@
         border-color: #99f6e4;
     }
 
+    .ai-card.is-fee {
+        border-color: #bbf7d0;
+    }
+
+    .ai-card.is-routine,
+    .ai-card.is-examroutine {
+        border-color: #fde68a;
+    }
+
+.ai-card-hint {
+    display: block;
+    margin: .25rem 0;
+    font-size: .75rem;
+    color: #64748b;
+}
+
+.ai-fee td:not(:first-child),
+.ai-fee th:not(:first-child) {
+    text-align: right;
+}
+
+.ai-fee td:first-child {
+    white-space: normal;
+}
+
+.ai-fee td:nth-child(2) {
+    white-space: nowrap;
+}
+
+.ai-fee tfoot th {
+    position: static;
+    border-top: 1px solid #e2e8f0;
+}
+
     .ai-card.is-closed {
         opacity: 0.78;
     }

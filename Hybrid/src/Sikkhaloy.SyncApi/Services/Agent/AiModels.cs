@@ -98,6 +98,8 @@ public static class AiTaskKeys
     public const string Sms = "sms";
     public const string OcrMarks = "ocr_marks";
     public const string Marks = "marks";
+    /// <summary>Fee / payment collection card (draft_fee_collect).</summary>
+    public const string Fee = "fee";
 }
 
 public sealed record AiConsumeResult(bool Ok, string? Error, int FromFree, int FromPaid, int FreeUsedAfter, int PaidAfter);
