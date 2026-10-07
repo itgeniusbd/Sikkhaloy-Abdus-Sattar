@@ -3313,6 +3313,14 @@ public sealed class SyncController : ControllerBase
         return Ok(await _authorityBasic.CreateInstitutionAsync(session, request, cancellationToken));
     }
 
+    [HttpPost("authority/signup/login-sms")]
+    public async Task<ActionResult<AuthorityResult>> AuthoritySignupLoginSms(
+        [FromBody] SignupLoginSmsRequest? request, CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        return Ok(await _authorityBasic.ResendSignupLoginSmsAsync(session, request, cancellationToken));
+    }
+
     [HttpGet("authority/user-info")]
     public async Task<ActionResult<UserInfoListDto>> AuthorityUserInfo(
         [FromQuery] string? q, [FromQuery] string? validation, [FromQuery] string? password, CancellationToken cancellationToken)

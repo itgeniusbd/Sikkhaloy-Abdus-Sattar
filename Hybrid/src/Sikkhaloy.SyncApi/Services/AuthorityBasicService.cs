@@ -164,12 +164,18 @@ public sealed partial class AuthorityBasicService
                 return Fail("ab.badLogo");
         }
 
-        await using var con = _connections.Create();
-        await con.OpenAsync(ct);
-        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
-        try
+        if (request.SendLoginSms && !string.IsNullOrWhiteSpace(request.PrincipalPhone)
+            && NormalizeBdMobile(request.PrincipalPhone) is null)
+            return Fail("ab.smsBadPhone");
+
+        var createdId = 0;
+        await using (var con = _connections.Create())
         {
-            await using (var ins = new SqlCommand("""
+            await con.OpenAsync(ct);
+            await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+            try
+            {
+                await using (var ins = new SqlCommand("""
 INSERT INTO dbo.SchoolInfo
     (SchoolName, SchoolLogo, Established, Principal, AcadamicStaff, Students, Address, City, State,
      LocalArea, PostalCode, Phone, Email, Website, UserName, Validation, Date, School_SN, Per_Student_Rate)
@@ -178,60 +184,60 @@ VALUES
      @LocalArea, @PostalCode, @Phone, @Email, @Website, @UserName, N'Valid', GETDATE(), dbo.Institution_SerialNumber(), @Rate);
 SELECT CAST(SCOPE_IDENTITY() AS INT);
 """, con, tx))
-            {
-                ins.Parameters.AddWithValue("@SchoolName", schoolName);
-                var logoParam = ins.Parameters.Add("@SchoolLogo", SqlDbType.VarBinary);
-                logoParam.Value = logo is { Length: > 0 } ? logo : DBNull.Value;
-                ins.Parameters.AddWithValue("@Established", (object?)NullIfEmpty(request.Established) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Principal", (object?)NullIfEmpty(request.Principal) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@AcadamicStaff", (object?)NullIfEmpty(request.AcadamicStaff) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Students", (object?)NullIfEmpty(request.Students) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Address", (object?)NullIfEmpty(request.Address) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@City", city);
-                ins.Parameters.AddWithValue("@State", (object?)NullIfEmpty(request.State) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@LocalArea", (object?)NullIfEmpty(request.LocalArea) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@PostalCode", (object?)NullIfEmpty(request.PostalCode) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Phone", (object?)NullIfEmpty(request.Phone) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Email", (object?)NullIfEmpty(request.Email) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@Website", (object?)NullIfEmpty(request.Website) ?? DBNull.Value);
-                ins.Parameters.AddWithValue("@UserName", userName);
-                ins.Parameters.AddWithValue("@Rate", rateText);
-                var schoolId = Convert.ToInt32(await ins.ExecuteScalarAsync(ct));
+                {
+                    ins.Parameters.AddWithValue("@SchoolName", schoolName);
+                    var logoParam = ins.Parameters.Add("@SchoolLogo", SqlDbType.VarBinary);
+                    logoParam.Value = logo is { Length: > 0 } ? logo : DBNull.Value;
+                    ins.Parameters.AddWithValue("@Established", (object?)NullIfEmpty(request.Established) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Principal", (object?)NullIfEmpty(request.Principal) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@AcadamicStaff", (object?)NullIfEmpty(request.AcadamicStaff) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Students", (object?)NullIfEmpty(request.Students) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Address", (object?)NullIfEmpty(request.Address) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@City", city);
+                    ins.Parameters.AddWithValue("@State", (object?)NullIfEmpty(request.State) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@LocalArea", (object?)NullIfEmpty(request.LocalArea) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@PostalCode", (object?)NullIfEmpty(request.PostalCode) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Phone", (object?)NullIfEmpty(request.Phone) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Email", (object?)NullIfEmpty(request.Email) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@Website", (object?)NullIfEmpty(request.Website) ?? DBNull.Value);
+                    ins.Parameters.AddWithValue("@UserName", userName);
+                    ins.Parameters.AddWithValue("@Rate", rateText);
+                    var schoolId = Convert.ToInt32(await ins.ExecuteScalarAsync(ct));
 
-                int registrationId;
-                await using (var reg = new SqlCommand("""
+                    int registrationId;
+                    await using (var reg = new SqlCommand("""
 INSERT INTO dbo.Registration (SchoolID, UserName, Validation, Category, CreateDate)
 VALUES (@SchoolID, @UserName, N'Valid', N'Admin', GETDATE());
 SELECT CAST(SCOPE_IDENTITY() AS INT);
 """, con, tx))
-                {
-                    reg.Parameters.AddWithValue("@SchoolID", schoolId);
-                    reg.Parameters.AddWithValue("@UserName", userName);
-                    registrationId = Convert.ToInt32(await reg.ExecuteScalarAsync(ct));
-                }
+                    {
+                        reg.Parameters.AddWithValue("@SchoolID", schoolId);
+                        reg.Parameters.AddWithValue("@UserName", userName);
+                        registrationId = Convert.ToInt32(await reg.ExecuteScalarAsync(ct));
+                    }
 
-                await using (var admin = new SqlCommand(
-                    "INSERT INTO dbo.Admin (RegistrationID, SchoolID) VALUES (@RegistrationID, @SchoolID)", con, tx))
-                {
-                    admin.Parameters.AddWithValue("@RegistrationID", registrationId);
-                    admin.Parameters.AddWithValue("@SchoolID", schoolId);
-                    await admin.ExecuteNonQueryAsync(ct);
-                }
+                    await using (var admin = new SqlCommand(
+                        "INSERT INTO dbo.Admin (RegistrationID, SchoolID) VALUES (@RegistrationID, @SchoolID)", con, tx))
+                    {
+                        admin.Parameters.AddWithValue("@RegistrationID", registrationId);
+                        admin.Parameters.AddWithValue("@SchoolID", schoolId);
+                        await admin.ExecuteNonQueryAsync(ct);
+                    }
 
-                await using (var ast = new SqlCommand("""
+                    await using (var ast = new SqlCommand("""
 INSERT INTO dbo.AST (RegistrationID, SchoolID, UserName, Category, Password, PasswordAnswer)
 VALUES (@RegistrationID, @SchoolID, @UserName, N'Admin', @Password, @PasswordAnswer)
 """, con, tx))
-                {
-                    ast.Parameters.AddWithValue("@RegistrationID", registrationId);
-                    ast.Parameters.AddWithValue("@SchoolID", schoolId);
-                    ast.Parameters.AddWithValue("@UserName", userName);
-                    ast.Parameters.AddWithValue("@Password", password);
-                    ast.Parameters.AddWithValue("@PasswordAnswer", answer);
-                    await ast.ExecuteNonQueryAsync(ct);
-                }
+                    {
+                        ast.Parameters.AddWithValue("@RegistrationID", registrationId);
+                        ast.Parameters.AddWithValue("@SchoolID", schoolId);
+                        ast.Parameters.AddWithValue("@UserName", userName);
+                        ast.Parameters.AddWithValue("@Password", password);
+                        ast.Parameters.AddWithValue("@PasswordAnswer", answer);
+                        await ast.ExecuteNonQueryAsync(ct);
+                    }
 
-                await using (var year = new SqlCommand("""
+                    await using (var year = new SqlCommand("""
 INSERT INTO dbo.Education_Year (SchoolID, RegistrationID, EducationYear, Status, StartDate, EndDate, SN)
 VALUES (@SchoolID, @RegistrationID, YEAR(GETDATE()), N'True',
        '01-01-' + CONVERT(varchar(4), YEAR(GETDATE())),
@@ -240,47 +246,56 @@ VALUES (@SchoolID, @RegistrationID, YEAR(GETDATE()), N'True',
 INSERT INTO dbo.Education_Year_User (EducationYearID, SchoolID, RegistrationID)
 VALUES (SCOPE_IDENTITY(), @SchoolID, @RegistrationID);
 """, con, tx))
-                {
-                    year.Parameters.AddWithValue("@SchoolID", schoolId);
-                    year.Parameters.AddWithValue("@RegistrationID", registrationId);
-                    await year.ExecuteNonQueryAsync(ct);
-                }
+                    {
+                        year.Parameters.AddWithValue("@SchoolID", schoolId);
+                        year.Parameters.AddWithValue("@RegistrationID", registrationId);
+                        await year.ExecuteNonQueryAsync(ct);
+                    }
 
-                await using (var sms = new SqlCommand("""
+                    await using (var sms = new SqlCommand("""
 INSERT INTO dbo.SMS (SchoolID, SMS_Balance, Masking, Date)
 VALUES (@SchoolID, 0, N'Sikkhaloy', GETDATE())
 """, con, tx))
-                {
-                    sms.Parameters.AddWithValue("@SchoolID", schoolId);
-                    await sms.ExecuteNonQueryAsync(ct);
-                }
+                    {
+                        sms.Parameters.AddWithValue("@SchoolID", schoolId);
+                        await sms.ExecuteNonQueryAsync(ct);
+                    }
 
-                if (request.ReferrerId > 0)
-                {
-                    decimal.TryParse(request.Commission, out var pct);
-                    if (pct < 0) pct = 0;
-                    var years = request.DurationYears is 3 or 5 ? request.DurationYears : 2;
-                    await using var refer = new SqlCommand("""
+                    if (request.ReferrerId > 0)
+                    {
+                        decimal.TryParse(request.Commission, out var pct);
+                        if (pct < 0) pct = 0;
+                        var years = request.DurationYears is 3 or 5 ? request.DurationYears : 2;
+                        await using var refer = new SqlCommand("""
 IF NOT EXISTS (SELECT 1 FROM dbo.AAP_Reference_School WHERE SchoolID = @SchoolID AND ReferenceID = @RefID)
 INSERT INTO dbo.AAP_Reference_School (SchoolID, ReferenceID, Percentage, School_SignUp_Date, End_Reference_Date)
 VALUES (@SchoolID, @RefID, @Pct, CAST(GETDATE() AS DATE), DATEADD(YEAR, @Years, CAST(GETDATE() AS DATE)))
 """, con, tx);
-                    refer.Parameters.AddWithValue("@SchoolID", schoolId);
-                    refer.Parameters.AddWithValue("@RefID", request.ReferrerId);
-                    refer.Parameters.AddWithValue("@Pct", pct);
-                    refer.Parameters.AddWithValue("@Years", years);
-                    await refer.ExecuteNonQueryAsync(ct);
-                }
+                        refer.Parameters.AddWithValue("@SchoolID", schoolId);
+                        refer.Parameters.AddWithValue("@RefID", request.ReferrerId);
+                        refer.Parameters.AddWithValue("@Pct", pct);
+                        refer.Parameters.AddWithValue("@Years", years);
+                        await refer.ExecuteNonQueryAsync(ct);
+                    }
 
-                await tx.CommitAsync(ct);
-                return Ok("ab.instCreated", schoolId);
+                    await tx.CommitAsync(ct);
+                    createdId = schoolId;
+                }
+            }
+            catch (Exception ex)
+            {
+                await tx.RollbackAsync(ct);
+                return Fail(ex.Message);
             }
         }
-        catch (Exception ex)
-        {
-            await tx.RollbackAsync(ct);
-            return Fail(ex.Message);
-        }
+
+        // The institution is committed; the login SMS is best-effort and never fails the signup.
+        var result = Ok("ab.instCreated", createdId);
+        result.Sms = request.SendLoginSms
+            ? await SendSignupLoginSmsAsync(createdId, schoolName, userName, password,
+                request.PrincipalPhone, request.Phone, ct)
+            : new SignupSmsResult { Status = "off" };
+        return result;
     }
 
     public async Task<UserInfoListDto> GetUserInfoAsync(

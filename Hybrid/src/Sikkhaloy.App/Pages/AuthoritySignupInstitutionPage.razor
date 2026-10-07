@@ -105,6 +105,15 @@
                     <input @bind="phone" disabled="@busy" />
                 </label>
                 <label class="sa-field">
+                    @Locale.T("ab.principalPhone")
+                    <input type="tel" inputmode="tel" @bind="principalPhone" disabled="@busy" placeholder="01XXXXXXXXX" autocomplete="off" />
+                    <small>@Locale.T("ab.principalPhoneHint")</small>
+                </label>
+                <label class="si-sms-opt span-2">
+                    <input type="checkbox" @bind="sendSms" disabled="@busy" />
+                    <span>@Locale.T("ab.sendLoginSms")</span>
+                </label>
+                <label class="sa-field">
                     @Locale.T("ab.email")
                     <input type="email" @bind="instEmail" disabled="@busy" />
                 </label>
@@ -170,6 +179,17 @@
             <span class="sa-done-ico">✓</span>
             <h2>@Locale.T("ab.stepDone")</h2>
             <p>@Locale.T("ab.instCreated")</p>
+            <div class="si-sms-status @SmsClass">
+                <p>@SmsLine</p>
+                @if (smsResult?.Status is "failed" or "skipped" && !string.IsNullOrWhiteSpace(smsResult.Error))
+                {
+                    <small>@Err(smsResult.Error)</small>
+                }
+                <div class="si-sms-resend">
+                    <input type="tel" inputmode="tel" @bind="principalPhone" disabled="@busy" placeholder="@Locale.T("ab.principalPhone")" autocomplete="off" />
+                    <button type="button" class="si-sms-btn" disabled="@busy" @onclick="ResendSmsAsync">@Locale.T("ab.smsResend")</button>
+                </div>
+            </div>
             <a class="btn-primary" href="authority">@Locale.T("ab.continue")</a>
         </div>
     }
@@ -187,6 +207,10 @@
     private string perStudent = "", schoolName = "", established = "", principal = "", staff = "", students = "";
     private string city = "", state = "", localArea = "", postal = "", phone = "", instEmail = "", website = "", address = "";
     private string commission = "10", logoBase64 = "", logoPreview = "";
+    private string principalPhone = "";
+    private bool sendSms = true;
+    private int createdSchoolId;
+    private SignupSmsResult? smsResult;
     private readonly List<AuthorityOptionDto> referrers = [];
     private bool busy, popupError, showPass, showConfirm;
     private string busyTitle = "", popupText = "";
@@ -231,6 +255,11 @@
 
     private async Task SubmitAsync()
     {
+        if (sendSms && !string.IsNullOrWhiteSpace(principalPhone) && !IsBdMobile(principalPhone))
+        {
+            Show(Locale.T("ab.smsBadPhone"), true);
+            return;
+        }
         await SetBusyAsync(Locale.T("ab.submitting"));
         try
         {
@@ -242,14 +271,65 @@
                 Principal = principal, AcadamicStaff = staff, Students = students, City = city,
                 State = state, LocalArea = localArea, PostalCode = postal, Phone = phone,
                 Email = instEmail, Website = website, Address = address, LogoBase64 = logoBase64,
-                ReferrerId = referrerId, Commission = commission, DurationYears = years
+                ReferrerId = referrerId, Commission = commission, DurationYears = years,
+                PrincipalPhone = principalPhone, SendLoginSms = sendSms
             });
             if (!result.Succeeded) { Show(Err(result.Error), true); return; }
+            createdSchoolId = result.Id;
+            smsResult = result.Sms;
             step = 3;
             Show(Locale.T("ab.instCreated"), false);
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
+    }
+
+    private async Task ResendSmsAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(principalPhone) && !IsBdMobile(principalPhone))
+        {
+            Show(Locale.T("ab.smsBadPhone"), true);
+            return;
+        }
+        await SetBusyAsync(Locale.T("ab.smsSending"));
+        try
+        {
+            if (!await OnlineAsync()) return;
+            var result = await Api.ResendAuthoritySignupSmsAsync(Session.AccessToken!, new SignupLoginSmsRequest
+            {
+                SchoolId = createdSchoolId, UserName = userName, Password = password, Phone = principalPhone
+            });
+            smsResult = result.Sms ?? new SignupSmsResult { Status = "failed", Error = result.Error };
+            Show(smsResult.Status is "sent" or "local" ? SmsLine : Err(smsResult.Error), smsResult.Status is not ("sent" or "local"));
+        }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private string SmsClass => smsResult?.Status switch
+    {
+        "sent" => "is-ok",
+        "local" => "is-local",
+        "off" => "is-off",
+        _ => "is-bad"
+    };
+
+    private string SmsLine => smsResult?.Status switch
+    {
+        "sent" => Locale.T("ab.smsSentTo", smsResult.Phone ?? ""),
+        "local" => Locale.T("ab.smsLocalTo", smsResult.Phone ?? ""),
+        "off" => Locale.T("ab.smsOff"),
+        "skipped" => Locale.T("ab.smsSkipped"),
+        _ => Locale.T("ab.smsNotSent")
+    };
+
+    private static bool IsBdMobile(string raw)
+    {
+        var digits = new string(raw.Select(ch => ch is >= '০' and <= '৯' ? (char)('0' + (ch - '০')) : ch)
+            .Where(char.IsAsciiDigit).ToArray());
+        if (digits.Length == 13 && digits.StartsWith("8801", StringComparison.Ordinal))
+            digits = digits[2..];
+        return digits.Length == 11 && digits.StartsWith("01", StringComparison.Ordinal) && digits[2] is >= '3' and <= '9';
     }
 
     private async Task OnLogo(InputFileChangeEventArgs e)

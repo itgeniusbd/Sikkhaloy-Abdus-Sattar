@@ -643,6 +643,7 @@ public interface ISyncApiClient
     Task<SignupLookupsDto> GetAuthoritySignupLookupsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> CreateAuthorityUserAsync(string accessToken, SignupUserRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> CreateAuthorityInstitutionAsync(string accessToken, SignupInstitutionRequest request, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> ResendAuthoritySignupSmsAsync(string accessToken, SignupLoginSmsRequest request, CancellationToken cancellationToken = default);
     Task<UserInfoListDto> GetAuthorityUserInfoAsync(string accessToken, string? q, string? validation, string? password, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SchoolUserDto>> GetAuthoritySchoolUsersAsync(string accessToken, int schoolId, string? category, CancellationToken cancellationToken = default);
     Task<AuthorityResult> SetAuthorityApprovedAsync(string accessToken, SetApprovedRequest request, CancellationToken cancellationToken = default);
@@ -4074,6 +4075,9 @@ public sealed class SyncApiClient : ISyncApiClient
 
     public Task<AuthorityResult> CreateAuthorityInstitutionAsync(string accessToken, SignupInstitutionRequest request, CancellationToken cancellationToken = default) =>
         PostAuthAsync(accessToken, "api/sync/authority/signup/institution", request, cancellationToken);
+
+    public Task<AuthorityResult> ResendAuthoritySignupSmsAsync(string accessToken, SignupLoginSmsRequest request, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/signup/login-sms", request, cancellationToken);
 
     public Task<UserInfoListDto> GetAuthorityUserInfoAsync(string accessToken, string? q, string? validation, string? password, CancellationToken cancellationToken = default) =>
         GetItemAsync<UserInfoListDto>(

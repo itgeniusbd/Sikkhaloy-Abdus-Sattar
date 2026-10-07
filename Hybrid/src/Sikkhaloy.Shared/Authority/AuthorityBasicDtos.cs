@@ -6,6 +6,27 @@ public sealed class AuthorityResult
     public string? Error { get; set; }
     public string? Message { get; set; }
     public int Id { get; set; }
+    /// <summary>Login-credential SMS outcome (signup institution / resend only).</summary>
+    public SignupSmsResult? Sms { get; set; }
+}
+
+public sealed class SignupSmsResult
+{
+    /// <summary>sent | local (dev: logged, not delivered) | failed | skipped (no valid mobile) | off (unchecked)</summary>
+    public string Status { get; set; } = "";
+    public string? Error { get; set; }
+    /// <summary>Masked recipient, e.g. 017*****678.</summary>
+    public string? Phone { get; set; }
+    public int Parts { get; set; }
+}
+
+/// <summary>Resend the signup login SMS. The password comes from the signup page memory only.</summary>
+public sealed class SignupLoginSmsRequest
+{
+    public int SchoolId { get; set; }
+    public string UserName { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string Phone { get; set; } = "";
 }
 
 public sealed class AuthorityOptionDto
@@ -48,6 +69,9 @@ public sealed class SignupInstitutionRequest
     public int ReferrerId { get; set; }
     public string Commission { get; set; } = "10";
     public int DurationYears { get; set; } = 2;
+    /// <summary>Principal's mobile for the login SMS only (not stored; SchoolInfo has no column for it).</summary>
+    public string PrincipalPhone { get; set; } = "";
+    public bool SendLoginSms { get; set; } = true;
 }
 
 public sealed class SignupLookupsDto
