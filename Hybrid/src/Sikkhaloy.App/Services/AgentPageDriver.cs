@@ -469,7 +469,7 @@ public sealed class AgentPageDriver : IAsyncDisposable
             return _module;
         try
         {
-            _module = await _js.InvokeAsync<IJSObjectReference>("import", ImportTimeout, "./_content/Sikkhaloy.App/ai-drive.js?v=2");
+            _module = await _js.InvokeAsync<IJSObjectReference>("import", ImportTimeout, "./_content/Sikkhaloy.App/ai-drive.js?v=3");
         }
         catch (Exception)
         {

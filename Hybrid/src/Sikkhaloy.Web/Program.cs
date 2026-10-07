@@ -27,6 +27,8 @@ builder.Services.AddScoped<ISyncApiClient, SyncApiClient>();
 builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AgentPageDriver>();
+builder.Services.AddScoped<Sikkhaloy.App.Services.AgentPageCatalog>();
+builder.Services.AddScoped<Sikkhaloy.App.Services.AgentUiDriver>();
 builder.Services.AddScoped<SyncEngine>();
 builder.Services.AddScoped<SyncLoopService>();
 builder.Services.AddScoped<LocalDbPath>();

@@ -1027,3 +1027,61 @@
             top: 20vh;
         }
 }
+
+/* ------------------------------------------------------------------ docked beside the page (open any page / page steps)
+   After the assistant opens a page or acts on it the panel stays open without a backdrop: docked right on wide screens
+   (ai-drive.js pads the page), a bottom sheet with the chat on phones / narrow windows. */
+.ai-panel.is-docked {
+    width: 400px;
+    box-shadow: -8px 0 24px rgba(15, 23, 42, 0.16);
+}
+
+.ai-dock-btn.is-on {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.ai-drive.is-danger {
+    border-color: #fca5a5;
+    background: #fef2f2;
+    color: #7f1d1d;
+}
+
+.ai-btn.is-danger {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #fff;
+}
+
+    .ai-btn.is-danger:hover {
+        background: #b91c1c;
+    }
+
+.ai-open-link {
+    cursor: pointer;
+}
+
+@media (max-width: 1099px) {
+    .ai-panel.is-docked {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100vw;
+        height: 46vh;
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -10px 28px rgba(15, 23, 42, 0.2);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+        .ai-panel.is-docked .ai-head {
+            padding-top: 0.5rem;
+            padding-bottom: 0.5rem;
+            border-radius: 14px 14px 0 0;
+        }
+
+        .ai-panel.is-docked .ai-notes,
+        .ai-panel.is-docked .ai-visual-pref,
+        .ai-panel.is-docked .ai-head-meter {
+            display: none;
+        }
+}

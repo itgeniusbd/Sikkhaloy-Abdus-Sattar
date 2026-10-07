@@ -32,13 +32,19 @@ public static class AgentToolNames
     public const string DraftClassRoutine = "draft_class_routine";
     public const string ExamRoutineOptions = "exam_routine_options";
     public const string DraftExamRoutine = "draft_exam_routine";
+    public const string OpenPage = "open_page";
+    public const string PageSteps = "page_steps";
 
     public static readonly string[] All =
     [
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
         AttendanceToday, DuesSummary, ResultsSummary, FindPage, FeeDues, RoutineOptions, ExamRoutineOptions,
-        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine, DraftExamRoutine
+        DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine, DraftExamRoutine,
+        OpenPage, PageSteps
     ];
+
+    /// <summary>Tools carried out by the app itself (open a page / act on the open page); nothing runs on the server.</summary>
+    public static bool IsClientAction(string name) => name is OpenPage or PageSteps;
 
     public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms
         or DraftFeeCollect or DraftClassRoutine or DraftExamRoutine;
@@ -226,6 +232,7 @@ public sealed partial class AgentTools
                 ("source", Enum("নম্বর কোথা থেকে: text = টাইপ/পেস্ট (ডিফল্ট), ocr = আগে পাঠানো মার্কশিটের ছবি থেকে পড়া", "text", "ocr")),
                 ("low_rolls", new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = "ছবি থেকে পড়ার সময় অনিশ্চিত রোলগুলো (শুধু source=ocr হলে); একটি ঘর হলে \"রোল#কলাম\" যেমন \"3#2\"" })),
             "exam_id", "class_id", "subject_id", "entries"),
+        AgentToolNames.OpenPage or AgentToolNames.PageSteps => PageDefinition(name),
         _ => InsightDefinition(name)
     };
 

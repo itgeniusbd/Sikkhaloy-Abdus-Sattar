@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Sikkhaloy.Shared.Exam;
+using Sikkhaloy.Shared.Text;
 
 namespace Sikkhaloy.SyncApi.Services.Agent;
 
@@ -171,34 +172,11 @@ internal static partial class NameMatch
 
     private static string Digits(string s) => new(s.Where(char.IsAsciiDigit).ToArray());
 
-    public static int Distance(string a, string b)
-    {
-        if (a.Length == 0) return b.Length;
-        if (b.Length == 0) return a.Length;
-        var prev = new int[b.Length + 1];
-        var cur = new int[b.Length + 1];
-        for (var j = 0; j <= b.Length; j++)
-            prev[j] = j;
-        for (var i = 1; i <= a.Length; i++)
-        {
-            cur[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                cur[j] = Math.Min(Math.Min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
-            }
-            (prev, cur) = (cur, prev);
-        }
-        return prev[b.Length];
-    }
+    // edit distance / similarity are shared with the app's page catalog (Sikkhaloy.Shared.Text.FuzzyText)
+    public static int Distance(string a, string b) => FuzzyText.Distance(a, b);
 
     /// <summary>1 = identical, 0 = nothing in common (edit distance relative to the longer key).</summary>
-    public static double Similarity(string a, string b)
-    {
-        if (a.Length == 0 || b.Length == 0)
-            return 0;
-        return 1.0 - (double)Distance(a, b) / Math.Max(a.Length, b.Length);
-    }
+    public static double Similarity(string a, string b) => FuzzyText.Similarity(a, b);
 
     /// <summary>
     /// The single option that matches <paramref name="text"/>: exact key, then containment, then same digits, then a

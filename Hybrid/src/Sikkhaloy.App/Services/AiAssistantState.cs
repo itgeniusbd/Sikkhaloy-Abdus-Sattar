@@ -13,6 +13,8 @@ public sealed class AiChatItem
     public List<AgentLinkDto> Links { get; set; } = [];
     public bool NeedsPack { get; set; }
     public int CreditsCharged { get; set; }
+    /// <summary>Links are pages to open beside the panel (open_page quick-pick / suggestions), not "go there and close".</summary>
+    public bool OpenLinks { get; set; }
 }
 
 /// <summary>
@@ -39,6 +41,8 @@ public sealed class AiAssistantState
     public List<AiChatItem> Items { get; } = [];
     public bool IsOpen { get; set; }
     public bool Busy { get; set; }
+    /// <summary>Panel docked beside the page (no backdrop) after the assistant opened a page or acted on it.</summary>
+    public bool Docked { get; set; }
 
     public event Action? Changed;
 
@@ -170,6 +174,7 @@ public sealed class AiAssistantState
         Items.Clear();
         IsOpen = false;
         Busy = false;
+        Docked = false;
         _loadedAt = DateTimeOffset.MinValue;
     }
 }

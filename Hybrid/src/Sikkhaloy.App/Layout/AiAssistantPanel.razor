@@ -7,6 +7,8 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject AgentPageDriver Driver
+@inject AgentPageCatalog Catalog
+@inject AgentUiDriver Ui
 
 @if (!Ai.Visible && Ai.ShowLauncher)
 {
@@ -64,11 +66,11 @@ else if (Ai.Visible)
     }
     else
     {
-        @if (!Driver.Active)
+        @if (!Driver.Active && !Ai.Docked)
         {
             <div class="ai-backdrop" @onclick="Close"></div>
         }
-        <aside class="ai-panel @(Driver.Active ? "is-driving" : null) @(Driver.Active && stripOpen ? "is-strip-open" : null)" role="dialog" aria-modal="@(Driver.Active ? "false" : "true")" aria-label="@Locale.T("ai.title")">
+        <aside class="ai-panel @(Driver.Active ? "is-driving" : Ai.Docked ? "is-docked" : null) @(Driver.Active && stripOpen ? "is-strip-open" : null)" role="dialog" aria-modal="@(Driver.Active || Ai.Docked ? "false" : "true")" aria-label="@Locale.T("ai.title")">
             <header class="ai-head">
                 <span class="ai-head-ico" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
@@ -97,7 +99,13 @@ else if (Ai.Visible)
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="@(stripOpen ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6")"/></svg>
                     </button>
                 }
-                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@(Ai.Busy || Driver.Active)" @onclick="NewChat">
+                @if (!Driver.Active)
+                {
+                    <button type="button" class="ai-head-btn ai-dock-btn @(Ai.Docked ? "is-on" : null)" title="@Locale.T(Ai.Docked ? "ai.ui.undock" : "ai.ui.dock")" aria-pressed="@(Ai.Docked ? "true" : "false")" @onclick="ToggleDockAsync">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></svg>
+                    </button>
+                }
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@(Ai.Busy || Driver.Active || UiBusy)" @onclick="NewChat">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                 </button>
                 @if (!Driver.Running && Driver.State != AgentDriveState.Asking)
@@ -148,6 +156,44 @@ else if (Ai.Visible)
                 </div>
             }
 
+            @if (UiBusy)
+            {
+                var ask = Ui.Ask;
+                <div class="ai-drive @(ask is null ? null : ask.Danger ? "is-danger" : "is-asking")" role="status" aria-live="polite">
+                    <div class="ai-drive-line">
+                        @if (ask is null)
+                        {
+                            <span class="ai-drive-spin" aria-hidden="true"></span>
+                        }
+                        <strong>@(ask?.Text ?? Ui.Status ?? Locale.T("ai.ui.working"))</strong>
+                    </div>
+                    @if (ask is null && Ui.StepTotal > 0)
+                    {
+                        <div class="ai-drive-bar"><span style="width:@(Math.Clamp(Ui.StepIndex * 100 / Math.Max(1, Ui.StepTotal), 0, 100))%"></span></div>
+                    }
+                    @if (ask is not null)
+                    {
+                        <p class="ai-drive-hint">@Locale.T("ai.ui.button", ask.Button)</p>
+                    }
+                    <div class="ai-drive-actions">
+                        @if (ask is { Danger: true })
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Ui.Answer(false)">@Locale.T("ai.no")</button>
+                            <button type="button" class="ai-btn is-danger" @onclick="() => Ui.Answer(true)">@Locale.T("ai.ui.yesDanger")</button>
+                        }
+                        else if (ask is not null)
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Ui.Answer(true)">@Locale.T("ai.yes")</button>
+                            <button type="button" class="ai-btn" @onclick="() => Ui.Answer(false)">@Locale.T("ai.no")</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Ui.Stop">@Locale.T("ai.drive.stop")</button>
+                        }
+                    </div>
+                </div>
+            }
+
             @if (Ai.UnreadNotifications.Count > 0)
             {
                 <div class="ai-notes">
@@ -176,7 +222,7 @@ else if (Ai.Visible)
                             @foreach (var key in ExampleKeys)
                             {
                                 var sample = Locale.T(key);
-                                <button type="button" disabled="@Ai.Busy" @onclick="() => UseExample(sample)">@sample</button>
+                                <button type="button" disabled="@Locked" @onclick="() => UseExample(sample)">@sample</button>
                             }
                         </div>
                     }
@@ -196,7 +242,14 @@ else if (Ai.Visible)
                                 <div class="ai-links">
                                     @foreach (var link in item.Links)
                                     {
-                                        <a href="@link.Route.TrimStart('/')" @onclick="Close">@link.Title</a>
+                                        @if (item.OpenLinks)
+                                        {
+                                            <a href="@link.Route.TrimStart('/')" class="ai-open-link" @onclick="() => OpenPickAsync(link)" @onclick:preventDefault="true">@link.Title</a>
+                                        }
+                                        else
+                                        {
+                                            <a href="@link.Route.TrimStart('/')" @onclick="Close">@link.Title</a>
+                                        }
                                     }
                                 </div>
                             }
@@ -217,7 +270,7 @@ else if (Ai.Visible)
                             }
                         </div>
                     }
-                    @if (Ai.Busy)
+                    @if (Ai.Busy && !UiBusy)
                     {
                         <div class="ai-msg is-assistant">
                             <div class="ai-bubble ai-typing"><i></i><i></i><i></i> @Locale.T("ai.thinking")</div>
@@ -231,8 +284,8 @@ else if (Ai.Visible)
                 <span>@Locale.T("ai.drive.pref")</span>
             </label>
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
-                <label class="ai-tool @(Ai.Busy ? "is-disabled" : "")" title="@Locale.T("ai.ocrPhoto")">
-                    <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Ai.Busy" class="ai-file" />
+                <label class="ai-tool @(Locked ? "is-disabled" : "")" title="@Locale.T("ai.ocrPhoto")">
+                    <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Locked" class="ai-file" />
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
                 </label>
                 @if (voiceSupported)
@@ -242,8 +295,8 @@ else if (Ai.Visible)
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
                     </button>
                 }
-                <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Ai.Busy"></textarea>
-                <button type="submit" class="ai-send" disabled="@(Ai.Busy || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
+                <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Locked"></textarea>
+                <button type="submit" class="ai-send" disabled="@(Locked || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg>
                     <span>@Locale.T("ai.send")</span>
                 </button>
@@ -257,8 +310,14 @@ else if (Ai.Visible)
     private long busyCardId;
 
     private string[] ExampleKeys => Ai.IsTeacherUser
-        ? ["ai.tExample1", "ai.tExample2", "ai.tExample3"]
-        : ["ai.example1", "ai.example2", "ai.example3"];
+        ? ["ai.tExample1", "ai.tExample2", "ai.tExample3", "ai.tExample4"]
+        : ["ai.example1", "ai.example2", "ai.example3", "ai.example4"];
+
+    /// <summary>The generic page driver is running steps or waiting for Yes / No.</summary>
+    private bool UiBusy => Ui.Running || Ui.Ask is not null;
+    private bool Locked => Ai.Busy || UiBusy;
+    /// <summary>Student ID from a local "open X id 1161" that ended in quick-pick buttons.</summary>
+    private string? pickStudentId;
     private readonly Dictionary<long, EditState> editing = [];
 
     private sealed class EditState
@@ -541,6 +600,7 @@ else if (Ai.Visible)
         base.OnInitialized();
         Ai.Changed += OnChanged;
         Driver.Changed += OnChanged;
+        Ui.Changed += OnChanged;
         Session.Changed += OnSessionChanged;
         Nav.LocationChanged += OnLocationChanged;
     }
@@ -696,10 +756,24 @@ else if (Ai.Visible)
     {
         if (Driver.Running || Driver.State == AgentDriveState.Asking)
             return;
+        if (UiBusy)
+            Ui.Stop();
         if (Driver.Active)
             await Driver.DismissAsync();
+        if (Ai.Docked)
+        {
+            Ai.Docked = false;
+            await Ui.DockAsync(false);
+        }
         Ai.IsOpen = false;
         Ai.Notify();
+    }
+
+    private async Task ToggleDockAsync()
+    {
+        Ai.Docked = !Ai.Docked;
+        Ai.Notify();
+        await Ui.DockAsync(Ai.Docked);
     }
 
     // ------------------------------------------------------------------ visual (on-page) mode
@@ -752,24 +826,37 @@ else if (Ai.Visible)
             await SendAsync();
     }
 
-    private async Task SendAsync()
+    private Task SendAsync() => SendTextAsync((input ?? "").Trim(), auto: false);
+
+    /// <summary>
+    /// One chat turn. A pure "open X page" command is resolved locally (free, no AI call). Otherwise the open page's
+    /// route, title and controls go with the message so the assistant can act on it; its open_page / page_steps actions
+    /// run here (auto = the "then" part of an open_page, sent once the page is open; it is a normal billed turn).
+    /// </summary>
+    private async Task SendTextAsync(string text, bool auto)
     {
-        var text = (input ?? "").Trim();
-        if (text.Length == 0 || Ai.Busy || string.IsNullOrWhiteSpace(Session.AccessToken))
+        if (text.Length == 0 || Ai.Busy || UiBusy || string.IsNullOrWhiteSpace(Session.AccessToken))
             return;
-        if (listening && voiceModule is not null)
+        if (!auto && listening && voiceModule is not null)
         {
             listening = false;
             try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { /* ignore */ }
         }
-        voiceBase = "";
-        Ai.Items.Add(new AiChatItem { Role = "user", Text = text });
-        input = "";
+        if (!auto)
+        {
+            voiceBase = "";
+            input = "";
+        }
+        Ai.Items.Add(new AiChatItem { Role = auto ? "info" : "user", Text = auto ? Locale.T("ai.ui.then", text) : text });
         Ai.Busy = true;
         Ai.Notify();
+        string? then = null;
         try
         {
-            var r = await AgentApi.ChatAsync(Session.AccessToken, new AgentChatRequest { ConversationId = Ai.ConversationId, Message = text });
+            if (!auto && AgentPageMatcher.ParseOpen(text) is { } cmd && await TryLocalOpenAsync(cmd))
+                return;
+            var page = await Ui.ScanAsync();
+            var r = await AgentApi.ChatAsync(Session.AccessToken, new AgentChatRequest { ConversationId = Ai.ConversationId, Message = text, Page = page });
             if (r.ConversationId != Guid.Empty)
                 Ai.ConversationId = r.ConversationId;
             Ai.SetMeter(r.Meter);
@@ -782,6 +869,20 @@ else if (Ai.Visible)
                 NeedsPack = r.NeedsPack,
                 CreditsCharged = r.CreditsCharged
             });
+            Ai.Notify();
+            foreach (var action in r.Actions ?? [])
+            {
+                if (action.Type == "open_page")
+                {
+                    var next = await RunOpenActionAsync(action);
+                    if (!auto && next is not null)
+                        then = next;
+                }
+                else if (action.Type == "page_steps")
+                {
+                    await RunStepsAsync(action.Steps);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -792,6 +893,156 @@ else if (Ai.Visible)
             Ai.Busy = false;
             Ai.Notify();
         }
+        if (then is not null)
+            await SendTextAsync(then, auto: true);
+    }
+
+    // ------------------------------------------------------------------ open any page / act on the open page
+
+    /// <summary>Local "open X" (no AI call, no credit). False = let the assistant handle the text.</summary>
+    private async Task<bool> TryLocalOpenAsync(AgentOpenCommand cmd)
+    {
+        if (cmd.ReceiptNo is { } receipt)
+        {
+            var route = await Catalog.ReceiptRouteAsync(receipt);
+            if (route is null)
+            {
+                if (!cmd.Strict)
+                    return false;
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.receiptDenied") });
+                return true;
+            }
+            await OpenOnPageAsync(route, null, null, null, Locale.T("ai.ui.receipt", receipt), free: true);
+            return true;
+        }
+        var res = await Catalog.ResolveAsync(cmd.Query);
+        if (res.Route is not null)
+        {
+            await OpenOnPageAsync(res.Route, null, null, cmd.StudentId, res.Title, free: true);
+            return true;
+        }
+        if (res.Picks.Count == 0 && !cmd.Strict)
+            return false;
+        pickStudentId = cmd.StudentId;
+        ShowNoMatch(string.Join(' ', cmd.Query), res);
+        return true;
+    }
+
+    /// <summary>open_page from the assistant: the route / name is checked against this user's own page catalog.</summary>
+    private async Task<string?> RunOpenActionAsync(AgentClientAction a)
+    {
+        string? route = null, title = null;
+        if (!string.IsNullOrWhiteSpace(a.ReceiptNo))
+        {
+            route = await Catalog.ReceiptRouteAsync(a.ReceiptNo);
+            if (route is null)
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.receiptDenied") });
+                return null;
+            }
+            title = Locale.T("ai.ui.receipt", a.ReceiptNo);
+        }
+        else if (!string.IsNullOrWhiteSpace(a.Route) && await Catalog.FindRouteAsync(a.Route) is { } hit)
+        {
+            route = hit.Route;
+            title = Catalog.TitleOf(hit);
+        }
+        else
+        {
+            var query = AgentPageMatcher.Clean(a.Query);
+            if (query.Count == 0)
+                query = AgentPageMatcher.Clean((a.Route ?? "").Replace('/', ' ').Replace('-', ' '));
+            var res = await Catalog.ResolveAsync(query);
+            if (res.Route is null)
+            {
+                pickStudentId = a.StudentId;
+                ShowNoMatch(a.Query ?? a.Route ?? "", res);
+                return null;
+            }
+            route = res.Route;
+            title = res.Title;
+        }
+        var ok = await OpenOnPageAsync(route, a.From, a.To, a.StudentId, title, free: false);
+        return ok ? a.Steps.FirstOrDefault(x => x.Op == "then")?.Value : null;
+    }
+
+    private void ShowNoMatch(string query, AgentPageResolve res)
+    {
+        if (res.Picks.Count > 0)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "assistant", Text = Locale.T("ai.ui.pick"), Links = res.Picks, OpenLinks = true });
+            return;
+        }
+        var text = res.Denied ? Locale.T("ai.ui.denied", res.Title ?? query) : Locale.T("ai.ui.notFound", query);
+        if (res.Suggestions.Count > 0)
+            text += " " + Locale.T("ai.ui.suggest");
+        Ai.Items.Add(new AiChatItem { Role = res.Denied ? "error" : "assistant", Text = text, Links = res.Suggestions, OpenLinks = true });
+    }
+
+    /// <summary>Opens the page beside the docked panel (client-side navigation), then searches the student ID if given.</summary>
+    private async Task<bool> OpenOnPageAsync(string route, string? from, string? to, string? studentId, string? title, bool free)
+    {
+        if (!Ai.Docked)
+        {
+            Ai.Docked = true;
+            await Ui.DockAsync(true);
+        }
+        Ai.Notify();
+        var ok = await Ui.OpenAsync(route, from, to);
+        if (!ok)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.openFailed") });
+            return false;
+        }
+        var text = Locale.T(free ? "ai.ui.opened" : "ai.ui.openedAi", string.IsNullOrWhiteSpace(title) ? route : title);
+        if (!string.IsNullOrWhiteSpace(studentId))
+        {
+            var found = await Ui.SearchIdAsync(studentId);
+            text += " " + Locale.T(found ? "ai.ui.idSearched" : "ai.ui.idNoBox", studentId);
+        }
+        Ai.Items.Add(new AiChatItem { Role = "info", Text = text });
+        return true;
+    }
+
+    /// <summary>Quick-pick / suggestion button: open that page (free) and keep the panel open beside it.</summary>
+    private async Task OpenPickAsync(AgentLinkDto link)
+    {
+        if (Ai.Busy || UiBusy || await Catalog.FindRouteAsync(link.Route) is null)
+            return;
+        Ai.Busy = true;
+        Ai.Notify();
+        try
+        {
+            await OpenOnPageAsync(link.Route, null, null, pickStudentId, link.Title, free: true);
+            pickStudentId = null;
+        }
+        finally
+        {
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+    }
+
+    /// <summary>page_steps from the assistant: filters / search / tabs / print at once, save-type buttons only after Yes.</summary>
+    private async Task RunStepsAsync(List<AgentUiStep> steps)
+    {
+        if (steps.Count == 0)
+            return;
+        if (!Ai.Docked)
+        {
+            Ai.Docked = true;
+            await Ui.DockAsync(true);
+        }
+        Ai.Notify();
+        var res = await Ui.RunAsync(steps);
+        var parts = new List<string>();
+        if (res.Done > 0) parts.Add(Locale.T("ai.ui.done", res.Done));
+        if (res.Printed) parts.Add(Locale.T("ai.ui.printed"));
+        if (res.Declined) parts.Add(Locale.T("ai.ui.declined"));
+        if (res.Stopped) parts.Add(Locale.T("ai.ui.stopped"));
+        if (res.Skipped.Count > 0) parts.Add(Locale.T("ai.ui.skipped", string.Join("; ", res.Skipped.Take(5))));
+        if (parts.Count > 0)
+            Ai.Items.Add(new AiChatItem { Role = res.Done == 0 && res.Skipped.Count > 0 ? "error" : "info", Text = string.Join(" ", parts) });
     }
 
     private const long MaxPhotoBytes = 6_000_000;
@@ -1000,6 +1251,7 @@ else if (Ai.Visible)
     {
         Ai.Changed -= OnChanged;
         Driver.Changed -= OnChanged;
+        Ui.Changed -= OnChanged;
         Session.Changed -= OnSessionChanged;
         Nav.LocationChanged -= OnLocationChanged;
         if (voiceModule is not null)

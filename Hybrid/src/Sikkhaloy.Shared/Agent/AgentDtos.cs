@@ -5,6 +5,8 @@ public sealed class AgentChatRequest
 {
     public Guid? ConversationId { get; set; }
     public string Message { get; set; } = "";
+    /// <summary>The page open in the app right now (route, title, its controls) so "select class 4" / "search" / "print" apply to it.</summary>
+    public AgentPageContext? Page { get; set; }
 }
 
 public sealed class AgentChatResponse
@@ -16,6 +18,8 @@ public sealed class AgentChatResponse
     public string Reply { get; set; } = "";
     public List<AgentConfirmCard> Cards { get; set; } = [];
     public List<AgentLinkDto> Links { get; set; } = [];
+    /// <summary>Things the app does itself after the reply: open a page, or apply steps to the controls of the current page.</summary>
+    public List<AgentClientAction> Actions { get; set; } = [];
     /// <summary>True when free quota + purchased balance cannot cover the next AI call: show the "buy pack" card.</summary>
     public bool NeedsPack { get; set; }
     public int CreditsCharged { get; set; }
@@ -355,4 +359,67 @@ public sealed class AgentVisualFinishRequest
     public bool Partial { get; set; }
     public string? Message { get; set; }
     public string? ReceiptNo { get; set; }
+}
+
+// ------------------------------------------------------------------ open any page / act on the current page
+
+/// <summary>
+/// The page open in the app, collected from the DOM by ai-drive.js (labels and option texts only; no table rows, no
+/// phone / password / e-mail inputs, short values only). Sent with each chat turn; never stored in the history.
+/// </summary>
+public sealed class AgentPageContext
+{
+    public string Route { get; set; } = "";
+    public string Title { get; set; } = "";
+    public List<string> Headings { get; set; } = [];
+    public List<AgentPageControl> Controls { get; set; } = [];
+    /// <summary>Rows in the visible tables (a hint that a report is shown).</summary>
+    public int TableRows { get; set; }
+    public bool Truncated { get; set; }
+}
+
+public sealed class AgentPageControl
+{
+    /// <summary>Short id assigned by the scan (data-ai-id), e.g. "c4".</summary>
+    public string Id { get; set; } = "";
+    /// <summary>select / text / search / number / date / month / time / checkbox / radio / textarea / button / tab</summary>
+    public string Kind { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string? Value { get; set; }
+    public List<string> Options { get; set; } = [];
+    public int MoreOptions { get; set; }
+    public bool Disabled { get; set; }
+    /// <summary>Button that saves / sends / pays: the app asks "সাবমিট করবো?" before pressing it.</summary>
+    public bool Write { get; set; }
+    /// <summary>Delete / remove / reset style button: needs an explicit red confirm, never pressed automatically.</summary>
+    public bool Danger { get; set; }
+    public bool Print { get; set; }
+    /// <summary>Button inside the page's filter / search bar (a plain "Submit" / "Go" there only loads the report).</summary>
+    public bool Filter { get; set; }
+}
+
+/// <summary>open_page: open a page of the app (resolved against the user's own page catalog in the app). page_steps: act on the current page.</summary>
+public sealed class AgentClientAction
+{
+    /// <summary>open_page / page_steps</summary>
+    public string Type { get; set; } = "";
+    public string? Query { get; set; }
+    public string? Route { get; set; }
+    /// <summary>open_page extras: student / receipt id to search on the opened page, date range for report pages.</summary>
+    public string? StudentId { get; set; }
+    public string? ReceiptNo { get; set; }
+    public string? From { get; set; }
+    public string? To { get; set; }
+    public List<AgentUiStep> Steps { get; set; } = [];
+}
+
+public sealed class AgentUiStep
+{
+    /// <summary>set (text / date / number) / choose (select option) / check / uncheck / click / print</summary>
+    public string Op { get; set; } = "";
+    /// <summary>Control id from the page context (e.g. "c4").</summary>
+    public string Control { get; set; } = "";
+    /// <summary>Label of that control when the step was planned (used if the id changed after a re-render).</summary>
+    public string? Label { get; set; }
+    public string? Value { get; set; }
 }

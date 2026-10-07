@@ -1,0 +1,212 @@
+namespace Sikkhaloy.Shared.Agent;
+
+/// <summary>Who may open an indexed page (the app also checks the live menu: MenuTreeDto.CanOpenRoute).</summary>
+public enum AgentPageAccess
+{
+    /// <summary>Menu page (Link_Pages): Admin, or a sub-admin who holds it in Link_Users.</summary>
+    Menu,
+    /// <summary>Not a menu item, every office user (MainLayout.PublicOfficeRoots).</summary>
+    Public,
+    /// <summary>Not a menu item: the page check lets only Admin in.</summary>
+    AdminOnly,
+    /// <summary>Teacher portal page.</summary>
+    Teacher
+}
+
+/// <summary>One page of the app for "open X page". Bengali title / group come from the app's menu strings at run time.</summary>
+public sealed record AgentPageEntry(string Route, string Title, string Group, string Aliases,
+    AgentPageAccess Access = AgentPageAccess.Menu, string TitleBn = "");
+
+/// <summary>
+/// Page catalog for the assistant's open_page: every parameterless page of Sikkhaloy.App that an office user or a
+/// teacher can reach. Built from the real menu (HybridMenuRoutes.Apply routes and the Link_Pages titles, so the
+/// Bengali menu strings "menu.&lt;title&gt;" apply), the extra office pages outside the menu and the teacher portal.
+/// Aliases add common English / Bengali / Banglish names. The app merges this with the user's live menu and keeps
+/// only pages the user may open.
+/// </summary>
+public static class AgentPageIndex
+{
+    public static readonly AgentPageEntry[] Office =
+    [
+        new("/basic-settings/subjects", "Add All Subjects", "Basic Settings", "subjects|subject list|বিষয়|বিষয় যোগ|sabject|bishoy"),
+        new("/basic-settings/session", "Create Session", "Basic Settings", "session|education year|শিক্ষাবর্ষ|সেশন|year"),
+        new("/basic-settings/assign-subjects", "Assigning in Class", "Basic Settings", "assign subject|class subject|শ্রেণিতে বিষয়|বিষয় বণ্টন"),
+        new("/basic-settings/institution", "Institution Information", "Basic Settings", "institution|school info|প্রতিষ্ঠান|প্রতিষ্ঠানের তথ্য|school"),
+        new("/basic-settings/academic-calendar", "Academic Calendar", "Basic Settings", "calendar|holiday|ছুটি|ক্যালেন্ডার|একাডেমিক ক্যালেন্ডার"),
+        new("/basic-settings/class-structure", "Add Class Group Section Shift", "Basic Settings › Class Management", "class|section|group|shift|শ্রেণি|শাখা|গ্রুপ|শিফট|class create"),
+        new("/basic-settings/specify-join", "Specify - Group Section Shift for class", "Basic Settings › Class Management", "specify section|join|শাখা নির্ধারণ"),
+        new("/basic-settings/create-sub-admin", "Create Sub-Admin", "Basic Settings › Sub-Admin Management", "sub admin|subadmin|সাব এডমিন|user create|ইউজার"),
+        new("/basic-settings/page-access", "Manage Page Access", "Basic Settings › Sub-Admin Management", "page access|permission|অনুমতি|পেজ এক্সেস"),
+        new("/basic-settings/sub-admin-status", "Active/Deactivate", "Basic Settings › Sub-Admin Management", "sub admin active|deactivate sub admin|সাব এডমিন সক্রিয়"),
+        new("/staff/teachers/new", "Add Teacher", "Teacher & Staff › Settings", "teacher add|new teacher|শিক্ষক যোগ|শিক্ষক ভর্তি|tichar"),
+        new("/staff/employees/new", "Add Staff", "Teacher & Staff › Settings", "staff add|employee add|কর্মচারী যোগ|স্টাফ"),
+        new("/staff/employees", "Employee List", "Teacher & Staff › Settings", "employee list|teacher list|staff list|শিক্ষক তালিকা|কর্মচারী তালিকা"),
+        new("/staff/employees/deactivated", "Deactivated Employee List", "Teacher & Staff › Settings", "deactivated employee|inactive teacher|নিষ্ক্রিয় কর্মচারী"),
+        new("/staff/teachers/access", "Active/Deactivate Teacher", "Teacher & Staff › Settings", "teacher active|teacher login|শিক্ষক সক্রিয়"),
+        new("/staff/teachers/subjects", "Teacher Subject Assign", "Teacher & Staff › Settings", "teacher subject|শিক্ষকের বিষয়"),
+        new("/staff/id-cards", "Employee ID Card", "Teacher & Staff › Settings", "employee id card|teacher id card|শিক্ষকের আইডি কার্ড"),
+        new("/staff/salary/allowance", "Allowance", "Teacher & Staff › Employee Salary", "allowance|ভাতা"),
+        new("/staff/salary/deduction", "Deduction", "Teacher & Staff › Employee Salary", "deduction|কর্তন"),
+        new("/staff/salary/bonus-fine", "Bonus & Fine", "Teacher & Staff › Employee Salary", "bonus|fine|বোনাস|জরিমানা"),
+        new("/staff/salary/payorder", "Pay Order Monthly", "Teacher & Staff › Employee Salary", "salary pay order|বেতন পে অর্ডার"),
+        new("/staff/salary/sheet", "Salary Sheet", "Teacher & Staff › Employee Salary", "salary sheet|বেতন শিট|বেতনের তালিকা"),
+        new("/staff/salary/payment", "Salary Payment", "Teacher & Staff › Employee Salary", "salary payment|pay salary|বেতন প্রদান|বেতন দেওয়া"),
+        new("/staff/salary/paid-due", "Paid & Due Salary", "Teacher & Staff › Employee Salary", "salary due|salary paid|বকেয়া বেতন"),
+        new("/students/new", "Admit New Student", "Admission", "admission|new student|ভর্তি|নতুন ভর্তি|নতুন শিক্ষার্থী|vorti"),
+        new("/admission/re-admission", "Single Re-Admission", "Admission", "re admission|readmission|পুনঃভর্তি|পুনর্ভর্তি"),
+        new("/admission/multiple-re-admission", "Multiple Re-Admission", "Admission", "multiple re admission|promotion|একাধিক পুনঃভর্তি|প্রমোশন"),
+        new("/admission/print-form", "Print Admission Form", "Admission", "admission form|ভর্তি ফরম"),
+        new("/student-mgmt/class-change", "Class Change   In Current Session", "Student Management", "class change|শ্রেণি পরিবর্তন"),
+        new("/students", "All Student List", "Student Information", "student list|students|শিক্ষার্থী তালিকা|ছাত্র তালিকা|student"),
+        new("/student-mgmt/group-section-shift", "Change Section,Shift,Group", "Student Management", "section change|শাখা পরিবর্তন"),
+        new("/student-mgmt/subjects", "Update Subjects", "Student Management", "student subjects|বিষয় আপডেট"),
+        new("/student-info/id-cards", "Student ID Cards", "Student Information", "id card|আইডি কার্ড|student id card"),
+        new("/student-mgmt/edit", "Edit Information", "Student Management", "edit student|student edit|শিক্ষার্থীর তথ্য সংশোধন|এডিট"),
+        new("/student-info/placement", "Change Roll No,Group,Section,Shift", "Student Information", "roll change|রোল পরিবর্তন"),
+        new("/student-info/subjects", "Change Subject", "Student Information", "change subject|বিষয় পরিবর্তন"),
+        new("/student-mgmt/tc", "T.C", "Student Management", "tc|transfer certificate|ছাড়পত্র|টিসি"),
+        new("/student-info/certificates", "All Certificate", "Student Information", "certificate|testimonial|প্রত্যয়নপত্র|সার্টিফিকেট"),
+        new("/student-mgmt/notice", "HW/Notice", "Student Management", "notice|homework|নোটিশ|হোমওয়ার্ক|বাড়ির কাজ"),
+        new("/student-info/signup", "Signup / Userid", "Student Information › Student User ID", "student login|user id|password|লগইন"),
+        new("/student-info/accounts", "Blocked,Unblocked,Delete", "Student Information › Student User ID", "block student|unblock|ব্লক"),
+        new("/student-info/guardian-contact", "Guardian Contact", "Student Information", "guardian|parents contact|অভিভাবক|অভিভাবকের সাথে যোগাযোগ"),
+        new("/attendance/schedule", "Create Attendance Schedule", "Attendances", "attendance schedule|উপস্থিতির সময়সূচি"),
+        new("/attendance/settings", "Attendance Settings", "Attendances", "attendance setting|উপস্থিতি সেটিং"),
+        new("/attendance/leave-report", "Leave Report", "Attendances", "leave report|ছুটির রিপোর্ট"),
+        new("/attendance/student/rfid", "RFID Number Input", "Attendances › Student", "student rfid|rfid|কার্ড নম্বর"),
+        new("/attendance/student/manual", "Manual Attendance", "Attendances › Student", "student attendance|hajira|হাজিরা|উপস্থিতি|attendance|manual attendance"),
+        new("/attendance/student/records", "Attendance Records", "Attendances › Student", "attendance report|attendance record|উপস্থিতি রিপোর্ট|হাজিরা রিপোর্ট|absent list|অনুপস্থিত"),
+        new("/attendance/student/leave", "Leave", "Attendances › Student", "student leave|শিক্ষার্থীর ছুটি"),
+        new("/attendance/student/fine", "Attendance Fine Generate", "Attendances › Student", "attendance fine|absent fine|অনুপস্থিতি জরিমানা"),
+        new("/attendance/guideline", "Punch Guideline", "Attendances › Student", "punch guideline|device guideline"),
+        new("/attendance/employee/rfid", "RFID Number Input", "Attendances › Employee", "employee rfid|teacher rfid"),
+        new("/attendance/employee/leave", "Leave", "Attendances › Employee", "employee leave|teacher leave|শিক্ষকের ছুটি"),
+        new("/attendance/employee/manual", "Manual Attendance", "Attendances › Employee", "employee attendance|teacher attendance|শিক্ষক হাজিরা|শিক্ষকের উপস্থিতি"),
+        new("/attendance/employee/records", "Attendance Record", "Attendances › Employee", "employee attendance record|teacher attendance report|শিক্ষকের উপস্থিতি রিপোর্ট"),
+        new("/accounts/roles", "Add Payment Roles", "Accounts › Settings", "payment role|fee head|ফি খাত|পেমেন্ট রোল"),
+        new("/accounts/assign-roles", "Assign Payment Roles", "Accounts › Settings", "assign fee|assign payment role|ফি নির্ধারণ"),
+        new("/accounts/assign-roles-multi", "Assign Pay Role Multi Class", "Accounts › Settings", "assign fee multi class|একাধিক শ্রেণিতে ফি"),
+        new("/accounts/pay-order", "Pay Order", "Accounts › Settings", "pay order|payorder|পে অর্ডার"),
+        new("/accounts/remove-pay-order", "Remove Pay order", "Accounts › Settings", "remove pay order|পে অর্ডার মুছুন"),
+        new("/accounts/change-date", "Change Pay order Date", "Accounts › Settings", "pay order date|change date|তারিখ পরিবর্তন"),
+        new("/accounts/receipt-check", "Money Receipt Check", "Accounts › Settings", "receipt check|money receipt|রসিদ চেক|মানি রিসিট|rosid"),
+        new("/accounts/cash", "Account Management", "Accounts › Settings", "account management|deposit|withdraw|bank|cash|জমা উত্তোলন|ক্যাশ"),
+        new("/accounts/unpaid-receipt", "Unpaid Money Receipt", "Accounts › Settings", "unpaid receipt|অপরিশোধিত রসিদ"),
+        new("/accounts/collect-by-date", "Payment Collection By Date", "Accounts › Income", "collection by date|তারিখ অনুযায়ী আদায়|back date collection"),
+        new("/accounts/collect", "Payment Collection", "Accounts › Income", "payment collection|fee collection|collect fee|fee|বেতন আদায়|ফি আদায়|টাকা জমা|পেমেন্ট কালেকশন|collection|beton"),
+        new("/accounts/concession", "Fee Concession", "Accounts › Income", "concession|discount|waiver|ছাড়|কনসেশন"),
+        new("/accounts/others", "Others Income", "Accounts › Income", "other income|others income|অন্যান্য আয়"),
+        new("/accounts/expense", "Expense", "Accounts › Expense", "expense|cost|খরচ|ব্যয়|expence"),
+        new("/accounts/expense-edit", "Edit Expense", "Accounts › Expense", "edit expense|খরচ সংশোধন"),
+        new("/accounts/reports/summary", "Accounts Summary", "Accounts › All Session Report", "accounts summary|summary|হিসাব সারাংশ|সারসংক্ষেপ"),
+        new("/accounts/reports/month", "Month Based Report", "Accounts › All Session Report", "month report|monthly report|মাসিক রিপোর্ট|মাস ভিত্তিক"),
+        new("/accounts/reports/income", "Income Report", "Accounts › All Session Report", "income report|income|আয় রিপোর্ট|আয়ের রিপোর্ট|আয়|collection report|ইনকাম"),
+        new("/accounts/reports/expense-report", "Expense Report", "Accounts › All Session Report", "expense report|খরচের রিপোর্ট|ব্যয় রিপোর্ট"),
+        new("/accounts/reports/net", "Income Expense Net", "Accounts › All Session Report", "income expense net|income expense|net|আয় ব্যয়|আয়-ব্যয়|আয়-ব্যয় নিট|লাভ ক্ষতি|profit loss|net report|ইনকাম এক্সপেন্স নেট|aay byay"),
+        new("/accounts/reports/current-due", "Current Due", "Accounts › All Session Report", "due|current due|বকেয়া|বকেয়া রিপোর্ট|due list|বাকি|due report"),
+        new("/accounts/reports/payorder", "Payorder Report", "Accounts › All Session Report", "payorder report|পে অর্ডার রিপোর্ট"),
+        new("/accounts/reports/paid", "Student Paid Details", "Accounts › All Session Report", "student paid|paid details|পরিশোধের বিবরণ|কে কত দিয়েছে"),
+        new("/accounts/reports/my-accounts", "My Accounts", "Accounts › All Session Report", "my accounts|my collection|আমার হিসাব|আমার আদায়|today collection|আজকের আদায়"),
+        new("/accounts/reports/account-details", "Account Details", "Accounts › All Session Report", "account details|account statement|হিসাবের বিবরণ"),
+        new("/accounts/reports/log", "Accounts Log", "Accounts › All Session Report", "accounts log|লগ"),
+        new("/accounts/reports/session/class", "Class Based Report", "Accounts › Session Based Report", "class based report|শ্রেণিভিত্তিক রিপোর্ট"),
+        new("/accounts/reports/session", "Session Based Report", "Accounts › Session Based Report", "session report|সেশন রিপোর্ট"),
+        new("/accounts/reports/session/students", "Student Based Report", "Accounts › Session Based Report", "student based report|শিক্ষার্থীভিত্তিক রিপোর্ট"),
+        new("/accounts/reports/session/paid", "Paid Report", "Accounts › Session Based Report", "paid report|পরিশোধ রিপোর্ট"),
+        new("/accounts/reports/session/due", "Due Report", "Accounts › Session Based Report", "session due|সেশন বকেয়া"),
+        new("/accounts/reports/session/concession", "Concession Report", "Accounts › Session Based Report", "concession report|ছাড়ের রিপোর্ট"),
+        new("/accounts/reports/session/paid-due", "Paid & Due Report", "Accounts › Session Based Report", "paid due report|পরিশোধ ও বকেয়া"),
+        new("/exam/seat-plan", "Seat Plan", "Exam", "seat plan|সিট প্ল্যান|আসন বিন্যাস"),
+        new("/exam/admit-card", "Admit Card", "Exam", "admit card|প্রবেশপত্র|এডমিট কার্ড"),
+        new("/exam/grading", "Grading System", "Exam › Exam Setting", "grading|grade|গ্রেডিং"),
+        new("/exam/names", "Exam Name", "Exam › Exam Setting", "exam name|add exam|পরীক্ষার নাম|পরীক্ষা যোগ"),
+        new("/exam/sub-exams", "Sub-Exam Name", "Exam › Exam Setting", "sub exam|সাব পরীক্ষা|subjective objective"),
+        new("/exam/pass-marks", "Change Pass Marks", "Exam › Exam Setting", "pass marks|পাস নম্বর"),
+        new("/exam/distribution", "Marks Distribution", "Exam › Exam Setting", "marks distribution|নম্বর বণ্টন"),
+        new("/exam/collect-paper", "Marks Collect Paper", "Exam › Exam Setting", "marks collect paper|নম্বর সংগ্রহ শিট"),
+        new("/exam/input", "Input Exam Marks", "Exam › Exam Setting", "marks input|input marks|নম্বর ইনপুট|নম্বর দেওয়া|মার্কস এন্ট্রি|mark entry|nombor"),
+        new("/exam/marks-check", "Inputted Marks Check", "Exam › Exam Setting", "marks check|নম্বর যাচাই"),
+        new("/exam/control", "Exam Control", "Exam › Exam Setting", "exam control|exam publish setting|পরীক্ষা নিয়ন্ত্রণ"),
+        new("/exam/result-card", "Result Card", "Exam › Individual Exam", "result card|result|ফলাফল|রেজাল্ট কার্ড|মার্কশিট|marksheet"),
+        new("/exam/publish", "Publish Result", "Exam › Individual Exam", "publish result|ফলাফল প্রকাশ"),
+        new("/exam/merit", "Merit List", "Exam › Individual Exam", "merit list|position|মেধা তালিকা|মেধাক্রম"),
+        new("/exam/merit-subject", "Merit List of Subject", "Exam › Individual Exam", "subject merit|বিষয়ভিত্তিক মেধা"),
+        new("/exam/merit-madrasa", "Result Card (Bangla)", "Exam › Individual Exam", "bangla result|madrasa merit|বাংলা রেজাল্ট"),
+        new("/exam/merit-top", "All Class Top Merit", "Exam › Individual Exam", "top merit|সেরাদের তালিকা"),
+        new("/exam/analytical", "Analytical Result", "Exam › Individual Exam", "analytical result|smart result|বিশ্লেষণ"),
+        new("/exam/delete-result", "Delete Result", "Exam › Individual Exam", "delete result|ফলাফল মুছুন"),
+        new("/exam/cumulative-publish", "Publish Result", "Exam › Cumulative Exam", "cumulative publish|সমন্বিত ফলাফল প্রকাশ"),
+        new("/exam/cumulative-result", "Cumulative Result Card", "Exam › Cumulative Exam", "cumulative result|সমন্বিত ফলাফল"),
+        new("/exam/cumulative-merit", "Cumulative Merit Position", "Exam › Cumulative Exam", "cumulative merit|সমন্বিত মেধা"),
+        new("/exam/cumulative", "Cumulative Exam", "Exam › Cumulative Exam", "cumulative exam|সমন্বিত পরীক্ষা"),
+        new("/exam/setting", "Exam Setting", "Exam", "exam setting|পরীক্ষা সেটিং"),
+        new("/sms/send", "Send SMS", "SMS", "send sms|sms|এসএমএস|মেসেজ পাঠাও|ম্যাসেজ|message"),
+        new("/sms/contacts", "Send SMS From Contact List", "SMS", "contact sms|contact list|কন্টাক্ট"),
+        new("/sms/records", "SMS Sent Records", "SMS", "sms records|sent sms|sms report|পাঠানো এসএমএস"),
+        new("/sms/recharge", "SMS Recharge", "SMS", "sms recharge|sms balance|রিচার্জ"),
+        new("/sms/templates", "SMS Template Management", "SMS", "sms template|টেমপ্লেট"),
+        new("/ai/billing", "AI Balance & Packs", "SMS", "ai balance|ai pack|credit|ক্রেডিট|এআই"),
+        new("/routine/edit", "Edit Routine", "Routines › Class Routine", "edit routine|রুটিন সংশোধন"),
+        new("/routine/class", "Class Routine", "Routines › Class Routine", "class routine|routine|রুটিন|ক্লাস রুটিন"),
+        new("/routine/create", "Create Routine", "Routines › Class Routine", "create routine|রুটিন তৈরি"),
+        new("/routine/assign", "Assign Routine", "Routines › Class Routine", "assign routine|assign teacher|রুটিনে শিক্ষক"),
+        new("/routine/exam", "Exam Routine", "Routines › Exam Routine", "exam routine|পরীক্ষার রুটিন"),
+        new("/committee/members", "Add Member", "Committee", "committee member|member|কমিটি সদস্য|দাতা"),
+        new("/committee/categories", "Add Donation Category", "Committee", "donation category|অনুদানের খাত"),
+        new("/committee/donation-add", "Add Donation", "Committee", "add donation|অনুদান যোগ"),
+        new("/committee/donations", "Donations", "Committee", "donations|donation list|অনুদান"),
+        new("/committee/collect", "Collect Donation", "Committee", "collect donation|donation collect|অনুদান আদায়"),
+        new("/committee/payments", "Payment Record", "Committee", "donation payment record|অনুদানের রেকর্ড"),
+        new("/committee/unpaid", "Unpaid Receipt", "Committee", "donation unpaid|অপরিশোধিত অনুদান"),
+        new("/committee/donor-login", "Donor Login Management", "Committee", "donor login|দাতার লগইন"),
+        new("/committee/donor-due", "Donor Present Due List", "Committee", "donor due|দাতার বকেয়া"),
+        new("/committee/donation-bulk-edit", "Bulk Pay Order Edit", "Committee", "donation bulk edit"),
+        new("/committee/donation-pay-order", "Bulk Pay Order", "Committee", "donation pay order"),
+        new("/invoice/due", "Due Invoice", "SIKKHALOY INVOICE", "due invoice|sikkhaloy bill|software bill|ইনভয়েস|বিল"),
+        new("/invoice/paid", "Paid Invoice", "SIKKHALOY INVOICE", "paid invoice|পরিশোধিত বিল"),
+        new("/inventory/items", "Item Add", "Inventory", "item|product|পণ্য|আইটেম"),
+        new("/inventory/suppliers", "Supplier", "Inventory", "supplier|সরবরাহকারী"),
+        new("/inventory/purchase", "Purchase", "Inventory", "purchase|buy|ক্রয়|কেনা"),
+        new("/inventory/purchase-report", "Purchase Report", "Inventory", "purchase report|ক্রয় রিপোর্ট"),
+        new("/inventory/sale", "Sale", "Inventory", "sale|sell|বিক্রয়|বিক্রি"),
+        new("/inventory/sale-report", "Sale Report", "Inventory", "sale report|বিক্রয় রিপোর্ট"),
+        new("/inventory/stock", "Stock Report", "Inventory", "stock|স্টক|মজুদ"),
+        new("/dashboard", "Dashboard", "", "dashboard|home|ড্যাশবোর্ড|হোম|মূল পাতা", Access: AgentPageAccess.Public),
+        new("/feedback", "Feedback", "", "feedback|complaint|অভিযোগ|পরামর্শ|ফিডব্যাক", Access: AgentPageAccess.Public),
+        new("/profile/update-info", "Update Profile", "", "profile|my profile|প্রোফাইল", Access: AgentPageAccess.Public),
+        new("/profile/password", "Change Password", "", "password|change password|পাসওয়ার্ড", Access: AgentPageAccess.Public),
+        new("/support", "Support", "", "support|help|সাপোর্ট|সাহায্য", Access: AgentPageAccess.Public),
+        new("/attendance/display", "Attendance Display", "Attendances", "attendance display|display screen|ডিসপ্লে", Access: AgentPageAccess.Public),
+        new("/exam/result-card-bn", "Result Card (Bangla)", "Exam › Individual Exam", "result card bangla|বাংলা ফলাফল কার্ড", Access: AgentPageAccess.AdminOnly),
+        new("/routine/exam-bn", "Exam Routine Bangla", "Routines › Exam Routine", "exam routine bangla|বাংলা পরীক্ষার রুটিন", Access: AgentPageAccess.AdminOnly),
+        new("/exam/cumulative-result-card", "Cumulative Result Card (Print)", "Exam › Cumulative Exam", "cumulative result card print", Access: AgentPageAccess.AdminOnly),
+        new("/committee/donation-templates", "Donation SMS Templates", "Committee", "donation template|অনুদান টেমপ্লেট", Access: AgentPageAccess.AdminOnly),
+    ];
+
+    public static readonly AgentPageEntry[] Teacher =
+    [
+        new("/teacher", "Dashboard", "", "dashboard|home|ড্যাশবোর্ড|হোম", Access: AgentPageAccess.Teacher, TitleBn: "ড্যাশবোর্ড"),
+        new("/teacher/marks", "Marks Input", "", "marks|mark input|exam marks|নম্বর|মার্কস|পরীক্ষার নম্বর|result input", Access: AgentPageAccess.Teacher, TitleBn: "নম্বর ইনপুট"),
+        new("/teacher/student-attendance", "Student Attendance", "", "student attendance|hajira|উপস্থিতি|হাজিরা|অনুপস্থিত", Access: AgentPageAccess.Teacher, TitleBn: "শিক্ষার্থী উপস্থিতি"),
+        new("/teacher/notice", "Notice / Homework", "", "notice|homework|নোটিশ|হোমওয়ার্ক|বাড়ির কাজ", Access: AgentPageAccess.Teacher, TitleBn: "নোটিশ / হোমওয়ার্ক"),
+        new("/teacher/attendance", "My Attendance", "", "my attendance|আমার উপস্থিতি|আমার হাজিরা", Access: AgentPageAccess.Teacher, TitleBn: "আমার উপস্থিতি"),
+        new("/teacher/routine", "Class Routine", "", "routine|রুটিন", Access: AgentPageAccess.Teacher, TitleBn: "ক্লাস রুটিন"),
+        new("/teacher/subjects", "Classes & Subjects", "", "subjects|classes|বিষয়|শ্রেণি", Access: AgentPageAccess.Teacher, TitleBn: "শ্রেণি ও বিষয়"),
+        new("/teacher/report", "Report", "", "report|রিপোর্ট", Access: AgentPageAccess.Teacher, TitleBn: "রিপোর্ট"),
+        new("/teacher/profile", "Profile", "", "profile|প্রোফাইল", Access: AgentPageAccess.Teacher, TitleBn: "প্রোফাইল"),
+        new("/teacher/password", "Password", "", "password|পাসওয়ার্ড", Access: AgentPageAccess.Teacher, TitleBn: "পাসওয়ার্ড"),
+        new("/teacher/cv", "CV", "", "cv|resume|সিভি|বায়োডাটা", Access: AgentPageAccess.Teacher, TitleBn: "সিভি"),
+        new("/teacher/feedback", "Feedback", "", "feedback|complaint|অভিযোগ|মতামত", Access: AgentPageAccess.Teacher, TitleBn: "মতামত"),
+        new("/teacher/more", "More", "", "more|আরও", Access: AgentPageAccess.Teacher, TitleBn: "আরও"),
+    ];
+
+    /// <summary>Report pages that read ?from=yyyy-MM-dd&amp;to=yyyy-MM-dd (SupplyParameterFromQuery From / To).</summary>
+    public static readonly HashSet<string> DateRangeRoutes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/accounts/reports/net", "/accounts/reports/income", "/accounts/reports/expense-report", "/accounts/reports/my-accounts",
+        "/accounts/reports/session", "/accounts/reports/session/students"
+    };
+
+    /// <summary>Money receipt by number (allowed when the user holds a page that creates / lists money receipts).</summary>
+    public const string MoneyReceiptRoute = "/accounts/receipt/";
+}
