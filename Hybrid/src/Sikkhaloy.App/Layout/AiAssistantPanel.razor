@@ -5,6 +5,7 @@
 @inject AppSession Session
 @inject IAgentApiClient AgentApi
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 @if (Ai.Visible)
 {
@@ -136,7 +137,14 @@
                     <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Ai.Busy" class="ai-file" />
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
                 </label>
-                <textarea rows="2" maxlength="2000" placeholder="@Locale.T("ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Ai.Busy"></textarea>
+                @if (voiceSupported)
+                {
+                    <button type="button" class="ai-tool @(listening ? "is-on" : "") @(Ai.Busy ? "is-disabled" : "")" disabled="@Ai.Busy"
+                            title="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-label="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" @onclick="ToggleVoiceAsync">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+                    </button>
+                }
+                <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" @onkeydown="OnKeyDown" disabled="@Ai.Busy"></textarea>
                 <button type="submit" class="ai-send" disabled="@(Ai.Busy || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/></svg>
                     <span>@Locale.T("ai.send")</span>
@@ -306,7 +314,90 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
+        {
             await Ai.RefreshAsync();
+            await InitVoiceAsync();
+        }
+    }
+
+    // ------------------------------------------------------------------ voice input (Web Speech API)
+
+    private IJSObjectReference? voiceModule;
+    private DotNetObjectReference<AiAssistantPanel>? voiceRef;
+    private bool voiceSupported;
+    private bool listening;
+    private string voiceBase = "";
+
+    private async Task InitVoiceAsync()
+    {
+        try
+        {
+            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js");
+            voiceSupported = await voiceModule.InvokeAsync<bool>("supported");
+        }
+        catch (Exception)
+        {
+            voiceSupported = false; // prerendering, old WebView or module blocked: keep typing only
+        }
+        if (voiceSupported)
+            StateHasChanged();
+    }
+
+    private async Task ToggleVoiceAsync()
+    {
+        if (voiceModule is null || Ai.Busy)
+            return;
+        try
+        {
+            if (listening)
+            {
+                await voiceModule.InvokeVoidAsync("stop");
+                listening = false;
+                return;
+            }
+            voiceRef ??= DotNetObjectReference.Create(this);
+            voiceBase = (input ?? "").Trim();
+            listening = await voiceModule.InvokeAsync<bool>("start", voiceRef, Locale.IsBengali ? "bn-BD" : "en-US");
+            if (!listening)
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        }
+        catch (Exception)
+        {
+            listening = false;
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        }
+    }
+
+    [JSInvokable]
+    public Task OnVoiceText(string? text, bool final)
+    {
+        if (!listening)
+            return Task.CompletedTask; // stopped by the user or by Send: ignore late results
+        var heard = (text ?? "").Trim();
+        if (heard.Length > 0)
+        {
+            var combined = voiceBase.Length > 0 ? voiceBase + " " + heard : heard;
+            input = combined.Length > 2000 ? combined[..2000] : combined;
+        }
+        if (final)
+            listening = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnVoiceError(string? error)
+    {
+        listening = false;
+        var key = error switch
+        {
+            "not-allowed" or "service-not-allowed" or "audio-capture" => "ai.voiceDenied",
+            "no-speech" or "aborted" => null,
+            "network" => "ai.voiceNetwork",
+            _ => "ai.voiceUnavailable"
+        };
+        if (key is not null)
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T(key) });
+        return InvokeAsync(StateHasChanged);
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
@@ -356,6 +447,12 @@
         var text = (input ?? "").Trim();
         if (text.Length == 0 || Ai.Busy || string.IsNullOrWhiteSpace(Session.AccessToken))
             return;
+        if (listening && voiceModule is not null)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { /* ignore */ }
+        }
+        voiceBase = "";
         Ai.Items.Add(new AiChatItem { Role = "user", Text = text });
         input = "";
         Ai.Busy = true;
@@ -594,6 +691,21 @@
         Ai.Changed -= OnChanged;
         Session.Changed -= OnSessionChanged;
         Nav.LocationChanged -= OnLocationChanged;
+        if (voiceModule is not null)
+        {
+            var module = voiceModule;
+            voiceModule = null;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await module.InvokeVoidAsync("stop");
+                    await module.DisposeAsync();
+                }
+                catch (Exception) { /* circuit gone */ }
+            });
+        }
+        voiceRef?.Dispose();
         base.Dispose();
     }
 }
