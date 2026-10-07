@@ -102,6 +102,8 @@ public static class AiTaskKeys
     public const string Fee = "fee";
     /// <summary>Class routine generation (draft_class_routine). Built-in weight 2.</summary>
     public const string Routine = "routine";
+    /// <summary>Exam routine generation (draft_exam_routine). Built-in weight 2.</summary>
+    public const string ExamRoutine = "exam_routine";
 }
 
 public sealed record AiConsumeResult(bool Ok, string? Error, int FromFree, int FromPaid, int FreeUsedAfter, int PaidAfter);

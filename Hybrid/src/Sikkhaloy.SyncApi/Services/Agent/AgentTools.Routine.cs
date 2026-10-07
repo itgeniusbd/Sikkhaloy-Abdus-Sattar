@@ -78,7 +78,7 @@ public sealed partial class AgentTools
                     ("period", Int("কত নম্বর পিরিয়ড (১ থেকে, বিরতি বাদে)")), ("subject_id", Int("বিষয়ের id")))),
                 ("seed", Int("একই নিয়মে অন্যভাবে সাজাতে 1, 2, 3 ... (ঐচ্ছিক)"))),
             "name", "classes", "periods_per_day", "start_time", "period_minutes"),
-        _ => throw new ArgumentOutOfRangeException(nameof(name))
+        _ => ExamRoutineDefinition(name)
     };
 
     private static JsonObject StrArr(string d) => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" }, ["description"] = d };

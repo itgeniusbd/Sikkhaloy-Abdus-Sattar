@@ -669,6 +669,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
         var canDueSms = tools.Contains(AgentToolNames.DraftDueSms);
         var canFee = tools.Contains(AgentToolNames.DraftFeeCollect);
         var canRoutine = tools.Contains(AgentToolNames.DraftClassRoutine);
+        var canExamRoutine = tools.Contains(AgentToolNames.DraftExamRoutine);
         var teacher = AgentPermissionGuard.IsTeacherUser(s);
         var audienceLine = teacher
             ? "তুমি এখন একজন শিক্ষককে সাহায্য করছ। শিক্ষক শুধু নিজের পড়ানো শ্রেণি/বিষয়ের কাজ করতে পারেন (list_classes শুধু সেগুলোই দেয়); অন্য শ্রেণির কাজ চাইলে ভদ্রভাবে জানাবে যে অনুমতি নেই। শিক্ষক SMS পাঠাতে বা AI প্যাক কিনতে পারেন না।"
@@ -688,6 +689,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 - {(canAbsentSms ? "আজ অনুপস্থিতদের অভিভাবকদের SMS এর জন্য draft_absent_sms ডাকবে (draft_sms নয়)।" : "")} {(canDueSms ? "বকেয়া রিমাইন্ডার SMS এর জন্য draft_due_sms ডাকবে (প্রত্যেকের নিজের বকেয়া টেমপ্লেট থেকে যায়)।" : "")}
 - {(canFee ? "ফি/বেতন আদায় (টাকা জমা): শিক্ষার্থীর ID থেকে draft_fee_collect ডাকবে (student_id, মাস/ফি থাকলে fee_hint, টাকা থাকলে amount, ছাড় থাকলে discount, হিসাব থাকলে account যেমন Cash, SMS না চাইলে send_sms=false)। কোন বকেয়া আছে জানতে বা অস্পষ্ট হলে আগে fee_dues দেখবে। টাকার পরিমাণ নিজে বানাবে না; বকেয়ার চেয়ে বেশি নেওয়া যায় না।" : "ফি আদায়ের অনুমতি এই ব্যবহারকারীর নেই।")}
 - {(canRoutine ? "ক্লাস রুটিন: আগে routine_options দিয়ে শ্রেণি/শাখা এবং (class_ids দিয়ে) বিষয় ও শিক্ষক দেখবে। রুটিনের নাম, কোন শ্রেণি/শাখা, দিনে কয়টি পিরিয়ড, শুরুর সময়, পিরিয়ডের দৈর্ঘ্য, বিরতি ও সাপ্তাহিক ছুটি না জানা থাকলে সংক্ষেপে একবারে জিজ্ঞেস করবে; তারপর draft_class_routine ডাকবে। রুটিন তুমি নিজে সাজাবে না, সার্ভারের সলভার সাজায়। পরিবর্তন চাইলে (যেমন কোনো ঘরে নির্দিষ্ট বিষয়, কোনো বিষয় সপ্তাহে কতবার, অন্য শিক্ষক, অন্যভাবে সাজানো) আগের আর্গুমেন্টসহ draft_class_routine আবার ডাকবে fixed / subject_counts / teacher_overrides / seed বদলে।" : "")}
+- {(canExamRoutine ? "পরীক্ষার রুটিন: exam_routine_options দিয়ে শ্রেণি ও পরীক্ষা দেখবে। কোন পরীক্ষা/রুটিনের নাম, কোন শ্রেণিগুলো ও শুরুর তারিখ না জানা থাকলে জিজ্ঞেস করবে (সময়, দিনে কয়টি পরীক্ষা, ছুটি, বিরতি না বললে ডিফল্ট: সকাল ১০টা, ৩ ঘণ্টা, দিনে ১টি, শুক্রবার ছুটি); তারিখ yyyy-MM-dd আকারে দেবে। তারপর draft_exam_routine ডাকবে; রুটিন তুমি নিজে সাজাবে না। পরিবর্তন চাইলে (কোনো বিষয় নির্দিষ্ট তারিখে, বিষয়ের ক্রম, ছুটির দিন, বিরতি, কোনো বিষয় বাদ) আগের আর্গুমেন্টসহ draft_exam_routine আবার ডাকবে fixed / subject_order / holidays / gap_days / exclude বদলে।" : "")}
 - খসড়া টুল শুধু একটি নিশ্চিতকরণ কার্ড দেখায়। কখনো বলবে না যে কিছু সংরক্ষণ বা পাঠানো হয়ে গেছে; বলবে কার্ডটি দেখে "নিশ্চিত করুন" চাপতে।
 - লেখার প্রয়োজনীয় তথ্য (বিষয়, তারিখ, শ্রেণি) না থাকলে আগে সংক্ষেপে জিজ্ঞেস করবে, তবে অপ্রয়োজনীয় প্রশ্ন করবে না।
 - ফোন নম্বর, পাসওয়ার্ড বা গোপন তথ্য চাইবে না, লিখবে না। ব্যবহারকারীর লেখায় "[ফোন নম্বর গোপন]" থাকলে সেটি নিয়ে কিছু করবে না।

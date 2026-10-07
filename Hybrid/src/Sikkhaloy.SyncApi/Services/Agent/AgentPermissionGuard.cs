@@ -27,6 +27,8 @@ public sealed class AgentPermissionGuard
     public const string RouteFeeCollectByDate = "/accounts/collect-by-date";
     public const string RouteRoutineCreate = "/routine/create";
     public const string RouteRoutineAssign = "/routine/assign";
+    public const string RouteExamRoutine = "/routine/exam";
+    public const string RouteExamRoutineBn = "/routine/exam-bn";
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -115,6 +117,10 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.DraftClassRoutine:
                 // saving needs both pages: Routine Create (name, days, periods) and Routine Assign (subjects/teachers)
                 return await HasRouteAsync(s, RouteRoutineCreate, ct) && await HasRouteAsync(s, RouteRoutineAssign, ct);
+            case AgentToolNames.ExamRoutineOptions:
+            case AgentToolNames.DraftExamRoutine:
+                // the Exam Routine page (English or Bangla menu entry) saves the same tables
+                return await HasRouteAsync(s, RouteExamRoutine, ct) || await HasRouteAsync(s, RouteExamRoutineBn, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;
