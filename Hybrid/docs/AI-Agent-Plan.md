@@ -759,7 +759,7 @@ CREATE TABLE dbo.AI_Billing_Notification (
 ## Implementation status (branch `feature/ai-agent`, updated 2026-10-07)
 
 All work is local commits on `feature/ai-agent` (not pushed, not deployed). `dotnet build SIKKHALOY.Hybrid.sln` = 0 errors after every step
-(only the 3 pre-existing CS8602 warnings in `ShurjoPayCallbackService`). No SQL has been executed anywhere.
+(only pre-existing warnings: 3x CS8602 in `ShurjoPayCallbackService` + 3 page warnings). No SQL has been executed anywhere.
 
 | Step | What | Commit |
 |---|---|---|
@@ -775,12 +775,16 @@ All work is local commits on `feature/ai-agent` (not pushed, not deployed). `dot
 | C1 | OCR: mark-sheet photo -> Gemini vision (JSON) -> same marks card(s), one per sub-exam column, low-confidence rows highlighted; priced `ocr_marks` (weight 2) x multiplier on confirm; image only in memory | 5c0d2fc |
 | C2 | Voice input: Web Speech API (`bn-BD` / `en-US`) via `_content/Sikkhaloy.App/ai-voice.js`; mic hidden when unsupported; permission errors handled | 7f1aada |
 | C3 | Read tools `attendance_today`, `dues_summary` (ReportsService.GetCurrentDueAsync), `results_summary` (merit list), `find_page` (links from the user's own menu); drafts `draft_absent_sms` (PaymentSmsService.TrySendManualAttendanceAsync, skips already-sent today) and `draft_due_sms` (PaymentSmsService.SendDueSmsAsync, school Due template) | 3b3a113 |
+| Fix | Assistant button always visible for office users/teachers; the panel explains when AI is not installed/disabled/unreachable | 6f12cc5 |
+| D1 | Fee collection: `fee_dues` + `draft_fee_collect` (student ID, month/fee hint, amount, discount, account, SMS). Dues from AccountsService.GetStudentBundleAsync (same as `/accounts/collect`), oldest-first allocation, partial payment, preview card with rows/discount/net/account/SMS (school SMS setting by default). Confirm re-reads dues (stale/double confirm fails), then AccountsService.SaveConcessionAsync + CollectAsync (receipt SN, Payment_Record, payment SMS); receipt no + `/accounts/receipt/{no}` link | 794b425 |
+| D2 | Class routine: `routine_options` + `draft_class_routine`. Inputs gathered by chat; deterministic C# solver (`RoutineSolver`, MRV backtracking + swap repair) uses SubjectForGroup subjects and TecherSubject teachers, avoids teacher clashes incl. other saved routines of the year, meets weekly counts, honours fixed cells / overrides / seed. Grid preview per class/section; edits = re-draft with changed args. Confirm saves via RoutineService (SaveName, Create days+periods, Assign per class; any failure deletes the half-made routine) | 936a623 |
+| D3 | Exam routine: `exam_routine_options` + `draft_exam_routine`. Deterministic generator: exam dates from start date skipping off days/holidays (+ optional rest days), 1-4 exams per day, common subjects on the same slot across classes (subject SN order, user order / fixed dates / exclusions), never two exams for one class in a slot. Grid preview (date/time x class); confirm saves via RoutineService.SaveExamAsync (Exam_Routine_* tables, one transaction) | e0713ce |
 
 ### SQL (run manually, in order, on the target DB only after review)
 1. `Hybrid/Database/AI_Agent_Tables.sql`
 2. `Hybrid/Database/AI_Agent_Seed.sql`
 
-No new SQL was needed for A1-C3 (C3/OCR reuse `AI_Agent_Action`; OCR extraction is logged as ToolName `ocr_extract`).
+No new SQL was needed for A1-D3 (C3/OCR/D1-D3 reuse `AI_Agent_Action`; OCR extraction is logged as ToolName `ocr_extract`).
 
 ### Configuration keys (server, SyncApi)
 | Key | Default | Notes |
@@ -792,13 +796,15 @@ No new SQL was needed for A1-C3 (C3/OCR reuse `AI_Agent_Action`; OCR extraction 
 | `Agent:OcrDailyLimit` | 30 | OCR photos per user per day |
 | `Agent:OcrMaxImageBytes` | 4000000 | decoded image size limit (endpoint body limit 8 MB) |
 
-Per-task credit weights stay in the DB (`AI_Billing_Settings.ToolWeightsJson`, default `{"ocr_marks":2}`, or per model `TaskWeightsJson`).
+Per-task credit weights: model `TaskWeightsJson` -> `AI_Billing_Settings.ToolWeightsJson` -> code default `AiWeights.BuiltIn` = `{"ocr_marks":2,"routine":2,"exam_routine":2}` -> 1. Task keys: notice, homework, sms, marks, ocr_marks, fee, routine, exam_routine. Each confirmed card is charged once (weight x model multiplier); a failed execute is refunded.
 
 ### Permissions (office = Admin always, Sub-Admin by exact page route)
 - Marks: `/exam/input`; teachers: own class + subject (TeacherPortalService).
 - Attendance today: `/attendance/student/records` or `/attendance/student/manual`; teachers: own classes.
 - Dues summary + due SMS: `/accounts/reports/current-due`. Results: `/exam/merit` or `/exam/result-card`; teachers: own classes.
 - Absent SMS: `/attendance/student/manual` or `/sms/send`. Teachers: no SMS of any kind.
+- Fee collection: `/accounts/collect` or `/accounts/collect-by-date` (same as manual collection). Teachers: never.
+- Class routine: `/routine/create` AND `/routine/assign`. Exam routine: `/routine/exam` or `/routine/exam-bn`. Teachers: never.
 - Phone numbers are read server-side only; no tool result, card argument or conversation note sent to the LLM contains them.
 
 ### Follow-ups
@@ -813,3 +819,7 @@ Per-task credit weights stay in the DB (`AI_Billing_Settings.ToolWeightsJson`, d
 - OCR extraction call is not charged if the user never confirms (bounded by `Agent:OcrDailyLimit` and the daily draft limit).
 - Absent SMS uses the existing attendance SMS flow (English default text "... is marked Absent on ..." unless a custom text is given); sent count is verified from `SMS_OtherInfo` afterwards.
 - Due SMS text comes from the school's Due template and cannot be edited from the card.
+- Fee: opening the dues (GetStudentBundleAsync) creates missing inventory pay orders, exactly like opening the collect page. A discount is saved as a concession before the collection (same order as the page); if the collection then fails the concession is undone best-effort. Account balances are never sent to the LLM.
+- Fee idempotency: single-use confirm token + execute-time re-check that every due/discount is unchanged + CollectAsync's own due check.
+- Class routine: routine names must be unique (the new RoutineInfoID is read back by name). TecherSubject has no section, so a teacher shared by sections is a constraint for the solver. Very tight teacher loads can leave a few lessons unplaced; the card lists them as warnings.
+- Exam routine: Exam_Routine_SavedData has no ExamID; the exam only sets the default name. Duplicate names are refused. Cells are subject-only (no per-cell time / extra text); edit those on the Exam Routine page.
