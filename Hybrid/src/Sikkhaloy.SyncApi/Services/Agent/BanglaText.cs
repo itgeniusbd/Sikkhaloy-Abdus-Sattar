@@ -29,6 +29,34 @@ public static partial class BanglaText
         return PhoneRegex().Replace(normalized, "[ফোন নম্বর গোপন]");
     }
 
+    /// <summary>The text that <see cref="MaskPhones"/> puts in place of a phone number.</summary>
+    public static readonly string PhonePlaceholder = MaskPhones("01711000000");
+
+    /// <summary>
+    /// Server-side only: restores digit runs that <see cref="MaskPhones"/> hid in <paramref name="masked"/> (an LLM copy
+    /// of the masked user text) from the original <paramref name="raw"/> text, in order. Used for pasted marks lists
+    /// like "13 45 14 38 15 40" that look like a phone number. The restored text is never sent back to the LLM.
+    /// </summary>
+    public static string UnmaskFrom(string? masked, string? raw)
+    {
+        if (string.IsNullOrEmpty(masked) || string.IsNullOrEmpty(raw) || !masked.Contains(PhonePlaceholder, StringComparison.Ordinal))
+            return masked ?? "";
+        var originals = PhoneRegex().Matches(NormalizeDigits(raw)).Select(m => m.Value).ToList();
+        var sb = new StringBuilder(masked.Length + 32);
+        int pos = 0, i = 0;
+        while (true)
+        {
+            var idx = masked.IndexOf(PhonePlaceholder, pos, StringComparison.Ordinal);
+            if (idx < 0)
+                break;
+            sb.Append(masked, pos, idx - pos);
+            sb.Append(i < originals.Count ? originals[i++] : " ");
+            pos = idx + PhonePlaceholder.Length;
+        }
+        sb.Append(masked, pos, masked.Length - pos);
+        return sb.ToString();
+    }
+
     public static bool ContainsPhone(string? text) =>
         !string.IsNullOrEmpty(text) && PhoneRegex().IsMatch(NormalizeDigits(text));
 
@@ -48,7 +76,8 @@ public static partial class BanglaText
 
     private static readonly string[] ActionWords =
     [
-        "notice", "homework", "home work", "sms", "message", "draft",
+        "notice", "homework", "home work", "sms", "message", "draft", "marks", "mark sheet",
+        "নম্বর", "মার্কস",
         "নোটিশ", "নোটিস", "বিজ্ঞপ্তি", "হোমওয়ার্ক", "হোম ওয়ার্ক", "বাড়ির কাজ", "বাড়ীর কাজ", "বাড়ির কাজ",
         "এসএমএস", "মেসেজ", "ম্যাসেজ", "বার্তা", "খুদে বার্তা", "পাঠাও", "পাঠান", "জানিয়ে দাও", "জানিয়ে দিন"
     ];

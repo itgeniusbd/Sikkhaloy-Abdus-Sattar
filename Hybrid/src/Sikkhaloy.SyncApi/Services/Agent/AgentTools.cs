@@ -18,19 +18,26 @@ public static class AgentToolNames
     public const string DraftNotice = "draft_notice";
     public const string DraftHomework = "draft_homework";
     public const string DraftSms = "draft_sms";
+    public const string MarksOptions = "marks_options";
+    public const string DraftMarks = "draft_marks";
 
-    public static readonly string[] All = [ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, DraftNotice, DraftHomework, DraftSms];
+    public static readonly string[] All =
+    [
+        ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
+        DraftNotice, DraftHomework, DraftSms, DraftMarks
+    ];
 
-    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms;
+    public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks;
 
     /// <summary>Read helpers used while preparing a draft (calling them does not make a turn billable on its own).</summary>
-    public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance;
+    public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions;
 
     public static string KindOf(string name) => name switch
     {
         DraftNotice => "notice",
         DraftHomework => "homework",
         DraftSms => "sms",
+        DraftMarks => "marks",
         _ => ""
     };
 
@@ -39,6 +46,7 @@ public static class AgentToolNames
         DraftNotice => AiTaskKeys.Notice,
         DraftHomework => AiTaskKeys.Homework,
         DraftSms => AiTaskKeys.Sms,
+        DraftMarks => AiTaskKeys.Marks,
         _ => AiTaskKeys.Answer
     };
 }
@@ -79,6 +87,8 @@ public sealed class DraftOutcome
     /// <summary>Normalised arguments (for "Edit" in the panel). No phone numbers.</summary>
     public string ArgsJson { get; set; } = "{}";
     public AgentConfirmCard Card { get; set; } = new();
+    /// <summary>Overrides <see cref="AgentToolNames.TaskKeyOf"/> for pricing (e.g. ocr_marks for a photo-based marks card).</summary>
+    public string? TaskKey { get; set; }
     public int RecipientCount { get; set; }
     public int SmsTotal { get; set; }
 }
@@ -99,7 +109,7 @@ public sealed class ExecOutcome
 /// build a confirm card; nothing is saved or sent until <see cref="ExecuteAsync"/> runs after the user confirms.
 /// Every query is scoped to the JWT school / education year.
 /// </summary>
-public sealed class AgentTools
+public sealed partial class AgentTools
 {
     public const int MaxTitle = 200;
     public const int MaxNoticeBody = 6000;
@@ -111,16 +121,20 @@ public sealed class AgentTools
     private readonly SmsOfficeService _sms;
     private readonly StudentManagementService _studentMgmt;
     private readonly AgentPermissionGuard _guard;
+    private readonly ExamService _exams;
+    private readonly TeacherPortalService _teacher;
 
     public AgentTools(
         EduConnectionFactory connections, MasterDataService masters, SmsOfficeService sms,
-        StudentManagementService studentMgmt, AgentPermissionGuard guard)
+        StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher)
     {
         _connections = connections;
         _masters = masters;
         _sms = sms;
         _studentMgmt = studentMgmt;
         _guard = guard;
+        _exams = exams;
+        _teacher = teacher;
     }
 
     // ------------------------------------------------------------------ definitions
@@ -160,6 +174,16 @@ public sealed class AgentTools
                 ("teacher_ids", IntArr("audience=teachers হলে নির্দিষ্ট শিক্ষকের id; খালি রাখলে সব সক্রিয় শিক্ষক")),
                 ("group_ids", IntArr("audience=contacts হলে কন্টাক্ট গ্রুপের id"))),
             "text", "audience"),
+        AgentToolNames.MarksOptions => Def(name,
+            "নম্বর ইনপুটের জন্য পরীক্ষা, শ্রেণি, বিষয়, sub-exam, শাখা/গ্রুপ/শিফটের তালিকা (id, name)। ধাপে ধাপে ডাকো: আগে কিছু না দিয়ে (পরীক্ষা), তারপর exam_id (শ্রেণি), তারপর exam_id+class_id (বিষয়), তারপর subject_id সহ (sub-exam)।",
+            Obj(("exam_id", Int("পরীক্ষার id (ঐচ্ছিক)")), ("class_id", Int("শ্রেণির id (ঐচ্ছিক)")), ("subject_id", Int("বিষয়ের id (ঐচ্ছিক)")))),
+        AgentToolNames.DraftMarks => Def(name,
+            "পরীক্ষার নম্বর ইনপুটের প্রিভিউ টেবিল ও নিশ্চিতকরণ কার্ড তৈরি করে (রোল মিলিয়ে, পূর্ণমান/অনুপস্থিত/লক যাচাই করে)। নিশ্চিত না করা পর্যন্ত কিছু সংরক্ষণ হয় না।",
+            Obj(("exam_id", Int("পরীক্ষার id (marks_options থেকে)")), ("class_id", Int("শ্রেণির id")), ("subject_id", Int("বিষয়ের id")),
+                ("sub_exam_id", Int("sub-exam এর id; বিষয়ের sub-exam থাকলে বাধ্যতামূলক")),
+                ("section_id", Int("শাখার id (ঐচ্ছিক)")), ("group_id", Int("গ্রুপের id (ঐচ্ছিক)")), ("shift_id", Int("শিফটের id (ঐচ্ছিক)")),
+                ("entries", Str("ব্যবহারকারীর দেওয়া রোল ও নম্বরের তালিকা হুবহু, যেমন \"1:45, 2:38, 3:ab\" (ab = অনুপস্থিত); বাংলা অঙ্কও চলবে"))),
+            "exam_id", "class_id", "subject_id", "entries"),
         _ => throw new ArgumentOutOfRangeException(nameof(name))
     };
 
@@ -179,6 +203,7 @@ public sealed class AgentTools
     }
 
     private static JsonObject Str(string d) => new() { ["type"] = "string", ["description"] = d };
+    private static JsonObject Int(string d) => new() { ["type"] = "integer", ["description"] = d };
     private static JsonObject IntArr(string d) => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "integer" }, ["description"] = d };
     private static JsonObject Enum(string d, params string[] values) => new()
     {
@@ -189,10 +214,21 @@ public sealed class AgentTools
 
     // ------------------------------------------------------------------ read tools
 
-    public async Task<string> RunReadAsync(SessionSnapshot s, string name, CancellationToken ct)
+    public async Task<string> RunReadAsync(SessionSnapshot s, string name, string? argsJson, CancellationToken ct)
     {
+        JsonObject args;
+        try
+        {
+            args = JsonNode.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            args = new JsonObject();
+        }
         switch (name)
         {
+            case AgentToolNames.MarksOptions:
+                return await MarksOptionsAsync(s, args, ct);
             case AgentToolNames.ListClasses:
             {
                 var classes = await AllowedClassesAsync(s, ct);
@@ -238,7 +274,9 @@ public sealed class AgentTools
 
     // ------------------------------------------------------------------ drafts
 
-    public async Task<DraftOutcome> PrepareDraftAsync(SessionSnapshot s, string name, string? argsJson, AiSettings settings, CancellationToken ct)
+    /// <param name="rawUserText">The current chat message before phone masking (server-side only; used to restore
+    /// pasted marks lists that the mask hid). Null for panel re-proposals.</param>
+    public async Task<DraftOutcome> PrepareDraftAsync(SessionSnapshot s, string name, string? argsJson, AiSettings settings, string? rawUserText, CancellationToken ct)
     {
         JsonObject args;
         try
@@ -255,6 +293,7 @@ public sealed class AgentTools
             AgentToolNames.DraftNotice => await DraftNoticeAsync(s, args, homework: false, ct),
             AgentToolNames.DraftHomework => await DraftNoticeAsync(s, args, homework: true, ct),
             AgentToolNames.DraftSms => await DraftSmsAsync(s, args, settings, ct),
+            AgentToolNames.DraftMarks => await DraftMarksAsync(s, args, rawUserText, ct),
             _ => Fail("অজানা টুল।")
         };
     }
@@ -565,6 +604,8 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
                     ResultJson = result
                 };
             }
+            case AgentToolNames.DraftMarks:
+                return await ExecuteMarksAsync(s, payloadJson, ct);
             default:
                 return new ExecOutcome { Error = "unknown tool" };
         }

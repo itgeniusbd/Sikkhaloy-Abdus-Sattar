@@ -242,7 +242,7 @@ public sealed class AgentService
                         else
                         {
                             draftsThisTurn++;
-                            var (card, error) = await DraftCardAsync(s, conversationId, call.Name, call.ArgsJson, ctx, counts, ct);
+                            var (card, error) = await DraftCardAsync(s, conversationId, call.Name, call.ArgsJson, ctx, counts, text, ct);
                             if (card is null)
                             {
                                 result = AgentTools.Error(error ?? "খসড়া তৈরি করা যায়নি।");
@@ -267,7 +267,7 @@ public sealed class AgentService
                     else
                     {
                         helperUsed |= AgentToolNames.IsDraftHelper(call.Name);
-                        result = await _tools.RunReadAsync(s, call.Name, ct);
+                        result = await _tools.RunReadAsync(s, call.Name, call.ArgsJson, ct);
                     }
                 }
                 catch (Exception ex) when (ex is SqlException or InvalidOperationException or JsonException)
@@ -364,16 +364,16 @@ public sealed class AgentService
     // ------------------------------------------------------------------ draft cards
 
     private async Task<(AgentConfirmCard? Card, string? Error)> DraftCardAsync(
-        SessionSnapshot s, Guid? conversationId, string toolName, string? argsJson, Ctx ctx, AgentStore.UserCounts counts, CancellationToken ct)
+        SessionSnapshot s, Guid? conversationId, string toolName, string? argsJson, Ctx ctx, AgentStore.UserCounts counts, string? rawUserText, CancellationToken ct)
     {
-        var draft = await _tools.PrepareDraftAsync(s, toolName, argsJson, ctx.Settings, ct);
+        var draft = await _tools.PrepareDraftAsync(s, toolName, argsJson, ctx.Settings, rawUserText, ct);
         if (!draft.Ok)
             return (null, draft.Error);
         if (draft.RecipientCount > 0
             && counts.RecipientsToday + draft.RecipientCount > Math.Max(1, ctx.Settings.DailyRecipientLimitPerUser))
             return (null, AgentMessages.Text("ai.dailyRecipientLimit") + $" (আজ বাকি: {Math.Max(0, ctx.Settings.DailyRecipientLimitPerUser - counts.RecipientsToday)} জন)");
 
-        var quote = _billing.Quote(ctx.Models, ctx.Settings, ctx.Wallet, AgentToolNames.TaskKeyOf(toolName));
+        var quote = _billing.Quote(ctx.Models, ctx.Settings, ctx.Wallet, draft.TaskKey ?? AgentToolNames.TaskKeyOf(toolName));
         if (quote is null)
             return (null, AgentMessages.Text("ai.noModel"));
 
@@ -459,7 +459,7 @@ public sealed class AgentService
         if (conversationId is null && request.ConversationId is { } requested && requested != Guid.Empty)
             conversationId = await _store.EnsureConversationAsync(s, requested, ct);
 
-        var (card, error) = await DraftCardAsync(s, conversationId, tool, request.ArgsJson, ctx, counts, ct);
+        var (card, error) = await DraftCardAsync(s, conversationId, tool, request.ArgsJson, ctx, counts, null, ct);
         if (card is null)
             return new AgentActionResult { Error = "ai.draftInvalid", Message = error };
         await _store.AddNoteAsync(conversationId, s.SchoolID, $"(ব্যবহারকারী খসড়াটি সম্পাদনা করেছেন; নতুন কার্ড #{card.ActionId})", ct);
@@ -634,6 +634,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
         var today = AiTime.DhakaToday.ToString("dd MMMM yyyy, dddd", CultureInfo.GetCultureInfo("bn-BD"));
         var canNotice = tools.Contains(AgentToolNames.DraftNotice);
         var canSms = tools.Contains(AgentToolNames.DraftSms);
+        var canMarks = tools.Contains(AgentToolNames.DraftMarks);
         var teacher = AgentPermissionGuard.IsTeacherUser(s);
         var audienceLine = teacher
             ? "তুমি এখন একজন শিক্ষককে সাহায্য করছ। শিক্ষক শুধু নিজের পড়ানো শ্রেণি/বিষয়ের কাজ করতে পারেন (list_classes শুধু সেগুলোই দেয়); অন্য শ্রেণির কাজ চাইলে ভদ্রভাবে জানাবে যে অনুমতি নেই। শিক্ষক SMS পাঠাতে বা AI প্যাক কিনতে পারেন না।"
@@ -648,6 +649,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 - শ্রেণি, শিক্ষক বা গ্রুপের id কখনো অনুমান করবে না; প্রয়োজনে list_classes / list_teachers / list_sms_groups টুল ব্যবহার করবে। নাম মিলিয়ে সঠিক id বেছে নেবে; অস্পষ্ট হলে জিজ্ঞেস করবে।
 - {(canNotice ? "নোটিশ বা হোমওয়ার্কের জন্য draft_notice / draft_homework টুল ডাকবে।" : "নোটিশ/হোমওয়ার্ক তৈরির অনুমতি এই ব্যবহারকারীর নেই।")}
 - {(canSms ? $"SMS এর জন্য draft_sms টুল ডাকবে। একবারে সর্বোচ্চ {settings.MaxRecipientsPerAction} জন। বাংলা SMS প্রতি ৭০ অক্ষরে ১টি SMS ধরা হয়, তাই SMS ছোট রাখবে। সরাসরি কোনো ফোন নম্বরে SMS পাঠানো যাবে না।" : "SMS পাঠানোর অনুমতি এই ব্যবহারকারীর নেই।")}
+- {(canMarks ? "পরীক্ষার নম্বর দিতে: marks_options দিয়ে নাম মিলিয়ে পরীক্ষা/শ্রেণি/বিষয় (ও প্রয়োজনে sub-exam/শাখা) এর id বের করবে, তারপর draft_marks ডাকবে। entries এ ব্যবহারকারীর রোল:নম্বর তালিকা হুবহু দেবে; কোনো নম্বর নিজে বানাবে, অনুমান করবে বা বদলাবে না। ab/অনু = অনুপস্থিত।" : "নম্বর ইনপুটের অনুমতি এই ব্যবহারকারীর নেই।")}
 - খসড়া টুল শুধু একটি নিশ্চিতকরণ কার্ড দেখায়। কখনো বলবে না যে কিছু সংরক্ষণ বা পাঠানো হয়ে গেছে; বলবে কার্ডটি দেখে "নিশ্চিত করুন" চাপতে।
 - লেখার প্রয়োজনীয় তথ্য (বিষয়, তারিখ, শ্রেণি) না থাকলে আগে সংক্ষেপে জিজ্ঞেস করবে, তবে অপ্রয়োজনীয় প্রশ্ন করবে না।
 - ফোন নম্বর, পাসওয়ার্ড বা গোপন তথ্য চাইবে না, লিখবে না। ব্যবহারকারীর লেখায় "[ফোন নম্বর গোপন]" থাকলে সেটি নিয়ে কিছু করবে না।

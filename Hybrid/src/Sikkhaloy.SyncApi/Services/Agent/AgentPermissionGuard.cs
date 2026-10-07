@@ -17,6 +17,7 @@ public sealed class AgentPermissionGuard
     public const string RouteSmsRecharge = "/sms/recharge";
     public const string RouteNotice = "/student-mgmt/notice";
     public const string RouteAiBilling = "/ai/billing";
+    public const string RouteMarksInput = "/exam/input";
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -74,6 +75,9 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.DraftNotice:
             case AgentToolNames.DraftHomework:
                 return await HasRouteAsync(s, RouteNotice, ct);
+            case AgentToolNames.MarksOptions:
+            case AgentToolNames.DraftMarks:
+                return await HasRouteAsync(s, RouteMarksInput, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;
@@ -93,6 +97,8 @@ public sealed class AgentPermissionGuard
         AgentToolNames.ListClasses => true,
         AgentToolNames.DraftNotice => true,
         AgentToolNames.DraftHomework => true,
+        AgentToolNames.MarksOptions => true,   // TeacherPortalService limits to own TecherSubject class + subject
+        AgentToolNames.DraftMarks => true,
         _ => false
     };
 

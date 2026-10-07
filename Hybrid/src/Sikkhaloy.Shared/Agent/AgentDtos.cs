@@ -74,6 +74,52 @@ public sealed class AgentConfirmCard
     public string ArgsJson { get; set; } = "{}";
     /// <summary>Proposed / Executed / Cancelled / Failed / Expired (client-side display state).</summary>
     public string Status { get; set; } = "Proposed";
+
+    /// <summary>Marks entry preview (Kind = marks). Null for other cards.</summary>
+    public AgentMarksPreview? Marks { get; set; }
+}
+
+/// <summary>Validated marks preview shown on a marks confirm card (typed, pasted or OCR input).</summary>
+public sealed class AgentMarksPreview
+{
+    public string ExamName { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string SubjectName { get; set; } = "";
+    public string SubExamName { get; set; } = "";
+    /// <summary>Section / group / shift labels joined, if a filter was used.</summary>
+    public string FilterName { get; set; } = "";
+    public double FullMark { get; set; }
+    public double PassMark { get; set; }
+    /// <summary>Students on the sheet (after filters).</summary>
+    public int SheetStudents { get; set; }
+    /// <summary>Rows that will be saved (marks or absent).</summary>
+    public int ToSave { get; set; }
+    public int Absent { get; set; }
+    /// <summary>Saved rows that replace an existing different value.</summary>
+    public int Overwrites { get; set; }
+    /// <summary>Rows with an error (not saved).</summary>
+    public int Errors { get; set; }
+    /// <summary>Rows flagged by OCR as uncertain: check them against the paper.</summary>
+    public int LowConfidence { get; set; }
+    /// <summary>"text" (typed / pasted) or "ocr" (photo).</summary>
+    public string Source { get; set; } = "text";
+    public List<AgentMarksRow> Rows { get; set; } = [];
+}
+
+public sealed class AgentMarksRow
+{
+    public string Roll { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double? Marks { get; set; }
+    public bool Absent { get; set; }
+    public double? OldMarks { get; set; }
+    public bool OldAbsent { get; set; }
+    public bool HasOld { get; set; }
+    /// <summary>Below pass mark (info only).</summary>
+    public bool Below { get; set; }
+    public bool LowConfidence { get; set; }
+    /// <summary>Bengali error text; row is not saved when set.</summary>
+    public string? Error { get; set; }
 }
 
 /// <summary>Re-propose an action from the panel (e.g. after "Edit") without an LLM call. Free; abuse-limited.</summary>

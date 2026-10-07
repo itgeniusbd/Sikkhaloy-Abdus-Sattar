@@ -180,7 +180,7 @@
             @if (isEditing)
             {
                 var ed = editing[card.ActionId];
-                @if (card.Kind != "sms")
+                @if (card.Kind is not ("sms" or "marks"))
                 {
                     <label class="ai-field">
                         <span>@Locale.T("ai.fieldTitle")</span>
@@ -188,8 +188,8 @@
                     </label>
                 }
                 <label class="ai-field">
-                    <span>@Locale.T("ai.fieldText")</span>
-                    <textarea rows="5" maxlength="@(card.Kind == "sms" ? 700 : 6000)" @bind="ed.Text" disabled="@busy"></textarea>
+                    <span>@Locale.T(card.Kind == "marks" ? "ai.fieldMarks" : "ai.fieldText")</span>
+                    <textarea rows="@(card.Kind == "marks" ? 8 : 5)" maxlength="@(card.Kind == "sms" ? 700 : 6000)" @bind="ed.Text" disabled="@busy"></textarea>
                 </label>
             }
             else
@@ -198,7 +198,10 @@
                 {
                     <h4 class="ai-card-title">@card.Title</h4>
                 }
-                <p class="ai-card-text">@card.Text</p>
+                @if (card.Marks is null)
+                {
+                    <p class="ai-card-text">@card.Text</p>
+                }
             }
             <dl class="ai-card-facts">
                 @if (card.ClassNames.Count > 0)
@@ -220,6 +223,39 @@
                     </dd>
                 }
             </dl>
+            @if (card.Marks is { } mk && !isEditing)
+            {
+                <div class="ai-marks-sum">
+                    <span>@Locale.T("ai.marksFull", MarksNum(mk.FullMark), MarksNum(mk.PassMark))</span>
+                    <span>@Locale.T("ai.marksCount", mk.ToSave, mk.SheetStudents, mk.Absent)</span>
+                    @if (!string.IsNullOrWhiteSpace(mk.FilterName))
+                    {
+                        <span>@mk.FilterName</span>
+                    }
+                    @if (mk.Source == "ocr")
+                    {
+                        <span class="ai-marks-ocr">@Locale.T("ai.marksFromPhoto")</span>
+                    }
+                </div>
+                <div class="ai-marks-wrap">
+                    <table class="ai-marks">
+                        <thead>
+                            <tr><th>@Locale.T("ai.mRoll")</th><th>@Locale.T("ai.mName")</th><th>@Locale.T("ai.mMarks")</th><th>@Locale.T("ai.mOld")</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in mk.Rows)
+                            {
+                                <tr class="@MarksRowClass(r)" title="@r.Error">
+                                    <td>@r.Roll</td>
+                                    <td>@(r.Error ?? r.Name)</td>
+                                    <td>@(r.Absent ? Locale.T("ai.mAbsent") : MarksNum(r.Marks))</td>
+                                    <td>@(r.HasOld ? (r.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(r.OldMarks)) : "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
             <div class="ai-card-cost @(card.CreditsLow ? "is-low" : null)">
                 <strong>@Locale.T("ai.cost", card.Credits, card.ModelName, card.TaskWeight, card.Multiplier)</strong>
                 <span>@Locale.T("ai.wallet", card.FreeLeft, card.FreeQuota, card.PaidBalance)</span>
@@ -273,6 +309,15 @@
     private void OnSessionChanged() => _ = InvokeAsync(() => Ai.RefreshAsync());
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         _ = InvokeAsync(() => Ai.RefreshAsync());
+
+    private static string MarksNum(double? v) => v?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+
+    private static string? MarksRowClass(AgentMarksRow r) =>
+        r.Error is not null ? "is-err"
+        : r.LowConfidence ? "is-lowconf"
+        : r.HasOld && (r.OldAbsent != r.Absent || (!r.Absent && r.OldMarks != r.Marks)) ? "is-over"
+        : r.Below ? "is-below"
+        : null;
 
     private static string Dhaka(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(6)).ToString("hh:mm tt");
 
@@ -353,6 +398,10 @@
         if (card.Kind == "sms")
         {
             args["text"] = ed.Text ?? "";
+        }
+        else if (card.Kind == "marks")
+        {
+            args["entries"] = ed.Text ?? "";
         }
         else
         {
