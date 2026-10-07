@@ -25,6 +25,11 @@
         filter: brightness(1.06);
     }
 
+.ai-fab.is-off {
+    background: #64748b;
+    box-shadow: none;
+}
+
 .ai-fab-dot {
     position: absolute;
     top: 4px;

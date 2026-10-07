@@ -7,7 +7,48 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
-@if (Ai.Visible)
+@if (!Ai.Visible && Ai.ShowLauncher)
+{
+    @* Not usable yet (not installed / disabled / server unreachable): keep the button, explain inside. *@
+    @if (!Ai.IsOpen)
+    {
+        <button type="button" class="ai-fab is-off" title="@Locale.T("ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+            <span>@Locale.T("ai.title")</span>
+        </button>
+    }
+    else
+    {
+        <div class="ai-backdrop" @onclick="Close"></div>
+        <aside class="ai-panel" role="dialog" aria-modal="true" aria-label="@Locale.T("ai.title")">
+            <header class="ai-head">
+                <span class="ai-head-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+                </span>
+                <div class="ai-head-copy">
+                    <strong>@Locale.T("ai.title")</strong>
+                </div>
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                </button>
+            </header>
+            <div class="ai-scroll">
+                <div class="ai-msgs">
+                    <div class="ai-msg is-error">
+                        <div class="ai-bubble">@(Ai.UnavailableReason ?? Locale.T("ai.unavailable"))</div>
+                    </div>
+                    <div class="ai-msg is-assistant">
+                        <div class="ai-bubble">@Locale.T(Ai.IsOfficeUser && Ai.Status?.Allowed == true ? "ai.offAdminHint" : "ai.offHint")</div>
+                    </div>
+                    <div class="ai-examples">
+                        <button type="button" disabled="@retrying" @onclick="RetryStatusAsync">@Locale.T("ai.retry")</button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    }
+}
+else if (Ai.Visible)
 {
     @if (!Ai.IsOpen)
     {
@@ -415,6 +456,15 @@
         : null;
 
     private static string Dhaka(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(6)).ToString("hh:mm tt");
+
+    private bool retrying;
+
+    private async Task RetryStatusAsync()
+    {
+        retrying = true;
+        try { await Ai.RefreshAsync(force: true); }
+        finally { retrying = false; }
+    }
 
     private void Open()
     {

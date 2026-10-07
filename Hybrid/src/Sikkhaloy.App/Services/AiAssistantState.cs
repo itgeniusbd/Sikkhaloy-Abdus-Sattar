@@ -64,8 +64,21 @@ public sealed class AiAssistantState
     /// <summary>Only office users can open /ai/billing (teachers consume the school wallet but cannot buy).</summary>
     public bool CanOpenBilling => IsOfficeUser;
 
-    /// <summary>The assistant (button + meter) is visible only when the server says the user may use it.</summary>
+    /// <summary>The full assistant (chat + meter) is usable only when the server says the user may use it.</summary>
     public bool Visible => IsAgentUser && Status?.Allowed == true && Meter?.Ready == true;
+
+    /// <summary>
+    /// Office users / teachers always get the floating button once the status check has run. When the assistant is
+    /// not usable (tables not installed, disabled, API unreachable) the panel shows <see cref="UnavailableReason"/>
+    /// instead of hiding everything silently.
+    /// </summary>
+    public bool ShowLauncher => IsAgentUser && StatusChecked && !string.IsNullOrWhiteSpace(_session.AccessToken);
+
+    /// <summary>True after the first /api/agent/status attempt for the current user (success or failure).</summary>
+    public bool StatusChecked { get; private set; }
+
+    /// <summary>Server reason (Bengali) why the assistant is not usable; null when unknown.</summary>
+    public string? UnavailableReason => Visible ? null : Status?.Reason;
 
     public List<AiNotificationDto> UnreadNotifications =>
         Status?.Notifications.Where(x => !x.Read).ToList() ?? [];
@@ -107,11 +120,15 @@ public sealed class AiAssistantState
         }
         catch
         {
-            // Network / server not updated yet: keep the assistant hidden silently.
+            // Network / server not updated yet: the launcher shows a generic "not available" message.
+            Status = null;
+            Meter = null;
         }
         finally
         {
             _loading = false;
+            if (string.Equals(CurrentUserKey, key, StringComparison.Ordinal))
+                StatusChecked = true;
         }
         Changed?.Invoke();
     }
@@ -148,6 +165,7 @@ public sealed class AiAssistantState
     {
         Status = null;
         Meter = null;
+        StatusChecked = false;
         ConversationId = null;
         Items.Clear();
         IsOpen = false;
