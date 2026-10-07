@@ -1,0 +1,44 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Sikkhaloy.Shared.Agent;
+using Sikkhaloy.SyncApi.Services;
+using Sikkhaloy.SyncApi.Services.Agent;
+
+namespace Sikkhaloy.SyncApi.Controllers;
+
+/// <summary>
+/// AI assistant (Phase 1). School, session and user always come from the JWT. Writes happen only through
+/// POST confirm with the single-use card token. Errors are returned as ai.* keys with Bengali text.
+/// </summary>
+[ApiController]
+[Authorize]
+[Route("api/agent")]
+public sealed class AgentController : ControllerBase
+{
+    private readonly AgentService _agent;
+
+    public AgentController(AgentService agent)
+    {
+        _agent = agent;
+    }
+
+    [HttpGet("status")]
+    public async Task<ActionResult<AgentStatusDto>> Status(CancellationToken ct) =>
+        Ok(await _agent.StatusAsync(JwtTokenService.FromPrincipal(User), ct));
+
+    [HttpPost("chat")]
+    public async Task<ActionResult<AgentChatResponse>> Chat([FromBody] AgentChatRequest? request, CancellationToken ct) =>
+        Ok(await _agent.ChatAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    [HttpPost("propose")]
+    public async Task<ActionResult<AgentActionResult>> Propose([FromBody] AgentProposeRequest? request, CancellationToken ct) =>
+        Ok(await _agent.ProposeAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    [HttpPost("confirm")]
+    public async Task<ActionResult<AgentActionResult>> Confirm([FromBody] AgentConfirmRequest? request, CancellationToken ct) =>
+        Ok(await _agent.ConfirmAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    [HttpPost("cancel")]
+    public async Task<ActionResult<AgentActionResult>> Cancel([FromBody] AgentCancelRequest? request, CancellationToken ct) =>
+        Ok(await _agent.CancelAsync(JwtTokenService.FromPrincipal(User), request, ct));
+}

@@ -7,6 +7,8 @@ public interface IAiProviderStatus
     bool IsConfigured(string provider);
     bool IsReady(string provider);
     IReadOnlyList<string> KnownProviders { get; }
+    /// <summary>Server-side only (LLM adapters). Never log, return to a client, or put in an error message.</summary>
+    string? ApiKeyFor(string provider);
 }
 
 /// <summary>
@@ -39,7 +41,9 @@ public sealed class ConfigAiProviderStatus : IAiProviderStatus
     public bool IsReady(string provider) => IsSupported(provider) && IsConfigured(provider);
 
     /// <summary>Server-side only. Never log or return this value.</summary>
-    internal string? ApiKey(string provider)
+    public string? ApiKeyFor(string provider) => ApiKey(provider);
+
+    private string? ApiKey(string provider)
     {
         var key = _config[$"Agent:Providers:{provider}:ApiKey"];
         if (string.IsNullOrWhiteSpace(key) && string.Equals(provider, Google, StringComparison.OrdinalIgnoreCase))

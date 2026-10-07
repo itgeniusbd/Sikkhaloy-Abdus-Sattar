@@ -1196,14 +1196,14 @@ WHERE SchoolID = @SchoolID AND StudentID IN ({string.Join(",", studentIds.Select
             .FirstOrDefault();
     }
 
-    private static int SmsCount(string text)
+    internal static int SmsCount(string text)
     {
         var unicode = text.Any(ch => ch > 127);
         var size = unicode ? 70 : 160;
         return Math.Max(1, (int)Math.Ceiling(text.Length / (double)size));
     }
 
-    private static bool IsValidBdMobile(string phone)
+    internal static bool IsValidBdMobile(string phone)
     {
         var digits = new string((phone ?? "").Where(char.IsDigit).ToArray());
         return digits.Length == 11 && digits.StartsWith("01", StringComparison.Ordinal)
