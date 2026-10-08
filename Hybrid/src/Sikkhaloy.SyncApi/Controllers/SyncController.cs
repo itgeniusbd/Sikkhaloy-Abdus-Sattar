@@ -946,6 +946,48 @@ public sealed class SyncController : ControllerBase
         return Ok(await _studentInfo.DeleteFaultReportAsync(session, id, cancellationToken));
     }
 
+    /// <summary>শিক্ষার্থীর রিপোর্ট page (/students/reports): office users only, own school, current session.</summary>
+    [HttpGet("student-info/fault-reports/search")]
+    public async Task<ActionResult<StudentFaultReportPageDto>> SearchStudentFaultReports(
+        [FromQuery] int classId, [FromQuery] int groupId, [FromQuery] int sectionId, [FromQuery] int shiftId,
+        [FromQuery] string? q, [FromQuery] string? title, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int skip, [FromQuery] int take, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return Forbid();
+        return Ok(await _studentInfo.SearchFaultReportsAsync(session, classId, groupId, sectionId, shiftId, q, title, from, to, skip, take, cancellationToken));
+    }
+
+    /// <summary>Student picker of the শিক্ষার্থীর রিপোর্ট page (ID, name, roll, class, section; no phone numbers).</summary>
+    [HttpGet("student-info/fault-reports/students")]
+    public async Task<ActionResult<List<StudentFaultStudentDto>>> StudentFaultReportStudents(
+        [FromQuery] int classId, [FromQuery] int groupId, [FromQuery] int sectionId, [FromQuery] int shiftId,
+        [FromQuery] string? q, [FromQuery] int take, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return Forbid();
+        return Ok(await _studentInfo.ListFaultReportStudentsAsync(session, classId, groupId, sectionId, shiftId, q, take, cancellationToken));
+    }
+
+    /// <summary>Same report line(s) for one or many students (শিক্ষার্থীর রিপোর্ট page and the AI assistant's card).</summary>
+    [HttpPost("student-info/fault-reports/multi")]
+    public async Task<ActionResult<StudentInfoResult>> SaveStudentFaultReportsMulti(
+        [FromBody] SaveStudentFaultReportsMultiRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
+        if (!await guard.AllowStudentReportSaveAsync(session, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
+        return Ok(await _studentInfo.SaveFaultReportsMultiAsync(session, request, cancellationToken));
+    }
+
+    private static bool IsOfficeRole(SessionSnapshot session) =>
+        string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
+
     [HttpGet("student-info/placement")]
     public async Task<ActionResult<StudentPlacementDto?>> StudentPlacement(
         [FromQuery] string? id, CancellationToken cancellationToken)

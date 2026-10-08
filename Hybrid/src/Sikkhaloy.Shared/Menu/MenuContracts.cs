@@ -1475,6 +1475,50 @@ public static class HybridMenuRoutes
         EnsureAttendanceGuideline(tree);
         EnsureGuardianContact(tree);
         EnsureAiBilling(tree);
+        EnsureStudentReports(tree);
+    }
+
+    public const string StudentReportsRoute = "/students/reports";
+    private const int StudentReportsLinkId = -9601;
+
+    /// <summary>
+    /// Hybrid-only page "Student Reports" (শিক্ষার্থীর রিপোর্ট, dbo.Student_Fault; before only a tab on the student
+    /// details page): the LAST item of the "Student Management" menu group for every user who sees that group
+    /// (else after "Student List"). Being in the tree lets sub-admins pass MainLayout's per-page check and the
+    /// AI assistant find / open the page.
+    /// </summary>
+    private static void EnsureStudentReports(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (lists.Any(links => links.Any(link => RouteIs(link, StudentReportsRoute))))
+            return;
+
+        var link = Link(StudentReportsLinkId, "Student Reports", StudentReportsRoute);
+        List<MenuLinkDto>? target = null;
+        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Student Management"));
+        if (cat is not null)
+        {
+            target = cat.Links is { Count: > 0 }
+                ? cat.Links
+                : (cat.Subs ?? []).LastOrDefault(s => s.Links is { Count: > 0 })?.Links;
+        }
+        target ??= tree.Categories
+            .SelectMany(c => c.Subs ?? [])
+            .FirstOrDefault(s => NameIs(s.Name, "Student Management") && s.Links is { Count: > 0 })?.Links;
+        target ??= lists.FirstOrDefault(links => links.Any(x =>
+            (x.Route ?? "").Trim().StartsWith("/student-mgmt/", StringComparison.OrdinalIgnoreCase)));
+        if (target is not null)
+        {
+            target.Add(link);
+            return;
+        }
+
+        var list = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, "/students")));
+        if (list is null)
+            return;
+        list.Insert(list.FindIndex(x => RouteIs(x, "/students")) + 1, link);
     }
 
     private const string AiBillingRoute = "/ai/billing";

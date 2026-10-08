@@ -20,7 +20,7 @@
     }
     @if (!string.IsNullOrWhiteSpace(message))
     {
-        <div class="ok">@message</div>
+        <div class="ok aj-ok">@message</div>
     }
 
     <div class="aj-bar">
@@ -100,12 +100,21 @@
             </table>
         </div>
 
+        @* sticky at the bottom of the screen: the list shows every subject at full height (no inner scrollbar) *@
         <div class="sj-foot aj-foot">
             <button type="button" class="link-btn danger" disabled="@busy" @onclick="ClearAsync">@Locale.T("asgn.removeAll")</button>
-            <button type="button" class="btn-serial" disabled="@busy" @onclick="SaveAsync">@Locale.T("asgn.assign")</button>
+            <span class="aj-count">@Locale.T("asgn.selectedCount", rows.Count(x => x.Selected))</span>
+            <button type="button" class="btn-serial" disabled="@(busy || saving)" @onclick="SaveAsync">
+                @(saving ? Locale.T("asgn.saving") : Locale.T("asgn.assign"))
+            </button>
         </div>
     }
 </div>
+
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="asgn.failed" OnClose="ClosePopup" />
+}
 
 @code {
     private readonly List<SchoolClassDto> classes = [];
@@ -114,8 +123,11 @@
     private string classInput = "0";
     private string groupInput = "0";
     private bool busy;
+    private bool saving;
     private string? error;
     private string? message;
+    private string? popupText;
+    private bool popupError;
 
     private int ClassId => int.TryParse(classInput, out var id) ? id : 0;
     private int GroupId => groups.Count == 0 ? 0 : int.TryParse(groupInput, out var id) ? id : 0;
@@ -221,30 +233,34 @@
 
     private async Task SaveAsync()
     {
+        if (saving)
+            return;
         message = null;
         error = null;
         var selected = rows.Where(x => x.Selected).ToList();
         if (selected.Count == 0)
         {
-            error = Locale.T("asgn.needSubject");
+            ShowPopup(Locale.T("asgn.needSubject"), true);
             return;
         }
 
         if (selected.Any(x => string.IsNullOrWhiteSpace(x.SubjectType)))
         {
-            error = Locale.T("asgn.needType");
+            ShowPopup(Locale.T("asgn.needType"), true);
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
-        {
-            error = Locale.T("subj.needOnline");
-            return;
-        }
-
+        saving = true;
         busy = true;
         try
         {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
+            {
+                error = Locale.T("subj.needOnline");
+                ShowPopup(error, true);
+                return;
+            }
+
             var result = await Api.SaveClassSubjectsAsync(Session.AccessToken, new SaveClassSubjectsRequest
             {
                 ClassID = ClassId,
@@ -257,25 +273,41 @@
             });
             if (!result.Succeeded)
             {
-                error = Locale.T(result.Error ?? "asgn.failed");
+                ShowPopup(Locale.T(result.Error ?? "asgn.failed"), true);
                 return;
             }
 
-            message = Locale.T("asgn.ok");
             await LoadRowsAsync();
+            ShowPopup(Locale.T("asgn.ok"), false);
         }
         catch (HttpRequestException)
         {
             error = Locale.T("subj.needOnline");
+            ShowPopup(error, true);
         }
         catch (Exception ex)
         {
-            error = ex.Message;
+            ShowPopup(string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("asgn.failed") : ex.Message, true);
         }
         finally
         {
+            saving = false;
             busy = false;
         }
+    }
+
+    private void ShowPopup(string text, bool isError)
+    {
+        popupText = text;
+        popupError = isError;
+        // the inline line stays near the top as a record of the last save
+        message = isError ? null : text;
+    }
+
+    private void ClosePopup()
+    {
+        popupText = null;
+        popupError = false;
     }
 
     private async Task ClearAsync()

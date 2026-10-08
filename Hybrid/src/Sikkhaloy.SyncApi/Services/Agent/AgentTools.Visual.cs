@@ -20,7 +20,7 @@ public sealed partial class AgentTools
     /// <summary>Tools whose card can be done on the page. Others (routine, absent / due SMS) keep the background confirm.</summary>
     public static bool SupportsVisual(string toolName) => toolName is AgentToolNames.DraftMarks or AgentToolNames.DraftSms
         or AgentToolNames.DraftFeeCollect or AgentToolNames.DraftNotice or AgentToolNames.DraftHomework
-        or AgentToolNames.DraftExamRoutine or AgentToolNames.DraftClassRoutine;
+        or AgentToolNames.DraftExamRoutine or AgentToolNames.DraftClassRoutine or AgentToolNames.DraftStudentReport;
 
     internal async Task<(AgentPagePlan? Plan, string? Error)> BuildPagePlanAsync(
         SessionSnapshot s, string toolName, string payloadJson, CancellationToken ct)
@@ -35,6 +35,7 @@ public sealed partial class AgentTools
             AgentToolNames.DraftFeeCollect => await FeePlanAsync(s, payloadJson, plan, ct),
             AgentToolNames.DraftExamRoutine => await ExamRoutinePlanAsync(s, payloadJson, plan, ct),
             AgentToolNames.DraftClassRoutine => await ClassRoutinePlanAsync(s, payloadJson, plan, ct),
+            AgentToolNames.DraftStudentReport => await StudentReportPlanAsync(s, payloadJson, plan, ct),
             _ => await NoticePlanAsync(s, payloadJson, plan, ct)
         };
         if (error is not null)
@@ -50,6 +51,7 @@ public sealed partial class AgentTools
         "marks" => "m-save",
         "sms" => "sms-send",
         "fee" => "pc-pay",
+        "studentreport" => "sr-save",
         _ => "nt-save"
     };
 

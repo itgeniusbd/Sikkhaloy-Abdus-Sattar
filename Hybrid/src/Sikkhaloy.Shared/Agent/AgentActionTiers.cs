@@ -24,6 +24,8 @@ public static class AgentActionTiers
     public const string ReceiptPrint = "receipt_print";
     public const string Setting = "setting";
     public const string PageAction = "page_action";
+    /// <summary>শিক্ষার্থীর রিপোর্ট (Student_Fault) for one / some students or a class: one small save. Tier 2.</summary>
+    public const string StudentReport = "student_report";
     public const string Sms = "sms";
     public const string MarksDistribution = "marks_distribution";
     public const string AdmitCard = "admit_card";
@@ -55,6 +57,7 @@ public static class AgentActionTiers
         new(ReceiptPrint, 2, "রসিদ প্রিন্ট", "Receipt print"),
         new(Setting, 2, "একটি সেটিং পরিবর্তন", "Single setting change"),
         new(PageAction, 2, "পেজে অন্য একক কাজ (সংরক্ষণ/প্রিন্ট)", "Other single page action (save / print)"),
+        new(StudentReport, 2, "শিক্ষার্থীর রিপোর্ট যোগ", "Student report"),
         new(Sms, 3, "SMS পাঠানো (SMS ব্যালেন্স আলাদা)", "SMS send (SMS balance charged separately)"),
         new(MarksDistribution, 3, "মার্ক বণ্টন", "Marks distribution"),
         new(AdmitCard, 3, "অ্যাডমিট কার্ড", "Admit card"),
@@ -101,6 +104,7 @@ public static class AgentActionTiers
             "/accounts/collect" or "/accounts/collect-by-date" => Fee,
             "/sms/send" or "/sms/contacts" => Sms,
             "/student-mgmt/notice" or "/teacher/notice" => Notice,
+            "/students/reports" => StudentReport,
             _ when r.StartsWith("/basic-settings/", StringComparison.Ordinal)
                    || r is "/attendance/settings" or "/exam/setting" or "/exam/control" or "/exam/pass-marks" or "/exam/grading"
                         or "/exam/sub-exams" or "/sms/templates" => Setting,

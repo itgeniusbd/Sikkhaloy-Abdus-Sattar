@@ -514,6 +514,22 @@ else if (Ai.Visible)
                         <span class="@(card.SmsLow ? "ai-bad" : null)">@Locale.T("ai.smsCost", card.RecipientCount, card.SmsParts, card.SmsTotal, card.SmsBalance, card.SmsBalanceAfter)</span>
                     </dd>
                 }
+                @if (card.Kind == "studentreport")
+                {
+                    <dt>@Locale.T("ai.reportStudents")</dt>
+                    <dd>
+                        @Locale.T("ai.reportCount", card.RecipientCount)
+                        @if (card.SampleNames.Count > 0)
+                        {
+                            <small> (@Locale.T("ai.sampleNames", string.Join(", ", card.SampleNames)))</small>
+                        }
+                    </dd>
+                    @if (!string.IsNullOrWhiteSpace(card.ReportDate))
+                    {
+                        <dt>@Locale.T("ai.reportDate")</dt>
+                        <dd>@card.ReportDate</dd>
+                    }
+                }
             </dl>
             @if (card.Marks is { } mk && !isEditing)
             {

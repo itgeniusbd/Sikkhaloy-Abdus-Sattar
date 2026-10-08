@@ -101,6 +101,10 @@ public sealed class AgentConfirmCard
     public int SmsTotal { get; set; }
     public int SmsBalance { get; set; }
     public int SmsBalanceAfter { get; set; }
+
+    // Student report only (RecipientCount / SampleNames = the students)
+    /// <summary>yyyy-MM-dd</summary>
+    public string ReportDate { get; set; } = "";
     public bool SmsLow { get; set; }
     public bool SmsLocalMode { get; set; }
 

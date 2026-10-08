@@ -176,6 +176,17 @@ public interface ISyncApiClient
         string accessToken, UpdateStudentFaultReportRequest request, CancellationToken cancellationToken = default);
     Task<StudentInfoResult> DeleteStudentFaultReportAsync(
         string accessToken, int studentFaultId, CancellationToken cancellationToken = default);
+    /// <summary>শিক্ষার্থীর রিপোর্ট page: reports of the current session by class / section / search / date / title.</summary>
+    Task<StudentFaultReportPageDto> SearchStudentFaultReportsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, string? title,
+        DateTime? from, DateTime? to, int skip, int take, CancellationToken cancellationToken = default);
+    /// <summary>শিক্ষার্থীর রিপোর্ট page: student picker (class and / or ID / roll / name search).</summary>
+    Task<IReadOnlyList<StudentFaultStudentDto>> GetStudentFaultReportStudentsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, int take = 0,
+        CancellationToken cancellationToken = default);
+    /// <summary>Same report line(s) for one or many students.</summary>
+    Task<StudentInfoResult> SaveStudentFaultReportsMultiAsync(
+        string accessToken, SaveStudentFaultReportsMultiRequest request, CancellationToken cancellationToken = default);
     Task<StudentPlacementDto?> GetStudentPlacementAsync(
         string accessToken, string studentId, CancellationToken cancellationToken = default);
     Task<StudentInfoResult> SaveStudentPlacementAsync(
@@ -2199,6 +2210,59 @@ public sealed class SyncApiClient : ISyncApiClient
         using var message = new HttpRequestMessage(HttpMethod.Delete, $"api/sync/student-info/fault-reports/{studentFaultId}");
         message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await Http().SendAsync(message, cancellationToken);
+        return await ReadFaultInfoResultAsync(response, cancellationToken);
+    }
+
+    public async Task<StudentFaultReportPageDto> SearchStudentFaultReportsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, string? title,
+        DateTime? from, DateTime? to, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/student-info/fault-reports/search?classId={classId}&groupId={groupId}&sectionId={sectionId}&shiftId={shiftId}&skip={skip}&take={take}";
+        if (!string.IsNullOrWhiteSpace(search))
+            url += "&q=" + Uri.EscapeDataString(search.Trim());
+        if (!string.IsNullOrWhiteSpace(title))
+            url += "&title=" + Uri.EscapeDataString(title.Trim());
+        if (from is DateTime f)
+            url += $"&from={f:yyyy-MM-dd}";
+        if (to is DateTime t)
+            url += $"&to={t:yyyy-MM-dd}";
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(ExtractApiError(body) ?? response.ReasonPhrase, null, response.StatusCode);
+        return JsonSerializer.Deserialize<StudentFaultReportPageDto>(string.IsNullOrWhiteSpace(body) ? "{}" : body, JsonOptions)
+               ?? new StudentFaultReportPageDto();
+    }
+
+    public async Task<IReadOnlyList<StudentFaultStudentDto>> GetStudentFaultReportStudentsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, int take = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/student-info/fault-reports/students?classId={classId}&groupId={groupId}&sectionId={sectionId}&shiftId={shiftId}&take={take}";
+        if (!string.IsNullOrWhiteSpace(search))
+            url += "&q=" + Uri.EscapeDataString(search.Trim());
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(ExtractApiError(body) ?? response.ReasonPhrase, null, response.StatusCode);
+        return JsonSerializer.Deserialize<List<StudentFaultStudentDto>>(string.IsNullOrWhiteSpace(body) ? "[]" : body, JsonOptions) ?? [];
+    }
+
+    public async Task<StudentInfoResult> SaveStudentFaultReportsMultiAsync(
+        string accessToken, SaveStudentFaultReportsMultiRequest request, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "api/sync/student-info/fault-reports/multi")
+        {
+            Content = JsonContent.Create(request)
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            return new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" };
         return await ReadFaultInfoResultAsync(response, cancellationToken);
     }
 

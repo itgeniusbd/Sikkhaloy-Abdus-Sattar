@@ -120,6 +120,8 @@ public static class AiTaskKeys
     public const string Routine = AgentActionTiers.Routine;
     /// <summary>Exam routine generation (draft_exam_routine). Tier 4.</summary>
     public const string ExamRoutine = AgentActionTiers.ExamRoutine;
+    /// <summary>শিক্ষার্থীর রিপোর্ট card (draft_student_report). Tier 2.</summary>
+    public const string StudentReport = AgentActionTiers.StudentReport;
 
     /// <summary>Class routine from a photo (draft_class_routine, source = photo). Tier 4.</summary>
     public const string RoutinePhoto = AgentActionTiers.RoutinePhoto;

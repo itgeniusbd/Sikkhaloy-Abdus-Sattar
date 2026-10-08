@@ -67,6 +67,7 @@ public static class AgentPageIndex
         new("/student-mgmt/tc", "T.C", "Student Management", "tc|transfer certificate|ছাড়পত্র|টিসি"),
         new("/student-info/certificates", "All Certificate", "Student Information", "certificate|testimonial|প্রত্যয়নপত্র|সার্টিফিকেট"),
         new("/student-mgmt/notice", "HW/Notice", "Student Management", "notice|homework|নোটিশ|হোমওয়ার্ক|বাড়ির কাজ"),
+        new("/students/reports", "Student Reports", "Student Management", "student report|daily report|report entry|fault|শিক্ষার্থীর রিপোর্ট|ছাত্রের রিপোর্ট|স্টুডেন্ট রিপোর্ট|দৈনিক রিপোর্ট|রিপোর্ট এন্ট্রি|সবক|মাই রিপোর্ট"),
         new("/student-info/signup", "Signup / Userid", "Student Information › Student User ID", "student login|user id|password|লগইন"),
         new("/student-info/accounts", "Blocked,Unblocked,Delete", "Student Information › Student User ID", "block student|unblock|ব্লক"),
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", "guardian|parents contact|অভিভাবক|অভিভাবকের সাথে যোগাযোগ"),

@@ -60,7 +60,7 @@ public sealed class AgentPageDriver : IAsyncDisposable
     private static readonly HashSet<string> VisualTools =
     [
         "draft_marks", "draft_sms", "draft_fee_collect", "draft_notice", "draft_homework",
-        "draft_exam_routine", "draft_class_routine"
+        "draft_exam_routine", "draft_class_routine", "draft_student_report"
     ];
 
     private readonly IAgentApiClient _api;

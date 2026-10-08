@@ -29,6 +29,7 @@ public sealed class AgentPermissionGuard
     public const string RouteRoutineAssign = "/routine/assign";
     public const string RouteExamRoutine = "/routine/exam";
     public const string RouteExamRoutineBn = "/routine/exam-bn";
+    public const string RouteStudentReports = HybridMenuRoutes.StudentReportsRoute;
 
     private readonly MasterDataService _masters;
     private MenuTreeDto? _menu;
@@ -130,6 +131,9 @@ public sealed class AgentPermissionGuard
                 // edits an open class / exam routine card: either routine permission (checked again per card tool)
                 return (await HasRouteAsync(s, RouteRoutineCreate, ct) && await HasRouteAsync(s, RouteRoutineAssign, ct))
                        || await HasRouteAsync(s, RouteExamRoutine, ct) || await HasRouteAsync(s, RouteExamRoutineBn, ct);
+            case AgentToolNames.DraftStudentReport:
+                // the শিক্ষার্থীর রিপোর্ট page adds the same Student_Fault rows by hand
+                return await HasRouteAsync(s, RouteStudentReports, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;

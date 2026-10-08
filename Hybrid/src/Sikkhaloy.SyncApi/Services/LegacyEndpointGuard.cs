@@ -5,7 +5,7 @@ using Sikkhaloy.SyncApi.Services.Agent;
 namespace Sikkhaloy.SyncApi.Services;
 
 /// <summary>
-/// Server-side page-permission check for the existing (non-AI) SMS send and class-notice endpoints, using the same
+/// Server-side page-permission check for the existing (non-AI) SMS send, class-notice and student-report endpoints, using the same
 /// exact menu routes the UI uses (Link_Users via MasterDataService.GetMenuAsync + MenuTreeDto.ContainsRoute).
 ///
 /// Config "Agent:LegacyGuard:Mode":
@@ -25,6 +25,8 @@ public sealed class LegacyEndpointGuard
     private static readonly string[] SmsNumberRoutes = ["/sms/send", "/students/new", "/students"];
     // ClassNoticePage calls POST api/sync/student-mgmt/notices.
     private static readonly string[] NoticeRoutes = ["/student-mgmt/notice"];
+    // StudentFaultReportsPage (শিক্ষার্থীর রিপোর্ট) calls POST api/sync/student-info/fault-reports/multi.
+    private static readonly string[] StudentReportRoutes = [HybridMenuRoutes.StudentReportsRoute];
 
     private readonly MasterDataService _masters;
     private readonly AgentStore _store;
@@ -54,6 +56,9 @@ public sealed class LegacyEndpointGuard
 
     public Task<bool> AllowNoticeSaveAsync(SessionSnapshot s, CancellationToken ct) =>
         CheckAsync(s, "student-mgmt/notices", NoticeRoutes, ct);
+
+    public Task<bool> AllowStudentReportSaveAsync(SessionSnapshot s, CancellationToken ct) =>
+        CheckAsync(s, "student-info/fault-reports/multi", StudentReportRoutes, ct);
 
     private async Task<bool> CheckAsync(SessionSnapshot s, string endpoint, string[] routes, CancellationToken ct)
     {

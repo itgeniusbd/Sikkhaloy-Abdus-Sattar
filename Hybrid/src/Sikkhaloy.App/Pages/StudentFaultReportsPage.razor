@@ -1,0 +1,1018 @@
+@page "/students/reports"
+@inherits LocaleAwareComponent
+@implements IAgentPageTarget
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject SyncEngine Sync
+@inject IJSRuntime JS
+@inject AgentPageDriver Driver
+
+@* শিক্ষার্থীর রিপোর্ট: the same dbo.Student_Fault reports as the student details tab ("স্টুডেন্ট রিপোর্ট"), the teacher
+   portal and V2 — filter / print every student's reports and add one report, daily report rows, or a whole class at once. *@
+<div class="card sa-page srp-page report-page">
+    <header class="sa-head srp-head no-print">
+        <div>
+            <p class="sa-kicker">@Locale.T("srp.kicker")</p>
+            <h1>@Locale.T("srp.title")</h1>
+            <p class="sa-lead">@Locale.T("srp.lead")</p>
+        </div>
+        <div class="srp-head-acts">
+            <button type="button" class="fault-add" data-agent="sr-add" disabled="@(!booted || saving)" @onclick="() => OpenAdd(daily: false)">+ @Locale.T("report.addReport")</button>
+            <button type="button" class="fault-bulk" disabled="@(!booted || saving)" @onclick="() => OpenAdd(daily: true)">@Locale.T("report.bulkAdd")</button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="error no-print">@error</div>
+    }
+
+    @if (showAdd)
+    {
+        <section class="srp-add no-print" data-agent="sr-form">
+            <header class="srp-add-head">
+                <h2>@Locale.T("srp.addTitle")</h2>
+                <button type="button" class="fault-modal-x" title="@Locale.T("srp.close")" disabled="@saving" @onclick="CloseAdd">×</button>
+            </header>
+
+            <div class="srp-add-grid">
+                <div class="srp-add-col">
+                    <h3>@Locale.T("srp.step1")</h3>
+                    <p class="fault-bulk-hint">@Locale.T("srp.pickHint")</p>
+                    <div class="srp-pick-bar">
+                        <select data-agent="sr-p-class" @bind="pClassInput" @bind:after="OnPickClassAsync" disabled="@(pickBusy || saving)">
+                            <option value="0">@Locale.T("asgn.selectClass")</option>
+                            @foreach (var item in classes)
+                            {
+                                <option value="@item.ClassID">@item.Name</option>
+                            }
+                        </select>
+                        @if (pGroups.Count > 0)
+                        {
+                            <select @bind="pGroupInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)">
+                                <option value="0">@Locale.T("sms.allGroup")</option>
+                                @foreach (var item in pGroups)
+                                {
+                                    <option value="@item.ServerId">@item.Name</option>
+                                }
+                            </select>
+                        }
+                        @if (pSections.Count > 0)
+                        {
+                            <select @bind="pSectionInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)">
+                                <option value="0">@Locale.T("sms.allSection")</option>
+                                @foreach (var item in pSections)
+                                {
+                                    <option value="@item.ServerId">@item.Name</option>
+                                }
+                            </select>
+                        }
+                        @if (pShifts.Count > 0)
+                        {
+                            <select @bind="pShiftInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)">
+                                <option value="0">@Locale.T("sms.allShift")</option>
+                                @foreach (var item in pShifts)
+                                {
+                                    <option value="@item.ServerId">@item.Name</option>
+                                }
+                            </select>
+                        }
+                        <input type="search" placeholder="@Locale.T("srp.searchHint")" @bind="pSearch" @bind:event="oninput"
+                               @onkeydown="OnPickKeyAsync" disabled="@saving" />
+                        <button type="button" class="fault-go" disabled="@(pickBusy || saving)" @onclick="LoadPickAsync">@Locale.T("srp.find")</button>
+                    </div>
+
+                    @if (pickBusy)
+                    {
+                        <p class="muted">@Locale.T("report.loading")</p>
+                    }
+                    else if (!pickLoaded)
+                    {
+                        <p class="muted">@Locale.T("srp.pickNeedFilter")</p>
+                    }
+                    else if (pickRows.Count == 0)
+                    {
+                        <p class="muted">@Locale.T("srp.noStudents")</p>
+                    }
+                    else
+                    {
+                        <label class="srp-pick-all" data-agent="sr-p-all">
+                            <input type="checkbox" checked="@AllPickRowsChecked" disabled="@saving" @onchange="TogglePickAll" />
+                            <span>@Locale.T("srp.pickAll", pickRows.Count)</span>
+                        </label>
+                        <div class="srp-pick-list">
+                            @foreach (var st in pickRows)
+                            {
+                                var on = picked.ContainsKey(st.StudentCode);
+                                <label class="srp-pick-row @(on ? "is-on" : null)" data-agent="@($"sr-s-{st.StudentCode}")" @key="st.StudentCode">
+                                    <input type="checkbox" checked="@on" disabled="@saving" @onchange="e => TogglePick(st, e)" />
+                                    <span class="srp-pick-id">@st.StudentCode</span>
+                                    <span class="srp-pick-name">@st.Name</span>
+                                    <small>@PickMeta(st)</small>
+                                </label>
+                            }
+                        </div>
+                    }
+
+                    <div class="srp-picked" data-agent="sr-picked">
+                        <strong>@Locale.T("srp.picked", picked.Count)</strong>
+                        @if (picked.Count > 0)
+                        {
+                            <button type="button" class="link-btn danger" disabled="@saving" @onclick="ClearPicked">@Locale.T("srp.clearPicked")</button>
+                            <div class="srp-chips">
+                                @foreach (var (code, label) in picked.Take(MaxChips))
+                                {
+                                    <span class="srp-chip" @key="code">
+                                        @label
+                                        <button type="button" disabled="@saving" @onclick="() => Unpick(code)" aria-label="@Locale.T("cls.delete")">×</button>
+                                    </span>
+                                }
+                                @if (picked.Count > MaxChips)
+                                {
+                                    <span class="srp-chip is-more">+@(picked.Count - MaxChips)</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="srp-add-col">
+                    <h3>@Locale.T("srp.step2")</h3>
+                    <label class="fault-field srp-date">
+                        <span>@Locale.T("report.date")</span>
+                        <input type="date" data-agent="sr-date" @bind="addDate" disabled="@saving" />
+                    </label>
+                    <div class="srp-mode">
+                        <button type="button" class="@(dailyMode ? null : "is-on")" disabled="@saving" @onclick="() => SetMode(daily: false)">@Locale.T("srp.single")</button>
+                        <button type="button" class="@(dailyMode ? "is-on" : null)" disabled="@saving" @onclick="() => SetMode(daily: true)">@Locale.T("srp.dailyRows")</button>
+                    </div>
+                    @if (dailyMode)
+                    {
+                        <p class="fault-bulk-hint">@Locale.T("report.bulkHint")</p>
+                    }
+                    <div class="srp-rows" data-agent="sr-rows">
+                        @for (var i = 0; i < addRows.Count; i++)
+                        {
+                            var index = i;
+                            <div class="srp-row" data-agent="@($"sr-row-{index}")">
+                                <div class="srp-row-head">
+                                    <span class="fault-bulk-num">@(index + 1).</span>
+                                    <input type="text" maxlength="200" placeholder="@Locale.T("stu.reportTitle")" @bind="addRows[index].Title" disabled="@saving" />
+                                    @if (addRows.Count > 1)
+                                    {
+                                        <button type="button" class="fault-bulk-remove" disabled="@saving" @onclick="() => RemoveRow(index)">×</button>
+                                    }
+                                </div>
+                                <textarea rows="@(dailyMode ? 2 : 4)" maxlength="6000" placeholder="@Locale.T("stu.reportBody")" @bind="addRows[index].Body" disabled="@saving"></textarea>
+                            </div>
+                        }
+                    </div>
+                    <button type="button" class="fault-bulk-more" disabled="@(saving || addRows.Count >= MaxRows)" @onclick="AddRow">+ @Locale.T("report.bulkAddRow")</button>
+                    @if (!string.IsNullOrWhiteSpace(addError))
+                    {
+                        <div class="error">@addError</div>
+                    }
+                    <footer class="fault-modal-foot">
+                        <button type="button" class="fault-cancel" disabled="@saving" @onclick="CloseAdd">@Locale.T("cls.cancel")</button>
+                        <button type="button" class="fault-save" data-agent="sr-save" disabled="@saving" @onclick="SaveAddAsync">
+                            @(saving ? Locale.T("report.loading") : Locale.T("srp.save"))
+                        </button>
+                    </footer>
+                </div>
+            </div>
+        </section>
+    }
+
+    <div class="srp-filters no-print">
+        <select @bind="classInput" @bind:after="OnClassAsync" disabled="@(!booted)">
+            <option value="0">@Locale.T("srp.allClass")</option>
+            @foreach (var item in classes)
+            {
+                <option value="@item.ClassID">@item.Name</option>
+            }
+        </select>
+        @if (groups.Count > 0)
+        {
+            <select @bind="groupInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allGroup")</option>
+                @foreach (var item in groups)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        @if (sections.Count > 0)
+        {
+            <select @bind="sectionInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allSection")</option>
+                @foreach (var item in sections)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        @if (shifts.Count > 0)
+        {
+            <select @bind="shiftInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allShift")</option>
+                @foreach (var item in shifts)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        <input type="search" class="srp-search" placeholder="@Locale.T("srp.searchHint")" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKeyAsync" />
+        <select @bind="titleFilter" @bind:after="ReloadAsync" title="@Locale.T("srp.type")">
+            <option value="">@Locale.T("srp.allTypes")</option>
+            @foreach (var t in titles)
+            {
+                <option value="@t">@t</option>
+            }
+        </select>
+        <label class="srp-date-f">
+            <span>@Locale.T("stu.fromDate")</span>
+            <input type="date" @bind="fromDate" />
+        </label>
+        <label class="srp-date-f">
+            <span>@Locale.T("stu.toDate")</span>
+            <input type="date" @bind="toDate" />
+        </label>
+        <button type="button" class="fault-go" disabled="@busy" @onclick="ReloadAsync">@(busy ? Locale.T("report.loading") : Locale.T("srp.show"))</button>
+        <button type="button" class="fault-print" disabled="@(busy || rows.Count == 0)" @onclick="PrintAsync">@Locale.T("stu.print")</button>
+    </div>
+
+    <PrintHeader Subtitle="@Locale.T("srp.title")" />
+    <div class="print-only srp-print-head">
+        <p>@FilterSummary</p>
+    </div>
+
+    @if (loaded)
+    {
+        <p class="srp-count no-print">@Locale.T("srp.total", total)</p>
+    }
+
+    @if (busy && rows.Count == 0)
+    {
+        <p class="muted">@Locale.T("report.loading")</p>
+    }
+    else if (loaded && rows.Count == 0)
+    {
+        <p class="muted">@Locale.T("srp.empty")</p>
+    }
+    else if (rows.Count > 0)
+    {
+        <div class="table-wrap srp-table-wrap">
+            <table class="mgrid fault-grid srp-grid">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>@Locale.T("report.date")</th>
+                        <th>@Locale.T("srp.colId")</th>
+                        <th>@Locale.T("srp.colName")</th>
+                        <th>@Locale.T("srp.colClass")</th>
+                        <th>@Locale.T("srp.colRoll")</th>
+                        <th>@Locale.T("stu.reportTitle")</th>
+                        <th>@Locale.T("stu.reportBody")</th>
+                        <th>@Locale.T("report.addedBy")</th>
+                        <th class="no-print">@Locale.T("stu.actions")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < rows.Count; i++)
+                    {
+                        var row = rows[i];
+                        var n = i + 1;
+                        <tr @key="row.StudentFaultID">
+                            <td>@n</td>
+                            <td class="srp-nowrap">@FmtDate(row.Date)</td>
+                            <td>@row.StudentCode</td>
+                            <td>@row.StudentsName</td>
+                            <td>@ClassText(row.ClassName, row.SectionName)</td>
+                            <td>@OrDash(row.RollNo)</td>
+                            <td>@row.Title</td>
+                            <td class="fault-body">@row.Body</td>
+                            <td>@OrDash(row.PostBy)</td>
+                            <td class="fault-acts no-print">
+                                <button type="button" class="fault-edit" @onclick="() => EditRow(row)">@Locale.T("students.edit")</button>
+                                <button type="button" class="fault-del" @onclick="() => confirmDeleteId = row.StudentFaultID">@Locale.T("cls.delete")</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (rows.Count < total)
+        {
+            <div class="srp-more no-print">
+                <button type="button" class="fault-print" disabled="@busy" @onclick="LoadMoreAsync">
+                    @(busy ? Locale.T("report.loading") : Locale.T("srp.more", rows.Count, total))
+                </button>
+            </div>
+        }
+    }
+</div>
+
+@if (editId > 0)
+{
+    <div class="acc-result-back no-print" @onclick="CloseEdit">
+        <div class="fault-modal" @onclick:stopPropagation="true">
+            <header class="fault-modal-head">
+                <h3>@Locale.T("students.edit")</h3>
+                <button type="button" class="fault-modal-x" @onclick="CloseEdit">×</button>
+            </header>
+            <p class="fault-bulk-hint">@editWho</p>
+            <label class="fault-field">
+                <span>@Locale.T("stu.reportTitle")</span>
+                <input type="text" maxlength="200" @bind="editTitle" disabled="@editSaving" />
+            </label>
+            <label class="fault-field">
+                <span>@Locale.T("stu.reportBody")</span>
+                <textarea rows="5" @bind="editBody" disabled="@editSaving"></textarea>
+            </label>
+            <label class="fault-field">
+                <span>@Locale.T("report.date")</span>
+                <input type="date" @bind="editDate" disabled="@editSaving" />
+            </label>
+            @if (!string.IsNullOrWhiteSpace(editError))
+            {
+                <div class="error">@editError</div>
+            }
+            <footer class="fault-modal-foot">
+                <button type="button" class="fault-cancel" disabled="@editSaving" @onclick="CloseEdit">@Locale.T("cls.cancel")</button>
+                <button type="button" class="fault-save" disabled="@editSaving" @onclick="SaveEditAsync">
+                    @(editSaving ? Locale.T("report.loading") : Locale.T("report.saveReport"))
+                </button>
+            </footer>
+        </div>
+    </div>
+}
+
+@if (confirmDeleteId is int delId)
+{
+    <div class="acc-result-back no-print" @onclick="() => confirmDeleteId = null">
+        <div class="fault-confirm" @onclick:stopPropagation="true">
+            <p>@Locale.T("report.faultDelete")</p>
+            <div class="fault-confirm-acts">
+                <button type="button" class="fault-cancel" @onclick="() => confirmDeleteId = null">@Locale.T("cls.cancel")</button>
+                <button type="button" class="fault-del" @onclick="() => DeleteAsync(delId)">@Locale.T("cls.delete")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="srp.failed" OnClose="ClosePopup" />
+}
+
+@code {
+    private const int PageSize = 300;
+    private const int PrintMax = 2000;
+    private const int MaxRows = 30;
+    private const int MaxChips = 40;
+
+    private ClassStructureDto? structure;
+    private readonly List<SchoolClassDto> classes = [];
+    private readonly List<ClassPartDto> groups = [], sections = [], shifts = [];
+    private readonly List<StudentFaultReportRowDto> rows = [];
+    private List<string> titles = [];
+    private string classInput = "0", groupInput = "0", sectionInput = "0", shiftInput = "0";
+    private string search = "";
+    private string titleFilter = "";
+    private DateTime? fromDate = DateTime.Today;
+    private DateTime? toDate = DateTime.Today;
+    private int total, version;
+    private bool booted, busy, loaded;
+    private string? error;
+    private string? popupText;
+    private bool popupError;
+
+    // add form
+    private bool showAdd, dailyMode, saving, pickBusy, pickLoaded;
+    private readonly List<ClassPartDto> pGroups = [], pSections = [], pShifts = [];
+    private string pClassInput = "0", pGroupInput = "0", pSectionInput = "0", pShiftInput = "0";
+    private string pSearch = "";
+    private IReadOnlyList<StudentFaultStudentDto> pickRows = [];
+    private readonly Dictionary<string, string> picked = new(StringComparer.OrdinalIgnoreCase);
+    private List<ReportRow> addRows = [new()];
+    private DateTime? addDate = DateTime.Today;
+    private string? addError;
+    private bool lastSaveOk;
+    private int pickVersion;
+
+    // edit / delete
+    private int editId;
+    private string editTitle = "", editBody = "", editWho = "";
+    private DateTime? editDate;
+    private bool editSaving;
+    private string? editError;
+    private int? confirmDeleteId;
+
+    private static int Num(string value) => int.TryParse(value, out var n) ? n : 0;
+    private int ClassId => Num(classInput);
+    private bool AllPickRowsChecked => pickRows.Count > 0 && pickRows.All(x => picked.ContainsKey(x.StudentCode));
+
+    private string FilterSummary
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (ClassId > 0)
+            {
+                parts.Add(classes.FirstOrDefault(x => x.ClassID == ClassId)?.Name ?? "");
+                parts.Add(groups.FirstOrDefault(x => x.ServerId == Num(groupInput))?.Name ?? "");
+                parts.Add(sections.FirstOrDefault(x => x.ServerId == Num(sectionInput))?.Name ?? "");
+                parts.Add(shifts.FirstOrDefault(x => x.ServerId == Num(shiftInput))?.Name ?? "");
+            }
+            else
+            {
+                parts.Add(Locale.T("srp.allClass"));
+            }
+            if (titleFilter.Length > 0) parts.Add(titleFilter);
+            if (search.Trim().Length > 0) parts.Add(search.Trim());
+            parts.Add(Locale.T("srp.printRange", FmtDate(fromDate), FmtDate(toDate)));
+            parts.Add(Locale.T("srp.printCount", total));
+            return string.Join(" | ", parts.Where(x => !string.IsNullOrWhiteSpace(x)));
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Driver.Attach(this);
+        try
+        {
+            if (!Online())
+                return;
+            structure = await Api.GetClassStructureAsync(Session.AccessToken!);
+            classes.Clear();
+            classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+        }
+        catch (Exception ex)
+        {
+            error = ErrorText(ex);
+        }
+        finally
+        {
+            booted = true;
+        }
+        await ReloadAsync();
+    }
+
+    // ------------------------------------------------------------------ list / filters
+
+    private async Task OnClassAsync()
+    {
+        groupInput = sectionInput = shiftInput = "0";
+        FillParts(ClassId, groups, sections, shifts);
+        await ReloadAsync();
+    }
+
+    private void FillParts(int classId, List<ClassPartDto> g, List<ClassPartDto> sec, List<ClassPartDto> sh)
+    {
+        g.Clear(); sec.Clear(); sh.Clear();
+        if (structure is null || classId <= 0)
+            return;
+        var parts = structure.AssignedParts(classId);
+        g.AddRange(parts.Groups);
+        sec.AddRange(parts.Sections);
+        sh.AddRange(parts.Shifts);
+    }
+
+    private async Task OnSearchKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await ReloadAsync();
+    }
+
+    private Task ReloadAsync() => LoadAsync(reset: true);
+    private Task LoadMoreAsync() => LoadAsync(reset: false);
+
+    private async Task LoadAsync(bool reset, int take = PageSize)
+    {
+        var ticket = ++version;
+        error = null;
+        if (reset)
+        {
+            rows.Clear();
+            total = 0;
+            loaded = false;
+        }
+        if (!Online())
+            return;
+        if (fromDate is DateTime f && toDate is DateTime t && f > t)
+            (fromDate, toDate) = (toDate, fromDate);
+        busy = true;
+        try
+        {
+            var page = await Api.SearchStudentFaultReportsAsync(Session.AccessToken!, ClassId, Num(groupInput), Num(sectionInput), Num(shiftInput),
+                search, titleFilter, fromDate, toDate, rows.Count, take);
+            if (ticket != version)
+                return;
+            var have = rows.Select(x => x.StudentFaultID).ToHashSet();
+            rows.AddRange(page.Rows.Where(x => have.Add(x.StudentFaultID)));
+            total = page.Rows.Count > 0 || reset ? Math.Max(page.Total, rows.Count) : rows.Count;
+            if (page.Titles.Count > 0)
+                titles = MergeTitles(page.Titles);
+            loaded = true;
+        }
+        catch (Exception ex)
+        {
+            if (ticket == version)
+                error = ErrorText(ex);
+        }
+        finally
+        {
+            if (ticket == version)
+                busy = false;
+        }
+    }
+
+    /// <summary>Server titles plus the current filter (so a chosen type stays in the list) and the daily presets.</summary>
+    private List<string> MergeTitles(IEnumerable<string> server)
+    {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in server.Append(titleFilter))
+        {
+            var text = (t ?? "").Trim();
+            if (text.Length > 0 && seen.Add(text))
+                list.Add(text);
+        }
+        return list;
+    }
+
+    private async Task PrintAsync()
+    {
+        if (rows.Count < total && total <= PrintMax)
+        {
+            popupText = null;
+            await LoadAsync(reset: false, take: total - rows.Count);
+        }
+        StateHasChanged();
+        await Task.Delay(120);   // let the loaded rows render before the print dialog
+        await JS.InvokeVoidAsync("sikkhaloyPrint");
+    }
+
+    // ------------------------------------------------------------------ add (single / daily / many students)
+
+    private void OpenAdd(bool daily)
+    {
+        showAdd = true;
+        addError = null;
+        addDate = DateTime.Today;
+        SetMode(daily);
+        // start the picker from the page's own filter
+        if (pClassInput == "0" && ClassId > 0)
+        {
+            pClassInput = classInput;
+            FillParts(ClassId, pGroups, pSections, pShifts);
+            pGroupInput = groupInput;
+            pSectionInput = sectionInput;
+            pShiftInput = shiftInput;
+            _ = InvokeAsync(LoadPickAsync);
+        }
+    }
+
+    private void CloseAdd()
+    {
+        if (saving)
+            return;
+        showAdd = false;
+        addError = null;
+    }
+
+    private void SetMode(bool daily)
+    {
+        var hasText = addRows.Any(x => x.Title.Trim().Length > 0 || x.Body.Trim().Length > 0);
+        dailyMode = daily;
+        if (daily)
+        {
+            if (!hasText || addRows.Count == 1)
+                addRows = DailyRows();
+        }
+        else if (!hasText)
+        {
+            addRows = [new()];
+        }
+    }
+
+    private List<ReportRow> DailyRows() =>
+    [
+        new() { Title = Locale.T("report.faultPreset1") },
+        new() { Title = Locale.T("report.faultPreset2") },
+        new() { Title = Locale.T("report.faultPreset3") },
+        new() { Title = Locale.T("report.faultPreset4") },
+        new() { Title = Locale.T("report.faultPreset5") }
+    ];
+
+    private void AddRow()
+    {
+        if (addRows.Count < MaxRows)
+            addRows.Add(new ReportRow());
+    }
+
+    private void RemoveRow(int index)
+    {
+        if (index >= 0 && index < addRows.Count && addRows.Count > 1)
+            addRows.RemoveAt(index);
+    }
+
+    private async Task OnPickClassAsync()
+    {
+        pGroupInput = pSectionInput = pShiftInput = "0";
+        FillParts(Num(pClassInput), pGroups, pSections, pShifts);
+        await LoadPickAsync();
+    }
+
+    private async Task OnPickKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadPickAsync();
+    }
+
+    private async Task LoadPickAsync()
+    {
+        var ticket = ++pickVersion;
+        addError = null;
+        var classId = Num(pClassInput);
+        if (classId <= 0 && pSearch.Trim().Length == 0)
+        {
+            pickRows = [];
+            pickLoaded = false;
+            return;
+        }
+        if (!Online())
+            return;
+        pickBusy = true;
+        StateHasChanged();
+        try
+        {
+            var list = await Api.GetStudentFaultReportStudentsAsync(Session.AccessToken!, classId, Num(pGroupInput), Num(pSectionInput), Num(pShiftInput), pSearch);
+            if (ticket != pickVersion)
+                return;
+            pickRows = list;
+            pickLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            if (ticket == pickVersion)
+                addError = ErrorText(ex);
+        }
+        finally
+        {
+            if (ticket == pickVersion)
+                pickBusy = false;
+        }
+        StateHasChanged();
+    }
+
+    private string PickLabel(StudentFaultStudentDto st) =>
+        string.IsNullOrWhiteSpace(st.Name) ? st.StudentCode : $"{st.Name} ({st.StudentCode})";
+
+    private string PickMeta(StudentFaultStudentDto st)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(st.ClassName)) parts.Add(st.ClassName!);
+        if (!string.IsNullOrWhiteSpace(st.SectionName)) parts.Add(st.SectionName!);
+        if (!string.IsNullOrWhiteSpace(st.RollNo)) parts.Add(Locale.T("srp.colRoll") + " " + st.RollNo);
+        return string.Join(" · ", parts);
+    }
+
+    private void TogglePick(StudentFaultStudentDto st, ChangeEventArgs e)
+    {
+        if (e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+            picked[st.StudentCode] = PickLabel(st);
+        else
+            picked.Remove(st.StudentCode);
+    }
+
+    private void TogglePickAll(ChangeEventArgs e)
+    {
+        var on = e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        SetAllPicked(on);
+    }
+
+    private void SetAllPicked(bool on)
+    {
+        foreach (var st in pickRows)
+        {
+            if (on)
+                picked[st.StudentCode] = PickLabel(st);
+            else
+                picked.Remove(st.StudentCode);
+        }
+    }
+
+    private void Unpick(string code) => picked.Remove(code);
+
+    private void ClearPicked() => picked.Clear();
+
+    private async Task SaveAddAsync()
+    {
+        addError = null;
+        lastSaveOk = false;
+        if (picked.Count == 0)
+        {
+            addError = Locale.T("report.pickStudent");
+            return;
+        }
+        var filled = addRows
+            .Select(x => new StudentFaultReportLineRequest { Title = x.Title.Trim(), Body = x.Body.Trim() })
+            .Where(x => x.Title.Length > 0 || x.Body.Length > 0)
+            .ToList();
+        // daily mode: preset rows left without a body are skipped (like the student details "দৈনিক রিপোর্ট")
+        var items = dailyMode ? filled.Where(x => x.Body.Length > 0).ToList() : filled;
+        if (items.Count == 0)
+        {
+            addError = Locale.T(dailyMode ? "report.faultNeedBody" : (filled.Count == 0 ? "report.faultNeedTitle" : "report.faultNeedBody"));
+            return;
+        }
+        if (items.Any(x => x.Title.Length == 0))
+        {
+            addError = Locale.T("report.faultNeedTitle");
+            return;
+        }
+        if (items.Any(x => x.Body.Length == 0))
+        {
+            addError = Locale.T("report.faultNeedBody");
+            return;
+        }
+        if (!Online())
+        {
+            addError = error;
+            return;
+        }
+
+        saving = true;
+        StateHasChanged();
+        try
+        {
+            var students = picked.Count;
+            var result = await Api.SaveStudentFaultReportsMultiAsync(Session.AccessToken!, new SaveStudentFaultReportsMultiRequest
+            {
+                StudentCodes = picked.Keys.ToList(),
+                Date = addDate,
+                Items = items
+            });
+            if (!result.Succeeded)
+            {
+                addError = result.Error == "report.notFound" && !string.IsNullOrWhiteSpace(result.Detail)
+                    ? Locale.T("srp.missing", result.Detail)
+                    : ResultText(result.Error);
+                return;
+            }
+
+            lastSaveOk = true;
+            var count = result.Count > 0 ? result.Count : items.Count * students;
+            popupError = false;
+            popupText = Locale.T("srp.saved", count, students);
+            showAdd = false;
+            picked.Clear();
+            addRows = dailyMode ? DailyRows() : [new()];
+            // show the saved day in the list
+            if (addDate is DateTime d && (fromDate is null || toDate is null || d < fromDate || d > toDate))
+                fromDate = toDate = d;
+            await LoadAsync(reset: true);
+        }
+        catch (Exception ex)
+        {
+            addError = ErrorText(ex);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ edit / delete
+
+    private void EditRow(StudentFaultReportRowDto row)
+    {
+        editId = row.StudentFaultID;
+        editTitle = row.Title;
+        editBody = row.Body;
+        editDate = row.Date?.Date ?? DateTime.Today;
+        editWho = $"{row.StudentsName} ({row.StudentCode}) · {ClassText(row.ClassName, row.SectionName)}";
+        editError = null;
+    }
+
+    private void CloseEdit()
+    {
+        if (editSaving)
+            return;
+        editId = 0;
+        editError = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        editError = null;
+        if (editTitle.Trim().Length == 0)
+        {
+            editError = Locale.T("report.faultNeedTitle");
+            return;
+        }
+        if (editBody.Trim().Length == 0)
+        {
+            editError = Locale.T("report.faultNeedBody");
+            return;
+        }
+        if (!Online())
+        {
+            editError = error;
+            return;
+        }
+        editSaving = true;
+        try
+        {
+            var result = await Api.UpdateStudentFaultReportAsync(Session.AccessToken!, new UpdateStudentFaultReportRequest
+            {
+                StudentFaultID = editId,
+                Title = editTitle.Trim(),
+                Body = editBody.Trim(),
+                Date = editDate
+            });
+            if (!result.Succeeded)
+            {
+                editError = ResultText(result.Error);
+                return;
+            }
+            editId = 0;
+            popupError = false;
+            popupText = Locale.T("report.faultSaved");
+            await LoadAsync(reset: true);
+        }
+        catch (Exception ex)
+        {
+            editError = ErrorText(ex);
+        }
+        finally
+        {
+            editSaving = false;
+        }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        confirmDeleteId = null;
+        if (!Online())
+            return;
+        try
+        {
+            var result = await Api.DeleteStudentFaultReportAsync(Session.AccessToken!, id);
+            if (!result.Succeeded)
+            {
+                popupError = true;
+                popupText = ResultText(result.Error);
+                return;
+            }
+            rows.RemoveAll(x => x.StudentFaultID == id);
+            total = Math.Max(0, total - 1);
+        }
+        catch (Exception ex)
+        {
+            popupError = true;
+            popupText = ErrorText(ex);
+        }
+    }
+
+    private void ClosePopup()
+    {
+        popupText = null;
+        popupError = false;
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private bool Online()
+    {
+        if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+            return true;
+        error = Locale.T("report.needOnline");
+        return false;
+    }
+
+    private string ResultText(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Equals("si.failed", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("report.faultFailed");
+        return Locale.T(key);
+    }
+
+    private string ErrorText(Exception ex)
+    {
+        if (ex is HttpRequestException http)
+        {
+            if (http.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return Locale.T("report.faultApiMissing");
+            if (http.StatusCode is System.Net.HttpStatusCode.Unauthorized)
+                return Locale.T("login.expired");
+            if (http.StatusCode is System.Net.HttpStatusCode.Forbidden)
+                return Locale.T("auth.forbidden");
+            if (!Sync.IsOnline)
+                return Locale.T("report.needOnline");
+        }
+        else if (ex is TaskCanceledException && !Sync.IsOnline)
+        {
+            return Locale.T("report.needOnline");
+        }
+        return Locale.T("report.faultFailed");
+    }
+
+    private static string FmtDate(DateTime? value) => value is DateTime d ? d.ToString("dd/MM/yyyy") : "—";
+
+    private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
+
+    private static string ClassText(string? cls, string? section)
+    {
+        var c = (cls ?? "").Trim();
+        var s = (section ?? "").Trim();
+        if (c.Length == 0) return s.Length == 0 ? "—" : s;
+        return s.Length == 0 ? c : $"{c} ({s})";
+    }
+
+    private sealed class ReportRow
+    {
+        public string Title { get; set; } = "";
+        public string Body { get; set; } = "";
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/students/reports";
+    public bool AgentReady => booted && !pickBusy && !saving;
+
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => ApplyAgentStepAsync(step), ex => AgentStepResult.Stop(ex.Message));
+
+    /// <summary>Visual-mode submit = the form's own "রিপোর্ট সংরক্ষণ করুন" button.</summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var thrown = await AgentCallAsync<string?>(async () => { await SaveAddAsync(); return null; }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
+        return lastSaveOk
+            ? new AgentSubmitResult { Ok = true, Message = popupText ?? Locale.T("report.faultSaved") }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(addError) ? Locale.T("report.faultFailed") : addError };
+    }
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "new":
+                picked.Clear();
+                pClassInput = "0";
+                pickRows = [];
+                pickLoaded = false;
+                addRows = [new()];
+                OpenAdd(daily: false);
+                break;
+            case "select" when step.Field == "class":
+                if (!classes.Any(x => x.ClassID == step.Id))
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("srp.colClass")));
+                pClassInput = step.Id.ToString();
+                await OnPickClassAsync();
+                break;
+            case "check" when step.Field == "all":
+                if (pickRows.Count == 0)
+                    return AgentStepResult.Stop(Locale.T("srp.noStudents"));
+                SetAllPicked(step.Flag);
+                if (step.Id > 0 && picked.Count != step.Id)
+                    return AgentStepResult.Skip(Locale.T("srp.picked", picked.Count));
+                break;
+            case "pick" when step.Field == "student":
+                var code = (step.Value ?? "").Trim();
+                if (code.Length == 0)
+                    return AgentStepResult.Skip(Locale.T("srp.noStudents"));
+                picked[code] = string.IsNullOrWhiteSpace(step.Value2) ? code : step.Value2;
+                break;
+            case "text" when step.Field == "date":
+                if (DateTime.TryParseExact(step.Value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var d))
+                    addDate = d;
+                break;
+            case "clear" when step.Field == "rows":
+                dailyMode = false;
+                addRows = [];
+                break;
+            case "row" when step.Field == "line":
+                while (addRows.Count <= step.Id && addRows.Count < MaxRows)
+                    addRows.Add(new ReportRow());
+                if (step.Id < 0 || step.Id >= addRows.Count)
+                    return AgentStepResult.Skip(Locale.T("report.tooManyLines"));
+                addRows[step.Id].Title = step.Value ?? "";
+                addRows[step.Id].Body = step.Value2 ?? "";
+                dailyMode = addRows.Count > 1;
+                break;
+        }
+        return AgentStepResult.Done;
+    }
+}

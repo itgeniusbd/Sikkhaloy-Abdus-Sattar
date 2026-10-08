@@ -32,6 +32,8 @@ public static class AgentToolNames
     public const string DraftClassRoutine = "draft_class_routine";
     public const string ExamRoutineOptions = "exam_routine_options";
     public const string DraftExamRoutine = "draft_exam_routine";
+    /// <summary>শিক্ষার্থীর রিপোর্ট (Student_Fault) for one / some students or a whole class. Tier 2.</summary>
+    public const string DraftStudentReport = "draft_student_report";
     /// <summary>Typed corrections to an open photo-routine card (no new photo read; the same card is updated).</summary>
     public const string EditPhotoRoutine = "edit_photo_routine";
     public const string OpenPage = "open_page";
@@ -43,14 +45,14 @@ public static class AgentToolNames
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
         AttendanceToday, DuesSummary, ResultsSummary, FindPage, WorkflowGuide, FeeDues, RoutineOptions, ExamRoutineOptions,
         DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine, DraftExamRoutine,
-        EditPhotoRoutine, OpenPage, PageSteps
+        DraftStudentReport, EditPhotoRoutine, OpenPage, PageSteps
     ];
 
     /// <summary>Tools carried out by the app itself (open a page / act on the open page); nothing runs on the server.</summary>
     public static bool IsClientAction(string name) => name is OpenPage or PageSteps;
 
     public static bool IsDraft(string name) => name is DraftNotice or DraftHomework or DraftSms or DraftMarks or DraftAbsentSms or DraftDueSms
-        or DraftFeeCollect or DraftClassRoutine or DraftExamRoutine;
+        or DraftFeeCollect or DraftClassRoutine or DraftExamRoutine or DraftStudentReport;
 
     /// <summary>Read helpers used while preparing a draft (calling them does not make a turn billable on its own).</summary>
     public static bool IsDraftHelper(string name) => name is ListClasses or ListSmsGroups or ListTeachers or GetSmsBalance or MarksOptions
@@ -65,6 +67,7 @@ public static class AgentToolNames
         DraftFeeCollect => "fee",
         DraftClassRoutine => "routine",
         DraftExamRoutine => "examroutine",
+        DraftStudentReport => "studentreport",
         _ => ""
     };
 
@@ -77,6 +80,7 @@ public static class AgentToolNames
         DraftFeeCollect => AiTaskKeys.Fee,
         DraftClassRoutine => AiTaskKeys.Routine,
         DraftExamRoutine => AiTaskKeys.ExamRoutine,
+        DraftStudentReport => AiTaskKeys.StudentReport,
         _ => AiTaskKeys.Answer
     };
 }
@@ -160,13 +164,15 @@ public sealed partial class AgentTools
     private readonly AccountsService _accounts;
     private readonly RoutineService _routines;
     private readonly ClassStructureService _structure;
+    private readonly StudentInfoService _studentInfo;
 
     public AgentTools(
         EduConnectionFactory connections, MasterDataService masters, SmsOfficeService sms,
         StudentManagementService studentMgmt, AgentPermissionGuard guard, ExamService exams, TeacherPortalService teacher,
         ReportsService reports, PaymentSmsService paymentSms, AccountsService accounts, RoutineService routines,
-        ClassStructureService structure)
+        ClassStructureService structure, StudentInfoService studentInfo)
     {
+        _studentInfo = studentInfo;
         _accounts = accounts;
         _routines = routines;
         _structure = structure;
@@ -238,6 +244,7 @@ public sealed partial class AgentTools
         AgentToolNames.OpenPage or AgentToolNames.PageSteps => PageDefinition(name),
         AgentToolNames.WorkflowGuide => WorkflowDefinition(name),
         AgentToolNames.EditPhotoRoutine => PhotoEditDefinition(name),
+        AgentToolNames.DraftStudentReport => StudentReportDefinition(name),
         _ => InsightDefinition(name)
     };
 
@@ -369,6 +376,7 @@ public sealed partial class AgentTools
             AgentToolNames.DraftFeeCollect => await DraftFeeCollectAsync(s, args, ct),
             AgentToolNames.DraftClassRoutine => await DraftClassRoutineAsync(s, args, ct),
             AgentToolNames.DraftExamRoutine => await DraftExamRoutineAsync(s, args, ct),
+            AgentToolNames.DraftStudentReport => await DraftStudentReportAsync(s, args, ct),
             _ => Fail("অজানা টুল।")
         };
     }
@@ -691,6 +699,8 @@ WHERE SchoolID = @SchoolID AND SMS_GroupID IN ({string.Join(",", groupIds.Select
                 return await ExecuteClassRoutineAsync(s, payloadJson, ct);
             case AgentToolNames.DraftExamRoutine:
                 return await ExecuteExamRoutineAsync(s, payloadJson, ct);
+            case AgentToolNames.DraftStudentReport:
+                return await ExecuteStudentReportAsync(s, payloadJson, ct);
             default:
                 return new ExecOutcome { Error = "unknown tool" };
         }
