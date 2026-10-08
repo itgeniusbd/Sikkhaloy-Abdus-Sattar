@@ -22,6 +22,19 @@ public sealed class PageAccessDto
     public string UserName { get; set; } = "";
     public int RegistrationID { get; set; }
     public List<PageAccessRowDto> Pages { get; set; } = [];
+
+    /// <summary>
+    /// Hybrid-only sidebar pages that have no dbo.Link_Pages row yet, so they cannot be ticked here (they still follow
+    /// the old implicit rule). Fixed by running Hybrid\Database\Hybrid_Pages_Register.sql with @Apply = 1.
+    /// </summary>
+    public List<UnregisteredPageDto> UnregisteredPages { get; set; } = [];
+}
+
+public sealed class UnregisteredPageDto
+{
+    public string Route { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Category { get; set; } = "";
 }
 
 public sealed class SavePageAccessRequest

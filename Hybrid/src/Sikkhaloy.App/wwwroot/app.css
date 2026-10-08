@@ -5457,6 +5457,42 @@ th { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.04em; }
     border-color: #e8eef5;
     box-shadow: inset 0 0 0 1px #f1f5f9;
 }
+/* Manage Page Access: no inner scroll box - the whole list scrolls with the page; the Sub-Admin selector + Update
+   bar and the column titles are the table head and stay on top while scrolling (sticky thead). */
+.pa-page .pa-grid {
+    max-height: none;
+    overflow: visible;
+}
+.pa-page .mgrid thead {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+}
+.pa-page .mgrid thead th { position: static; }
+.pa-page .mgrid thead .pa-bar-row th {
+    padding: 0.55rem 0.15rem 0.6rem;
+    background: #fff;
+    color: inherit;
+    font-size: inherit;
+    font-weight: 400;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+}
+.pa-page .pa-bar-row .pa-bar { margin: 0; }
+.pa-unreg {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0 0 0.75rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #fde68a;
+    border-radius: 10px;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 0.82rem;
+    line-height: 1.4;
+}
+.pa-unreg strong { font-size: 0.85rem; }
+.pa-unreg small { color: #a16207; font-size: 0.76rem; }
 .pa-page .mgrid tr.is-allowed td { background: #f0fdfa; }
 .pa-page .mgrid tr.is-allowed .access-cat,
 .pa-page .mgrid tr.is-allowed .access-sub { background: #ccfbf1 !important; }

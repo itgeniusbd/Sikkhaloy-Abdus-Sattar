@@ -1690,15 +1690,28 @@ public sealed class SyncController : ControllerBase
         return StatusCode(status, result);
     }
 
-    private static readonly string[] SyncConflictViewRoutes =
-        ["/accounts/collect", "/accounts/collect-by-date", "/accounts/reports/summary"];
+    /// <summary>
+    /// Admin always; others when the page is in their menu - the same tree the sidebar and MainLayout's page check
+    /// use, so a Hybrid-only page follows its Link_Pages registration (granted only) once Hybrid_Pages_Register.sql
+    /// has run, and the old implicit rule (e.g. Sync Conflicts with Payment Collection) before that.
+    /// </summary>
+    private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken cancellationToken)
+    {
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (session.SchoolID <= 0 || session.RegistrationID <= 0)
+            return false;
+        var menu = await _masters.GetMenuAsync(session, cancellationToken);
+        return menu.ContainsRoute(route);
+    }
 
     [HttpGet("accounts/sync-conflicts")]
     public async Task<ActionResult<SyncConflictListDto>> AccSyncConflicts(string? status, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        // see: Admin + Payment Collection / Collect by date / Accounts Summary holders; resolve: Admin + Accounts Summary
-        if (!await _reports.HoldsAnyMenuRouteAsync(session, cancellationToken, SyncConflictViewRoutes))
+        // see: whoever has the Sync Conflicts page (Admin; else granted, or implied by Payment Collection / Collect by
+        // date / Accounts Summary while the page is not registered); resolve: Admin + Accounts Summary
+        if (!await HoldsPageAsync(session, HybridMenuRoutes.SyncConflictsRoute, cancellationToken))
             return Forbid();
         var all = string.Equals(status, "all", StringComparison.OrdinalIgnoreCase);
         var dto = await _accounts.ListSyncConflictsAsync(session, all, cancellationToken);
@@ -1711,7 +1724,7 @@ public sealed class SyncController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (session.SchoolID <= 0
-            || !await _reports.HoldsAnyMenuRouteAsync(session, cancellationToken, SyncConflictViewRoutes))
+            || !await HoldsPageAsync(session, HybridMenuRoutes.SyncConflictsRoute, cancellationToken))
             return Ok(new SyncConflictCountDto());
         return Ok(new SyncConflictCountDto { Open = await _accounts.CountOpenSyncConflictsAsync(session, cancellationToken) });
     }
@@ -2062,8 +2075,8 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<UserAccountsSummaryDto>> AccReportUserSummary(DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        // inherits Accounts Summary's page access (Admin always; others need Accounts Summary in their page access)
-        if (!await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken))
+        // the page's own access: Admin; others when granted (registered page) or, while not registered, via Accounts Summary
+        if (!await HoldsPageAsync(session, HybridMenuRoutes.UserAccountsSummaryRoute, cancellationToken))
             return Forbid();
         return Ok(await _reports.GetUserAccountsAsync(session, from, to, cancellationToken));
     }

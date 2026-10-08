@@ -15,6 +15,29 @@ public sealed class MenuTreeDto
 {
     public List<MenuCategoryDto> Categories { get; set; } = [];
 
+    /// <summary>
+    /// Hybrid-only routes (<see cref="HybridMenuRoutes.HybridOnlyPages"/>) that have their own dbo.Link_Pages row
+    /// (Hybrid\Database\Hybrid_Pages_Register.sql). Such a page is only in the tree when it is granted (Admin: always),
+    /// it is never added implicitly by <see cref="HybridMenuRoutes.Deduplicate"/>. Filled by the server; kept in the
+    /// desktop's cached menu so the offline tree follows the same rule. Empty (old server / script not run) = the
+    /// old implicit rules (inventory for everyone, AI billing with SMS Recharge, ...).
+    /// </summary>
+    public List<string> RegisteredRoutes { get; set; } = [];
+
+    /// <summary>True when <paramref name="route"/> is a registered Hybrid-only page (see <see cref="RegisteredRoutes"/>).</summary>
+    public bool IsRegistered(string? route)
+    {
+        var want = RoutePath(route);
+        if (want.Length == 0 || RegisteredRoutes is null)
+            return false;
+        foreach (var item in RegisteredRoutes)
+        {
+            if (string.Equals(RoutePath(item), want, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public bool ContainsRoute(string? route)
     {
         // Query string / fragment never change which page opens: "students?class=5" is the "students" page
@@ -206,10 +229,73 @@ public static class HybridMenuRoutes
         return [];
     }
 
+    // ---- Hybrid-only pages (no legacy .aspx menu row) ----
+
+    /// <summary>A Hybrid-only sidebar page and where it is registered in dbo.Link_Pages (Manage Page Access).</summary>
+    public sealed record HybridOnlyPage(string Route, string Title, string Category, string SubCategory);
+
+    /// <summary>
+    /// Every Hybrid-only sidebar page. Hybrid\Database\Hybrid_Pages_Register.sql registers the same list (keep both
+    /// in step). Before a page is registered it is added implicitly (Deduplicate / Ensure*); once registered it
+    /// follows page access like any other page (Sub-Admin: only when granted).
+    /// </summary>
+    public static readonly IReadOnlyList<HybridOnlyPage> HybridOnlyPages =
+    [
+        new("/inventory/items", "Item Add", "Inventory", ""),
+        new("/inventory/suppliers", "Supplier", "Inventory", ""),
+        new("/inventory/purchase", "Purchase", "Inventory", ""),
+        new("/inventory/purchase-report", "Purchase Report", "Inventory", ""),
+        new("/inventory/sale", "Sale", "Inventory", ""),
+        new("/inventory/sale-report", "Sale Report", "Inventory", ""),
+        new("/inventory/stock", "Stock Report", "Inventory", ""),
+        new("/ai/billing", "AI Balance & Packs", "SMS", ""),
+        new("/students/reports", "Student Reports", "Student Management", ""),
+        new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
+        new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
+        new("/accounts/sync-conflicts", "Sync Conflicts", "Accounts", "Income"),
+        new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts", "All Session Report")
+    ];
+
+    /// <summary>
+    /// The Hybrid-only route a Link_Pages.PageURL stands for, or null. Accepts "/inventory/items", "inventory/items",
+    /// "~/inventory/items" and a full URL ("https://hybrid.sikkhaloy.com/inventory/items" - what the register script
+    /// stores, so the same row also opens the Hybrid page from the old V2 menu).
+    /// </summary>
+    public static string? HybridOnlyRouteOf(string? pageUrl)
+    {
+        var path = (pageUrl ?? "").Trim().Replace('\\', '/');
+        if (path.StartsWith('~'))
+            path = path[1..];
+        var scheme = path.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0)
+        {
+            var slash = path.IndexOf('/', scheme + 3);
+            path = slash >= 0 ? path[slash..] : "";
+        }
+        path = MenuTreeDto.RoutePath(path);
+        if (path.Length == 0)
+            return null;
+        foreach (var page in HybridOnlyPages)
+        {
+            if (string.Equals(page.Route.Trim('/'), path, StringComparison.OrdinalIgnoreCase))
+                return page.Route;
+        }
+        return null;
+    }
+
     public static void Apply(MenuLinkDto link)
     {
         var url = (link.PageUrl ?? "").Replace("~", "", StringComparison.Ordinal).Trim();
         var lower = url.ToLowerInvariant();
+
+        // A registered Hybrid-only page (Hybrid_Pages_Register.sql) or an injected link: its PageURL is the route.
+        var hybridOnly = HybridOnlyRouteOf(link.PageUrl);
+        if (hybridOnly is not null)
+        {
+            link.Route = hybridOnly;
+            link.Ready = true;
+            return;
+        }
 
         // Hybrid-only page injected by EnsureAttendanceGuideline (LinkID -9301). The app re-runs Apply on the
         // stored menu, so without this rule that link turned into "/coming-soon/-9301" and a second copy was added.
@@ -1522,7 +1608,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, SyncConflictsRoute))))
+        if (tree.IsRegistered(SyncConflictsRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, SyncConflictsRoute))))
             return;
         foreach (var anchor in new[] { "/accounts/collect", "/accounts/collect-by-date", "/accounts/reports/summary" })
         {
@@ -1540,7 +1627,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, UserAccountsSummaryRoute))))
+        if (tree.IsRegistered(UserAccountsSummaryRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, UserAccountsSummaryRoute))))
             return;
         var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/accounts/reports/summary")));
         if (target is null)
@@ -1563,7 +1651,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, StudentReportsRoute))))
+        if (tree.IsRegistered(StudentReportsRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, StudentReportsRoute))))
             return;
 
         var link = Link(StudentReportsLinkId, "Student Reports", StudentReportsRoute);
@@ -1603,7 +1692,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, AiBillingRoute))))
+        if (tree.IsRegistered(AiBillingRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, AiBillingRoute))))
             return;
         var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/sms/recharge")));
         if (target is null)
@@ -1624,7 +1714,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, GuardianContactRoute))))
+        if (tree.IsRegistered(GuardianContactRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, GuardianContactRoute))))
             return;
 
         foreach (var anchor in new[] { "/students", "/sms/send" })
@@ -1654,7 +1745,8 @@ public static class HybridMenuRoutes
         // drop a stale copy of this injected link that lost its route (old "/coming-soon/-9301" duplicate)
         foreach (var links in lists)
             links.RemoveAll(link => link.LinkID == AttendanceGuidelineLinkId && !RouteIs(link, AttendanceGuidelineRoute));
-        if (lists.Any(links => links.Any(link => RouteIs(link, AttendanceGuidelineRoute))))
+        if (tree.IsRegistered(AttendanceGuidelineRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, AttendanceGuidelineRoute))))
             return;
 
         var target = lists.FirstOrDefault(links => links.Any(IsStudentAttendanceLink));
@@ -1668,26 +1760,13 @@ public static class HybridMenuRoutes
     private static bool IsStudentAttendanceLink(MenuLinkDto link) =>
         (link.Route ?? "").Trim().StartsWith("/attendance/student/", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Inventory group right after "Routines". Pages not registered in Link_Pages yet are added for everyone (old
+    /// rule); registered ones come only from the user's page access (Admin: all), so a Sub-Admin without any granted
+    /// inventory page gets no Inventory group at all.
+    /// </summary>
     private static void EnsureInventory(MenuTreeDto tree)
     {
-        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Inventory"));
-        if (cat is null)
-        {
-            cat = new MenuCategoryDto
-            {
-                CategoryID = -9200,
-                Name = "Inventory",
-                Sort = 85,
-                Links = []
-            };
-            var at = tree.Categories.FindIndex(c => NameIs(c.Name, "Routines"));
-            if (at >= 0)
-                tree.Categories.Insert(at + 1, cat);
-            else
-                tree.Categories.Add(cat);
-        }
-
-        cat.Links ??= [];
         MenuLinkDto[] wanted =
         [
             Link(-9201, "Item Add", "/inventory/items"),
@@ -1698,7 +1777,33 @@ public static class HybridMenuRoutes
             Link(-9205, "Sale Report", "/inventory/sale-report"),
             Link(-9206, "Stock Report", "/inventory/stock")
         ];
-        foreach (var link in wanted)
+
+        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Inventory"));
+        var implicitLinks = wanted.Where(link => !tree.IsRegistered(link.Route)).ToList();
+        if (cat is null)
+        {
+            if (implicitLinks.Count == 0)
+                return;
+            cat = new MenuCategoryDto
+            {
+                CategoryID = -9200,
+                Name = "Inventory",
+                Sort = 85,
+                Links = []
+            };
+            tree.Categories.Add(cat);
+        }
+
+        // keep the group right after "Routines" (a registered Link_Category row sorts by its own Ascending)
+        tree.Categories.Remove(cat);
+        var routinesAt = tree.Categories.FindIndex(c => NameIs(c.Name, "Routines"));
+        if (routinesAt >= 0)
+            tree.Categories.Insert(routinesAt + 1, cat);
+        else
+            tree.Categories.Add(cat);
+
+        cat.Links ??= [];
+        foreach (var link in implicitLinks)
         {
             if (cat.Links.Any(x => SameInvLink(x, link)))
                 continue;
@@ -1716,6 +1821,8 @@ public static class HybridMenuRoutes
         }
         leftover.RemoveAll(IsTemporarilyHidden);
         cat.Links.AddRange(leftover);
+        if (cat.Links.Count == 0 && (cat.Subs ?? []).All(sub => (sub.Links ?? []).Count == 0))
+            tree.Categories.Remove(cat);
     }
 
     private static bool SameInvLink(MenuLinkDto existing, MenuLinkDto wanted) =>

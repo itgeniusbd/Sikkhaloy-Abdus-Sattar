@@ -232,6 +232,8 @@ ORDER BY c.Ascending, ISNULL(sc.Ascending, 0), ISNULL(p.Ascending, 0), p.LinkID
         var categories = new Dictionary<int, MenuCategoryDto>();
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        // Hybrid-only pages that have a Link_Pages row follow page access only (never added implicitly below)
+        var registered = await HybridPageRegistry.LoadRegisteredRoutesAsync(con, cancellationToken);
         await using var cmd = new SqlCommand(sql, con);
         if (!isAdmin)
             cmd.Parameters.AddWithValue("@RegistrationID", session.RegistrationID);
@@ -288,7 +290,8 @@ ORDER BY c.Ascending, ISNULL(sc.Ascending, 0), ISNULL(p.Ascending, 0), p.LinkID
             Categories = categories.Values
                 .OrderBy(x => x.Sort)
                 .ThenBy(x => x.Name)
-                .ToList()
+                .ToList(),
+            RegisteredRoutes = registered
         };
         HybridMenuRoutes.Deduplicate(tree);
         return tree;

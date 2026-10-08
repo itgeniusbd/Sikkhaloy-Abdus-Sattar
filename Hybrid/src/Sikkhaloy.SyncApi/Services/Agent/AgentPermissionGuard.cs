@@ -164,7 +164,10 @@ public sealed class AgentPermissionGuard
         _ => false
     };
 
-    /// <summary>Buying AI packs: Admin, or anyone allowed to recharge SMS / open the AI billing page.</summary>
+    /// <summary>
+    /// Buying AI packs: Admin, or anyone who has the AI billing page. While that page is not registered in Link_Pages
+    /// the menu still adds it for SMS Recharge holders (old rule); once registered it must be granted.
+    /// </summary>
     public async Task<bool> CanBuyAsync(SessionSnapshot s, CancellationToken ct) =>
-        IsOfficeUser(s) && (IsAdmin(s) || await HasRouteAsync(s, RouteSmsRecharge, ct) || await HasRouteAsync(s, RouteAiBilling, ct));
+        IsOfficeUser(s) && (IsAdmin(s) || await HasRouteAsync(s, RouteAiBilling, ct));
 }

@@ -63,6 +63,11 @@ ORDER BY Name
         if (userName.Length > 0)
             result.RegistrationID = await GetRegistrationIdAsync(con, session.SchoolID, userName, cancellationToken);
 
+        var registered = await HybridPageRegistry.LoadRegisteredRoutesAsync(con, cancellationToken);
+        result.UnregisteredPages = HybridPageRegistry.Unregistered(registered)
+            .Select(page => new UnregisteredPageDto { Route = page.Route, Title = page.Title, Category = page.Category })
+            .ToList();
+
         await using var cmd = new SqlCommand("""
 SELECT p.LinkID,
        LTRIM(RTRIM(ISNULL(c.Category, N''))) AS Category,
@@ -75,7 +80,9 @@ LEFT JOIN dbo.Link_Category AS c ON c.LinkCategoryID = p.LinkCategoryID
 LEFT JOIN dbo.Link_SubCategory AS sc ON sc.SubCategoryID = p.SubCategoryID
 LEFT JOIN dbo.aspnet_Roles AS r ON r.RoleId = p.RoleId
 LEFT JOIN dbo.Link_Users AS u ON u.LinkID = p.LinkID AND u.UserName = @UserName
-ORDER BY ISNULL(c.Ascending, 0), ISNULL(sc.Ascending, 0), ISNULL(p.Ascending, 0), p.LinkID
+-- category / sub category id after their sort value: two groups with the same Ascending (e.g. Student Management and
+-- Student Information are both 4) must not interleave, the table merges consecutive rows of one group
+ORDER BY ISNULL(c.Ascending, 0), p.LinkCategoryID, ISNULL(sc.Ascending, 0), p.SubCategoryID, ISNULL(p.Ascending, 0), p.LinkID
 """, con);
         cmd.Parameters.AddWithValue("@UserName", userName);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
