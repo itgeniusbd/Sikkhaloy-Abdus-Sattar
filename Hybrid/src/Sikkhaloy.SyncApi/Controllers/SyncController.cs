@@ -1995,6 +1995,16 @@ public sealed class SyncController : ControllerBase
         return Ok(await _reports.GetPaidAsync(session, yearId, classId, groupId, sectionId, from, to, receivedBy, cancellationToken));
     }
 
+    [HttpGet("accounts/reports/user-summary")]
+    public async Task<ActionResult<UserAccountsSummaryDto>> AccReportUserSummary(DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        // inherits Accounts Summary's page access (Admin always; others need Accounts Summary in their page access)
+        if (!await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken))
+            return Forbid();
+        return Ok(await _reports.GetUserAccountsAsync(session, from, to, cancellationToken));
+    }
+
     [HttpGet("accounts/reports/my")]
     public async Task<ActionResult<MyAccountsDto>> AccReportMy(int regId, DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {

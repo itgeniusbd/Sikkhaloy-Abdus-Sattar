@@ -382,6 +382,7 @@ public interface ISyncApiClient
     Task<PayorderReportDto> GetPayorderReportAsync(string accessToken, DateTime? from, DateTime? to, int roleId, CancellationToken cancellationToken = default);
     Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy = null, CancellationToken cancellationToken = default);
     Task<MyAccountsDto> GetMyAccountsAsync(string accessToken, int regId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+    Task<UserAccountsSummaryDto> GetUserAccountsSummaryAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
     Task<BalanceRemainingDto> GetMyBalanceRemainingAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
     Task<AccountsResult> SendMyBalanceOtpAsync(string accessToken, BalanceSubmitOtpRequest request, CancellationToken cancellationToken = default);
     Task<AccountsResult> SubmitMyBalanceAsync(string accessToken, BalanceSubmitRequest request, CancellationToken cancellationToken = default);
@@ -3040,6 +3041,9 @@ public sealed class SyncApiClient : ISyncApiClient
 
     public Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy = null, CancellationToken cancellationToken = default) =>
         GetItemAsync<PaidDetailsDto>(accessToken, $"api/sync/accounts/reports/paid?classId={classId}{Q("yearId", yearId)}{Q("groupId", groupId)}{Q("sectionId", sectionId)}{QDates(from, to)}{Q("receivedBy", receivedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture))}", cancellationToken);
+
+    public Task<UserAccountsSummaryDto> GetUserAccountsSummaryAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
+        GetItemAsync<UserAccountsSummaryDto>(accessToken, $"api/sync/accounts/reports/user-summary?{QDates(from, to).TrimStart('&')}", cancellationToken);
 
     public Task<MyAccountsDto> GetMyAccountsAsync(string accessToken, int regId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
         GetItemAsync<MyAccountsDto>(accessToken, $"api/sync/accounts/reports/my?regId={regId}{QDates(from, to)}", cancellationToken);

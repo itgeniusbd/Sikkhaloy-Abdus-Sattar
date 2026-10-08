@@ -808,6 +808,14 @@ public static class HybridMenuRoutes
             return;
         }
 
+        if (lower.Contains("userwise_account_report.aspx")
+            || title.Equals("Income Expense Summary by user", StringComparison.OrdinalIgnoreCase))
+        {
+            link.Route = "/accounts/reports/user-summary";
+            link.Ready = true;
+            return;
+        }
+
         if (lower.Contains("final_reports.aspx")
             || title.Equals("Accounts Summary", StringComparison.OrdinalIgnoreCase))
         {
@@ -1476,6 +1484,30 @@ public static class HybridMenuRoutes
         EnsureGuardianContact(tree);
         EnsureAiBilling(tree);
         EnsureStudentReports(tree);
+        EnsureUserAccountsSummary(tree);
+    }
+
+    public const string UserAccountsSummaryRoute = "/accounts/reports/user-summary";
+    private const int UserAccountsSummaryLinkId = -9701;
+
+    /// <summary>
+    /// Hybrid page "Income Expense Summary by user" (V2 UserWise_Account_Report.aspx, only linked from Accounts Summary /
+    /// Income Expense Net there, no Link_Pages row): added right after "Accounts Summary" (Accounts › All Session Report)
+    /// for every user who sees Accounts Summary, so the same people get it, sub-admins pass MainLayout's per-page check
+    /// and the AI assistant can open it.
+    /// </summary>
+    private static void EnsureUserAccountsSummary(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (lists.Any(links => links.Any(link => RouteIs(link, UserAccountsSummaryRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/accounts/reports/summary")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/accounts/reports/summary"));
+        target.Insert(at + 1, Link(UserAccountsSummaryLinkId, "Income Expense Summary by user", UserAccountsSummaryRoute));
     }
 
     public const string StudentReportsRoute = "/students/reports";

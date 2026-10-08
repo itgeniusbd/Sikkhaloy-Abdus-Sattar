@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Sikkhaloy.Shared.Accounts;
 using Sikkhaloy.Shared.Auth;
+using Sikkhaloy.Shared.Menu;
 
 namespace Sikkhaloy.SyncApi.Services;
 
@@ -1104,7 +1105,7 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @YearID
     // Filters: "all" is a NULL parameter, never `col LIKE '%'` - that drops rows whose SectionID / SubjectGroupID /
     // EducationYearID is NULL (students without a section or group vanished from the report). Total = the receipts'
     // Income_PaymentRecord lines (same as Income Expense Net for student fees).
-    private const string PaidDetailsSql = """
+    private const string PaidDetailsTemplate = """
 SET NOCOUNT ON;
 IF OBJECT_ID('tempdb..#paid_r') IS NOT NULL DROP TABLE #paid_r;
 IF OBJECT_ID('tempdb..#paid_p') IS NOT NULL DROP TABLE #paid_p;
@@ -1130,37 +1131,8 @@ INTO #paid_p
 FROM #paid_r AS r
 INNER JOIN dbo.Income_PaymentRecord AS pr ON pr.MoneyReceiptID = r.MoneyReceiptID AND pr.SchoolID = @SchoolID;
 
--- 3) collector names, once per user. Sikkhaloy (Sub-)Authority users have Registration.SchoolID = 0 and their
---    name in Authority_Info, so Registration is read by RegistrationID only (no school filter).
-SELECT d.RegID, who.Name,
-       ISNULL(who.Role, CASE WHEN g.RegistrationID IS NULL THEN N'deleted' ELSE N'' END) AS Role
-INTO #paid_n
-FROM (SELECT DISTINCT RegID FROM #paid_r) AS d
-LEFT JOIN dbo.Registration AS g ON g.RegistrationID = d.RegID
-OUTER APPLY (
-    SELECT TOP 1 n.Name, n.Role
-    FROM (
-        SELECT 1 AS O, LTRIM(RTRIM(ISNULL(a.FirstName, N'') + N' ' + ISNULL(a.LastName, N''))) AS Name,
-               CASE WHEN g.Category = N'Sub-Admin' THEN N'subAdmin' ELSE N'admin' END AS Role
-        FROM dbo.Admin AS a WHERE a.RegistrationID = d.RegID
-        UNION ALL
-        SELECT 2, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher'
-        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID AND t.SchoolID = @SchoolID
-        UNION ALL
-        SELECT 3, LTRIM(RTRIM(ISNULL(ai.Name, N''))),
-               CASE WHEN g.Category = N'Authority' THEN N'authority' ELSE N'subAuthority' END
-        FROM dbo.Authority_Info AS ai WHERE ai.RegistrationID = d.RegID
-        UNION ALL
-        SELECT 4, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher'
-        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID
-        UNION ALL
-        SELECT 5, LTRIM(RTRIM(ISNULL(g.UserName, N''))), N'user'
-        WHERE g.RegistrationID IS NOT NULL
-    ) AS n
-    WHERE n.Name <> N''
-    ORDER BY n.O
-) AS who
-WHERE d.RegID > 0;
+-- 3) collector names, once per user
+{names}
 
 -- result 1: receipts (Received By filter applied)
 SELECT r.MoneyReceiptID, r.MoneyReceipt_SN, r.PaidDate, r.TotalAmount, r.RegID, r.PaymentBy, n.Name AS Collector, n.Role AS CollectorRole,
@@ -1195,6 +1167,49 @@ ORDER BY Amount DESC, Name;
 DROP TABLE #paid_r;
 DROP TABLE #paid_p;
 DROP TABLE #paid_n;
+""";
+
+    private static readonly string PaidDetailsSql = PaidDetailsTemplate.Replace("{names}", UserNamesSql("#paid_r", "#paid_n"), StringComparison.Ordinal);
+
+    /// <summary>
+    /// SQL that fills <paramref name="target"/> (RegID, Name, Role, UserName, Designation) for every RegID &gt; 0 in
+    /// <paramref name="source"/>: Admin &gt; Teacher (this school) &gt; Authority_Info &gt; Teacher (any school) &gt;
+    /// Registration.UserName; a login that no longer exists gets Role 'deleted'. Needs @SchoolID.
+    /// Shared by Student Paid Details and Income Expense Summary by user.
+    /// </summary>
+    private static string UserNamesSql(string source, string target) => $"""
+-- collector / user names (shared with Student Paid Details). Sikkhaloy (Sub-)Authority users have
+-- Registration.SchoolID = 0 and their name in Authority_Info, so Registration is read by RegistrationID only.
+SELECT d.RegID, who.Name,
+       ISNULL(who.Role, CASE WHEN g.RegistrationID IS NULL THEN N'deleted' ELSE N'' END) AS Role,
+       LTRIM(RTRIM(ISNULL(g.UserName, N''))) AS UserName, who.Designation
+INTO {target}
+FROM (SELECT DISTINCT RegID FROM {source}) AS d
+LEFT JOIN dbo.Registration AS g ON g.RegistrationID = d.RegID
+OUTER APPLY (
+    SELECT TOP 1 n.Name, n.Role, n.Designation
+    FROM (
+        SELECT 1 AS O, LTRIM(RTRIM(ISNULL(a.FirstName, N'') + N' ' + ISNULL(a.LastName, N''))) AS Name,
+               CASE WHEN g.Category = N'Sub-Admin' THEN N'subAdmin' ELSE N'admin' END AS Role, a.Designation
+        FROM dbo.Admin AS a WHERE a.RegistrationID = d.RegID
+        UNION ALL
+        SELECT 2, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher', t.Designation
+        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID AND t.SchoolID = @SchoolID
+        UNION ALL
+        SELECT 3, LTRIM(RTRIM(ISNULL(ai.Name, N''))),
+               CASE WHEN g.Category = N'Authority' THEN N'authority' ELSE N'subAuthority' END, ai.Designation
+        FROM dbo.Authority_Info AS ai WHERE ai.RegistrationID = d.RegID
+        UNION ALL
+        SELECT 4, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher', t.Designation
+        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID
+        UNION ALL
+        SELECT 5, LTRIM(RTRIM(ISNULL(g.UserName, N''))), N'user', CAST(NULL AS nvarchar(250))
+        WHERE g.RegistrationID IS NOT NULL
+    ) AS n
+    WHERE n.Name <> N''
+    ORDER BY n.O
+) AS who
+WHERE d.RegID > 0;
 """;
 
     private static int? IdOrAll(string? value) =>
@@ -1279,6 +1294,168 @@ DROP TABLE #paid_n;
     /// <summary>admin, subAdmin, teacher, authority, subAuthority, user, deleted (login removed) or none (no user on the receipt).</summary>
     private static string CollectorRole(int regId, string role) =>
         regId <= 0 ? "none" : string.IsNullOrWhiteSpace(role) ? "user" : role.Trim();
+
+    // ---- Income Expense Summary by user (V2 Accounts/Reports/UserWise_Account_Report.aspx) ----
+
+    /// <summary>
+    /// Same rule as the menu / MainLayout page check: Admin sees every page; anyone else needs a Link_Users row
+    /// (by RegistrationID, like MasterDataService.GetMenuAsync) for a Link_Pages page that HybridMenuRoutes maps to
+    /// <paramref name="route"/>. Income Expense Summary by user inherits Accounts Summary's access this way.
+    /// </summary>
+    public async Task<bool> HoldsMenuRouteAsync(SessionSnapshot session, string route, CancellationToken ct)
+    {
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (session.RegistrationID <= 0)
+            return false;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT LTRIM(RTRIM(ISNULL(p.PageTitle, N''))) AS PageTitle, ISNULL(p.PageURL, N'') AS PageURL
+FROM dbo.Link_Users AS u
+INNER JOIN dbo.Link_Pages AS p ON p.LinkID = u.LinkID
+WHERE u.RegistrationID = @RegistrationID
+""", con) { CommandTimeout = 15 };
+        cmd.Parameters.Add("@RegistrationID", SqlDbType.Int).Value = session.RegistrationID;
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var link = new MenuLinkDto { Title = Text(reader["PageTitle"]), PageUrl = Text(reader["PageURL"]) };
+            HybridMenuRoutes.Apply(link);
+            if (string.Equals((link.Route ?? "").Trim(), route, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private const string UserAccountsTemplate = """
+SET NOCOUNT ON;
+IF OBJECT_ID('tempdb..#ue') IS NOT NULL DROP TABLE #ue;
+IF OBJECT_ID('tempdb..#uu') IS NOT NULL DROP TABLE #uu;
+IF OBJECT_ID('tempdb..#un') IS NOT NULL DROP TABLE #un;
+-- V2 UserWise_Account_Report logic: income = student payments + other income + committee donation,
+-- expense = expenditure + employee salary paid, per RegistrationID, dates inclusive (time ignored).
+-- No dates = everything (rows without a date too).
+DECLARE @All bit = CASE WHEN @From IS NULL AND @To IS NULL THEN 1 ELSE 0 END;
+DECLARE @F date = ISNULL(@From, CONVERT(date, '17530101'));
+DECLARE @T date = DATEADD(day, 1, ISNULL(@To, CONVERT(date, '99991230')));
+CREATE TABLE #ue (RegID int NOT NULL, Kind tinyint NOT NULL, Amount float NOT NULL);
+
+INSERT INTO #ue (RegID, Kind, Amount)
+SELECT ISNULL(RegistrationID, 0), 1, SUM(ISNULL(PaidAmount, 0))
+FROM dbo.Income_PaymentRecord
+WHERE SchoolID = @SchoolID AND (@All = 1 OR (PaidDate >= @F AND PaidDate < @T))
+GROUP BY ISNULL(RegistrationID, 0);
+
+INSERT INTO #ue (RegID, Kind, Amount)
+SELECT ISNULL(RegistrationID, 0), 2, SUM(ISNULL(Extra_IncomeAmount, 0))
+FROM dbo.Extra_Income
+WHERE SchoolID = @SchoolID AND (@All = 1 OR (Extra_IncomeDate >= @F AND Extra_IncomeDate < @T))
+GROUP BY ISNULL(RegistrationID, 0);
+{committee}
+INSERT INTO #ue (RegID, Kind, Amount)
+SELECT ISNULL(RegistrationID, 0), 4, SUM(ISNULL(Amount, 0))
+FROM dbo.Expenditure
+WHERE SchoolID = @SchoolID AND (@All = 1 OR (ExpenseDate >= @F AND ExpenseDate < @T))
+GROUP BY ISNULL(RegistrationID, 0);
+
+INSERT INTO #ue (RegID, Kind, Amount)
+SELECT ISNULL(RegistrationID, 0), 5, SUM(ISNULL(Amount, 0))
+FROM dbo.Employee_Payorder_Records
+WHERE SchoolID = @SchoolID AND (@All = 1 OR (Paid_date >= @F AND Paid_date < @T))
+GROUP BY ISNULL(RegistrationID, 0);
+
+-- users: every login of this school (V2: Admin rows, zero rows too) + anyone else who took / spent money here
+-- (Sikkhaloy sub-authority, teacher, deleted login ...), so the total matches the school's income / expense
+SELECT a.RegistrationID AS RegID, MIN(a.AdminID) AS SortKey, CAST(1 AS bit) AS SchoolUser
+INTO #uu
+FROM dbo.Admin AS a
+INNER JOIN dbo.Registration AS r ON r.RegistrationID = a.RegistrationID
+WHERE a.SchoolID = @SchoolID
+GROUP BY a.RegistrationID;
+
+INSERT INTO #uu (RegID, SortKey, SchoolUser)
+SELECT e.RegID, 2147483647, CAST(0 AS bit)
+FROM #ue AS e
+WHERE NOT EXISTS (SELECT 1 FROM #uu AS u WHERE u.RegID = e.RegID)
+GROUP BY e.RegID
+HAVING SUM(ABS(e.Amount)) <> 0;
+
+{names}
+
+SELECT u.RegID, u.SchoolUser, u.SortKey, n.Name, n.Role, n.UserName,
+       ISNULL(sd.Designation, n.Designation) AS Designation,
+       ISNULL(SUM(CASE WHEN e.Kind = 1 THEN e.Amount END), 0) AS Student,
+       ISNULL(SUM(CASE WHEN e.Kind = 2 THEN e.Amount END), 0) AS Other,
+       ISNULL(SUM(CASE WHEN e.Kind = 3 THEN e.Amount END), 0) AS Committee,
+       ISNULL(SUM(CASE WHEN e.Kind = 4 THEN e.Amount END), 0) AS Expenditure,
+       ISNULL(SUM(CASE WHEN e.Kind = 5 THEN e.Amount END), 0) AS Salary
+FROM #uu AS u
+LEFT JOIN #un AS n ON n.RegID = u.RegID
+OUTER APPLY (SELECT TOP 1 a.Designation FROM dbo.Admin AS a
+             WHERE a.RegistrationID = u.RegID AND a.SchoolID = @SchoolID ORDER BY a.AdminID) AS sd
+LEFT JOIN #ue AS e ON e.RegID = u.RegID
+GROUP BY u.RegID, u.SchoolUser, u.SortKey, n.Name, n.Role, n.UserName, ISNULL(sd.Designation, n.Designation)
+ORDER BY u.SchoolUser DESC, u.SortKey, SUM(CASE WHEN e.Kind <= 3 THEN e.Amount ELSE 0 END) DESC, u.RegID;
+
+DROP TABLE #ue;
+DROP TABLE #uu;
+DROP TABLE #un;
+""";
+
+    private const string UserAccountsCommitteeSql = """
+INSERT INTO #ue (RegID, Kind, Amount)
+SELECT ISNULL(RegistrationId, 0), 3, SUM(ISNULL(TotalAmount, 0))
+FROM dbo.CommitteeMoneyReceipt
+WHERE SchoolId = @SchoolID AND (@All = 1 OR (PaidDate >= @F AND PaidDate < @T))
+GROUP BY ISNULL(RegistrationId, 0);
+""";
+
+    /// <summary>
+    /// Income / expense per user, V2 logic: income = Income_PaymentRecord.PaidAmount + Extra_Income.Extra_IncomeAmount
+    /// + CommitteeMoneyReceipt.TotalAmount, expense = Expenditure.Amount + Employee_Payorder_Records.Amount, by
+    /// RegistrationID, dates inclusive. Lists every school login (Admin rows, zero rows too) like V2, plus other users
+    /// who took / spent money here (Sikkhaloy sub-authority, teacher, deleted login) so the totals match the school.
+    /// </summary>
+    public async Task<UserAccountsSummaryDto> GetUserAccountsAsync(SessionSnapshot session, DateTime? from, DateTime? to, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        var hasCommittee = await TableExistsAsync(con, "CommitteeMoneyReceipt", ct);
+        var sql = UserAccountsTemplate
+            .Replace("{committee}", hasCommittee ? UserAccountsCommitteeSql : "", StringComparison.Ordinal)
+            .Replace("{names}", UserNamesSql("#uu", "#un"), StringComparison.Ordinal);
+        await using var cmd = new SqlCommand(sql, con) { CommandTimeout = SummaryCommandTimeout };
+        AddSchool(cmd, session);
+        AddDates(cmd, from, to);
+
+        var dto = new UserAccountsSummaryDto { From = from?.Date, To = to?.Date };
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var regId = ToInt(reader["RegID"]);
+            var row = new UserAccountRowDto
+            {
+                RegistrationID = regId,
+                Name = CollectorName(regId, Text(reader["Name"]), ""),
+                UserName = Text(reader["UserName"]).Trim(),
+                Role = CollectorRole(regId, Text(reader["Role"])),
+                Designation = Text(reader["Designation"]).Trim(),
+                SchoolUser = reader["SchoolUser"] is bool b && b,
+                StudentIncome = ToDec(reader["Student"]),
+                OtherIncome = ToDec(reader["Other"]),
+                CommitteeIncome = ToDec(reader["Committee"]),
+                Expenditure = ToDec(reader["Expenditure"]),
+                SalaryPaid = ToDec(reader["Salary"])
+            };
+            row.Income = row.StudentIncome + row.OtherIncome + row.CommitteeIncome;
+            row.Expense = row.Expenditure + row.SalaryPaid;
+            dto.Users.Add(row);
+            dto.TotalIncome += row.Income;
+            dto.TotalExpense += row.Expense;
+        }
+        return dto;
+    }
 
     public async Task<MyAccountsDto> GetMyAccountsAsync(SessionSnapshot session, int registrationId, DateTime? from, DateTime? to, CancellationToken ct)
     {

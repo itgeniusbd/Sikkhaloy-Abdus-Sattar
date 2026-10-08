@@ -107,6 +107,7 @@ public static class AgentPageIndex
         new("/accounts/reports/current-due", "Current Due", "Accounts › All Session Report", "due|current due|বকেয়া|বকেয়া রিপোর্ট|due list|বাকি|due report"),
         new("/accounts/reports/payorder", "Payorder Report", "Accounts › All Session Report", "payorder report|পে অর্ডার রিপোর্ট"),
         new("/accounts/reports/paid", "Student Paid Details", "Accounts › All Session Report", "student paid|paid details|পরিশোধের বিবরণ|কে কত দিয়েছে"),
+        new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts › All Session Report", "income expense by user|user wise income|user summary|collection by user|who collected|ইউজার অনুযায়ী আয়-ব্যয়|ইউজার ভিত্তিক হিসাব|কে কত আদায় করেছে|ইউজারের আয় ব্যয়"),
         new("/accounts/reports/my-accounts", "My Accounts", "Accounts › All Session Report", "my accounts|my collection|আমার হিসাব|আমার আদায়|today collection|আজকের আদায়"),
         new("/accounts/reports/account-details", "Account Details", "Accounts › All Session Report", "account details|account statement|হিসাবের বিবরণ"),
         new("/accounts/reports/log", "Accounts Log", "Accounts › All Session Report", "accounts log|লগ"),
@@ -205,7 +206,7 @@ public static class AgentPageIndex
     public static readonly HashSet<string> DateRangeRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
         "/accounts/reports/net", "/accounts/reports/income", "/accounts/reports/expense-report", "/accounts/reports/my-accounts",
-        "/accounts/reports/session", "/accounts/reports/session/students"
+        "/accounts/reports/session", "/accounts/reports/session/students", "/accounts/reports/user-summary"
     };
 
     /// <summary>Money receipt by number (allowed when the user holds a page that creates / lists money receipts).</summary>

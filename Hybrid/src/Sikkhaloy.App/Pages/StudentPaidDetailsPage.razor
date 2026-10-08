@@ -63,7 +63,8 @@
                 <span class="paid-kpi-k">@Locale.T("rpt.receiptCount")</span>
                 <strong>@data.Receipts.Count</strong>
             </div>
-            @if (data.Collectors.Count > 1)
+            @* one card per collector (also with a single collector); click = Received By filter *@
+            @if (data.Collectors.Count > 0)
             {
                 @foreach (var c in data.Collectors)
                 {
@@ -85,43 +86,6 @@
                 </div>
             }
         </div>
-        @if (receivedBy.Length == 0 && data.Collectors.Count > 0)
-        {
-            <div class="paid-by-sum">
-                <h2>@Locale.T("rpt.collectorSummary")</h2>
-                <div class="paid-table-wrap">
-                <table class="mgrid paid-grid">
-                    <thead>
-                        <tr>
-                            <th>@Locale.T("rpt.receivedBy")</th>
-                            <th class="num">@Locale.T("rpt.receiptCount")</th>
-                            <th class="num">@Locale.T("rpt.collected")</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var c in data.Collectors)
-                        {
-                            <tr>
-                                <td class="paid-who">@Who(c)<small class="paid-role">@RoleText(c.Role)</small></td>
-                                <td class="num">@c.Receipts</td>
-                                <td class="num">@Tk(c.Total)</td>
-                            </tr>
-                        }
-                    </tbody>
-                    @if (data.Collectors.Count > 1)
-                    {
-                        <tfoot>
-                            <tr>
-                                <th>@Locale.T("rpt.total")</th>
-                                <th class="num">@data.Collectors.Sum(x => x.Receipts)</th>
-                                <th class="num">@Tk(data.Collectors.Sum(x => x.Total))</th>
-                            </tr>
-                        </tfoot>
-                    }
-                </table>
-                </div>
-            </div>
-        }
         <div class="paid-table-wrap">
         <table class="mgrid paid-grid">
             <thead>
@@ -181,6 +145,11 @@
 }
 
 @code {
+    // ?receivedBy=RegID&from=yyyy-MM-dd&to=yyyy-MM-dd (Income Expense Summary by user); with receivedBy, empty dates = all dates
+    [SupplyParameterFromQuery] public int? ReceivedBy { get; set; }
+    [SupplyParameterFromQuery] public string? From { get; set; }
+    [SupplyParameterFromQuery] public string? To { get; set; }
+
     private PaidDetailsDto? data;
     private List<EducationYearDto> years = [];
     private List<SchoolClassDto> classes = [];
@@ -200,6 +169,7 @@
         {
             var from = Parse(fromText);
             var to = Parse(toText);
+            if (from is null && to is null) return Locale.T("rpt.allDates");
             if (from is null || to is null) return "";
             var a = from.Value.ToString("d MMM yyyy");
             var b = to.Value.ToString("d MMM yyyy");
@@ -211,8 +181,17 @@
     {
         if (Session.Current is null) { Nav.NavigateTo("/login", replace: true); return; }
         var today = DateTime.Today;
-        fromText = Iso(today);
-        toText = Iso(today);
+        if (ReceivedBy is > 0)
+        {
+            receivedBy = ReceivedBy.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            fromText = Parse(From) is { } f ? Iso(f) : "";
+            toText = Parse(To) is { } t ? Iso(t) : "";
+        }
+        else
+        {
+            fromText = Iso(Parse(From) ?? today);
+            toText = Iso(Parse(To) ?? today);
+        }
         busy = true;
         await PaintAsync();
         try
