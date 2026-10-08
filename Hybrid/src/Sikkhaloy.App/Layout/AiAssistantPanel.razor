@@ -293,11 +293,53 @@ else if (Ai.Visible)
             </label>
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
                 <div class="ai-compose @(Locked ? "is-disabled" : null) @(listening ? "is-listening" : null)">
+                    @if (pending.Count > 0 || attachBusy || attachError is not null)
+                    {
+                        <div class="ai-attach" aria-live="polite">
+                            @foreach (var f in pending)
+                            {
+                                <span class="ai-chip" title="@f.Name">
+                                    @if (!string.IsNullOrEmpty(f.Thumb))
+                                    {
+                                        <img src="@f.Thumb" alt="" />
+                                    }
+                                    else
+                                    {
+                                        <span class="ai-chip-doc">@(f.Mime == "application/pdf" ? "PDF" : "IMG")</span>
+                                    }
+                                    <button type="button" class="ai-chip-x" disabled="@Locked" title="@Locale.T("ai.attachRemove")" aria-label="@Locale.T("ai.attachRemove")" @onclick="() => RemoveAttachment(f)">&times;</button>
+                                </span>
+                            }
+                            @if (attachBusy)
+                            {
+                                <span class="ai-attach-note">@Locale.T("ai.attachReading")</span>
+                            }
+                            @if (pending.Count > 0)
+                            {
+                                <span class="ai-attach-count">@pending.Count/@MaxAttachments</span>
+                                <select class="ai-attach-kind" @bind="attachKind" disabled="@Locked" title="@Locale.T("ai.attachKind")" aria-label="@Locale.T("ai.attachKind")">
+                                    <option value="">@Locale.T("ai.kind.auto")</option>
+                                    <option value="marksheet">@Locale.T("ai.kind.marksheet")</option>
+                                    <option value="exam_routine">@Locale.T("ai.kind.exam_routine")</option>
+                                    <option value="class_routine">@Locale.T("ai.kind.class_routine")</option>
+                                    <option value="other">@Locale.T("ai.kind.other")</option>
+                                </select>
+                            }
+                            @if (attachError is not null)
+                            {
+                                <span class="ai-attach-error" role="alert">@attachError</span>
+                            }
+                        </div>
+                    }
                     <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" disabled="@Locked" enterkeyhint="send"></textarea>
                     <div class="ai-compose-bar">
-                        <label class="ai-tool @(Locked ? "is-disabled" : null)" title="@Locale.T("ai.ocrPhoto")">
-                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPhotoAsync" accept="image/*" disabled="@Locked" class="ai-file" aria-label="@Locale.T("ai.ocrPhoto")" title="@Locale.T("ai.ocrPhoto")" />
+                        <label class="ai-tool @(PickLocked ? "is-disabled" : null)" title="@Locale.T("ai.camera")">
+                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPickAsync" accept="image/*" capture="environment" disabled="@PickLocked" class="ai-file" aria-label="@Locale.T("ai.camera")" title="@Locale.T("ai.camera")" />
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h2.6l1.7-2.5h7.4l1.7 2.5H20v10H4z"/><circle cx="12" cy="13.3" r="3.2"/></svg>
+                        </label>
+                        <label class="ai-tool @(PickLocked ? "is-disabled" : null)" title="@Locale.T("ai.attach")">
+                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPickAsync" accept="image/*,application/pdf" multiple disabled="@PickLocked" class="ai-file" aria-label="@Locale.T("ai.attach")" title="@Locale.T("ai.attach")" />
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg>
                         </label>
                         @if (voiceSupported)
                         {
@@ -311,7 +353,7 @@ else if (Ai.Visible)
                             }
                         }
                         <span class="ai-compose-gap"></span>
-                        <button type="submit" class="ai-send" disabled="@(Locked || string.IsNullOrWhiteSpace(input))" title="@Locale.T("ai.send")" aria-label="@Locale.T("ai.send")">
+                        <button type="submit" class="ai-send" disabled="@(Locked || attachBusy || (string.IsNullOrWhiteSpace(input) && pending.Count == 0))" title="@Locale.T("ai.send")" aria-label="@Locale.T("ai.send")">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>
                         </button>
                     </div>
@@ -588,10 +630,10 @@ else if (Ai.Visible)
             {
                 @if (!string.IsNullOrWhiteSpace(g.Title))
                 {
-                    <div class="ai-grid-title">@g.Title</div>
+                    <div class="ai-grid-title @(g.Danger ? "is-danger" : null)">@g.Title</div>
                 }
                 <div class="ai-marks-wrap ai-grid-wrap">
-                    <table class="ai-marks ai-grid">
+                    <table class="ai-marks ai-grid @(g.Danger ? "is-danger" : null)">
                         <thead>
                             <tr>
                                 <th>@g.Corner</th>
@@ -606,9 +648,11 @@ else if (Ai.Visible)
                             {
                                 <tr>
                                     <th>@row.Label</th>
-                                    @foreach (var cell in row.Cells)
+                                    @for (var ci = 0; ci < row.Cells.Count; ci++)
                                     {
-                                        <td class="@(string.IsNullOrEmpty(cell) ? "is-empty" : null)">@cell</td>
+                                        var cell = row.Cells[ci];
+                                        var flagged = ci < row.Flags.Count && row.Flags[ci];
+                                        <td class="@(string.IsNullOrEmpty(cell) ? "is-empty" : flagged ? "is-lowconf" : null)" title="@(flagged ? Locale.T("ai.cellUnsure") : null)">@cell</td>
                                     }
                                 </tr>
                             }
@@ -952,7 +996,7 @@ else if (Ai.Visible)
 
     // Enter / Shift+Enter in the composer: handled in ai-voice.js (Enter submits the form, IME-safe).
 
-    private Task SendAsync() => SendTextAsync((input ?? "").Trim(), auto: false);
+    private Task SendAsync() => pending.Count > 0 ? SendAttachmentsAsync() : SendTextAsync((input ?? "").Trim(), auto: false);
 
     /// <summary>Roadmap "AI করে দিক": sends the step's prompt as a normal message.</summary>
     private Task RoadmapDoAsync(AgentRoadmapStep step) =>
@@ -1273,43 +1317,163 @@ else if (Ai.Visible)
     }
 
     private const long MaxPhotoBytes = 6_000_000;
+    private const int MaxAttachments = 10;
+    /// <summary>All files of one message (decoded); the server allows ~5.8 MB (8 MB request as base64).</summary>
+    private const long MaxAttachTotal = 5_600_000;
+    /// <summary>One file sent as-is (PDF, or a photo the browser cannot re-encode such as HEIC); the server allows 4 MB.</summary>
+    private const long MaxOriginalBytes = 4_000_000;
 
-    /// <summary>Phase 3 OCR: resize the photo in the browser, send it once, keep nothing locally.</summary>
-    private async Task OnPhotoAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs e)
+    private sealed class PendingFile
     {
-        if (Ai.Busy || string.IsNullOrWhiteSpace(Session.AccessToken) || e.FileCount == 0)
+        public string Name { get; init; } = "";
+        public string Mime { get; init; } = "image/jpeg";
+        public byte[] Bytes { get; set; } = [];
+        public string? Thumb { get; init; }
+    }
+
+    private readonly List<PendingFile> pending = [];
+    private string attachKind = "";
+    private string? attachError;
+    private bool attachBusy;
+
+    private bool PickLocked => Locked || attachBusy || pending.Count >= MaxAttachments;
+    private long PendingBytes => pending.Sum(f => (long)f.Bytes.Length);
+
+    /// <summary>Camera / gallery / files: read and shrink each file right away (max 2000 px JPEG), show it as a chip; nothing is sent yet.</summary>
+    private async Task OnPickAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs e)
+    {
+        if (Locked || attachBusy || e.FileCount == 0)
             return;
-        var note = (input ?? "").Trim();
-        Ai.Items.Add(new AiChatItem { Role = "user", Text = "\U0001F4F7 " + Locale.T("ai.ocrSent") + (note.Length > 0 ? " — " + note : "") });
-        input = "";
-        Ai.Busy = true;
-        Ai.Notify();
+        attachError = null;
+        attachBusy = true;
+        StateHasChanged();
         try
         {
-            var file = e.File;
-            string mime = "image/jpeg";
+            var room = MaxAttachments - pending.Count;
+            var files = e.GetMultipleFiles(Math.Max(1, e.FileCount)).Take(Math.Max(0, room)).ToList();
+            if (e.FileCount > room)
+                attachError = string.Format(Locale.T("ai.attachTooMany"), MaxAttachments);
+            foreach (var file in files)
+            {
+                var item = await ReadAttachmentAsync(file, 2000);
+                if (item is not null && PendingBytes + item.Bytes.Length > MaxAttachTotal && item.Thumb is not null)
+                {
+                    Array.Clear(item.Bytes);
+                    item = await ReadAttachmentAsync(file, 1280); // smaller copy so more pages fit in one message
+                }
+                if (item is null)
+                {
+                    attachError = Locale.T("ai.attachBad") + " " + file.Name;
+                    continue;
+                }
+                if (PendingBytes + item.Bytes.Length > MaxAttachTotal)
+                {
+                    Array.Clear(item.Bytes);
+                    attachError = Locale.T("ai.attachTotal");
+                    break;
+                }
+                pending.Add(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            attachError = Locale.T("ai.ocrFailed") + " " + ex.Message;
+        }
+        finally
+        {
+            attachBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private static async Task<PendingFile?> ReadAttachmentAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file, int size)
+    {
+        var type = (file.ContentType ?? "").Trim().ToLowerInvariant();
+        var name = file.Name ?? "";
+        try
+        {
+            if (type == "application/pdf" || name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                return file.Size > MaxOriginalBytes ? null : new PendingFile { Name = name, Mime = "application/pdf", Bytes = await ReadAllAsync(file, MaxOriginalBytes) };
             byte[] bytes;
             try
             {
-                var resized = await file.RequestImageFileAsync("image/jpeg", 2000, 2000);
-                bytes = await ReadAllAsync(resized);
+                var resized = await file.RequestImageFileAsync("image/jpeg", size, size);
+                bytes = await ReadAllAsync(resized, MaxPhotoBytes);
             }
-            catch (Exception) when (file.Size <= 4_000_000)
+            catch (Exception) when (file.Size <= MaxOriginalBytes)
             {
-                // Browser could not re-encode (e.g. HEIC on some platforms): send the original file.
-                mime = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-                bytes = await ReadAllAsync(file);
+                // the browser could not re-encode it (e.g. HEIC on some platforms): send the original file
+                var mime = type.Length > 0 ? type
+                    : name.EndsWith(".heic", StringComparison.OrdinalIgnoreCase) ? "image/heic"
+                    : name.EndsWith(".heif", StringComparison.OrdinalIgnoreCase) ? "image/heif" : "image/jpeg";
+                return new PendingFile { Name = name, Mime = mime, Bytes = await ReadAllAsync(file, MaxOriginalBytes) };
             }
-            var request = new AgentOcrRequest
+            if (bytes.Length > MaxOriginalBytes)
+                return null;
+            string? thumb = null;
+            try
             {
-                ConversationId = Ai.ConversationId,
-                ImageBase64 = Convert.ToBase64String(bytes),
-                MimeType = mime,
-                Note = note.Length > 0 ? note : null
-            };
-            Array.Clear(bytes);
+                var small = await file.RequestImageFileAsync("image/jpeg", 160, 160);
+                thumb = "data:image/jpeg;base64," + Convert.ToBase64String(await ReadAllAsync(small, 400_000));
+            }
+            catch (Exception)
+            {
+                thumb = "";
+            }
+            return new PendingFile { Name = name, Mime = "image/jpeg", Bytes = bytes, Thumb = thumb };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void RemoveAttachment(PendingFile f)
+    {
+        if (Locked)
+            return;
+        Array.Clear(f.Bytes);
+        pending.Remove(f);
+        attachError = null;
+    }
+
+    /// <summary>
+    /// Sends every pending photo / PDF with the typed note as ONE message (one message credit). The server classifies each
+    /// file (mark sheet / exam routine / class routine / other) unless a kind is picked; nothing is kept locally.
+    /// </summary>
+    private async Task SendAttachmentsAsync()
+    {
+        if (pending.Count == 0 || attachBusy || Ai.Busy || UiBusy || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        if (listening && voiceModule is not null)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { /* ignore */ }
+        }
+        var note = (input ?? "").Trim();
+        if (note.Length > 2000)
+            note = note[..2000];
+        var files = pending.ToList();
+        pending.Clear();
+        attachError = null;
+        var kind = attachKind;
+        var label = string.Format(Locale.T("ai.attachSent"), files.Count) + (kind.Length > 0 ? " · " + Locale.T("ai.kind." + kind) : "");
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = "\U0001F4F7 " + label + (note.Length > 0 ? " — " + note : "") });
+        input = "";
+        Ai.Busy = true;
+        Ai.Notify();
+        var request = new AgentOcrRequest
+        {
+            ConversationId = Ai.ConversationId,
+            Note = note.Length > 0 ? note : null,
+            Kind = kind.Length > 0 ? kind : null,
+            Files = files.Select(f => new AgentOcrFile { Base64 = Convert.ToBase64String(f.Bytes), MimeType = f.Mime }).ToList()
+        };
+        foreach (var f in files)
+            Array.Clear(f.Bytes);
+        try
+        {
             var r = await AgentApi.OcrAsync(Session.AccessToken, request);
-            request.ImageBase64 = "";
             if (r.ConversationId != Guid.Empty)
                 Ai.ConversationId = r.ConversationId;
             Ai.SetMeter(r.Meter);
@@ -1329,14 +1493,16 @@ else if (Ai.Visible)
         }
         finally
         {
+            foreach (var f in request.Files)
+                f.Base64 = "";
             Ai.Busy = false;
             Ai.Notify();
         }
     }
 
-    private static async Task<byte[]> ReadAllAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file)
+    private static async Task<byte[]> ReadAllAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file, long maxBytes)
     {
-        await using var stream = file.OpenReadStream(MaxPhotoBytes);
+        await using var stream = file.OpenReadStream(maxBytes);
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
         return ms.ToArray();
@@ -1418,6 +1584,9 @@ else if (Ai.Visible)
             {
                 card.Status = "Executed";
                 Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged, Links = r.Links ?? [] });
+                // visual mode: show the saved routine on its page beside the panel (routines have no on-page fill)
+                if (Driver.VisualOn && card.ToolName is "draft_class_routine" or "draft_exam_routine" && r.Links is { Count: > 0 } saved)
+                    await OpenPickAsync(saved[0]);
             }
             else
             {

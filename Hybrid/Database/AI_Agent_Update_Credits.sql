@@ -8,6 +8,8 @@
       2. Monthly free credits (DefaultMonthlyFreeQuota) = @FreeQuota (20; was 100) and the column default = 20.
       3. ToolWeightsJson = the action tier map below (1 = message, 2-5 = actions; unknown action = 2) when it is not a
          tier map yet (no "answer" key) or @ResetTiers = 1. Edits made later in Authority > AI Billing are kept on re-run.
+         3b. An existing tier map only gets the keys it does not have yet (e.g. routine_photo / exam_routine_photo,
+             added for routines read from a photo); values already stored (edited) are never overwritten.
       4. Per-model AI_Model.TaskWeightsJson (old weight scheme, would override the tiers) is cleared when
          @ClearModelWeights = 1.
       5. Price per credit = @PricePerCredit and minimum purchase = @MinPurchase only when the columns are added now
@@ -40,7 +42,7 @@ DECLARE @ClearModelWeights BIT           = 1;      -- 1 = clear per-model TaskWe
 -- Action tiers (total credits per task; every message = "answer"; must match Sikkhaloy.Shared.Agent.AgentActionTiers)
 DECLARE @Tiers NVARCHAR(1000) = N'{"answer":1,"notice":2,"homework":2,"fee":2,"exam_name":2,"receipt_print":2,"setting":2,"page_action":2,'
     + N'"sms":3,"marks_distribution":3,"admit_card":3,"seat_plan":3,"collect_paper":3,"result_card":3,'
-    + N'"marks":4,"routine":4,"exam_routine":4,"ocr_marks":5,"result_publish":5}';
+    + N'"marks":4,"routine":4,"exam_routine":4,"routine_photo":4,"exam_routine_photo":4,"ocr_marks":5,"result_publish":5}';
 
 IF OBJECT_ID(N'dbo.AI_Billing_Settings', N'U') IS NULL OR OBJECT_ID(N'dbo.AI_School_Wallet', N'U') IS NULL
 BEGIN
@@ -59,6 +61,26 @@ DECLARE @HasMax   BIT = CASE WHEN COL_LENGTH(N'dbo.AI_Billing_Settings', N'MaxPu
 DECLARE @OldQuota INT, @OldTiers NVARCHAR(1000);
 SELECT @OldQuota = DefaultMonthlyFreeQuota, @OldTiers = ToolWeightsJson FROM dbo.AI_Billing_Settings WHERE SettingsID = 1;
 DECLARE @TiersNeeded BIT = CASE WHEN @ResetTiers = 1 OR ISJSON(@OldTiers) <> 1 OR JSON_VALUE(@OldTiers, N'$.answer') IS NULL THEN 1 ELSE 0 END;
+-- keys of @Tiers missing from the stored tier map (added on apply, stored values kept). Plain string scan of the
+-- "key":n pairs above, so it also works on old compatibility levels (no OPENJSON / variable JSON paths).
+DECLARE @MissingKeys NVARCHAR(1000) = NULL, @MissingPairs NVARCHAR(1000) = N'';
+IF @TiersNeeded = 0
+BEGIN
+    DECLARE @scan NVARCHAR(1000) = SUBSTRING(@Tiers, 2, LEN(@Tiers) - 2) + N',', @pair NVARCHAR(200), @pk NVARCHAR(100);
+    WHILE CHARINDEX(N',', @scan) > 0
+    BEGIN
+        SET @pair = LTRIM(RTRIM(LEFT(@scan, CHARINDEX(N',', @scan) - 1)));
+        SET @scan = STUFF(@scan, 1, CHARINDEX(N',', @scan), N'');
+        IF CHARINDEX(N':', @pair) = 0
+            CONTINUE;
+        SET @pk = REPLACE(LTRIM(RTRIM(LEFT(@pair, CHARINDEX(N':', @pair) - 1))), N'"', N'');
+        IF CHARINDEX(N'"' + @pk + N'"', @OldTiers) = 0
+        BEGIN
+            SET @MissingKeys = CONCAT(@MissingKeys + N', ', @pk);
+            SET @MissingPairs = @MissingPairs + N',' + @pair;
+        END;
+    END;
+END;
 DECLARE @Month DATE = DATEFROMPARTS(YEAR(DATEADD(HOUR, 6, SYSUTCDATETIME())), MONTH(DATEADD(HOUR, 6, SYSUTCDATETIME())), 1); -- Asia/Dhaka
 
 DECLARE @QuotaDefault NVARCHAR(400) = (
@@ -76,7 +98,8 @@ UNION ALL SELECT N'database', DB_NAME()
 UNION ALL SELECT N'free quota now -> new', CONCAT(@OldQuota, N' -> ', @FreeQuota)
 UNION ALL SELECT N'quota column default', CONCAT(ISNULL(@QuotaDefault, N'(none)'), CASE WHEN ISNULL(@QuotaDefault, N'') IN (N'((20))', N'(20)') THEN N' (ok)' ELSE N' -> (20)' END)
 UNION ALL SELECT N'tier map', CASE WHEN @TiersNeeded = 1 THEN N'will be set (current: ' + ISNULL(@OldTiers, N'NULL') + N')' ELSE N'already a tier map (kept): ' + @OldTiers END
-UNION ALL SELECT N'weights column default', CASE WHEN ISNULL(@WeightsDefault, N'') LIKE N'%"answer"%' THEN N'tier map (ok)' ELSE N'-> tier map' END
+UNION ALL SELECT N'tier keys to add (existing values kept)', CASE WHEN @TiersNeeded = 1 THEN N'(whole map is set)' ELSE ISNULL(@MissingKeys, N'none (ok)') END
+UNION ALL SELECT N'weights column default', CASE WHEN ISNULL(@WeightsDefault, N'') LIKE N'%"exam_routine_photo"%' THEN N'tier map (ok)' ELSE N'-> tier map' END
 UNION ALL SELECT N'PricePerCredit column', CASE WHEN @HasPrice = 1 THEN N'exists (value kept)' ELSE CONCAT(N'will be added = ', @PricePerCredit) END
 UNION ALL SELECT N'MinPurchaseCredits column', CASE WHEN @HasMin = 1 THEN N'exists (value kept)' ELSE CONCAT(N'will be added = ', @MinPurchase) END
 UNION ALL SELECT N'MaxPurchaseCredits column', CASE WHEN @HasMax = 1 THEN N'exists (value kept)' ELSE CONCAT(N'will be added = ', @MaxPurchase) END
@@ -163,7 +186,22 @@ END;
 IF @TiersNeeded = 1
     UPDATE dbo.AI_Billing_Settings SET ToolWeightsJson = @Tiers, UpdatedAt = SYSDATETIME() WHERE SettingsID = 1;
 
-IF ISNULL(@WeightsDefault, N'') NOT LIKE N'%"answer"%'
+-- new keys into an existing (possibly edited) tier map: ,"key":n pairs inserted before the closing brace
+IF @TiersNeeded = 0 AND @MissingKeys IS NOT NULL
+BEGIN
+    DECLARE @Merged NVARCHAR(MAX) = LTRIM(RTRIM(@OldTiers));
+    SET @Merged = STUFF(@Merged, DATALENGTH(@Merged) / 2 - CHARINDEX(N'}', REVERSE(@Merged)) + 1, 1, @MissingPairs + N'}');
+    IF ISJSON(@Merged) <> 1 OR (COL_LENGTH(N'dbo.AI_Billing_Settings', N'ToolWeightsJson') <> -1
+                                AND DATALENGTH(@Merged) > COL_LENGTH(N'dbo.AI_Billing_Settings', N'ToolWeightsJson'))
+    BEGIN
+        ROLLBACK TRANSACTION;
+        RAISERROR(N'Could not add the new tier keys (invalid JSON or too long). Nothing was changed.', 16, 1);
+        RETURN;
+    END;
+    UPDATE dbo.AI_Billing_Settings SET ToolWeightsJson = @Merged, UpdatedAt = SYSDATETIME() WHERE SettingsID = 1;
+END;
+
+IF ISNULL(@WeightsDefault, N'') NOT LIKE N'%"exam_routine_photo"%'
 BEGIN
     DECLARE @dw SYSNAME = (
         SELECT TOP (1) dc.name FROM sys.default_constraints AS dc

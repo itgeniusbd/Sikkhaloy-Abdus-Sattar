@@ -9,7 +9,7 @@ public sealed record AgentActionTier(string Key, int DefaultCredits, string Labe
 ///   1 = question / guide / roadmap / open page
 ///   2 = small single action (notice / homework, exam name, single fee collection, receipt print, a setting change)
 ///   3 = bulk / multi-record (SMS send, marks distribution, admit card, seat plan, marks collect paper, result card print)
-///   4 = marks entry from a list, class / exam routine generation
+///   4 = marks entry from a list, class / exam routine generation, class / exam routine from a photo
 ///   5 = marks entry from a photo (OCR), result publish
 /// The live values are stored in AI_Billing_Settings.ToolWeightsJson (Authority panel, AI_Agent_Update_Credits.sql);
 /// these defaults only apply to a key missing there. A model's own TaskWeightsJson still wins for that model.
@@ -33,6 +33,10 @@ public static class AgentActionTiers
     public const string Marks = "marks";
     public const string Routine = "routine";
     public const string ExamRoutine = "exam_routine";
+    /// <summary>Class routine read from a photo (AI panel camera / files) and saved after confirm.</summary>
+    public const string RoutinePhoto = "routine_photo";
+    /// <summary>Exam routine read from a photo (AI panel camera / files) and saved after confirm.</summary>
+    public const string ExamRoutinePhoto = "exam_routine_photo";
     public const string OcrMarks = "ocr_marks";
     public const string ResultPublish = "result_publish";
 
@@ -60,6 +64,8 @@ public static class AgentActionTiers
         new(Marks, 4, "তালিকা থেকে নম্বর ইনপুট", "Marks entry from a list"),
         new(Routine, 4, "ক্লাস রুটিন তৈরি", "Class routine generation"),
         new(ExamRoutine, 4, "পরীক্ষার রুটিন তৈরি", "Exam routine generation"),
+        new(RoutinePhoto, 4, "ছবি থেকে ক্লাস রুটিন", "Class routine from a photo"),
+        new(ExamRoutinePhoto, 4, "ছবি থেকে পরীক্ষার রুটিন", "Exam routine from a photo"),
         new(OcrMarks, 5, "ছবি থেকে নম্বর ইনপুট (OCR)", "Marks entry from a photo (OCR)"),
         new(ResultPublish, 5, "রেজাল্ট পাবলিশ", "Result publish"),
     ];

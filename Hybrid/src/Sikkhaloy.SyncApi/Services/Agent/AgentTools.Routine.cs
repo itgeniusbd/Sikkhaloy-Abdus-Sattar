@@ -331,6 +331,8 @@ WHERE c.SchoolID = @SchoolID AND c.EducationYearID = @YearID AND c.TeacherID <> 
 
     private async Task<DraftOutcome> DraftClassRoutineAsync(SessionSnapshot s, JsonObject args, CancellationToken ct)
     {
+        if (IsPhotoSource(args))
+            return await DraftClassRoutineFromPhotoAsync(s, args, ct);
         // ---- name
         var name = Clean(GetString(args, "name"));
         if (name.Length == 0)

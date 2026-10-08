@@ -121,6 +121,14 @@ public static class AiTaskKeys
     /// <summary>Exam routine generation (draft_exam_routine). Tier 4.</summary>
     public const string ExamRoutine = AgentActionTiers.ExamRoutine;
 
+    /// <summary>Class routine from a photo (draft_class_routine, source = photo). Tier 4.</summary>
+    public const string RoutinePhoto = AgentActionTiers.RoutinePhoto;
+    /// <summary>Exam routine from a photo (draft_exam_routine, source = photo). Tier 4.</summary>
+    public const string ExamRoutinePhoto = AgentActionTiers.ExamRoutinePhoto;
+
+    /// <summary>Tasks read from a photo: priced on the school's OCR (vision) model.</summary>
+    public static bool IsVision(string? taskKey) => taskKey is OcrMarks or RoutinePhoto or ExamRoutinePhoto;
+
     /// <summary>A plain message turn (question / guide / open page), not an action.</summary>
     public static bool IsTurn(string? taskKey) => taskKey is Chat or Answer;
 }

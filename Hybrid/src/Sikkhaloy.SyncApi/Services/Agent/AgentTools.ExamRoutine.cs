@@ -179,6 +179,8 @@ public sealed partial class AgentTools
 
     private async Task<DraftOutcome> DraftExamRoutineAsync(SessionSnapshot s, JsonObject args, CancellationToken ct)
     {
+        if (IsPhotoSource(args))
+            return await DraftExamRoutineFromPhotoAsync(s, args, ct);
         // ---- classes
         var allowedClasses = (await AllowedClassesAsync(s, ct)).Where(c => c.ClassID > 0).GroupBy(c => c.ClassID).ToDictionary(g => g.Key, g => g.First());
         var classIds = GetInts(args, "class_ids").Where(x => x > 0).Distinct().ToList();

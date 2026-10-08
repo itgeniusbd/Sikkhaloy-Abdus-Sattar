@@ -22,7 +22,7 @@ public static class AiModelResolver
             return false;
         if (!providerReady(model.Provider))
             return false;
-        if (taskKey == AiTaskKeys.OcrMarks && !model.SupportsVision)
+        if (AiTaskKeys.IsVision(taskKey) && !model.SupportsVision)
             return false;
         return true;
     }
@@ -33,7 +33,7 @@ public static class AiModelResolver
     {
         var byId = models.ToDictionary(m => m.ModelID);
         var preferred = new List<int?>();
-        if (taskKey == AiTaskKeys.OcrMarks)
+        if (AiTaskKeys.IsVision(taskKey))
             preferred.Add(wallet?.OcrModelID);
         preferred.Add(wallet?.DefaultModelID);
         preferred.Add(settings.DefaultModelID);

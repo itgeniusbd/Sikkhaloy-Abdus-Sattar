@@ -171,12 +171,16 @@ public sealed class AgentGrid
     public string Corner { get; set; } = "";
     public List<string> Columns { get; set; } = [];
     public List<AgentGridRow> Rows { get; set; } = [];
+    /// <summary>Red table: items that could not be matched and will NOT be saved (photo routines).</summary>
+    public bool Danger { get; set; }
 }
 
 public sealed class AgentGridRow
 {
     public string Label { get; set; } = "";
     public List<string> Cells { get; set; } = [];
+    /// <summary>Optional per-cell flag (same order as <see cref="Cells"/>): true = uncertain reading, check it (yellow).</summary>
+    public List<bool> Flags { get; set; } = [];
 }
 
 public sealed class AgentFeeRow
@@ -281,14 +285,20 @@ public sealed class AgentProposeRequest
 }
 
 /// <summary>
-/// Photo of a mark sheet (preferably the Hybrid "Marks Collect Paper" print) for OCR. The image is processed in
-/// memory only and never stored. Optional ids pin the exam / class / subject / sub-exam / section.
+/// Photos / PDFs sent from the AI panel (camera or files): mark sheets (marks entry), exam routines, class routines or
+/// any other document (answer / summary only). Processed in memory only and never stored. Optional ids pin the exam /
+/// class / subject / sub-exam / section of a mark sheet.
 /// </summary>
 public sealed class AgentOcrRequest
 {
     public Guid? ConversationId { get; set; }
+    /// <summary>Single photo (older apps). New apps send <see cref="Files"/>.</summary>
     public string ImageBase64 { get; set; } = "";
     public string MimeType { get; set; } = "image/jpeg";
+    /// <summary>Up to 10 photos / PDFs in one message (one message credit).</summary>
+    public List<AgentOcrFile> Files { get; set; } = [];
+    /// <summary>auto (default) / marksheet / exam_routine / class_routine / other.</summary>
+    public string? Kind { get; set; }
     /// <summary>Optional hint typed by the user, e.g. "Half-yearly, Class 7, Math".</summary>
     public string? Note { get; set; }
     public int ExamId { get; set; }
@@ -296,6 +306,14 @@ public sealed class AgentOcrRequest
     public int SubjectId { get; set; }
     public int SubExamId { get; set; }
     public int SectionId { get; set; }
+}
+
+public sealed class AgentOcrFile
+{
+    public string Base64 { get; set; } = "";
+    /// <summary>image/jpeg, image/png, image/webp, image/heic, image/heif or application/pdf.</summary>
+    public string MimeType { get; set; } = "image/jpeg";
+    public string? Name { get; set; }
 }
 
 public sealed class AgentConfirmRequest
