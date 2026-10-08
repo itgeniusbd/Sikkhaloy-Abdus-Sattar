@@ -1584,7 +1584,45 @@ public static class HybridMenuRoutes
         EnsureStudentReports(tree);
         EnsureUserAccountsSummary(tree);
         EnsureSyncConflicts(tree);
+        OrderTailCategories(tree);
     }
+
+    public const string InventoryCategory = "Inventory";
+    public const string InvoiceCategory = "SIKKHALOY INVOICE";
+
+    /// <summary>
+    /// Fixed bottom of the sidebar, whatever Link_Category.Ascending says (same for Admin / Sub-Admin, Web / desktop,
+    /// fresh or cached menu): ... Committee, Inventory, [Complaints &amp; suggestions - static link in SidebarMenu],
+    /// SIKKHALOY INVOICE. Inventory goes right after Committee (else after Routines, else just before the invoice
+    /// group); the invoice group is always last.
+    /// </summary>
+    private static void OrderTailCategories(MenuTreeDto tree)
+    {
+        var cats = tree.Categories;
+        var invoice = cats.FirstOrDefault(c => NameIs(c.Name, InvoiceCategory));
+        if (invoice is not null)
+        {
+            cats.Remove(invoice);
+            cats.Add(invoice);
+        }
+
+        var inventory = cats.FirstOrDefault(c => NameIs(c.Name, InventoryCategory));
+        if (inventory is null)
+            return;
+        cats.Remove(inventory);
+        var at = cats.FindIndex(c => NameIs(c.Name, "Committee"));
+        if (at < 0)
+            at = cats.FindIndex(c => NameIs(c.Name, "Routines"));
+        if (at >= 0)
+            cats.Insert(at + 1, inventory);
+        else if (invoice is not null)
+            cats.Insert(cats.IndexOf(invoice), inventory);
+        else
+            cats.Add(inventory);
+    }
+
+    /// <summary>Groups the sidebar draws below the static "Complaints &amp; suggestions" link (the invoice group).</summary>
+    public static bool IsBelowFeedback(MenuCategoryDto category) => NameIs(category.Name, InvoiceCategory);
 
     public const string UserAccountsSummaryRoute = "/accounts/reports/user-summary";
     private const int UserAccountsSummaryLinkId = -9701;
@@ -1761,7 +1799,7 @@ public static class HybridMenuRoutes
         (link.Route ?? "").Trim().StartsWith("/attendance/student/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Inventory group right after "Routines". Pages not registered in Link_Pages yet are added for everyone (old
+    /// Inventory group (placed by OrderTailCategories). Pages not registered in Link_Pages yet are added for everyone (old
     /// rule); registered ones come only from the user's page access (Admin: all), so a Sub-Admin without any granted
     /// inventory page gets no Inventory group at all.
     /// </summary>
@@ -1794,13 +1832,7 @@ public static class HybridMenuRoutes
             tree.Categories.Add(cat);
         }
 
-        // keep the group right after "Routines" (a registered Link_Category row sorts by its own Ascending)
-        tree.Categories.Remove(cat);
-        var routinesAt = tree.Categories.FindIndex(c => NameIs(c.Name, "Routines"));
-        if (routinesAt >= 0)
-            tree.Categories.Insert(routinesAt + 1, cat);
-        else
-            tree.Categories.Add(cat);
+        // position: OrderTailCategories (after Committee, before SIKKHALOY INVOICE), not Link_Category.Ascending
 
         cat.Links ??= [];
         foreach (var link in implicitLinks)
