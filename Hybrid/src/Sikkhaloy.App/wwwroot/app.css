@@ -12356,6 +12356,22 @@ a.cls-act { text-decoration: none; color: inherit; }
 .acc-result h3 { margin: 0 0 0.4rem; font-size: 1.2rem; }
 .acc-result p { margin: 0 0 1.1rem; color: #475569; line-height: 1.5; white-space: pre-wrap; }
 .acc-result .acc-btn { min-width: 7.5rem; }
+.acc-result-list {
+    margin: -0.5rem 0 1.1rem;
+    padding: 0.55rem 0.75rem;
+    list-style: none;
+    max-height: 13.5rem;
+    overflow-y: auto;
+    text-align: left;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 12px;
+    color: #991b1b;
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+.acc-result-list li + li { margin-top: 0.2rem; }
+.acc-result-list li.is-more { color: #64748b; font-weight: 700; }
 @media (max-width: 860px) {
     .acc-draft-grid { grid-template-columns: 1fr 1fr; }
     .acc-role-status { flex-wrap: wrap; white-space: normal; }

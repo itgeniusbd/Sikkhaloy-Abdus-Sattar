@@ -7,6 +7,22 @@ public sealed class ExamResult
     public int Id { get; set; }
     public int Count { get; set; }
     public bool Queued { get; set; }
+    /// <summary>
+    /// Marks save only: the cells that were rejected (over full marks / negative), so the page can highlight them.
+    /// Null for every other result; older clients simply ignore it.
+    /// </summary>
+    public List<MarkCellIssueDto>? InvalidCells { get; set; }
+}
+
+/// <summary>One rejected marks cell. SubExamID is 0 for a subject without sub-exams.</summary>
+public sealed class MarkCellIssueDto
+{
+    public int StudentID { get; set; }
+    public int SubExamID { get; set; }
+    public double? Marks { get; set; }
+    public double FullMark { get; set; }
+    /// <summary><see cref="MarksRules.Over"/> or <see cref="MarksRules.Negative"/>.</summary>
+    public string Kind { get; set; } = MarksRules.Over;
 }
 
 public sealed class ExamOptionDto

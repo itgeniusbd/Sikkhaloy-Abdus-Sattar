@@ -595,6 +595,7 @@ public sealed partial class AgentTools
                     "tch.marksLocked" => "এই পরীক্ষার নম্বর ইনপুট লক করা; সংরক্ষণ হয়নি।",
                     "auth.forbidden" => "এই বিষয়ের নম্বর দেওয়ার অনুমতি নেই।",
                     "exam.overMark" => "কোনো নম্বর পূর্ণমানের বেশি; সংরক্ষণ হয়নি।",
+                    "exam.negMark" => "কোনো নম্বর ঋণাত্মক; সংরক্ষণ হয়নি।",
                     "exam.needMark" => "সংরক্ষণের মতো কোনো নম্বর নেই।",
                     _ => res.Error ?? "marks save failed"
                 }

@@ -18,6 +18,15 @@
                 <div class="acc-result-icon">@(Error ? "!" : "✓")</div>
                 <h3>@(Error ? Locale.T(ErrorTitle) : Locale.T("acc.success"))</h3>
                 <p>@Text</p>
+                @if (Items is { Count: > 0 })
+                {
+                    <ul class="acc-result-list">
+                        @foreach (var item in Items)
+                        {
+                            <li class="@(item.StartsWith('+') ? "is-more" : null)">@item</li>
+                        }
+                    </ul>
+                }
                 <button type="button" class="acc-btn acc-btn-primary" @onclick="Close">@Locale.T("acc.ok")</button>
             }
         </div>
@@ -29,6 +38,8 @@
     [Parameter] public bool Error { get; set; }
     [Parameter] public string ErrorTitle { get; set; } = "acc.failed";
     [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Optional short list under the message (e.g. the wrong marks cells).</summary>
+    [Parameter] public IReadOnlyList<string>? Items { get; set; }
 
     private Task Close() => OnClose.InvokeAsync();
 }

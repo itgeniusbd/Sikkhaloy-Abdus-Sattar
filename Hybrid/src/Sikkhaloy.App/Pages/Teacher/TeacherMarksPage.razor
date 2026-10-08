@@ -200,8 +200,11 @@
                                             <div class="tm-sub">
                                                 <small>@LocalizeSubExam(sub.SubExamName) @Locale.T("exam.fmShort", sub.FullMark)</small>
                                                 <div class="tm-sub-in">
-                                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                                    <input class="@MarksSheetCheck.CellClass(sub.MarksObtained, sub.FullMark, sub.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
                                                            data-agent="@($"m-{student.StudentClassID}-{sub.SubExamID}")"
+                                                           data-full="@MarksSheetCheck.FullAttr(sub.FullMark)"
+                                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sub.FullMark))"
+                                                           aria-invalid="@MarksSheetCheck.AriaInvalid(sub.MarksObtained, sub.FullMark, sub.Absent)"
                                                            @bind="sub.MarksObtained" disabled="@(InputBusy || sheet.MarksLocked || sub.Absent)" />
                                                     <label title="@Locale.T("exam.abs")">
                                                         <input type="checkbox" tabindex="-1" checked="@sub.Absent" disabled="@(InputBusy || sheet.MarksLocked)"
@@ -214,8 +217,11 @@
                                 }
                                 else
                                 {
-                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                    <input class="@MarksSheetCheck.CellClass(student.MarksObtained, sheet.FullMark, student.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
                                            data-agent="@($"m-{student.StudentClassID}-0")"
+                                           data-full="@MarksSheetCheck.FullAttr(sheet.FullMark)"
+                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sheet.FullMark))"
+                                           aria-invalid="@MarksSheetCheck.AriaInvalid(student.MarksObtained, sheet.FullMark, student.Absent)"
                                            @bind="student.MarksObtained" disabled="@(InputBusy || sheet.MarksLocked || student.Absent)" />
                                 }
                             </td>
@@ -258,7 +264,7 @@
 
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
-    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
+    <ResultPopup Text="@popupText" Items="popupItems" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
 }
 
 @code {
@@ -282,6 +288,8 @@
     private bool filterBusy, sheetBusy, saveBusy, shown, hideName, popupError;
     private int loadTick;
     private string? error, popupText;
+    private List<string>? popupItems;
+    private string? focusKey; // first wrong marks cell, focused when the popup closes
     private string sortKey = "roll";
     private bool sortAsc = true;
     private bool AllSubs => sheet.HasSubExams && subExamId <= 0;
@@ -440,6 +448,11 @@
             error = Locale.T("subj.needOnline");
             return new AgentSubmitResult { Message = error };
         }
+        // wrong cells (over full marks / negative / not a number) are shown and nothing is sent to the server
+        var unreadable = await MarksSheetCheck.UnreadableAsync(Js);
+        var issues = FindIssues(unreadable);
+        if (issues.Count > 0)
+            return new AgentSubmitResult { Message = ShowIssues(issues) };
         saveBusy = true;
         await InvokeAsync(StateHasChanged);
         try
@@ -455,12 +468,22 @@
             });
             if (!result.Succeeded)
             {
+                if (result.InvalidCells is { Count: > 0 })
+                {
+                    // the server refused these cells (its own full marks): highlight and list them like the local check
+                    MarksSheetCheck.AdoptServerFullMarks(sheet, AllSubs, result.InvalidCells);
+                    var serverIssues = FindIssues(null);
+                    if (serverIssues.Count > 0)
+                        return new AgentSubmitResult { Message = ShowIssues(serverIssues) };
+                }
                 error = Locale.T(result.Error ?? "exam.failed");
                 popupText = error;
+                popupItems = null;
                 popupError = true;
                 return new AgentSubmitResult { Message = error };
             }
             popupText = Locale.T(result.Queued ? "sync.savedOffline" : "exam.inputOk");
+            popupItems = null;
             popupError = false;
             return new AgentSubmitResult { Ok = true, Message = popupText };
         }
@@ -468,6 +491,7 @@
         {
             error = LoadError(ex);
             popupText = error;
+            popupItems = null;
             popupError = true;
             return new AgentSubmitResult { Message = error };
         }
@@ -647,5 +671,31 @@
         catch { }
     }
 
-    private void ClosePopup() => popupText = null;
+    private List<MarkCellIssue> FindIssues(ICollection<string>? unreadable) =>
+        MarksSheetCheck.Find(Rows, sheet, AllSubs, LocalizeSubExam, Locale.T("exam.obtain"), unreadable);
+
+    /// <summary>Popup with the count and the wrong cells; closing it jumps to the first one. Returns the text for the assistant.</summary>
+    private string ShowIssues(List<MarkCellIssue> issues)
+    {
+        var (text, items) = MarksSheetCheck.Message(Locale, issues, hideName);
+        error = text;
+        popupText = text;
+        popupItems = items;
+        popupError = true;
+        focusKey = issues[0].Key;
+        return MarksSheetCheck.AgentText(text, items);
+    }
+
+    private async Task ClosePopup()
+    {
+        popupText = null;
+        popupItems = null;
+        var key = focusKey;
+        focusKey = null;
+        if (key is null)
+            return;
+        StateHasChanged();
+        await Task.Yield();
+        await MarksSheetCheck.FocusAsync(Js, key);
+    }
 }

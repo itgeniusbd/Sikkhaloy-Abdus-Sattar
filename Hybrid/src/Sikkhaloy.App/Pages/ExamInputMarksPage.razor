@@ -181,8 +181,11 @@
                                             <div class="tm-sub">
                                                 <small>@LocalizeSubExam(sub.SubExamName) @Locale.T("exam.fmShort", sub.FullMark)</small>
                                                 <div class="tm-sub-in">
-                                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                                    <input class="@MarksSheetCheck.CellClass(sub.MarksObtained, sub.FullMark, sub.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
                                                            data-agent="@($"m-{student.StudentClassID}-{sub.SubExamID}")"
+                                                           data-full="@MarksSheetCheck.FullAttr(sub.FullMark)"
+                                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sub.FullMark))"
+                                                           aria-invalid="@MarksSheetCheck.AriaInvalid(sub.MarksObtained, sub.FullMark, sub.Absent)"
                                                            @bind="sub.MarksObtained" disabled="@(busy || sub.Absent)" />
                                                     <label title="@Locale.T("exam.abs")">
                                                         <input type="checkbox" tabindex="-1" checked="@sub.Absent" disabled="@busy"
@@ -195,8 +198,11 @@
                                 }
                                 else
                                 {
-                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                    <input class="@MarksSheetCheck.CellClass(student.MarksObtained, sheet.FullMark, student.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
                                            data-agent="@($"m-{student.StudentClassID}-0")"
+                                           data-full="@MarksSheetCheck.FullAttr(sheet.FullMark)"
+                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sheet.FullMark))"
+                                           aria-invalid="@MarksSheetCheck.AriaInvalid(student.MarksObtained, sheet.FullMark, student.Absent)"
                                            @bind="student.MarksObtained" disabled="@(busy || student.Absent)" />
                                 }
                             </td>
@@ -236,7 +242,7 @@
 <ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@busyMessage" />
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
-    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
+    <ResultPopup Text="@popupText" Items="popupItems" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
 }
 
 @code {
@@ -259,6 +265,8 @@
     private int examId, classId, subjectId, subExamId, groupId, sectionId, shiftId;
     private bool busy, popupError, hideName, shown, toastError;
     private string? popupText, toastText;
+    private List<string>? popupItems;
+    private string? focusKey; // first wrong marks cell, focused when the popup closes
     private string busyTitle = "";
     private string? busyMessage;
     private string sortKey = "roll";
@@ -395,6 +403,11 @@
     /// <summary>The page's save (button and visual-mode submit use the same path).</summary>
     private async Task<AgentSubmitResult> SaveCoreAsync()
     {
+        // wrong cells (over full marks / negative / not a number) are shown and nothing is sent to the server
+        var unreadable = await MarksSheetCheck.UnreadableAsync(Js);
+        var issues = FindIssues(unreadable);
+        if (issues.Count > 0)
+            return new AgentSubmitResult { Message = ShowIssues(issues) };
         await SetBusyAsync(Locale.T("exam.savingMarks"), Locale.T("exam.pleaseWait"));
         try
         {
@@ -410,6 +423,14 @@
             });
             if (!result.Succeeded)
             {
+                if (result.InvalidCells is { Count: > 0 })
+                {
+                    // the server refused these cells (its own full marks): highlight and list them like the local check
+                    MarksSheetCheck.AdoptServerFullMarks(sheet, AllSubs, result.InvalidCells);
+                    var serverIssues = FindIssues(null);
+                    if (serverIssues.Count > 0)
+                        return new AgentSubmitResult { Message = ShowIssues(serverIssues) };
+                }
                 var err = Locale.T(result.Error ?? "exam.failed");
                 Show(err, true);
                 return new AgentSubmitResult { Message = err };
@@ -569,11 +590,37 @@
     {
         popupText = text;
         popupError = err;
+        popupItems = null;
+        focusKey = null;
         toastText = text;
         toastError = err;
     }
 
-    private void ClosePopup() => popupText = null;
+    private List<MarkCellIssue> FindIssues(ICollection<string>? unreadable) =>
+        MarksSheetCheck.Find(Rows, sheet, AllSubs, LocalizeSubExam, Locale.T("exam.obtain"), unreadable);
+
+    /// <summary>Popup with the count and the wrong cells; closing it jumps to the first one. Returns the text for the assistant.</summary>
+    private string ShowIssues(List<MarkCellIssue> issues)
+    {
+        var (text, items) = MarksSheetCheck.Message(Locale, issues, hideName);
+        Show(text, true);
+        popupItems = items;
+        focusKey = issues[0].Key;
+        return MarksSheetCheck.AgentText(text, items);
+    }
+
+    private async Task ClosePopup()
+    {
+        popupText = null;
+        popupItems = null;
+        var key = focusKey;
+        focusKey = null;
+        if (key is null)
+            return;
+        StateHasChanged();
+        await Task.Yield();
+        await MarksSheetCheck.FocusAsync(Js, key);
+    }
 
     private async Task SetBusyAsync(string title, string? message = null)
     {

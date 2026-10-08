@@ -858,6 +858,24 @@ window.sikkhaloyMarkNav = (function () {
         focusAt(next);
         return true;
     }
+    // Live red highlight while typing (before Blazor gets the value on change): over the box's data-full, negative,
+    // or text the number box cannot read. Same rule as MarksRules on the page and the server; Blazor re-renders the
+    // committed state with the same "is-bad" class.
+    function check(el) {
+        if (!isMark(el) || !el.hasAttribute("data-full")) return;
+        var bad = false;
+        if (!el.disabled) {
+            if (el.validity && el.validity.badInput) bad = true;
+            else if (el.value !== "") {
+                var v = Number(el.value), full = Number(el.getAttribute("data-full"));
+                bad = !isFinite(v) || v < 0 || (v > 0 && v > full);
+            }
+        }
+        el.classList.toggle("is-bad", bad);
+        if (bad) el.setAttribute("aria-invalid", "true"); else el.removeAttribute("aria-invalid");
+    }
+    document.addEventListener("input", function (e) { check(e.target); }, true);
+    document.addEventListener("focusout", function (e) { check(e.target); }, true);
     document.addEventListener("focusin", function (e) {
         if (isMark(e.target)) last = e.target;
     }, true);
@@ -869,7 +887,22 @@ window.sikkhaloyMarkNav = (function () {
         nextFrom(e.target);
     }, true);
     return {
-        next: function () { return nextFrom(document.activeElement); }
+        next: function () { return nextFrom(document.activeElement); },
+        /** data-agent keys of enabled mark boxes whose text is not a number (Blazor only sees them as empty). */
+        unreadable: function () {
+            return fields().filter(function (el) { return el.validity && el.validity.badInput; })
+                .map(function (el) { return el.getAttribute("data-agent") || ""; })
+                .filter(function (k) { return !!k; });
+        },
+        /** Scrolls to a mark box (by data-agent key), focuses and selects it. */
+        focusKey: function (key) {
+            if (!key) return false;
+            var safe = (window.CSS && CSS.escape) ? CSS.escape(key) : String(key).replace(/"/g, '\\"');
+            var el = document.querySelector('.tm-table input.tm-mark-in[data-agent="' + safe + '"]');
+            if (!el || el.disabled) return false;
+            focusAt(el);
+            return true;
+        }
     };
 })();
 
