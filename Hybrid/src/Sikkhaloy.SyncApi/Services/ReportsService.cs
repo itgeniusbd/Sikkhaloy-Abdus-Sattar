@@ -1130,21 +1130,32 @@ INTO #paid_p
 FROM #paid_r AS r
 INNER JOIN dbo.Income_PaymentRecord AS pr ON pr.MoneyReceiptID = r.MoneyReceiptID AND pr.SchoolID = @SchoolID;
 
--- 3) collector names, once per user
-SELECT d.RegID, who.Name
+-- 3) collector names, once per user. Sikkhaloy (Sub-)Authority users have Registration.SchoolID = 0 and their
+--    name in Authority_Info, so Registration is read by RegistrationID only (no school filter).
+SELECT d.RegID, who.Name,
+       ISNULL(who.Role, CASE WHEN g.RegistrationID IS NULL THEN N'deleted' ELSE N'' END) AS Role
 INTO #paid_n
 FROM (SELECT DISTINCT RegID FROM #paid_r) AS d
+LEFT JOIN dbo.Registration AS g ON g.RegistrationID = d.RegID
 OUTER APPLY (
-    SELECT TOP 1 n.Name
+    SELECT TOP 1 n.Name, n.Role
     FROM (
-        SELECT 1 AS O, LTRIM(RTRIM(ISNULL(a.FirstName, N'') + N' ' + ISNULL(a.LastName, N''))) AS Name
+        SELECT 1 AS O, LTRIM(RTRIM(ISNULL(a.FirstName, N'') + N' ' + ISNULL(a.LastName, N''))) AS Name,
+               CASE WHEN g.Category = N'Sub-Admin' THEN N'subAdmin' ELSE N'admin' END AS Role
         FROM dbo.Admin AS a WHERE a.RegistrationID = d.RegID
         UNION ALL
-        SELECT 2, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N'')))
+        SELECT 2, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher'
         FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID AND t.SchoolID = @SchoolID
         UNION ALL
-        SELECT 3, LTRIM(RTRIM(ISNULL(g.UserName, N'')))
-        FROM dbo.Registration AS g WHERE g.RegistrationID = d.RegID AND g.SchoolID = @SchoolID
+        SELECT 3, LTRIM(RTRIM(ISNULL(ai.Name, N''))),
+               CASE WHEN g.Category = N'Authority' THEN N'authority' ELSE N'subAuthority' END
+        FROM dbo.Authority_Info AS ai WHERE ai.RegistrationID = d.RegID
+        UNION ALL
+        SELECT 4, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))), N'teacher'
+        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = d.RegID
+        UNION ALL
+        SELECT 5, LTRIM(RTRIM(ISNULL(g.UserName, N''))), N'user'
+        WHERE g.RegistrationID IS NOT NULL
     ) AS n
     WHERE n.Name <> N''
     ORDER BY n.O
@@ -1152,7 +1163,7 @@ OUTER APPLY (
 WHERE d.RegID > 0;
 
 -- result 1: receipts (Received By filter applied)
-SELECT r.MoneyReceiptID, r.MoneyReceipt_SN, r.PaidDate, r.TotalAmount, r.RegID, r.PaymentBy, n.Name AS Collector,
+SELECT r.MoneyReceiptID, r.MoneyReceipt_SN, r.PaidDate, r.TotalAmount, r.RegID, r.PaymentBy, n.Name AS Collector, n.Role AS CollectorRole,
        s.ID, s.StudentsName, sc.RollNo, c.Class, sec.Section
 FROM #paid_r AS r
 LEFT JOIN dbo.StudentsClass AS sc ON sc.StudentClassID = r.StudentClassID
@@ -1174,7 +1185,7 @@ WHERE (@ByUser = 0 OR r.RegID = @RegID)
 ORDER BY p.MoneyReceiptID, p.PaymentRecordID;
 
 -- result 3: who collected how much (every collector)
-SELECT r.RegID, MAX(n.Name) AS Name, MAX(r.PaymentBy) AS PaymentBy, COUNT(*) AS Receipts, ISNULL(SUM(t.Amount), 0) AS Amount
+SELECT r.RegID, MAX(n.Name) AS Name, MAX(n.Role) AS Role, MAX(r.PaymentBy) AS PaymentBy, COUNT(*) AS Receipts, ISNULL(SUM(t.Amount), 0) AS Amount
 FROM #paid_r AS r
 LEFT JOIN (SELECT MoneyReceiptID, SUM(PaidAmount) AS Amount FROM #paid_p GROUP BY MoneyReceiptID) AS t ON t.MoneyReceiptID = r.MoneyReceiptID
 LEFT JOIN #paid_n AS n ON n.RegID = r.RegID
@@ -1222,7 +1233,8 @@ DROP TABLE #paid_n;
                 TotalAmount = ToDec(reader["TotalAmount"]),
                 PaidDate = Day(reader["PaidDate"]),
                 ReceivedByID = regId,
-                ReceivedBy = CollectorName(regId, Text(reader["Collector"]), Text(reader["PaymentBy"]))
+                ReceivedBy = CollectorName(regId, Text(reader["Collector"]), Text(reader["PaymentBy"])),
+                ReceivedByRole = CollectorRole(regId, Text(reader["CollectorRole"]))
             };
             dto.Receipts.Add(rec);
             byId[rec.MoneyReceiptID] = rec;
@@ -1245,6 +1257,7 @@ DROP TABLE #paid_n;
             {
                 RegistrationID = regId,
                 Name = CollectorName(regId, Text(reader["Name"]), Text(reader["PaymentBy"])),
+                Role = CollectorRole(regId, Text(reader["Role"])),
                 Receipts = ToInt(reader["Receipts"]),
                 Total = ToDec(reader["Amount"])
             });
@@ -1257,11 +1270,15 @@ DROP TABLE #paid_n;
     private static string CollectorName(int regId, string name, string paymentBy)
     {
         if (!string.IsNullOrWhiteSpace(name))
-            return name.Trim();
+            return string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (!string.IsNullOrWhiteSpace(paymentBy) && !paymentBy.Trim().Equals("Institution", StringComparison.OrdinalIgnoreCase))
             return paymentBy.Trim();
         return regId > 0 ? "#" + regId.ToString(CultureInfo.InvariantCulture) : "—";
     }
+
+    /// <summary>admin, subAdmin, teacher, authority, subAuthority, user, deleted (login removed) or none (no user on the receipt).</summary>
+    private static string CollectorRole(int regId, string role) =>
+        regId <= 0 ? "none" : string.IsNullOrWhiteSpace(role) ? "user" : role.Trim();
 
     public async Task<MyAccountsDto> GetMyAccountsAsync(SessionSnapshot session, int registrationId, DateTime? from, DateTime? to, CancellationToken ct)
     {

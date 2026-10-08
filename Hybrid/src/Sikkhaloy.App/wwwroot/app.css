@@ -14438,6 +14438,48 @@ a.cls-act { text-decoration: none; color: inherit; }
 .paid-rpt .paid-kpi.is-income .paid-kpi-k { color: #ccfbf1; }
 .paid-rpt .paid-kpi strong { font-size: 1.15rem; font-weight: 800; color: #0f172a; }
 .paid-rpt .paid-kpi.is-income strong { font-size: 1.3rem; color: #fff; letter-spacing: 0.01em; }
+/* one card per collector (click = Received By filter) */
+.paid-rpt .paid-kpi.paid-coll {
+    flex: 0 1 190px;
+    min-width: 170px;
+    max-width: 260px;
+    font: inherit;
+    color: #0f172a;
+    background: linear-gradient(180deg, #ffffff, #f0fdfa);
+    border: 1px solid #99f6e4;
+    border-left: 4px solid #14b8a6;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.paid-rpt .paid-kpi.paid-coll:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: #2dd4bf;
+    box-shadow: 0 6px 14px -6px rgba(15, 118, 110, 0.5);
+}
+.paid-rpt .paid-kpi.paid-coll:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+.paid-rpt .paid-kpi.paid-coll:disabled { cursor: progress; opacity: 0.75; }
+.paid-rpt .paid-kpi.paid-coll.is-on {
+    background: linear-gradient(135deg, #ccfbf1, #a7f3d0);
+    border-color: #0f766e;
+    border-left-color: #0f766e;
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.35);
+}
+.paid-rpt .paid-coll-name {
+    font-weight: 800;
+    font-size: 0.95rem;
+    line-height: 1.25;
+    color: #134e4a;
+    overflow-wrap: anywhere;
+}
+.paid-rpt .paid-coll-n { font-size: 0.8rem; font-weight: 600; color: #475569; }
+.paid-rpt .paid-kpi.paid-coll strong { font-size: 1.05rem; color: #0f766e; }
+.paid-rpt .paid-role {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #64748b;
+    line-height: 1.2;
+}
 .paid-rpt .paid-by-sum { margin: 0 0 0.95rem; max-width: 680px; }
 .paid-rpt .paid-by-sum h2 { font-size: 0.98rem; margin: 0 0 0.4rem; color: #0f766e; font-weight: 800; }
 .paid-rpt .paid-table-wrap {
@@ -14481,13 +14523,18 @@ a.cls-act { text-decoration: none; color: inherit; }
 .rpt-page.paid-rpt table.paid-grid tbody tr:hover td { background: #ccfbf1; }
 .rpt-page.paid-rpt table.paid-grid .num { text-align: center; white-space: nowrap; font-weight: 700; }
 .paid-rpt .paid-lines p { margin: 0; text-align: center; line-height: 1.45; }
-.paid-rpt .paid-when,
-.paid-rpt .paid-who { white-space: nowrap; }
+/* Paid Details gets the spare width (portrait or landscape), the other columns stay compact */
+.rpt-page.paid-rpt table.paid-grid th.paid-lines-h,
+.rpt-page.paid-rpt table.paid-grid td.paid-lines { width: 36%; min-width: 220px; }
+.paid-rpt .paid-when { white-space: nowrap; }
+.paid-rpt .paid-who { white-space: nowrap; font-weight: 600; }
 @media print {
     .paid-rpt .paid-kpis { margin: 0 0 0.5rem; }
     .paid-rpt .paid-kpi { box-shadow: none !important; padding: 0.3rem 0.7rem; }
     .paid-rpt .paid-kpi,
+    .paid-rpt .paid-kpi *,
     .paid-rpt .paid-table-wrap,
+    .rpt-page.paid-rpt table.paid-grid,
     .rpt-page.paid-rpt table.paid-grid thead th,
     .rpt-page.paid-rpt table.paid-grid tfoot th,
     .rpt-page.paid-rpt table.paid-grid tbody td {
@@ -14501,6 +14548,18 @@ a.cls-act { text-decoration: none; color: inherit; }
     .rpt-page.paid-rpt table.paid-grid tbody td { border: 1px solid #cbd5e1; padding: 0.3rem 0.4rem; }
     .rpt-page.paid-rpt table.paid-grid tbody tr:hover td { background: inherit; }
     .paid-rpt .paid-by-sum { max-width: none; break-inside: avoid; }
+    .paid-rpt .paid-kpis { break-inside: avoid; }
+    .paid-rpt .paid-kpi.paid-coll { transform: none !important; flex-basis: 150px; min-width: 130px; border-width: 1px 1px 1px 3px; }
+    .paid-rpt .paid-kpi.paid-coll.is-on { box-shadow: none !important; }
+    .rpt-page.paid-rpt table.paid-grid th.paid-lines-h,
+    .rpt-page.paid-rpt table.paid-grid td.paid-lines { min-width: 0; }
+    .paid-rpt .paid-lines p { white-space: normal; }
+}
+@media print and (orientation: landscape) {
+    .rpt-page.paid-rpt table.paid-grid { font-size: 0.84rem; }
+    .rpt-page.paid-rpt table.paid-grid th.paid-lines-h,
+    .rpt-page.paid-rpt table.paid-grid td.paid-lines { width: 40%; }
+    .paid-rpt .paid-kpi.paid-coll { flex-basis: 170px; }
 }
 .ie-rpt h1 { font-size: 1.15rem; margin: 0 0 0.7rem; }
 .ie-rpt h1 small { font-weight: 500; font-size: 0.85rem; color: #64748b; margin-left: 0.35rem; }

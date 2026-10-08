@@ -211,6 +211,8 @@ public sealed class PaidCollectorDto
     /// <summary>Income_MoneyReceipt.RegistrationID (0 = no user, e.g. online payment).</summary>
     public int RegistrationID { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>admin, subAdmin, teacher, authority, subAuthority, user, deleted or none.</summary>
+    public string Role { get; set; } = "";
     public int Receipts { get; set; }
     public decimal Total { get; set; }
 }
@@ -230,6 +232,8 @@ public sealed class PaidReceiptDto
     /// <summary>User who created the receipt (Income_MoneyReceipt.RegistrationID).</summary>
     public int ReceivedByID { get; set; }
     public string ReceivedBy { get; set; } = "";
+    /// <summary>Kind of the collector (see <see cref="PaidCollectorDto.Role"/>).</summary>
+    public string ReceivedByRole { get; set; } = "";
 }
 
 public sealed class MyAccountsDto

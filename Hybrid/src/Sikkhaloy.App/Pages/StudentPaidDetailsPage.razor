@@ -45,7 +45,7 @@
             <option value="">@Locale.T("rpt.receivedBy"): @Locale.T("rpt.allCollectors")</option>
             @foreach (var c in CollectorOptions)
             {
-                <option value="@c.RegistrationID">@c.Name</option>
+                <option value="@c.RegistrationID">@Who(c) (@RoleText(c.Role))</option>
             }
         </select>
         <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="LoadAsync">@Locale.T("acc.find")</button>
@@ -63,11 +63,25 @@
                 <span class="paid-kpi-k">@Locale.T("rpt.receiptCount")</span>
                 <strong>@data.Receipts.Count</strong>
             </div>
-            @if (SelectedCollector is { } who)
+            @if (data.Collectors.Count > 1)
+            {
+                @foreach (var c in data.Collectors)
+                {
+                    var on = receivedBy == c.RegistrationID.ToString();
+                    <button type="button" class="paid-kpi paid-coll @(on ? "is-on" : "")" aria-pressed="@(on ? "true" : "false")"
+                            title="@Locale.T("rpt.collectorHint")" disabled="@busy" @onclick="() => PickCollectorAsync(c.RegistrationID)">
+                        <span class="paid-kpi-k">@Locale.T("rpt.receivedBy") · @RoleText(c.Role)</span>
+                        <span class="paid-coll-name">@Who(c)</span>
+                        <span class="paid-coll-n">@c.Receipts @Locale.T("rpt.receiptsN")</span>
+                        <strong>@Tk(c.Total) @Locale.T("acc.tk")</strong>
+                    </button>
+                }
+            }
+            else if (SelectedCollector is { } who)
             {
                 <div class="paid-kpi">
-                    <span class="paid-kpi-k">@Locale.T("rpt.receivedBy")</span>
-                    <strong>@who</strong>
+                    <span class="paid-kpi-k">@Locale.T("rpt.receivedBy") · @RoleText(who.Role)</span>
+                    <strong>@Who(who)</strong>
                 </div>
             }
         </div>
@@ -88,7 +102,7 @@
                         @foreach (var c in data.Collectors)
                         {
                             <tr>
-                                <td>@c.Name</td>
+                                <td class="paid-who">@Who(c)<small class="paid-role">@RoleText(c.Role)</small></td>
                                 <td class="num">@c.Receipts</td>
                                 <td class="num">@Tk(c.Total)</td>
                             </tr>
@@ -118,7 +132,7 @@
                     <th>@Locale.T("rpt.rollNo")</th>
                     <th>@Locale.T("rpt.class")</th>
                     <th>@Locale.T("students.section")</th>
-                    <th>@Locale.T("rpt.paidDetails")</th>
+                    <th class="paid-lines-h">@Locale.T("rpt.paidDetails")</th>
                     <th class="num">@Locale.T("rpt.total")</th>
                     <th>@Locale.T("rpt.pDate")</th>
                     <th>@Locale.T("rpt.receivedBy")</th>
@@ -146,7 +160,7 @@
                     </td>
                     <td class="num">@Tk(rec.TotalAmount)</td>
                     <td class="paid-when">@PaidWhen(rec.PaidDate)</td>
-                    <td class="paid-who">@rec.ReceivedBy</td>
+                    <td class="paid-who">@Who(rec.ReceivedByID, rec.ReceivedBy, rec.ReceivedByRole)<small class="paid-role">@RoleText(rec.ReceivedByRole)</small></td>
                 </tr>
             }
             </tbody>
@@ -176,7 +190,7 @@
     // Received By filter: "" = all collectors, otherwise the RegistrationID that created the receipt
     private string receivedBy = "";
     // collectors seen in the last loads, so the selected one stays listed when the range changes
-    private readonly Dictionary<int, string> knownCollectors = new();
+    private readonly Dictionary<int, PaidCollectorDto> knownCollectors = new();
     private int classId;
     private bool busy;
 
@@ -237,7 +251,7 @@
         int? by = int.TryParse(receivedBy, out var id) ? id : null;
         data = await Api.GetPaidDetailsAsync(Session.AccessToken, yearId, classId, groupId, sectionId, Parse(fromText), Parse(toText), by);
         foreach (var c in data.Collectors)
-            knownCollectors[c.RegistrationID] = c.Name;
+            knownCollectors[c.RegistrationID] = c;
     }
 
     /// <summary>Users who collected in the selected range (+ the selected one if it has nothing in this range).</summary>
@@ -247,13 +261,35 @@
         {
             var list = (data?.Collectors ?? new List<PaidCollectorDto>()).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             if (int.TryParse(receivedBy, out var id) && list.All(x => x.RegistrationID != id))
-                list.Insert(0, new PaidCollectorDto { RegistrationID = id, Name = knownCollectors.GetValueOrDefault(id, "#" + id) });
+                list.Insert(0, knownCollectors.GetValueOrDefault(id) ?? new PaidCollectorDto { RegistrationID = id, Name = "#" + id, Role = "user" });
             return list;
         }
     }
 
-    private string? SelectedCollector =>
-        int.TryParse(receivedBy, out var id) ? knownCollectors.GetValueOrDefault(id, "#" + id) : null;
+    private PaidCollectorDto? SelectedCollector =>
+        int.TryParse(receivedBy, out var id)
+            ? knownCollectors.GetValueOrDefault(id) ?? new PaidCollectorDto { RegistrationID = id, Name = "#" + id, Role = "user" }
+            : null;
+
+    /// <summary>Collector card click: filter by that collector (click the selected one again = all collectors).</summary>
+    private async Task PickCollectorAsync(int id)
+    {
+        var key = id.ToString();
+        receivedBy = receivedBy == key ? "" : key;
+        await LoadAsync();
+    }
+
+    private string Who(PaidCollectorDto c) => Who(c.RegistrationID, c.Name, c.Role);
+
+    /// <summary>Display name; a login that no longer exists shows "মুছে ফেলা ইউজার (#id)".</summary>
+    private string Who(int id, string name, string? role) => role switch
+    {
+        "deleted" => $"{Locale.T("rpt.role.deleted")} (#{id})",
+        "none" when string.IsNullOrWhiteSpace(name) || name == "—" => Locale.T("rpt.role.none"),
+        _ => string.IsNullOrWhiteSpace(name) ? "#" + id : name
+    };
+
+    private string RoleText(string? role) => Locale.T("rpt.role." + (string.IsNullOrWhiteSpace(role) ? "user" : role));
 
     /// <summary>8-10-26 01:55 PM; rows saved without a time (old / V2 date-only) show just the date.</summary>
     private static string PaidWhen(DateTime when) =>
@@ -264,7 +300,8 @@
 
     private void OnFrom(ChangeEventArgs e) => fromText = e.Value?.ToString() ?? "";
     private void OnTo(ChangeEventArgs e) => toText = e.Value?.ToString() ?? "";
-    private Task PrintAsync() => JS.InvokeVoidAsync("sikkhaloyPrint", "portrait", false).AsTask();
+    // no forced orientation ("" = @page margin only), so Portrait / Landscape can be chosen in the print dialog
+    private Task PrintAsync() => JS.InvokeVoidAsync("sikkhaloyPrint", "", false).AsTask();
     private async Task PaintAsync() { await InvokeAsync(StateHasChanged); await Task.Delay(40); }
     private static DateTime? Parse(string? text) => DateTime.TryParse(text, out var day) ? day.Date : null;
     private static string Iso(DateTime day) => day.ToString("yyyy-MM-dd");
