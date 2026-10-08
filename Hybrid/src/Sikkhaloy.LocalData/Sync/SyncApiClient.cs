@@ -36,6 +36,19 @@ public interface ISyncApiClient
     string ApiBaseUrl { get; }
     event Action? OfflineQueueChanged;
     Task<int> FlushQueuedWritesAsync(string accessToken, CancellationToken cancellationToken = default);
+    /// <summary>Re-downloads the school's unpaid pay orders / cash accounts / payment roles when the cached copy is
+    /// older than <paramref name="maxAge"/> (and nothing is waiting in the offline queue). True when refreshed.</summary>
+    Task<bool> RefreshFeeCacheAsync(string accessToken, TimeSpan maxAge, CancellationToken cancellationToken = default);
+    /// <summary>When the school's unpaid pay order list was last downloaded (UTC), null when never.</summary>
+    Task<DateTime?> GetFeeCacheTimeAsync(CancellationToken cancellationToken = default);
+    Task<SyncConflictListDto> GetSyncConflictsAsync(string accessToken, bool all, CancellationToken cancellationToken = default);
+    /// <summary>Open conflicts on the server for this school (0 when not allowed / offline / not migrated).</summary>
+    Task<int> GetSyncConflictCountAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<AccountsResult> ResolveSyncConflictAsync(string accessToken, int id, ResolveSyncConflictRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Writes queued on THIS computer that the server refused (kept, not retried automatically).</summary>
+    Task<IReadOnlyList<LocalSyncConflictDto>> GetLocalSyncConflictsAsync(CancellationToken cancellationToken = default);
+    Task<bool> RetryLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default);
+    Task<bool> DismissLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default);
     Task QueueOfficeSmsAsync(string phones, string text, CancellationToken cancellationToken = default);
     Task WarmOfflineCacheAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PublicInstituteDto>> GetPublicInstitutesAsync(CancellationToken cancellationToken = default);
@@ -845,7 +858,8 @@ public sealed class SyncApiClient : ISyncApiClient
                     await _offline.MarkErrorAsync(entry.OutboxId, "Waiting for pay order sync", cancellationToken);
                     continue;
                 }
-                body = remapped;
+                // same ClientOpId / OFF- no / collected-at on every attempt (idempotent on the server)
+                body = await _offline.EnsureCollectIdentityAsync(entry, remapped, cancellationToken);
             }
             else if (string.Equals(call.Url, "api/sync/accounts/add-more", StringComparison.OrdinalIgnoreCase))
             {
@@ -865,11 +879,34 @@ public sealed class SyncApiClient : ISyncApiClient
                     Content = new StringContent(body ?? "{}", Encoding.UTF8, "application/json")
                 };
                 message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                message.Headers.TryAddWithoutValidation(QueuedWriteHeader, "1");
                 using var response = await Http().SendAsync(message, cancellationToken);
-                if (!response.IsSuccessStatusCode)
+                var text = await response.Content.ReadAsStringAsync(cancellationToken);
+                var verdict = WriteVerdict.Read(text);
+                var isCollect = string.Equals(call.Url, "api/sync/accounts/collect", StringComparison.OrdinalIgnoreCase);
+                var status = (int)response.StatusCode;
+                // Delete the queued write ONLY when the server confirms it was saved. A payment needs an explicit
+                // Succeeded=true; other writes: a 2xx that does not say Succeeded=false.
+                var saved = response.IsSuccessStatusCode
+                            && (isCollect ? verdict.Succeeded == true : verdict.Succeeded != false);
+                if (!saved)
                 {
-                    var err = await response.Content.ReadAsStringAsync(cancellationToken);
-                    await _offline.MarkErrorAsync(entry.OutboxId, ExtractApiError(err) ?? "sync.failed", cancellationToken);
+                    var error = verdict.Error ?? ExtractApiError(text) ?? $"sync.failed ({status})";
+                    var permanent = status is 409 or 422
+                                    || (response.IsSuccessStatusCode && verdict.Succeeded == false
+                                        && (!isCollect || WriteVerdict.IsPermanentCollectError(verdict.Error)));
+                    if (permanent)
+                    {
+                        // refused for good (e.g. already paid online): keep it as a conflict, never drop it silently
+                        await _offline.MarkConflictAsync(entry.OutboxId,
+                            verdict.Code ?? (status == 422 ? "invalid" : "conflict"), error, verdict.ConflictId, cancellationToken);
+                        OfflineQueueChanged?.Invoke();
+                    }
+                    else
+                    {
+                        // 5xx / unreadable answer / login expired: try again on the next sync
+                        await _offline.MarkErrorAsync(entry.OutboxId, error, cancellationToken);
+                    }
                     continue;
                 }
 
@@ -894,9 +931,233 @@ public sealed class SyncApiClient : ISyncApiClient
         }
 
         flushed += await FlushPendingSmsAsync(accessToken, cancellationToken);
+        if (await ReconcileLocalConflictsAsync(accessToken, cancellationToken) > 0)
+            flushed++;
         if (flushed > 0)
             OfflineQueueChanged?.Invoke();
         return flushed;
+    }
+
+    /// <summary>Must match SyncController.QueuedWriteHeader: tells the server this write comes from the offline queue.</summary>
+    public const string QueuedWriteHeader = "X-Sikkhaloy-Queued";
+
+    /// <summary>The answer body of a queued write (AccountsResult-like JSON); every field optional.</summary>
+    private sealed class WriteVerdict
+    {
+        public bool? Succeeded { get; private init; }
+        public string? Error { get; private init; }
+        public string? Code { get; private init; }
+        public int ConflictId { get; private init; }
+
+        public static WriteVerdict Read(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return new WriteVerdict();
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return new WriteVerdict();
+                bool? ok = null;
+                string? error = null, code = null;
+                var conflictId = 0;
+                foreach (var prop in root.EnumerateObject())
+                {
+                    switch (prop.Name.ToLowerInvariant())
+                    {
+                        case "succeeded" when prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                            ok = prop.Value.GetBoolean();
+                            break;
+                        case "error" when prop.Value.ValueKind == JsonValueKind.String:
+                            error = prop.Value.GetString();
+                            break;
+                        case "code" when prop.Value.ValueKind == JsonValueKind.String:
+                            code = prop.Value.GetString();
+                            break;
+                        case "conflictid" when prop.Value.ValueKind == JsonValueKind.Number:
+                            conflictId = prop.Value.TryGetInt32(out var n) ? n : 0;
+                            break;
+                    }
+                }
+                return new WriteVerdict
+                {
+                    Succeeded = ok,
+                    Error = string.IsNullOrWhiteSpace(error) ? null : error,
+                    Code = string.IsNullOrWhiteSpace(code) ? null : code,
+                    ConflictId = conflictId
+                };
+            }
+            catch (JsonException)
+            {
+                return new WriteVerdict();
+            }
+        }
+
+        /// <summary>An older server answers 200 + Succeeded=false; these errors never succeed on retry.</summary>
+        public static bool IsPermanentCollectError(string? error) =>
+            error is "acc.overDue" or "acc.needPay" or "acc.needRows" or "acc.futureDate";
+    }
+
+    /// <summary>Clears local conflict rows the server has since saved or resolved (advance / refunded / discarded).</summary>
+    private async Task<int> ReconcileLocalConflictsAsync(string accessToken, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var ops = await _offline.LocalConflictOpsAsync(cancellationToken);
+            if (ops.Count == 0)
+                return 0;
+            using var message = new HttpRequestMessage(HttpMethod.Post, "api/sync/accounts/sync-conflicts/state")
+            {
+                Content = JsonContent.Create(new SyncConflictStateRequest { Ops = ops.Select(x => x.Op).Take(200).ToList() })
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return 0;
+            var states = await response.Content.ReadFromJsonAsync<List<SyncConflictStateDto>>(JsonOptions, cancellationToken) ?? [];
+            var done = states
+                .Where(x => !string.Equals(x.Status, SyncConflictStatus.Open, StringComparison.OrdinalIgnoreCase))
+                .Select(x => x.ClientOpId)
+                .ToHashSet();
+            var removed = 0;
+            foreach (var (outboxId, op) in ops)
+            {
+                if (done.Contains(op) && await _offline.DismissConflictAsync(outboxId, cancellationToken))
+                    removed++;
+            }
+            return removed;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    public async Task<bool> RefreshFeeCacheAsync(string accessToken, TimeSpan maxAge, CancellationToken cancellationToken = default)
+    {
+        var last = await _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+        if (last is { } t && DateTime.UtcNow - t < maxAge)
+            return false;
+        // local offline pay orders / payments still waiting: a server copy would hide them, refresh after they sync
+        if (await _offline.HasQueuedApiCallsAsync(cancellationToken))
+            return false;
+        var ok = await DownloadSnapshotAsync(accessToken, OfflineApiStore.UnpaidAllKey, cancellationToken);
+        if (ok)
+        {
+            await DownloadSnapshotAsync(accessToken, "api/sync/accounts/cash", cancellationToken);
+            await DownloadSnapshotAsync(accessToken, "api/sync/accounts/roles", cancellationToken);
+        }
+        return ok;
+    }
+
+    public Task<DateTime?> GetFeeCacheTimeAsync(CancellationToken cancellationToken = default) =>
+        _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+
+    /// <summary>GET a list/item and store it as the offline snapshot (awaited, so its time is reliable).</summary>
+    private async Task<bool> DownloadSnapshotAsync(string accessToken, string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, url);
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return false;
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(body))
+                return false;
+            await _offline.SaveAsync(url, body, cancellationToken);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public async Task<SyncConflictListDto> GetSyncConflictsAsync(string accessToken, bool all, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, $"api/sync/accounts/sync-conflicts?status={(all ? "all" : "open")}");
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                ExtractApiError(body) ?? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).",
+                null,
+                response.StatusCode);
+        }
+        return JsonSerializer.Deserialize<SyncConflictListDto>(body, JsonOptions) ?? new SyncConflictListDto();
+    }
+
+    public async Task<int> GetSyncConflictCountAsync(string accessToken, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, "api/sync/accounts/sync-conflicts/count");
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return 0;
+            var dto = await response.Content.ReadFromJsonAsync<SyncConflictCountDto>(JsonOptions, cancellationToken);
+            return dto?.Open ?? 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    public async Task<AccountsResult> ResolveSyncConflictAsync(string accessToken, int id, ResolveSyncConflictRequest request, CancellationToken cancellationToken = default)
+    {
+        // never queued: a resolution needs the server's current data
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, $"api/sync/accounts/sync-conflicts/{id}/resolve")
+            {
+                Content = JsonContent.Create(request)
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return new AccountsResult { Error = "sc.forbidden" };
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<AccountsResult>(body, JsonOptions);
+                if (parsed is not null)
+                    return parsed;
+            }
+            catch (JsonException)
+            {
+            }
+            return new AccountsResult { Error = ExtractApiError(body) ?? "acc.failed" };
+        }
+        catch (Exception ex) when (OfflineApiStore.IsOffline(ex))
+        {
+            return new AccountsResult { Error = "subj.needOnline" };
+        }
+    }
+
+    public async Task<IReadOnlyList<LocalSyncConflictDto>> GetLocalSyncConflictsAsync(CancellationToken cancellationToken = default) =>
+        await _offline.ListLocalConflictsAsync(cancellationToken);
+
+    public async Task<bool> RetryLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default)
+    {
+        var ok = await _offline.RetryConflictAsync(outboxId, cancellationToken);
+        if (ok)
+            OfflineQueueChanged?.Invoke();
+        return ok;
+    }
+
+    public async Task<bool> DismissLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default)
+    {
+        var ok = await _offline.DismissConflictAsync(outboxId, cancellationToken);
+        if (ok)
+            OfflineQueueChanged?.Invoke();
+        return ok;
     }
 
     public Task QueueOfficeSmsAsync(string phones, string text, CancellationToken cancellationToken = default) =>
@@ -2840,19 +3101,61 @@ public sealed class SyncApiClient : ISyncApiClient
         var url = $"api/sync/accounts/students/bundle?id={Uri.EscapeDataString(id ?? "")}";
         try
         {
-            var remote = await GetItemAsync<FeeStudentBundleDto>(accessToken, url, cancellationToken);
-            if (remote.Student is not null)
-                return remote;
+            // always the server's current dues when it can be reached (no silent fallback to an old copy here)
+            using var message = new HttpRequestMessage(HttpMethod.Get, url);
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var remote = string.IsNullOrWhiteSpace(body) || body == "null"
+                    ? new FeeStudentBundleDto()
+                    : JsonSerializer.Deserialize<FeeStudentBundleDto>(body, JsonOptions) ?? new FeeStudentBundleDto();
+                if (remote.Student is not null)
+                {
+                    await _offline.SaveAsync(url, body, cancellationToken);
+                    return remote;
+                }
+            }
         }
-        catch (Exception ex) when (OfflineApiStore.IsOffline(ex) || ex is HttpRequestException)
+        catch (Exception ex) when (ex is not OperationCanceledException || OfflineApiStore.IsOffline(ex))
         {
+            // server not reachable / not answering: the local copy below (flagged FromCache with its age)
         }
 
-        return await _offline.BundleFromLocalAsync(id ?? "", cancellationToken) ?? new FeeStudentBundleDto();
+        // offline: use the FRESHER of this student's cached bundle and the school's cached unpaid list, and say how old
+        var bundleUtc = await _offline.SnapshotPulledUtcAsync(url, cancellationToken);
+        var unpaidUtc = await _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+        FeeStudentBundleDto? result = null;
+        DateTime? cachedUtc = null;
+        if (bundleUtc is not null && (unpaidUtc is null || bundleUtc >= unpaidUtc))
+        {
+            result = await _offline.ReadAsync<FeeStudentBundleDto>(url, cancellationToken);
+            cachedUtc = bundleUtc;
+        }
+        if (result?.Student is null)
+        {
+            result = await _offline.BundleFromLocalAsync(id ?? "", cancellationToken);
+            cachedUtc = unpaidUtc;
+        }
+        if (result?.Student is null)
+        {
+            result = await _offline.ReadAsync<FeeStudentBundleDto>(url, cancellationToken);
+            cachedUtc = bundleUtc;
+        }
+        result ??= new FeeStudentBundleDto();
+        result.FromCache = true;
+        result.CachedUtc = cachedUtc;
+        result.LastFullPullUtc = unpaidUtc;
+        return result;
     }
 
     public async Task<AccountsResult> CollectPaymentAsync(string accessToken, CollectPaymentRequest request, CancellationToken cancellationToken = default)
     {
+        // one idempotency key per receipt BEFORE the first try: if the online POST times out after the server saved it,
+        // the queued copy carries the same key and the server returns that receipt instead of making a second one
+        if (request.ClientOpId is null || request.ClientOpId == Guid.Empty)
+            request.ClientOpId = Guid.NewGuid();
         if (request.StudentID <= 0 || request.Items.Any(x => x.PayOrderID < 0))
         {
             var queued = await QueueWriteAsync("api/sync/accounts/collect", "accounts", request, cancellationToken);

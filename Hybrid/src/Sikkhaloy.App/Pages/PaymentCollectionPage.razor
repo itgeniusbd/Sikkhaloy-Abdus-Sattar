@@ -135,6 +135,19 @@
         }
     </div>
 
+    @if (bundle?.Student is not null && bundle.FromCache)
+    {
+        @* offline: the dues below come from this computer's saved copy; say how old it is (stale-data guard) *@
+        <div class="pc-stale @StaleClass" role="status">
+            <strong>@Locale.T("pc.offlineMode")</strong>
+            <span>@StaleText</span>
+            @if (StaleClass != "is-ok")
+            {
+                <small>@Locale.T(StaleClass == "is-block" ? "pc.staleBlockNote" : "pc.staleWarnNote", OfflineFeeGuard.WarnHours, OfflineFeeGuard.BlockHours)</small>
+            }
+        </div>
+    }
+
     @if (bundle?.Student is not null)
     {
         @* CURRENT DUE = overdue only (End date before today, the same rule as the red row highlight and the late fee);
@@ -372,6 +385,8 @@
     private string? popupText, photoUrl;
     private CancellationTokenSource? suggestCts;
     private bool lookupsStarted;
+    /// <summary>The collector already saw the "old data" warning for this student once (second press goes ahead).</summary>
+    private bool staleConfirmed;
     private int AccountId => int.TryParse(accountInput, out var n) ? n : 0;
     private decimal PayTotal => bundle is null ? 0 :
         bundle.CurrentDues.Concat(bundle.OtherDues).Concat(bundle.InventoryDues).Where(x => x.Selected).Sum(x => x.PayNow);
@@ -690,8 +705,10 @@
         if (string.IsNullOrWhiteSpace(id)) { ShowPopup(Locale.T("acc.needStudentId"), true); return; }
         if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return; }
         finding = true;
+        staleConfirmed = false;
         try
         {
+            // online: always the server's current dues; offline: the saved copy with its age (FromCache / CachedUtc)
             bundle = await Api.GetFeeStudentBundleAsync(Session.AccessToken!, id.Trim());
             if (bundle.Student is null)
             {
@@ -800,6 +817,11 @@
             return new AgentSubmitResult { Message = Locale.T("acc.futureDate") };
         }
         if (string.IsNullOrWhiteSpace(Session.AccessToken)) { ShowPopup(Locale.T("subj.needOnline"), true); return new AgentSubmitResult { Message = Locale.T("subj.needOnline") }; }
+        if (StaleStop() is { } staleText)
+        {
+            ShowPopup(staleText, true);
+            return new AgentSubmitResult { Message = staleText };
+        }
         busy = true;
         try
         {
@@ -841,6 +863,65 @@
             return new AgentSubmitResult { Message = ex.Message };
         }
         finally { busy = false; }
+    }
+
+    // ------------------------------------------------------------------ stale-data guard (offline collection)
+
+    /// <summary>Age of the saved dues in hours (null = unknown); only meaningful when <c>bundle.FromCache</c>.</summary>
+    private double? CacheAgeHours => bundle?.CachedUtc is { } t
+        ? Math.Max(0, (DateTime.UtcNow - DateTime.SpecifyKind(t, DateTimeKind.Utc)).TotalHours)
+        : null;
+
+    private string StaleClass => CacheAgeHours is not { } h || h >= OfflineFeeGuard.BlockHours ? "is-block"
+        : h >= OfflineFeeGuard.WarnHours ? "is-warn"
+        : "is-ok";
+
+    private string StaleText
+    {
+        get
+        {
+            if (bundle?.CachedUtc is not { } t)
+                return Locale.T("pc.updatedUnknown");
+            var utc = DateTime.SpecifyKind(t, DateTimeKind.Utc);
+            var text = Locale.T("pc.updatedAt", WhenText(utc), AgeText(DateTime.UtcNow - utc));
+            if (bundle.LastFullPullUtc is { } full && Math.Abs((full - t).TotalMinutes) > 1)
+                text += " · " + Locale.T("pc.fullPullAt", WhenText(DateTime.SpecifyKind(full, DateTimeKind.Utc)));
+            return text;
+        }
+    }
+
+    /// <summary>
+    /// Offline only: block when the saved dues are older than BlockHours (or of unknown age); between WarnHours and
+    /// BlockHours the first press only warns, a second press for the same student goes ahead. Null = may collect.
+    /// </summary>
+    private string? StaleStop()
+    {
+        if (bundle is null || !bundle.FromCache)
+            return null;
+        if (CacheAgeHours is not { } hours)
+            return Locale.T("pc.staleNoTime");
+        if (hours >= OfflineFeeGuard.BlockHours)
+            return Locale.T("pc.staleBlock", AgeText(TimeSpan.FromHours(hours)), OfflineFeeGuard.BlockHours);
+        if (hours >= OfflineFeeGuard.WarnHours && !staleConfirmed)
+        {
+            staleConfirmed = true;
+            return Locale.T("pc.staleWarn", AgeText(TimeSpan.FromHours(hours)));
+        }
+        return null;
+    }
+
+    private static string WhenText(DateTime utc) =>
+        utc.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
+    private string AgeText(TimeSpan age)
+    {
+        if (age.TotalMinutes < 1)
+            return Locale.T("pc.ageNow");
+        if (age.TotalHours < 1)
+            return Locale.T("pc.ageMin", (int)age.TotalMinutes);
+        if (age.TotalHours < 48)
+            return Locale.T("pc.ageHour", (int)age.TotalHours);
+        return Locale.T("pc.ageDay", (int)age.TotalDays);
     }
 
     // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)

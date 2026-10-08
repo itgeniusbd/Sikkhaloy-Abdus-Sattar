@@ -39,6 +39,10 @@
                                 <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                                     <span class="menu-dot"></span>
                                     <span>@Locale.Menu(link.Title)</span>
+                                    @if (ConflictCount > 0 && IsConflictLink(link))
+                                    {
+                                        <em class="menu-unread">@ConflictCount</em>
+                                    }
                                 </NavLink>
                             }
                         </div>
@@ -49,6 +53,10 @@
                     <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                         <span class="menu-dot"></span>
                         <span>@Locale.Menu(link.Title)</span>
+                        @if (ConflictCount > 0 && IsConflictLink(link))
+                        {
+                            <em class="menu-unread">@ConflictCount</em>
+                        }
                     </NavLink>
                 }
             </div>
@@ -74,6 +82,11 @@
     [Parameter, EditorRequired]
     public MenuTreeDto Menu { get; set; } = new();
     [Parameter] public string Lang { get; set; } = "";
+    /// <summary>Open sync conflicts: shown as a count on the "Sync Conflicts" link.</summary>
+    [Parameter] public int ConflictCount { get; set; }
+
+    private static bool IsConflictLink(MenuLinkDto link) =>
+        string.Equals((link.Route ?? "").Trim().TrimEnd('/'), "/accounts/sync-conflicts", StringComparison.OrdinalIgnoreCase);
 
     private string? openGroup;
     private string? openSubKey;

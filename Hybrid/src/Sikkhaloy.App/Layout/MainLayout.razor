@@ -93,7 +93,7 @@ else
             }
             else
             {
-                <SidebarMenu Menu="menu" Lang="@Locale.Code" />
+                <SidebarMenu Menu="menu" Lang="@Locale.Code" ConflictCount="conflicts" />
             }
         </div>
     </aside>
@@ -195,6 +195,10 @@ else
                 {
                     <span class="badge queue">@Locale.T("sync.queue", pending)</span>
                 }
+                @if (conflicts > 0 && CanSeeConflicts)
+                {
+                    <a class="badge sync-conflict" href="accounts/sync-conflicts" title="@Locale.T("sc.badgeHint")">@Locale.T("sc.badge", conflicts)</a>
+                }
                 <button type="button" class="header-logout" title="@Locale.T("logout")" @onclick="Logout">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path fill="currentColor" d="M10 17v-3H3v-4h7V7l5 5-5 5zm9-14H9c-1.1 0-2 .9-2 2v3h2V5h10v14H9v-3H7v3c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
@@ -294,6 +298,11 @@ else
 @code {
     private bool online;
     private int pending;
+    private int conflicts;
+    private bool conflictBadgeAsked;
+    private bool CanSeeConflicts =>
+        menuReady && (string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+                      || menu.CanOpenRoute("accounts/sync-conflicts"));
     private bool yearBusy;
     private bool profileMenuOpen;
     private bool menuOpen;
@@ -398,6 +407,7 @@ else
         RefreshStatus();
         await LoadOfficeAsync();
         await LoadHeaderColorAsync();
+        AskConflictBadge();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -476,6 +486,25 @@ else
         EnforcePageAccess();
     }
 
+    /// <summary>Once per layout: read this computer's and the school's open sync conflicts for the header badge
+    /// (afterwards every sync run keeps the count up to date).</summary>
+    private void AskConflictBadge()
+    {
+        if (conflictBadgeAsked || Session.Current is null || Session.IsStudent || Session.IsTeacher)
+            return;
+        conflictBadgeAsked = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Sync.RefreshConflictsAsync(Session.AccessToken);
+            }
+            catch
+            {
+            }
+        });
+    }
+
     private void EnforcePageAccess()
     {
         if (!menuReady || enforcingAccess || Session.Current is null)
@@ -551,6 +580,7 @@ else
     {
         online = Sync.IsOnline;
         pending = Sync.PendingCount;
+        conflicts = Sync.ConflictBadgeCount;
         StateHasChanged();
     }
 

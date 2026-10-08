@@ -26848,3 +26848,65 @@ article.sid-card {
     .srp-page table.srp-grid th,
     .srp-page table.srp-grid td { border: 1px solid #94a3b8; }
 }
+
+/* ---------------------------------------------------------------- Sync conflicts (refused offline receipts) */
+.sidebar-nav .menu-leaves a .menu-unread {
+    margin-left: auto;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    font-style: normal;
+    line-height: 18px;
+    text-align: center;
+}
+.badge.sync-conflict { background: #dc2626; color: #fff; text-decoration: none; font-weight: 800; }
+.app-header .badge.sync-conflict { background: #dc2626; color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.55); }
+.sc-page h1 { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.sc-open-pill { background: #fee2e2; color: #b91c1c; border-radius: 999px; padding: 0.1rem 0.6rem; font-size: 0.8rem; font-weight: 800; }
+.sc-lead, .sc-hint { color: #475569; font-size: 0.86rem; margin: 0.2rem 0 0.7rem; }
+.sc-box { margin: 0.8rem 0; }
+.sc-box h2 { font-size: 1rem; margin: 0 0 0.3rem; color: #9a3412; }
+.sc-local { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 0.7rem 0.8rem; }
+.sc-grid td { vertical-align: top; }
+.sc-grid .num { text-align: right; white-space: nowrap; }
+.sc-sub { display: block; color: #64748b; font-size: 0.74rem; margin-top: 0.1rem; }
+.sc-note { font-style: italic; }
+.sc-reason { color: #b91c1c; font-weight: 700; }
+.sc-is-done .sc-reason { color: #64748b; font-weight: 600; }
+.sc-status { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; background: #dcfce7; color: #166534; font-weight: 700; font-size: 0.78rem; }
+.sc-status.is-open { background: #fee2e2; color: #b91c1c; }
+.sc-acts { white-space: nowrap; }
+.sc-acts .acc-btn { margin: 0 0.2rem 0.2rem 0; }
+.acc-btn.sc-danger { color: #b91c1c; border-color: #fecaca; }
+.sc-warn { color: #b91c1c; font-weight: 700; margin: 0.4rem 0; }
+.sc-modal { max-width: 560px; text-align: left; }
+.sc-actions { display: grid; gap: 0.45rem; margin: 0.7rem 0; }
+.sc-actions .acc-check span { font-size: 0.86rem; line-height: 1.35; }
+.sc-field { display: grid; gap: 0.25rem; margin: 0.5rem 0; font-weight: 700; font-size: 0.85rem; }
+.sc-field select, .sc-field textarea { width: 100%; font: inherit; font-weight: 400; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 8px; }
+.sc-modal-btns { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.6rem; }
+
+/* Payment Collection: offline "last updated" banner (stale-data guard) */
+.pc-stale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.6rem;
+    padding: 0.4rem 0.7rem;
+    margin: 0 0 0.45rem;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1e3a8a;
+}
+.pc-stale strong { font-weight: 800; }
+.pc-stale small { flex-basis: 100%; font-weight: 700; }
+.pc-stale.is-warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.pc-stale.is-block { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+@media print { .pc-stale { display: none; } }

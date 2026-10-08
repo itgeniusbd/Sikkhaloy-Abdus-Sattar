@@ -263,6 +263,11 @@ public sealed class LocalDbContext : DbContext
         added |= await EnsureColumnAsync(db, "Classes", "LocalId", "TEXT", cancellationToken);
         added |= await EnsureColumnAsync(db, "Classes", "SyncStatus", "INTEGER", cancellationToken);
 
+        // offline queue conflict marks (no re-pull needed, so not part of "added")
+        await EnsureColumnAsync(db, "Outbox", "Status", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(db, "Outbox", "ConflictCode", "TEXT", cancellationToken);
+        await EnsureColumnAsync(db, "Outbox", "ServerConflictId", "INTEGER", cancellationToken);
+
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE Sessions SET DisplayName = COALESCE(DisplayName, UserName, '') WHERE DisplayName IS NULL;
             UPDATE Sessions SET StudentID = COALESCE(StudentID, 0);

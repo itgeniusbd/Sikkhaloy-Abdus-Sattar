@@ -1485,6 +1485,7 @@ public static class HybridMenuRoutes
         EnsureAiBilling(tree);
         EnsureStudentReports(tree);
         EnsureUserAccountsSummary(tree);
+        EnsureSyncConflicts(tree);
     }
 
     public const string UserAccountsSummaryRoute = "/accounts/reports/user-summary";
@@ -1496,6 +1497,32 @@ public static class HybridMenuRoutes
     /// for every user who sees Accounts Summary, so the same people get it, sub-admins pass MainLayout's per-page check
     /// and the AI assistant can open it.
     /// </summary>
+    public const string SyncConflictsRoute = "/accounts/sync-conflicts";
+    private const int SyncConflictsLinkId = -9702;
+
+    /// <summary>
+    /// Hybrid-only page "Sync Conflicts": offline receipts the server refused (e.g. already paid online). Right after
+    /// Payment Collection (else Collect by date, else Accounts Summary), so collectors and accounts users holding one
+    /// of those pages see it; being in the tree lets them pass MainLayout's per-page check.
+    /// </summary>
+    private static void EnsureSyncConflicts(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (lists.Any(links => links.Any(link => RouteIs(link, SyncConflictsRoute))))
+            return;
+        foreach (var anchor in new[] { "/accounts/collect", "/accounts/collect-by-date", "/accounts/reports/summary" })
+        {
+            var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, anchor)));
+            if (target is null)
+                continue;
+            var at = target.FindIndex(link => RouteIs(link, anchor));
+            target.Insert(at + 1, Link(SyncConflictsLinkId, "Sync Conflicts", SyncConflictsRoute));
+            return;
+        }
+    }
+
     private static void EnsureUserAccountsSummary(MenuTreeDto tree)
     {
         var lists = tree.Categories
