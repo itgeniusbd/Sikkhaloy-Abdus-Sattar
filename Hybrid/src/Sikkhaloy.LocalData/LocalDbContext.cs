@@ -117,15 +117,8 @@ public sealed class LocalDbContext : DbContext
         });
     }
 
-    public static string DefaultDatabasePath()
-    {
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SIKKHALOY",
-            "Hybrid");
-        Directory.CreateDirectory(folder);
-        return Path.Combine(folder, "sikkhaloy.db");
-    }
+    /// <summary>%LOCALAPPDATA%\SIKKHALOY\Hybrid\sikkhaloy.db (see <see cref="Background.HybridPaths"/>).</summary>
+    public static string DefaultDatabasePath() => Background.HybridPaths.DatabasePath;
 
     public static async Task EnsureSchemaAsync(LocalDbContext db, CancellationToken cancellationToken = default)
     {

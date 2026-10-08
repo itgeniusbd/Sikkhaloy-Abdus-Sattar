@@ -225,6 +225,8 @@ public sealed class HybridUpdateService : IDisposable
     /// </summary>
     public void LaunchInstaller(string setupPath)
     {
+        // the background agent uses files in the app folder: let it finish and exit first (the setup also checks)
+        Background.DesktopBackgroundSync.StopAgentForUpdate();
         Directory.CreateDirectory(UpdateFolder);
         var script = Path.Combine(UpdateFolder, "apply-update.ps1");
         File.WriteAllText(script, HelperScript, new UTF8Encoding(true));

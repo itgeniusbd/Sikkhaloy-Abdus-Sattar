@@ -52,6 +52,25 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// Renews a still-valid token for the same session (desktop background sync keeps its saved login alive while the
+    /// PC is on). Read-only: the user must still exist, be approved, not locked out and have a valid registration.
+    /// </summary>
+    [HttpPost("refresh")]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    public async Task<ActionResult<LoginResponse>> Refresh(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        var result = await _auth.RefreshAsync(session, cancellationToken);
+        if (!result.Succeeded || result.Session is null)
+            return Ok(result);
+
+        var (token, expires) = _tokens.Create(result.Session);
+        result.AccessToken = token;
+        result.ExpiresAt = expires;
+        return Ok(result);
+    }
+
     [HttpPost("switch-year")]
     [Microsoft.AspNetCore.Authorization.Authorize]
     public async Task<ActionResult<LoginResponse>> SwitchYear([FromBody] SwitchYearRequest request, CancellationToken cancellationToken)

@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $installerDir = $PSScriptRoot
 $hybridRoot = Split-Path -Parent $installerDir
 $projectFile = Join-Path $hybridRoot "src\Sikkhaloy.Client\Sikkhaloy.Client.csproj"
+$agentProjectFile = Join-Path $hybridRoot "src\Sikkhaloy.SyncAgent\Sikkhaloy.SyncAgent.csproj"
 $versionFile = Join-Path $installerDir "app.version"
 $publishDir = Join-Path $hybridRoot "dist\SikkhaloyHybrid"
 $issFile = Join-Path $installerDir "SikkhaloyHybrid.iss"
@@ -36,8 +37,8 @@ if ($BumpVersion) {
     Write-Host "Version bumped to $appVersion" -ForegroundColor Yellow
 }
 
-Get-Process -Name "SikkhaloyHybrid" -ErrorAction SilentlyContinue | ForEach-Object {
-    Write-Host "Stopping running Hybrid (PID $($_.Id))..." -ForegroundColor Yellow
+Get-Process -Name "SikkhaloyHybrid", "SikkhaloyHybrid.SyncAgent" -ErrorAction SilentlyContinue | ForEach-Object {
+    Write-Host "Stopping running $($_.ProcessName) (PID $($_.Id))..." -ForegroundColor Yellow
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 Start-Sleep -Seconds 1
@@ -52,6 +53,24 @@ if (-not (Test-Path $iconFile)) {
 Write-Host "Publishing SIKKHALOY Hybrid $appVersion (self-contained win-x64)..." -ForegroundColor Cyan
 if (Test-Path $publishDir) {
     Remove-Item -Recurse -Force $publishDir
+}
+
+# Background auto-sync agent first (same folder, same runtime); the app is published over it afterwards so every
+# shared file is the app's copy.
+Write-Host "Publishing background sync agent (SikkhaloyHybrid.SyncAgent.exe)..." -ForegroundColor Cyan
+dotnet publish $agentProjectFile `
+    -c $Configuration `
+    -r win-x64 `
+    --self-contained true `
+    -p:Version=$appVersion `
+    -p:FileVersion="$appVersion.0" `
+    -p:InformationalVersion=$appVersion `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
+    -p:ApplicationIcon=$iconFile `
+    -o $publishDir
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet publish (sync agent) failed."
 }
 
 dotnet publish $projectFile `
@@ -72,6 +91,9 @@ if ($LASTEXITCODE -ne 0) {
 $exe = Join-Path $publishDir "SikkhaloyHybrid.exe"
 if (-not (Test-Path $exe)) {
     throw "Publish failed: SikkhaloyHybrid.exe not found in $publishDir"
+}
+if (-not (Test-Path (Join-Path $publishDir "SikkhaloyHybrid.SyncAgent.exe"))) {
+    throw "Publish failed: SikkhaloyHybrid.SyncAgent.exe not found in $publishDir"
 }
 
 $productionApi = "https://hybridapi.sikkhaloy.com/"

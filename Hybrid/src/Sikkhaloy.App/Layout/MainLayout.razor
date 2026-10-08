@@ -194,6 +194,7 @@ else
                 @if (!Host.IsWeb)
                 {
                     <span class="badge queue">@Locale.T("sync.queue", pending)</span>
+                    <BackgroundSyncBadge />
                 }
                 @if (conflicts > 0 && CanSeeConflicts)
                 {

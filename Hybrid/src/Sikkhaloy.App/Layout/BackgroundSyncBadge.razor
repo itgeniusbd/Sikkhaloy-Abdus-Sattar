@@ -1,0 +1,197 @@
+@using Sikkhaloy.LocalData.Background
+@implements IDisposable
+@inject IServiceProvider Services
+@inject AppLocale Locale
+
+@* Desktop header: background auto-sync (SikkhaloyHybrid.SyncAgent) - last background update + settings *@
+@if (control is not null)
+{
+    <button type="button" class="badge bgs-badge @(settings.Enabled ? "is-on" : "is-off")" title="@BadgeTitle" @onclick="Open">
+        @BadgeText
+    </button>
+
+    @if (open)
+    {
+        <div class="acc-result-back bgs-back" @onclick="Close">
+            <div class="bgs-modal" @onclick:stopPropagation="true">
+                <h3>@Locale.T("bgs.title")</h3>
+                <p class="bgs-lead">@Locale.T("bgs.lead")</p>
+
+                <dl class="bgs-facts">
+                    <dt>@Locale.T("bgs.last")</dt>
+                    <dd>@When(status?.LastSuccessUtc)</dd>
+                    <dt>@Locale.T("bgs.feeData")</dt>
+                    <dd>@When(status?.FeeDataUtc)</dd>
+                    <dt>@Locale.T("bgs.state")</dt>
+                    <dd>@StateText</dd>
+                    @if (status?.NextRunUtc is { } next && settings.Enabled && control.IsAgentRunning)
+                    {
+                        <dt>@Locale.T("bgs.next")</dt>
+                        <dd>@When(next)</dd>
+                    }
+                    <dt>@Locale.T("bgs.agent")</dt>
+                    <dd>@(control.IsAgentRunning ? Locale.T("bgs.running") : Locale.T("bgs.notRunning"))</dd>
+                    <dt>@Locale.T("bgs.startup")</dt>
+                    <dd>@(control.IsDevBuild ? Locale.T("bgs.devBuild") : control.StartsWithWindows ? Locale.T("bgs.yes") : Locale.T("bgs.no"))</dd>
+                </dl>
+
+                @if (!control.AgentInstalled)
+                {
+                    <p class="bgs-note">@Locale.T("bgs.notInstalled")</p>
+                }
+
+                <label class="bgs-check">
+                    <input type="checkbox" @bind="edit.Enabled" />
+                    <span>@Locale.T("bgs.enable")</span>
+                </label>
+                <label class="bgs-row">
+                    <span>@Locale.T("bgs.interval")</span>
+                    <select @bind="edit.IntervalMinutes" disabled="@(!edit.Enabled)">
+                        @foreach (var minutes in IntervalChoices)
+                        {
+                            <option value="@minutes">@Locale.T("bgs.minutes", minutes)</option>
+                        }
+                    </select>
+                </label>
+                <label class="bgs-check">
+                    <input type="checkbox" @bind="edit.AllowMetered" disabled="@(!edit.Enabled)" />
+                    <span>@Locale.T("bgs.metered")</span>
+                </label>
+                <label class="bgs-check">
+                    <input type="checkbox" @bind="edit.ShowTrayIcon" disabled="@(!edit.Enabled)" />
+                    <span>@Locale.T("bgs.tray")</span>
+                </label>
+
+                @if (!string.IsNullOrWhiteSpace(message))
+                {
+                    <p class="bgs-msg">@message</p>
+                }
+
+                <div class="bgs-foot">
+                    <button type="button" class="acc-btn" @onclick="Close">@Locale.T("bgs.close")</button>
+                    <button type="button" class="acc-btn acc-btn-primary" disabled="@saving" @onclick="SaveAsync">@Locale.T("bgs.save")</button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private IBackgroundSyncControl? control;
+    private BackgroundSyncSettings settings = new();
+    private BackgroundSyncSettings edit = new();
+    private BackgroundSyncStatus? status;
+    private bool open;
+    private bool saving;
+    private string? message;
+    private Timer? timer;
+
+    private IEnumerable<int> IntervalChoices =>
+        BackgroundSyncSettings.IntervalChoices.Contains(edit.IntervalMinutes)
+            ? BackgroundSyncSettings.IntervalChoices
+            : BackgroundSyncSettings.IntervalChoices.Append(edit.IntervalMinutes).Order();
+
+    protected override void OnInitialized()
+    {
+        control = Services.GetService(typeof(IBackgroundSyncControl)) as IBackgroundSyncControl;
+        if (control is null)
+            return;
+        Reload();
+        Locale.Changed += OnLocale;
+        timer = new Timer(_ => InvokeAsync(() => { Reload(); StateHasChanged(); }), null,
+            TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+    }
+
+    private void Reload()
+    {
+        if (control is null)
+            return;
+        try
+        {
+            settings = control.LoadSettings();
+            status = control.LoadStatus();
+        }
+        catch
+        {
+        }
+    }
+
+    private string BadgeText => !settings.Enabled
+        ? Locale.T("bgs.badgeOff")
+        : status?.LastSuccessUtc is { } t
+            ? Locale.T("bgs.badge", t.ToLocalTime().ToString("hh:mm tt"))
+            : Locale.T("bgs.badgeNever");
+
+    private string BadgeTitle => Locale.T("bgs.badgeTitle", When(status?.LastSuccessUtc));
+
+    private string StateText
+    {
+        get
+        {
+            if (!settings.Enabled)
+                return Locale.T("bgs.result.disabled");
+            var key = status?.Result switch
+            {
+                BackgroundSyncStatus.ResultOk => "bgs.result.ok",
+                BackgroundSyncStatus.ResultFailed => "bgs.result.failed",
+                BackgroundSyncStatus.ResultOffline => "bgs.result.offline",
+                BackgroundSyncStatus.ResultMetered => "bgs.result.metered",
+                BackgroundSyncStatus.ResultAppOpen => "bgs.result.appOpen",
+                BackgroundSyncStatus.ResultLoggedOut => "bgs.result.loggedOut",
+                BackgroundSyncStatus.ResultLoginExpired => "bgs.result.loginExpired",
+                BackgroundSyncStatus.ResultNotApplicable => "bgs.result.notApplicable",
+                BackgroundSyncStatus.ResultDisabled => "bgs.result.disabled",
+                _ => "bgs.result.starting"
+            };
+            var text = Locale.T(key);
+            if (status?.LastAttemptUtc is { } at)
+                text += " (" + When(at) + ")";
+            return text;
+        }
+    }
+
+    private string When(DateTime? utc) =>
+        utc is { } t ? t.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt") : Locale.T("bgs.never");
+
+    private void Open()
+    {
+        Reload();
+        edit = settings.Clone();
+        message = null;
+        open = true;
+    }
+
+    private void Close() => open = false;
+
+    private async Task SaveAsync()
+    {
+        if (control is null)
+            return;
+        saving = true;
+        message = null;
+        try
+        {
+            await control.ApplyAsync(edit);
+            Reload();
+            edit = settings.Clone();
+            message = Locale.T(settings.Enabled ? "bgs.savedOn" : "bgs.savedOff");
+        }
+        catch (Exception ex)
+        {
+            message = Locale.T("bgs.saveFailed") + " " + ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void OnLocale() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+        if (control is not null)
+            Locale.Changed -= OnLocale;
+    }
+}

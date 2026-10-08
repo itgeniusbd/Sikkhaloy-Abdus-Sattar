@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Sikkhaloy.App.Services;
+using Sikkhaloy.Client.Background;
 using Sikkhaloy.Client.Updates;
 using Sikkhaloy.LocalData;
 using Sikkhaloy.LocalData.Auth;
+using Sikkhaloy.LocalData.Background;
 using Sikkhaloy.LocalData.Sync;
 
 namespace Sikkhaloy.Client;
@@ -14,6 +16,8 @@ public partial class App : System.Windows.Application
 {
     private SyncLoopService? _syncLoop;
     private HybridUpdateService? _updater;
+    private IDisposable? _syncLock;
+    private readonly CancellationTokenSource _lockCts = new();
 
     public App()
     {
@@ -31,7 +35,9 @@ public partial class App : System.Windows.Application
             await LocalDbContext.EnsureSchemaAsync(db);
 
         _syncLoop = services.GetRequiredService<SyncLoopService>();
-        _syncLoop.Start();
+        // the background agent (SikkhaloyHybrid.SyncAgent) stops for the app: take the sync lock first, then sync
+        _ = StartSyncLoopAsync(_syncLoop);
+        services.GetRequiredService<DesktopBackgroundSync>().OnAppStarted();
 
         var window = new MainWindow();
         window.Show();
@@ -46,7 +52,22 @@ public partial class App : System.Windows.Application
     {
         _updater?.Dispose();
         _syncLoop?.Dispose();
+        _lockCts.Cancel();
+        _syncLock?.Dispose();
         base.OnExit(e);
+    }
+
+    private async Task StartSyncLoopAsync(SyncLoopService loop)
+    {
+        try
+        {
+            _syncLock = await SyncCoordinator.AcquireForAppAsync(TimeSpan.FromSeconds(45), _lockCts.Token);
+        }
+        catch
+        {
+        }
+        if (!_lockCts.IsCancellationRequested)
+            loop.Start();
     }
 
     private static IServiceProvider BuildServices()
@@ -90,6 +111,8 @@ public partial class App : System.Windows.Application
         collection.AddScoped<Sikkhaloy.App.Services.AgentUiDriver>();
         collection.AddSingleton<SyncEngine>();
         collection.AddSingleton<SyncLoopService>();
+        collection.AddSingleton<DesktopBackgroundSync>();
+        collection.AddSingleton<IBackgroundSyncControl>(sp => sp.GetRequiredService<DesktopBackgroundSync>());
         collection.AddSingleton(sp => new HybridUpdateService(configuration["Update:InfoUrl"], sp.GetRequiredService<SyncEngine>()));
         collection.AddHttpClient(SyncApiClient.HttpClientName, client =>
         {

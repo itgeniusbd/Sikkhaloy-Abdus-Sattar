@@ -569,6 +569,47 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
         };
     }
 
+    /// <summary>Token renewal check (SELECT only): same session while the account is still usable.</summary>
+    public async Task<LoginResponse> RefreshAsync(SessionSnapshot session, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(session.UserName))
+                return Fail("login.expired");
+
+            await using var con = _connections.Create();
+            await con.OpenAsync(cancellationToken);
+
+            var membership = await ReadMembershipAsync(con, session.UserName, cancellationToken);
+            if (membership is null)
+                return Fail("login.userNotFound");
+            if (!membership.Value.IsApproved)
+                return Fail("login.notApproved");
+            if (membership.Value.IsLockedOut)
+                return Fail("login.locked");
+
+            if (!AuthorityRoles.Contains(session.Role ?? ""))
+            {
+                const string sql = @"
+SELECT COUNT(*)
+FROM dbo.Registration
+WHERE UserName = @UserName
+  AND Validation = N'Valid'";
+                await using var cmd = new SqlCommand(sql, con);
+                cmd.Parameters.AddWithValue("@UserName", session.UserName);
+                var valid = Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken));
+                if (valid <= 0)
+                    return Fail("login.notApproved");
+            }
+
+            return new LoginResponse { Succeeded = true, Session = session };
+        }
+        catch (Exception)
+        {
+            return Fail("login.failed");
+        }
+    }
+
     public async Task<LoginResponse> SwitchYearAsync(SessionSnapshot session, int educationYearId, CancellationToken cancellationToken)
     {
         if (educationYearId <= 0)

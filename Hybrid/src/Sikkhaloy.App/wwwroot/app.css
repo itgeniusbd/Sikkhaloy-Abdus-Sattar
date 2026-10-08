@@ -26910,3 +26910,42 @@ article.sid-card {
 .pc-stale.is-warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
 .pc-stale.is-block { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 @media print { .pc-stale { display: none; } }
+/* ===== Background auto-sync (header badge + settings panel) ===== */
+.badge.bgs-badge { border: 0; cursor: pointer; font-family: inherit; background: #e0f2fe; color: #075985; }
+.badge.bgs-badge.is-off { background: #f1f5f9; color: #64748b; }
+.app-header .badge.bgs-badge { background: rgba(0,0,0,.22); color: #fff; }
+.app-header .badge.bgs-badge.is-off { background: rgba(0,0,0,.12); color: rgba(255,255,255,.75); }
+.bgs-back { z-index: 280; }
+.bgs-modal {
+    width: min(520px, 100%);
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+    background: #fff;
+    border-radius: 20px;
+    padding: 1.3rem 1.25rem 1.15rem;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    color: #0f172a;
+}
+.bgs-modal h3 { margin: 0 0 0.5rem; font-size: 1.12rem; }
+.bgs-lead { margin: 0 0 0.9rem; font-size: 0.86rem; color: #475569; line-height: 1.55; }
+.bgs-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 0.35rem 0.8rem;
+    margin: 0 0 0.9rem;
+    padding: 0.75rem 0.85rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    font-size: 0.84rem;
+}
+.bgs-facts dt { color: #64748b; font-weight: 700; }
+.bgs-facts dd { margin: 0; color: #0f172a; font-weight: 600; }
+.bgs-note { margin: 0 0 0.8rem; padding: 0.55rem 0.75rem; border-radius: 10px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; font-size: 0.82rem; }
+.bgs-check { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0 0 0.6rem; font-size: 0.88rem; cursor: pointer; }
+.bgs-check input { margin-top: 0.2rem; }
+.bgs-row { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.6rem 1.6rem; font-size: 0.88rem; }
+.bgs-row select { padding: 0.3rem 0.5rem; border-radius: 8px; border: 1px solid #cbd5e1; font-family: inherit; }
+.bgs-msg { margin: 0.4rem 0 0; padding: 0.5rem 0.7rem; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 0.84rem; }
+.bgs-foot { display: flex; justify-content: flex-end; gap: 0.55rem; margin-top: 0.9rem; }
+@media print { .bgs-badge, .bgs-back { display: none !important; } }
