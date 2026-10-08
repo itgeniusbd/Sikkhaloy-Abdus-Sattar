@@ -14381,19 +14381,126 @@ a.cls-act { text-decoration: none; color: inherit; }
     .net-rpt .net-report-title { gap: 0.45rem; }
     .net-rpt .net-title-line { max-width: 36px; }
 }
-.paid-rpt h1 { font-size: 1.15rem; margin: 0 0 0.7rem; }
-.paid-rpt .rpt-filters select { min-width: 148px; }
-.paid-rpt .paid-lines p { margin: 0; text-align: right; line-height: 1.45; }
-.paid-rpt .rpt-filters select.paid-by { min-width: 190px; }
-.paid-rpt .paid-by-tag { font-weight: 700; margin-left: 0.35rem; }
-.paid-rpt .paid-when { white-space: nowrap; }
+/* Student Paid Details (/accounts/reports/paid): teal header tables, centered text, zebra rows, KPI cards */
+.paid-rpt h1 { font-size: 1.2rem; margin: 0 0 0.75rem; color: #0f172a; }
+.rpt-page.paid-rpt .rpt-filters {
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.65rem 0.75rem;
+    margin: 0 0 0.9rem;
+    background: linear-gradient(180deg, #f0fdfa, #ffffff);
+    border: 1px solid #ccfbf1;
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.rpt-page.paid-rpt .rpt-filters select,
+.rpt-page.paid-rpt .rpt-filters input[type="date"] {
+    min-width: 148px;
+    border-color: #99f6e4;
+    border-radius: 9px;
+}
+.rpt-page.paid-rpt .rpt-filters select:focus,
+.rpt-page.paid-rpt .rpt-filters input[type="date"]:focus {
+    outline: none;
+    border-color: #0f766e;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+.rpt-page.paid-rpt .rpt-filters select.paid-by { min-width: 200px; }
+.rpt-page.paid-rpt .rpt-filters .acc-btn { border-radius: 9px; }
+.paid-rpt .paid-kpis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 0 0 0.9rem;
+}
+.paid-rpt .paid-kpi {
+    flex: 0 1 auto;
+    min-width: 150px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    padding: 0.6rem 1rem;
+    border-radius: 14px;
+    background: #fff;
+    border: 1px solid #ccfbf1;
+    box-shadow: 0 2px 8px -4px rgba(15, 118, 110, 0.35);
+    text-align: center;
+}
+.paid-rpt .paid-kpi.is-income {
+    flex: 1 1 260px;
+    background: linear-gradient(135deg, #0f766e, #059669);
+    border-color: #0f766e;
+    color: #fff;
+}
+.paid-rpt .paid-kpi-k { font-size: 0.78rem; font-weight: 700; color: #64748b; }
+.paid-rpt .paid-kpi.is-income .paid-kpi-k { color: #ccfbf1; }
+.paid-rpt .paid-kpi strong { font-size: 1.15rem; font-weight: 800; color: #0f172a; }
+.paid-rpt .paid-kpi.is-income strong { font-size: 1.3rem; color: #fff; letter-spacing: 0.01em; }
+.paid-rpt .paid-by-sum { margin: 0 0 0.95rem; max-width: 680px; }
+.paid-rpt .paid-by-sum h2 { font-size: 0.98rem; margin: 0 0 0.4rem; color: #0f766e; font-weight: 800; }
+.paid-rpt .paid-table-wrap {
+    overflow-x: auto;
+    border: 1px solid #99f6e4;
+    border-radius: 12px;
+    background: #fff;
+}
+.rpt-page.paid-rpt table.paid-grid {
+    width: 100%;
+    margin: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.88rem;
+}
+.rpt-page.paid-rpt table.paid-grid thead th,
+.rpt-page.paid-rpt table.paid-grid tfoot th {
+    background: #0f766e;
+    color: #fff;
+    font-weight: 700;
+    text-align: center;
+    vertical-align: middle;
+    padding: 0.55rem 0.6rem;
+    border: 0;
+    border-right: 1px solid rgba(255, 255, 255, 0.18);
+    white-space: nowrap;
+}
+.rpt-page.paid-rpt table.paid-grid tfoot th { background: #115e59; }
+.rpt-page.paid-rpt table.paid-grid thead th:last-child,
+.rpt-page.paid-rpt table.paid-grid tfoot th:last-child { border-right: 0; }
+.rpt-page.paid-rpt table.paid-grid tbody td {
+    text-align: center;
+    vertical-align: middle;
+    padding: 0.45rem 0.6rem;
+    border: 0;
+    border-bottom: 1px solid #e2e8f0;
+    background: #fff;
+    color: #0f172a;
+}
+.rpt-page.paid-rpt table.paid-grid tbody tr:nth-child(even) td { background: #f0fdfa; }
+.rpt-page.paid-rpt table.paid-grid tbody tr:hover td { background: #ccfbf1; }
+.rpt-page.paid-rpt table.paid-grid .num { text-align: center; white-space: nowrap; font-weight: 700; }
+.paid-rpt .paid-lines p { margin: 0; text-align: center; line-height: 1.45; }
+.paid-rpt .paid-when,
 .paid-rpt .paid-who { white-space: nowrap; }
-.paid-rpt .paid-by-sum { margin: 0 0 0.85rem; max-width: 640px; }
-.paid-rpt .paid-by-sum h2 { font-size: 0.95rem; margin: 0 0 0.35rem; color: #0f766e; }
-.paid-rpt .paid-by-sum tfoot th { background: #f1f5f9; color: #0f172a; }
 @media print {
+    .paid-rpt .paid-kpis { margin: 0 0 0.5rem; }
+    .paid-rpt .paid-kpi { box-shadow: none !important; padding: 0.3rem 0.7rem; }
+    .paid-rpt .paid-kpi,
+    .paid-rpt .paid-table-wrap,
+    .rpt-page.paid-rpt table.paid-grid thead th,
+    .rpt-page.paid-rpt table.paid-grid tfoot th,
+    .rpt-page.paid-rpt table.paid-grid tbody td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .paid-rpt .paid-table-wrap { overflow: visible !important; border-radius: 0; }
+    .rpt-page.paid-rpt table.paid-grid { font-size: 0.78rem; }
+    .rpt-page.paid-rpt table.paid-grid thead { display: table-header-group; }
+    .rpt-page.paid-rpt table.paid-grid tr { break-inside: avoid; }
+    .rpt-page.paid-rpt table.paid-grid tbody td { border: 1px solid #cbd5e1; padding: 0.3rem 0.4rem; }
+    .rpt-page.paid-rpt table.paid-grid tbody tr:hover td { background: inherit; }
     .paid-rpt .paid-by-sum { max-width: none; break-inside: avoid; }
-    .paid-rpt .paid-by-sum tfoot th { background: #fff !important; }
 }
 .ie-rpt h1 { font-size: 1.15rem; margin: 0 0 0.7rem; }
 .ie-rpt h1 small { font-weight: 500; font-size: 0.85rem; color: #64748b; margin-left: 0.35rem; }

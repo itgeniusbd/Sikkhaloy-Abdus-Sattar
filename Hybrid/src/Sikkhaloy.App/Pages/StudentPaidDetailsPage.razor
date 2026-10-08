@@ -54,18 +54,29 @@
     <NetBanner Text="@error" />
     @if (data is not null)
     {
-        <div class="rpt-banner">
-            @RangeText @Locale.T("rpt.income"): @Tk(data.Total) @Locale.T("acc.tk")
+        <div class="paid-kpis">
+            <div class="paid-kpi is-income">
+                <span class="paid-kpi-k">@RangeText</span>
+                <strong>@Locale.T("rpt.income"): @Tk(data.Total) @Locale.T("acc.tk")</strong>
+            </div>
+            <div class="paid-kpi">
+                <span class="paid-kpi-k">@Locale.T("rpt.receiptCount")</span>
+                <strong>@data.Receipts.Count</strong>
+            </div>
             @if (SelectedCollector is { } who)
             {
-                <span class="paid-by-tag">· @Locale.T("rpt.receivedBy"): @who</span>
+                <div class="paid-kpi">
+                    <span class="paid-kpi-k">@Locale.T("rpt.receivedBy")</span>
+                    <strong>@who</strong>
+                </div>
             }
         </div>
         @if (receivedBy.Length == 0 && data.Collectors.Count > 0)
         {
             <div class="paid-by-sum">
                 <h2>@Locale.T("rpt.collectorSummary")</h2>
-                <table class="mgrid">
+                <div class="paid-table-wrap">
+                <table class="mgrid paid-grid">
                     <thead>
                         <tr>
                             <th>@Locale.T("rpt.receivedBy")</th>
@@ -94,9 +105,11 @@
                         </tfoot>
                     }
                 </table>
+                </div>
             </div>
         }
-        <table class="mgrid">
+        <div class="paid-table-wrap">
+        <table class="mgrid paid-grid">
             <thead>
                 <tr>
                     <th>@Locale.T("rpt.receipt")</th>
@@ -138,6 +151,7 @@
             }
             </tbody>
         </table>
+        </div>
     }
 </div>
 
