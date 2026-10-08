@@ -27,15 +27,147 @@
         <div class="error no-print">@error</div>
     }
 
-    @if (showAdd)
+    <div class="srp-filters no-print">
+        <select @bind="classInput" @bind:after="OnClassAsync" disabled="@(!booted)">
+            <option value="0">@Locale.T("srp.allClass")</option>
+            @foreach (var item in classes)
+            {
+                <option value="@item.ClassID">@item.Name</option>
+            }
+        </select>
+        @if (groups.Count > 0)
+        {
+            <select @bind="groupInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allGroup")</option>
+                @foreach (var item in groups)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        @if (sections.Count > 0)
+        {
+            <select @bind="sectionInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allSection")</option>
+                @foreach (var item in sections)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        @if (shifts.Count > 0)
+        {
+            <select @bind="shiftInput" @bind:after="ReloadAsync">
+                <option value="0">@Locale.T("sms.allShift")</option>
+                @foreach (var item in shifts)
+                {
+                    <option value="@item.ServerId">@item.Name</option>
+                }
+            </select>
+        }
+        <input type="search" class="srp-search" placeholder="@Locale.T("srp.searchHint")" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKeyAsync" />
+        <select @bind="titleFilter" @bind:after="ReloadAsync" title="@Locale.T("srp.type")">
+            <option value="">@Locale.T("srp.allTypes")</option>
+            @foreach (var t in titles)
+            {
+                <option value="@t">@t</option>
+            }
+        </select>
+        <label class="srp-date-f">
+            <span>@Locale.T("stu.fromDate")</span>
+            <input type="date" @bind="fromDate" />
+        </label>
+        <label class="srp-date-f">
+            <span>@Locale.T("stu.toDate")</span>
+            <input type="date" @bind="toDate" />
+        </label>
+        <button type="button" class="fault-go" disabled="@busy" @onclick="ReloadAsync">@(busy ? Locale.T("report.loading") : Locale.T("srp.show"))</button>
+        <button type="button" class="fault-print" disabled="@(busy || rows.Count == 0)" @onclick="PrintAsync">@Locale.T("stu.print")</button>
+    </div>
+
+    <PrintHeader Subtitle="@Locale.T("srp.title")" />
+    <div class="print-only srp-print-head">
+        <p>@FilterSummary</p>
+    </div>
+
+    @if (loaded)
     {
-        <section class="srp-add no-print" data-agent="sr-form">
-            <header class="srp-add-head">
-                <h2>@Locale.T("srp.addTitle")</h2>
-                <button type="button" class="fault-modal-x" title="@Locale.T("srp.close")" disabled="@saving" @onclick="CloseAdd">×</button>
+        <p class="srp-count no-print">@Locale.T("srp.total", total)</p>
+    }
+
+    @if (busy && rows.Count == 0)
+    {
+        <p class="muted">@Locale.T("report.loading")</p>
+    }
+    else if (loaded && rows.Count == 0)
+    {
+        <p class="muted">@Locale.T("srp.empty")</p>
+    }
+    else if (rows.Count > 0)
+    {
+        <div class="table-wrap srp-table-wrap">
+            <table class="mgrid fault-grid srp-grid">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>@Locale.T("report.date")</th>
+                        <th>@Locale.T("srp.colId")</th>
+                        <th>@Locale.T("srp.colName")</th>
+                        <th>@Locale.T("srp.colClass")</th>
+                        <th>@Locale.T("srp.colRoll")</th>
+                        <th>@Locale.T("stu.reportTitle")</th>
+                        <th>@Locale.T("stu.reportBody")</th>
+                        <th>@Locale.T("report.addedBy")</th>
+                        <th class="no-print">@Locale.T("stu.actions")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < rows.Count; i++)
+                    {
+                        var row = rows[i];
+                        var n = i + 1;
+                        <tr @key="row.StudentFaultID">
+                            <td>@n</td>
+                            <td class="srp-nowrap">@FmtDate(row.Date)</td>
+                            <td>@row.StudentCode</td>
+                            <td>@row.StudentsName</td>
+                            <td>@ClassText(row.ClassName, row.SectionName)</td>
+                            <td>@OrDash(row.RollNo)</td>
+                            <td>@row.Title</td>
+                            <td class="fault-body">@row.Body</td>
+                            <td>@OrDash(row.PostBy)</td>
+                            <td class="fault-acts no-print">
+                                <button type="button" class="fault-edit" @onclick="() => EditRow(row)">@Locale.T("students.edit")</button>
+                                <button type="button" class="fault-del" @onclick="() => confirmDeleteId = row.StudentFaultID">@Locale.T("cls.delete")</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (rows.Count < total)
+        {
+            <div class="srp-more no-print">
+                <button type="button" class="fault-print" disabled="@busy" @onclick="LoadMoreAsync">
+                    @(busy ? Locale.T("report.loading") : Locale.T("srp.more", rows.Count, total))
+                </button>
+            </div>
+        }
+    }
+</div>
+
+@if (showAdd)
+{
+    @* add form = a large modal (left: student picker, right: report rows); the body scrolls, the footer stays *@
+    <div class="acc-result-back srp-modal-back no-print" @onclick="RequestCloseAdd" @onkeydown="OnAddKey">
+        <div class="fault-modal srp-modal" role="dialog" aria-modal="true" aria-labelledby="srp-add-title" tabindex="-1"
+             data-agent="sr-form" @ref="addModalRef" @onclick:stopPropagation="true">
+            <header class="fault-modal-head srp-modal-head">
+                <h3 id="srp-add-title">@Locale.T("srp.addTitle")</h3>
+                <button type="button" class="fault-modal-x" title="@Locale.T("srp.close")" aria-label="@Locale.T("srp.close")" disabled="@saving" @onclick="RequestCloseAdd">×</button>
             </header>
 
-            <div class="srp-add-grid">
+            <div class="srp-add-grid srp-modal-body">
                 <div class="srp-add-col">
                     <h3>@Locale.T("srp.step1")</h3>
                     <p class="fault-bulk-hint">@Locale.T("srp.pickHint")</p>
@@ -168,154 +300,43 @@
                         }
                     </div>
                     <button type="button" class="fault-bulk-more" disabled="@(saving || addRows.Count >= MaxRows)" @onclick="AddRow">+ @Locale.T("report.bulkAddRow")</button>
-                    @if (!string.IsNullOrWhiteSpace(addError))
-                    {
-                        <div class="error">@addError</div>
-                    }
-                    <footer class="fault-modal-foot">
-                        <button type="button" class="fault-cancel" disabled="@saving" @onclick="CloseAdd">@Locale.T("cls.cancel")</button>
-                        <button type="button" class="fault-save" data-agent="sr-save" disabled="@saving" @onclick="SaveAddAsync">
-                            @(saving ? Locale.T("report.loading") : Locale.T("srp.save"))
-                        </button>
-                    </footer>
                 </div>
             </div>
-        </section>
-    }
 
-    <div class="srp-filters no-print">
-        <select @bind="classInput" @bind:after="OnClassAsync" disabled="@(!booted)">
-            <option value="0">@Locale.T("srp.allClass")</option>
-            @foreach (var item in classes)
+            <footer class="srp-modal-foot">
+                <span class="srp-foot-count @(picked.Count > 0 ? "is-on" : null)">@Locale.T("srp.picked", picked.Count)</span>
+                @if (!string.IsNullOrWhiteSpace(addError))
+                {
+                    <span class="srp-foot-error" role="alert">@addError</span>
+                }
+                <div class="srp-foot-acts">
+                    <button type="button" class="fault-cancel" disabled="@saving" @onclick="RequestCloseAdd">@Locale.T("cls.cancel")</button>
+                    <button type="button" class="fault-save" data-agent="sr-save" disabled="@saving" @onclick="SaveAddAsync">
+                        @(saving ? Locale.T("report.loading") : Locale.T("srp.save"))
+                    </button>
+                </div>
+            </footer>
+
+            @if (confirmClose)
             {
-                <option value="@item.ClassID">@item.Name</option>
+                <div class="srp-unsaved-back" @onclick="() => confirmClose = false">
+                    <div class="fault-confirm" role="alertdialog" @onclick:stopPropagation="true">
+                        <p>@Locale.T("srp.unsaved")</p>
+                        <div class="fault-confirm-acts">
+                            <button type="button" class="fault-cancel" @onclick="() => confirmClose = false">@Locale.T("srp.keepEditing")</button>
+                            <button type="button" class="fault-del" @onclick="DiscardAdd">@Locale.T("srp.discard")</button>
+                        </div>
+                    </div>
+                </div>
             }
-        </select>
-        @if (groups.Count > 0)
-        {
-            <select @bind="groupInput" @bind:after="ReloadAsync">
-                <option value="0">@Locale.T("sms.allGroup")</option>
-                @foreach (var item in groups)
-                {
-                    <option value="@item.ServerId">@item.Name</option>
-                }
-            </select>
-        }
-        @if (sections.Count > 0)
-        {
-            <select @bind="sectionInput" @bind:after="ReloadAsync">
-                <option value="0">@Locale.T("sms.allSection")</option>
-                @foreach (var item in sections)
-                {
-                    <option value="@item.ServerId">@item.Name</option>
-                }
-            </select>
-        }
-        @if (shifts.Count > 0)
-        {
-            <select @bind="shiftInput" @bind:after="ReloadAsync">
-                <option value="0">@Locale.T("sms.allShift")</option>
-                @foreach (var item in shifts)
-                {
-                    <option value="@item.ServerId">@item.Name</option>
-                }
-            </select>
-        }
-        <input type="search" class="srp-search" placeholder="@Locale.T("srp.searchHint")" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKeyAsync" />
-        <select @bind="titleFilter" @bind:after="ReloadAsync" title="@Locale.T("srp.type")">
-            <option value="">@Locale.T("srp.allTypes")</option>
-            @foreach (var t in titles)
-            {
-                <option value="@t">@t</option>
-            }
-        </select>
-        <label class="srp-date-f">
-            <span>@Locale.T("stu.fromDate")</span>
-            <input type="date" @bind="fromDate" />
-        </label>
-        <label class="srp-date-f">
-            <span>@Locale.T("stu.toDate")</span>
-            <input type="date" @bind="toDate" />
-        </label>
-        <button type="button" class="fault-go" disabled="@busy" @onclick="ReloadAsync">@(busy ? Locale.T("report.loading") : Locale.T("srp.show"))</button>
-        <button type="button" class="fault-print" disabled="@(busy || rows.Count == 0)" @onclick="PrintAsync">@Locale.T("stu.print")</button>
-    </div>
-
-    <PrintHeader Subtitle="@Locale.T("srp.title")" />
-    <div class="print-only srp-print-head">
-        <p>@FilterSummary</p>
-    </div>
-
-    @if (loaded)
-    {
-        <p class="srp-count no-print">@Locale.T("srp.total", total)</p>
-    }
-
-    @if (busy && rows.Count == 0)
-    {
-        <p class="muted">@Locale.T("report.loading")</p>
-    }
-    else if (loaded && rows.Count == 0)
-    {
-        <p class="muted">@Locale.T("srp.empty")</p>
-    }
-    else if (rows.Count > 0)
-    {
-        <div class="table-wrap srp-table-wrap">
-            <table class="mgrid fault-grid srp-grid">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>@Locale.T("report.date")</th>
-                        <th>@Locale.T("srp.colId")</th>
-                        <th>@Locale.T("srp.colName")</th>
-                        <th>@Locale.T("srp.colClass")</th>
-                        <th>@Locale.T("srp.colRoll")</th>
-                        <th>@Locale.T("stu.reportTitle")</th>
-                        <th>@Locale.T("stu.reportBody")</th>
-                        <th>@Locale.T("report.addedBy")</th>
-                        <th class="no-print">@Locale.T("stu.actions")</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @for (var i = 0; i < rows.Count; i++)
-                    {
-                        var row = rows[i];
-                        var n = i + 1;
-                        <tr @key="row.StudentFaultID">
-                            <td>@n</td>
-                            <td class="srp-nowrap">@FmtDate(row.Date)</td>
-                            <td>@row.StudentCode</td>
-                            <td>@row.StudentsName</td>
-                            <td>@ClassText(row.ClassName, row.SectionName)</td>
-                            <td>@OrDash(row.RollNo)</td>
-                            <td>@row.Title</td>
-                            <td class="fault-body">@row.Body</td>
-                            <td>@OrDash(row.PostBy)</td>
-                            <td class="fault-acts no-print">
-                                <button type="button" class="fault-edit" @onclick="() => EditRow(row)">@Locale.T("students.edit")</button>
-                                <button type="button" class="fault-del" @onclick="() => confirmDeleteId = row.StudentFaultID">@Locale.T("cls.delete")</button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
         </div>
-        @if (rows.Count < total)
-        {
-            <div class="srp-more no-print">
-                <button type="button" class="fault-print" disabled="@busy" @onclick="LoadMoreAsync">
-                    @(busy ? Locale.T("report.loading") : Locale.T("srp.more", rows.Count, total))
-                </button>
-            </div>
-        }
-    }
-</div>
+    </div>
+}
 
 @if (editId > 0)
 {
-    <div class="acc-result-back no-print" @onclick="CloseEdit">
-        <div class="fault-modal" @onclick:stopPropagation="true">
+    <div class="acc-result-back no-print" @onclick="CloseEdit" @onkeydown="OnEditKey">
+        <div class="fault-modal" role="dialog" aria-modal="true" tabindex="-1" @ref="editModalRef" @onclick:stopPropagation="true">
             <header class="fault-modal-head">
                 <h3>@Locale.T("students.edit")</h3>
                 <button type="button" class="fault-modal-x" @onclick="CloseEdit">×</button>
@@ -399,6 +420,8 @@
     private string? addError;
     private bool lastSaveOk;
     private int pickVersion;
+    private bool confirmClose, focusAdd, focusEdit;
+    private ElementReference addModalRef, editModalRef;
 
     // edit / delete
     private int editId;
@@ -558,6 +581,9 @@
     private void OpenAdd(bool daily)
     {
         showAdd = true;
+        confirmClose = false;
+        // keyboard focus goes into the modal (Esc closes it) - not while the AI assistant drives the page
+        focusAdd = !Driver.Active;
         addError = null;
         addDate = DateTime.Today;
         SetMode(daily);
@@ -578,7 +604,71 @@
         if (saving)
             return;
         showAdd = false;
+        confirmClose = false;
         addError = null;
+    }
+
+    /// <summary>× / Cancel / Esc / backdrop: ask first when the form has unsaved input.</summary>
+    private void RequestCloseAdd()
+    {
+        if (saving)
+            return;
+        if (AddDirty)
+        {
+            confirmClose = true;
+            return;
+        }
+        CloseAdd();
+    }
+
+    private void DiscardAdd()
+    {
+        confirmClose = false;
+        picked.Clear();
+        addRows = dailyMode ? DailyRows() : [new()];
+        CloseAdd();
+    }
+
+    private void OnAddKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape")
+            return;
+        if (confirmClose)
+            confirmClose = false;
+        else
+            RequestCloseAdd();
+    }
+
+    private void OnEditKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            CloseEdit();
+    }
+
+    /// <summary>Picked students, a written body, or a title that is not one of the daily presets.</summary>
+    private bool AddDirty
+    {
+        get
+        {
+            if (picked.Count > 0)
+                return true;
+            var presets = DailyRows().Select(x => x.Title).ToHashSet(StringComparer.Ordinal);
+            return addRows.Any(x => x.Body.Trim().Length > 0 || (x.Title.Trim().Length > 0 && !presets.Contains(x.Title.Trim())));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAdd && showAdd)
+        {
+            focusAdd = false;
+            try { await addModalRef.FocusAsync(); } catch { /* element gone / JS not ready */ }
+        }
+        if (focusEdit && editId > 0)
+        {
+            focusEdit = false;
+            try { await editModalRef.FocusAsync(); } catch { }
+        }
     }
 
     private void SetMode(bool daily)
@@ -767,6 +857,7 @@
             popupError = false;
             popupText = Locale.T("srp.saved", count, students);
             showAdd = false;
+            confirmClose = false;
             picked.Clear();
             addRows = dailyMode ? DailyRows() : [new()];
             // show the saved day in the list
@@ -794,6 +885,7 @@
         editDate = row.Date?.Date ?? DateTime.Today;
         editWho = $"{row.StudentsName} ({row.StudentCode}) · {ClassText(row.ClassName, row.SectionName)}";
         editError = null;
+        focusEdit = true;
     }
 
     private void CloseEdit()
@@ -965,6 +1057,9 @@
     private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
     {
         popupText = null;
+        confirmClose = false;
+        if (step.Op != "new" && !showAdd)
+            showAdd = true;   // every add step works inside the add modal
         switch (step.Op)
         {
             case "new":

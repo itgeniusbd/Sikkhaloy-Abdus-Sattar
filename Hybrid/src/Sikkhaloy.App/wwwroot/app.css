@@ -26366,24 +26366,89 @@ article.sid-card {
 }
 .srp-head .sa-lead { margin-bottom: 0; }
 .srp-head-acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.srp-add {
-    border: 1px solid #a7f3d0;
+/* add form modal: large, two columns that scroll inside the modal body, sticky footer */
+.fault-modal.srp-modal {
+    position: relative;
+    width: min(1200px, 92vw);
+    height: min(90vh, 960px);
+    max-height: 90vh;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    outline: none;
+}
+.srp-modal-head {
+    flex: 0 0 auto;
+    padding: 0.8rem 1.1rem;
+    border-bottom: 1px solid #e2e8f0;
     background: #f0fdf9;
-    border-radius: 16px;
-    padding: 0.85rem 1rem 1rem;
 }
-.srp-add-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-}
-.srp-add-head h2 { margin: 0; font-size: 1.05rem; color: #065f46; }
+.srp-modal-head h3 { color: #065f46; }
 .srp-add-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 1rem;
+}
+.srp-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.9rem 1.1rem;
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
+    background: #f8fafc;
+}
+.srp-modal-body .srp-add-col {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.srp-modal-body .srp-pick-list { max-height: none; flex: 0 0 auto; }
+.srp-modal-foot {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0.7rem 1.1rem;
+    border-top: 1px solid #e2e8f0;
+    background: #fff;
+    box-shadow: 0 -8px 16px -14px rgba(15, 23, 42, 0.4);
+}
+.srp-foot-count {
+    font-weight: 700;
+    font-size: 0.88rem;
+    color: #64748b;
+    white-space: nowrap;
+}
+.srp-foot-count.is-on { color: #047857; }
+.srp-foot-error {
+    flex: 1 1 14rem;
+    min-width: 0;
+    color: #b91c1c;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+.srp-foot-acts { display: flex; gap: 0.45rem; margin-left: auto; }
+.srp-unsaved-back {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.35);
+}
+/* keep the modal clear of the AI assistant while it is docked / filling the form (visual mode) */
+@media (min-width: 1100px) {
+    body.ai-driving .srp-modal-back,
+    body.ai-docked .srp-modal-back { padding-right: calc(400px + 1rem); }
+    body.ai-driving .fault-modal.srp-modal,
+    body.ai-docked .fault-modal.srp-modal { width: min(1200px, calc(100vw - 400px - 3rem)); }
+}
+@media (max-width: 1099px) {
+    body.ai-driving .srp-modal-back { padding-bottom: 160px; }
+    body.ai-docked .srp-modal-back { padding-bottom: 46vh; }
 }
 .srp-add-col {
     display: flex;
@@ -26538,6 +26603,13 @@ article.sid-card {
 .srp-print-head p { margin: 0 0 0.4rem; font-size: 0.85rem; text-align: center; }
 @media (max-width: 860px) {
     .srp-add-grid { grid-template-columns: minmax(0, 1fr); }
+    .fault-modal.srp-modal { width: 96vw; height: 94vh; max-height: 94vh; }
+    .srp-modal-body { display: block; overflow-y: auto; overscroll-behavior: contain; padding: 0.7rem; }
+    .srp-modal-body .srp-add-col { overflow: visible; margin-bottom: 0.7rem; }
+    .srp-modal-body .srp-pick-list { max-height: 16rem; }
+    .srp-modal-foot { padding: 0.6rem 0.7rem; }
+    .srp-foot-acts { width: 100%; }
+    .srp-foot-acts button { flex: 1 1 0; }
 }
 @media print {
     .srp-page { padding: 0 !important; box-shadow: none !important; }

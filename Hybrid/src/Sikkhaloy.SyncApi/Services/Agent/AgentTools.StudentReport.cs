@@ -229,7 +229,7 @@ public sealed partial class AgentTools
         if (p.Codes.Count == 0 || p.Lines.Count == 0)
             return "কার্ডে শিক্ষার্থী বা রিপোর্ট নেই।";
 
-        plan.Steps.Add(new AgentPageStep { Op = "new", Field = "add", Phase = "filter", Target = "sr-add" });
+        plan.Steps.Add(new AgentPageStep { Op = "new", Field = "add", Phase = "filter", Target = "sr-form" });
         if (p.WholeClass && p.ClassId > 0)
         {
             plan.Steps.Add(Select("class", p.ClassId, "sr-p-class"));
