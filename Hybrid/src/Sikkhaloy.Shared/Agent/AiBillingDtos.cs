@@ -130,6 +130,9 @@ public sealed class AiBillingPageDto
     public bool LocalMode { get; set; }
     public bool CanBuy { get; set; }
     public bool CanChangeModel { get; set; }
+    /// <summary>Client only (the server never sets it): why the sheet could not be loaded - no internet, session ended,
+    /// server error. Null when the sheet came from the server.</summary>
+    public string? LoadError { get; set; }
 
     // custom credit purchase (any number of credits, like an SMS balance top-up)
     public decimal PricePerCredit { get; set; } = 1m;

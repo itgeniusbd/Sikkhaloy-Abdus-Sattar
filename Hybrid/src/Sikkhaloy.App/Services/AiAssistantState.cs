@@ -39,6 +39,8 @@ public sealed class AiAssistantState
 
     public AgentStatusDto? Status { get; private set; }
     public AiMeterDto? Meter { get; private set; }
+    /// <summary>Last meter the server sent for this user; the header chip shows it greyed out while offline.</summary>
+    public AiMeterDto? LastMeter { get; private set; }
     public Guid? ConversationId { get; set; }
     public List<AiChatItem> Items { get; } = [];
     public bool IsOpen { get; set; }
@@ -79,6 +81,12 @@ public sealed class AiAssistantState
     /// instead of hiding everything silently.
     /// </summary>
     public bool ShowLauncher => IsAgentUser && StatusChecked && !string.IsNullOrWhiteSpace(_session.AccessToken);
+
+    /// <summary>
+    /// The status check could not reach the server (no internet / server down / timeout). Desktop app offline: the
+    /// launcher stays (greyed, "offline") and explains that the assistant works only online; nothing else changes.
+    /// </summary>
+    public bool Offline => IsAgentUser && !Visible && AgentApiClient.IsNetworkError(Status?.Reason);
 
     /// <summary>True after the first /api/agent/status attempt for the current user (success or failure).</summary>
     public bool StatusChecked { get; private set; }
@@ -122,6 +130,8 @@ public sealed class AiAssistantState
                 return;
             Status = status;
             Meter = status.Meter;
+            if (Meter?.Ready == true)
+                LastMeter = Meter;
             _loadedAt = DateTimeOffset.UtcNow;
         }
         catch
@@ -144,6 +154,8 @@ public sealed class AiAssistantState
         if (meter is null)
             return;
         Meter = meter;
+        if (meter.Ready)
+            LastMeter = meter;
         if (Status is not null)
             Status.Meter = meter;
         Changed?.Invoke();
@@ -171,6 +183,7 @@ public sealed class AiAssistantState
     {
         Status = null;
         Meter = null;
+        LastMeter = null;
         StatusChecked = false;
         ConversationId = null;
         Items.Clear();

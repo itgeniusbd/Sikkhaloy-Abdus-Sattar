@@ -41,6 +41,12 @@ public sealed class AgentApiClient : IAgentApiClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
     private const string NetworkError = "সার্ভারের সাথে সংযোগ হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।";
+    private const string TimeoutError = "সার্ভার সময়মতো উত্তর দেয়নি। আবার চেষ্টা করুন।";
+
+    /// <summary>True for the "server unreachable / no internet" (or timeout) text this client returns instead of
+    /// throwing; the AI panel, header chip and /ai/billing show their offline state for it (desktop without internet).</summary>
+    public static bool IsNetworkError(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && (text == NetworkError || text == TimeoutError);
 
     private readonly IHttpClientFactory _httpFactory;
 
@@ -74,7 +80,7 @@ public sealed class AgentApiClient : IAgentApiClient
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return onError("সার্ভার সময়মতো উত্তর দেয়নি। আবার চেষ্টা করুন।");
+            return onError(TimeoutError);
         }
         catch (HttpRequestException)
         {
@@ -127,7 +133,7 @@ public sealed class AgentApiClient : IAgentApiClient
         SendAsync(HttpMethod.Get, "api/sync/ai/meter", accessToken, null, _ => new AiMeterDto { Ready = false }, ct);
 
     public Task<AiBillingPageDto> GetBillingAsync(string accessToken, CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Get, "api/sync/ai/billing", accessToken, null, _ => new AiBillingPageDto { Meter = new AiMeterDto { Ready = false } }, ct);
+        SendAsync(HttpMethod.Get, "api/sync/ai/billing", accessToken, null, e => new AiBillingPageDto { Meter = new AiMeterDto { Ready = false }, LoadError = e }, ct);
 
     public Task<AiBuyResult> BuyPackAsync(string accessToken, AiBuyRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/sync/ai/buy", accessToken, request, e => new AiBuyResult { Error = "net", Message = e }, ct);

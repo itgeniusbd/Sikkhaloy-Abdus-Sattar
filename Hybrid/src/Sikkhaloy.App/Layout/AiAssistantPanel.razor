@@ -15,9 +15,9 @@
     @* Not usable yet (not installed / disabled / server unreachable): keep the button, explain inside. *@
     @if (!Ai.IsOpen)
     {
-        <button type="button" class="ai-fab is-off" title="@Locale.T("ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
+        <button type="button" class="ai-fab is-off" title="@Locale.T(Ai.Offline ? "ai.offline" : "ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
-            <span>@Locale.T("ai.title")</span>
+            <span>@Locale.T(Ai.Offline ? "ai.fabOffline" : "ai.title")</span>
         </button>
     }
     else
@@ -38,10 +38,10 @@
             <div class="ai-scroll">
                 <div class="ai-msgs">
                     <div class="ai-msg is-error">
-                        <div class="ai-bubble">@(Ai.UnavailableReason ?? Locale.T("ai.unavailable"))</div>
+                        <div class="ai-bubble">@(Ai.Offline ? Locale.T("ai.offline") : Ai.UnavailableReason ?? Locale.T("ai.unavailable"))</div>
                     </div>
                     <div class="ai-msg is-assistant">
-                        <div class="ai-bubble">@Locale.T(Ai.IsOfficeUser && Ai.Status?.Allowed == true ? "ai.offAdminHint" : "ai.offHint")</div>
+                        <div class="ai-bubble">@Locale.T(Ai.Offline ? "ai.offlineHint" : Ai.IsOfficeUser && Ai.Status?.Allowed == true ? "ai.offAdminHint" : "ai.offHint")</div>
                     </div>
                     <div class="ai-examples">
                         <button type="button" disabled="@retrying" @onclick="RetryStatusAsync">@Locale.T("ai.retry")</button>

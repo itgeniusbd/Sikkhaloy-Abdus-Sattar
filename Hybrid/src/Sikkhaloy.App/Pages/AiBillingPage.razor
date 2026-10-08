@@ -32,7 +32,19 @@
             <button type="button" class="aib-link-btn" disabled="@busy" @onclick="ClearPendingAsync">@Locale.T("ai.dismissPending")</button>
         </div>
     }
-    @if (loaded && !sheet.Meter.Ready)
+    @if (loaded && Offline)
+    {
+        @* desktop without internet: balance, usage and purchase come from the live server only *@
+        <div class="aib-alert is-warn">
+            <span>@Locale.T("ai.billOffline")</span>
+            <button type="button" class="aib-link-btn" disabled="@busy" @onclick="LoadAsync">@Locale.T("ai.retry")</button>
+        </div>
+    }
+    else if (loaded && !string.IsNullOrWhiteSpace(sheet.LoadError))
+    {
+        <div class="aib-alert is-bad">@sheet.LoadError</div>
+    }
+    else if (loaded && !sheet.Meter.Ready)
     {
         <div class="aib-alert is-warn">@Locale.T("ai.notReady")</div>
     }
@@ -293,6 +305,9 @@
     private PendingPayInfo? pendingPay;
 
     private string buyText = "";
+
+    /// <summary>The live server could not be reached (desktop offline / server down).</summary>
+    private bool Offline => AgentApiClient.IsNetworkError(sheet.LoadError);
 
     private decimal PricePerCredit => sheet.PricePerCredit > 0 ? sheet.PricePerCredit : 1m;
     private int MinBuy => sheet.MinPurchaseCredits > 0 ? sheet.MinPurchaseCredits : 10;
