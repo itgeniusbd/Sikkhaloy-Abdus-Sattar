@@ -38,10 +38,13 @@ public sealed class GeminiProvider : ILlmProvider
         var body = BuildBody(providerModelId, request);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(60));
+        var seconds = request.TimeoutSeconds <= 0 ? 60 : Math.Clamp(request.TimeoutSeconds, 10, 300);
+        cts.CancelAfter(TimeSpan.FromSeconds(seconds));
         try
         {
             var client = _http.CreateClient();
+            // the default HttpClient limit (100 s) must not cut a longer photo read short; the token above is the limit
+            client.Timeout = TimeSpan.FromSeconds(seconds + 15);
             using var message = new HttpRequestMessage(HttpMethod.Post, url)
             {
                 Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")

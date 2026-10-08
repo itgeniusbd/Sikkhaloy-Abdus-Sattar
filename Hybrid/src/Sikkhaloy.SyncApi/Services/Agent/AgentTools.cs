@@ -32,6 +32,8 @@ public static class AgentToolNames
     public const string DraftClassRoutine = "draft_class_routine";
     public const string ExamRoutineOptions = "exam_routine_options";
     public const string DraftExamRoutine = "draft_exam_routine";
+    /// <summary>Typed corrections to an open photo-routine card (no new photo read; the same card is updated).</summary>
+    public const string EditPhotoRoutine = "edit_photo_routine";
     public const string OpenPage = "open_page";
     public const string PageSteps = "page_steps";
     public const string WorkflowGuide = "workflow_guide";
@@ -41,7 +43,7 @@ public static class AgentToolNames
         ListClasses, ListSmsGroups, ListTeachers, GetSmsBalance, MarksOptions,
         AttendanceToday, DuesSummary, ResultsSummary, FindPage, WorkflowGuide, FeeDues, RoutineOptions, ExamRoutineOptions,
         DraftNotice, DraftHomework, DraftSms, DraftMarks, DraftAbsentSms, DraftDueSms, DraftFeeCollect, DraftClassRoutine, DraftExamRoutine,
-        OpenPage, PageSteps
+        EditPhotoRoutine, OpenPage, PageSteps
     ];
 
     /// <summary>Tools carried out by the app itself (open a page / act on the open page); nothing runs on the server.</summary>
@@ -235,6 +237,7 @@ public sealed partial class AgentTools
             "exam_id", "class_id", "subject_id", "entries"),
         AgentToolNames.OpenPage or AgentToolNames.PageSteps => PageDefinition(name),
         AgentToolNames.WorkflowGuide => WorkflowDefinition(name),
+        AgentToolNames.EditPhotoRoutine => PhotoEditDefinition(name),
         _ => InsightDefinition(name)
     };
 

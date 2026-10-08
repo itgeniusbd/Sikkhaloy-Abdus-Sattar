@@ -10,6 +10,7 @@ public interface IAgentApiClient
     Task<AgentStatusDto> GetStatusAsync(string accessToken, CancellationToken ct = default);
     Task<AgentChatResponse> ChatAsync(string accessToken, AgentChatRequest request, CancellationToken ct = default);
     Task<AgentChatResponse> OcrAsync(string accessToken, AgentOcrRequest request, CancellationToken ct = default);
+    Task<AgentOcrProgressDto> OcrProgressAsync(string accessToken, string progressId, CancellationToken ct = default);
     Task<AgentActionResult> ProposeAsync(string accessToken, AgentProposeRequest request, CancellationToken ct = default);
     Task<AgentActionResult> ConfirmAsync(string accessToken, AgentConfirmRequest request, CancellationToken ct = default);
     Task<AgentActionResult> CancelAsync(string accessToken, AgentCancelRequest request, CancellationToken ct = default);
@@ -50,7 +51,8 @@ public sealed class AgentApiClient : IAgentApiClient
 
     private HttpClient Http() => _httpFactory.CreateClient(SyncApiClient.HttpClientName);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string url, string accessToken, object? body, Func<string, T> onError, CancellationToken ct)
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, string accessToken, object? body, Func<string, T> onError, CancellationToken ct,
+        TimeSpan? timeout = null)
     {
         try
         {
@@ -58,7 +60,10 @@ public sealed class AgentApiClient : IAgentApiClient
             if (body is not null)
                 message.Content = JsonContent.Create(body, body.GetType());
             message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-            using var response = await Http().SendAsync(message, ct);
+            var http = Http();
+            if (timeout is { } limit)
+                http.Timeout = limit; // a new client instance per call: safe to set before the first request
+            using var response = await http.SendAsync(message, ct);
             if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized)
                 return onError("সেশন শেষ হয়েছে। আবার লগইন করুন।");
             if (response.StatusCode is System.Net.HttpStatusCode.Forbidden)
@@ -87,8 +92,12 @@ public sealed class AgentApiClient : IAgentApiClient
     public Task<AgentChatResponse> ChatAsync(string accessToken, AgentChatRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/chat", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);
 
+    /// <summary>Big routine photos are read in parts on the server and may take several minutes.</summary>
     public Task<AgentChatResponse> OcrAsync(string accessToken, AgentOcrRequest request, CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Post, "api/agent/ocr", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);
+        SendAsync(HttpMethod.Post, "api/agent/ocr", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct, TimeSpan.FromMinutes(10));
+
+    public Task<AgentOcrProgressDto> OcrProgressAsync(string accessToken, string progressId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/agent/ocr/progress/" + Uri.EscapeDataString(progressId), accessToken, null, _ => new AgentOcrProgressDto(), ct, TimeSpan.FromSeconds(15));
 
     public Task<AgentActionResult> ProposeAsync(string accessToken, AgentProposeRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/propose", accessToken, request, e => new AgentActionResult { Error = "net", Message = e }, ct);

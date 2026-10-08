@@ -59,7 +59,8 @@ public sealed class AgentPageDriver : IAsyncDisposable
     private static readonly TimeSpan SubmitTimeout = TimeSpan.FromMinutes(3);
     private static readonly HashSet<string> VisualTools =
     [
-        "draft_marks", "draft_sms", "draft_fee_collect", "draft_notice", "draft_homework"
+        "draft_marks", "draft_sms", "draft_fee_collect", "draft_notice", "draft_homework",
+        "draft_exam_routine", "draft_class_routine"
     ];
 
     private readonly IAgentApiClient _api;
@@ -220,6 +221,9 @@ public sealed class AgentPageDriver : IAsyncDisposable
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
+        // multi-page plans (class routine: Routine Create, then Routine Assign per class): the user says Yes once, at the
+        // first submit; the later pages are filled and saved without asking again (all inside the same charged action)
+        var multi = new MultiRun();
         try
         {
             var pr = await _api.VisualPlanAsync(token, new AgentVisualRequest { ActionId = card.ActionId, Token = card.Token }, ct);
@@ -245,24 +249,162 @@ public sealed class AgentPageDriver : IAsyncDisposable
 
             // fill
             State = AgentDriveState.Filling;
-            var steps = Plan.Steps.Where(x => x.Op != "submit").ToList();
-            var totals = steps.GroupBy(x => x.Phase).ToDictionary(g => g.Key, g => g.Count());
+            var fill = Plan.Steps.Where(x => x.Op is not ("submit" or "page")).ToList();
+            var totals = fill.GroupBy(x => x.Phase).ToDictionary(g => g.Key, g => g.Count());
             var done = new Dictionary<string, int>();
-            var pace = PaceMs(steps.Count);
-            StepTotal = steps.Count;
+            var pace = PaceMs(fill.Count);
+            StepTotal = fill.Count;
+            var submits = Plan.Steps.Count(x => x.Op == "submit");
+            multi.LaterTotal = Math.Max(0, submits - 1);
             var skipped = 0;
-            foreach (var step in steps)
+            string? aborted = null;
+            var submitSeen = false;
+            foreach (var step in Plan.Steps)
             {
                 ct.ThrowIfCancellationRequested();
+                if (step.Op == "page")
+                {
+                    State = AgentDriveState.Opening;
+                    Phase = "page";
+                    Notify();
+                    var next = await OpenPageAsync(step.Value, ct);
+                    State = AgentDriveState.Filling;
+                    Notify();
+                    if (next is null)
+                    {
+                        if (!multi.Committed)
+                        {
+                            Finish(AgentDriveState.Failed, _locale.T("ai.drive.fallback", _locale.T("ai.drive.noPage")));
+                            return;
+                        }
+                        multi.Failures.Add(_locale.T("ai.drive.noPage"));
+                        await FinishMultiAsync(token, card, multi, stopped: true);
+                        return;
+                    }
+                    target = next;
+                    continue;
+                }
                 if (!ReferenceEquals(_target, target))
                 {
-                    Finish(AgentDriveState.Stopped, _locale.T("ai.drive.left"));
+                    if (!multi.Committed)
+                    {
+                        Finish(AgentDriveState.Stopped, _locale.T("ai.drive.left"));
+                        return;
+                    }
+                    multi.Failures.Add(_locale.T("ai.drive.left"));
+                    await FinishMultiAsync(token, card, multi, stopped: true);
                     return;
                 }
+
+                if (step.Op == "submit")
+                {
+                    if (!submitSeen)
+                    {
+                        submitSeen = true;
+                        if (skipped > 0)
+                            Warnings.Insert(0, _locale.T("ai.drive.skipped", skipped));
+                        skipped = 0;
+                        if (aborted is not null)
+                        {
+                            Finish(AgentDriveState.Failed, _locale.T("ai.drive.fallback", _locale.T("ai.drive.failed", aborted)));
+                            return;
+                        }
+
+                        // ask before the real submit (the user may edit the page meanwhile)
+                        State = AgentDriveState.Asking;
+                        Phase = "submit";
+                        Notify();
+                        await MarkAsync(step.Target, true);
+                        _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        bool yes;
+                        await using (ct.Register(() => _answer.TrySetResult(false)))
+                            yes = await _answer.Task;
+                        _answer = null;
+                        await MarkAsync(step.Target, false);
+                        if (!yes)
+                        {
+                            Finish(AgentDriveState.Stopped, _locale.T("ai.drive.stopped"));
+                            return;
+                        }
+                        if (!ReferenceEquals(_target, target))
+                        {
+                            Finish(AgentDriveState.Stopped, _locale.T("ai.drive.left"));
+                            return;
+                        }
+
+                        // Yes: claim + credits (same as the background confirm), then the page's own save, then finish / refund
+                        State = AgentDriveState.Saving;
+                        Notify();
+                        var commit = await _api.VisualCommitAsync(token, new AgentVisualRequest { ActionId = card.ActionId, Token = card.Token }, CancellationToken.None);
+                        if (!commit.Succeeded)
+                        {
+                            _ai.SetMeter(commit.Meter);
+                            var status = CardStatusFor(commit.Error);
+                            if (status is not null)
+                                card.Status = status;
+                            _ai.Items.Add(new AiChatItem { Role = "error", Text = commit.Message ?? commit.Error ?? _locale.T("ai.unavailable"), NeedsPack = commit.NeedsPack });
+                            Finish(AgentDriveState.Failed, commit.Message ?? commit.Error ?? _locale.T("ai.unavailable"));
+                            return;
+                        }
+                        card.Status = "Executing";
+                        multi.Commit = commit;
+
+                        var (result, slow) = await SubmitAsync(target, step);
+                        if (slow)
+                        {
+                            // the save may still finish on the page: do not refund or claim success; the action stays Executing
+                            _ai.SetMeter(commit.Meter);
+                            var slowText = _locale.T("ai.drive.slow");
+                            _ai.Items.Add(new AiChatItem { Role = "error", Text = slowText });
+                            Finish(AgentDriveState.Failed, slowText);
+                            return;
+                        }
+                        if (!result.Ok || submits == 1)
+                        {
+                            await FinishSingleAsync(token, card, commit, result);
+                            return;
+                        }
+                        multi.First = result;
+                        State = AgentDriveState.Filling;
+                        Notify();
+                        continue;
+                    }
+
+                    // a later page (e.g. one class of a class routine): saved without asking again
+                    var label = string.IsNullOrWhiteSpace(step.Value) ? _locale.T("ai.drive.part") : step.Value;
+                    if (aborted is not null)
+                    {
+                        multi.Failures.Add(label + ": " + aborted);
+                        aborted = null;
+                        continue;
+                    }
+                    if (skipped > 0)
+                        multi.Failures.Add(label + ": " + _locale.T("ai.drive.skipped", skipped));
+                    skipped = 0;
+                    State = AgentDriveState.Saving;
+                    Phase = "submit";
+                    Notify();
+                    var (later, laterSlow) = await SubmitAsync(target, step);
+                    if (later.Ok)
+                        multi.LaterOk++;
+                    else
+                        multi.Failures.Add(label + ": " + (string.IsNullOrWhiteSpace(later.Message) ? _locale.T("ai.unavailable") : later.Message));
+                    if (laterSlow)
+                    {
+                        await FinishMultiAsync(token, card, multi, stopped: true);
+                        return;
+                    }
+                    State = AgentDriveState.Filling;
+                    Notify();
+                    continue;
+                }
+
+                if (aborted is not null)
+                    continue; // the rest of this page part cannot be saved; its submit is skipped and listed
                 done[step.Phase] = done.GetValueOrDefault(step.Phase) + 1;
                 Phase = step.Phase;
                 PhaseIndex = done[step.Phase];
-                PhaseTotal = totals[step.Phase];
+                PhaseTotal = totals.GetValueOrDefault(step.Phase, 1);
                 StepIndex++;
                 Notify();
 
@@ -271,8 +413,13 @@ public sealed class AgentPageDriver : IAsyncDisposable
                 {
                     if (r.Abort)
                     {
-                        Finish(AgentDriveState.Failed, _locale.T("ai.drive.fallback", _locale.T("ai.drive.failed", r.Message ?? "")));
-                        return;
+                        if (!multi.Committed)
+                        {
+                            Finish(AgentDriveState.Failed, _locale.T("ai.drive.fallback", _locale.T("ai.drive.failed", r.Message ?? "")));
+                            return;
+                        }
+                        aborted = r.Message ?? _locale.T("ai.unavailable");
+                        continue;
                     }
                     skipped++;
                     if (!string.IsNullOrWhiteSpace(r.Message) && Warnings.Count < 8)
@@ -282,115 +429,26 @@ public sealed class AgentPageDriver : IAsyncDisposable
                 await FocusAsync(step.Target, pace >= 180);
                 await Task.Delay(pace, ct);
             }
-            if (skipped > 0)
-                Warnings.Insert(0, _locale.T("ai.drive.skipped", skipped));
-
-            // ask before the real submit (the user may edit the page meanwhile)
-            var submit = Plan.Steps.FirstOrDefault(x => x.Op == "submit");
-            State = AgentDriveState.Asking;
-            Phase = "submit";
-            Notify();
-            await MarkAsync(submit?.Target, true);
-            _answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            bool yes;
-            await using (ct.Register(() => _answer.TrySetResult(false)))
-                yes = await _answer.Task;
-            _answer = null;
-            await MarkAsync(submit?.Target, false);
-            if (!yes)
-            {
-                Finish(AgentDriveState.Stopped, _locale.T("ai.drive.stopped"));
-                return;
-            }
-            if (!ReferenceEquals(_target, target))
-            {
-                Finish(AgentDriveState.Stopped, _locale.T("ai.drive.left"));
-                return;
-            }
-
-            // Yes: claim + credits (same as the background confirm), then the page's own save, then finish / refund
-            State = AgentDriveState.Saving;
-            Notify();
-            var commit = await _api.VisualCommitAsync(token, new AgentVisualRequest { ActionId = card.ActionId, Token = card.Token }, CancellationToken.None);
-            if (!commit.Succeeded)
-            {
-                _ai.SetMeter(commit.Meter);
-                var status = CardStatusFor(commit.Error);
-                if (status is not null)
-                    card.Status = status;
-                _ai.Items.Add(new AiChatItem { Role = "error", Text = commit.Message ?? commit.Error ?? _locale.T("ai.unavailable"), NeedsPack = commit.NeedsPack });
-                Finish(AgentDriveState.Failed, commit.Message ?? commit.Error ?? _locale.T("ai.unavailable"));
-                return;
-            }
-            card.Status = "Executing";
-
-            AgentSubmitResult result;
-            try
-            {
-                await FocusAsync(submit?.Target, true);
-                // success is only what the page's own save returned (its real API result)
-                result = await target.AgentSubmitAsync().WaitAsync(SubmitTimeout);
-            }
-            catch (TimeoutException)
-            {
-                // the save may still finish on the page: do not refund or claim success; the action stays Executing
-                _ai.SetMeter(commit.Meter);
-                var slow = _locale.T("ai.drive.slow");
-                _ai.Items.Add(new AiChatItem { Role = "error", Text = slow });
-                Finish(AgentDriveState.Failed, slow);
-                return;
-            }
-            catch (Exception ex)
-            {
-                result = new AgentSubmitResult { Ok = false, Message = ex.Message };
-            }
-
-            var fin = await _api.VisualFinishAsync(token, new AgentVisualFinishRequest
-            {
-                ActionId = card.ActionId,
-                Ok = result.Ok,
-                Partial = result.Partial,
-                Message = result.Message,
-                ReceiptNo = result.ReceiptNo
-            }, CancellationToken.None);
-            // the panel's credit meter changes only now, after the page's save answered (failed save = refunded)
-            _ai.SetMeter(fin.Meter ?? commit.Meter);
-
-            if (result.Ok)
-            {
-                card.Status = "Executed";
-                _ai.Items.Add(new AiChatItem
-                {
-                    Role = "info",
-                    Text = string.IsNullOrWhiteSpace(result.Message) ? _locale.T("ai.status.Executed") : result.Message,
-                    CreditsCharged = commit.CreditsCharged
-                });
-                if (Plan.PrintAfter && !string.IsNullOrWhiteSpace(result.ReceiptNo))
-                {
-                    PendingPrintReceipt = result.ReceiptNo.Trim();
-                    Warnings.Add(_locale.T("ai.drive.printing"));
-                }
-                Finish(AgentDriveState.Done, string.IsNullOrWhiteSpace(result.Message) ? _locale.T("ai.drive.done") : result.Message);
-                // the result is also in the chat: fold the strip away after a moment (panel stays open)
-                var run = _runId;
-                await Task.Delay(8000);
-                if (run == _runId && State == AgentDriveState.Done)
-                    await DismissAsync();
-            }
-            else
-            {
-                card.Status = "Failed";
-                var text = _locale.T("ai.drive.failed", result.Message) + (fin.Succeeded && fin.Error == "ai.failed" ? " " + (fin.Message ?? "") : "");
-                _ai.Items.Add(new AiChatItem { Role = "error", Text = text.Trim() });
-                Finish(AgentDriveState.Failed, text.Trim());
-            }
+            if (multi.Committed)
+                await FinishMultiAsync(token, card, multi, stopped: false);
         }
         catch (OperationCanceledException)
         {
+            if (multi.Committed && multi.First is not null)
+            {
+                await FinishMultiAsync(token, card, multi, stopped: true);
+                return;
+            }
             Finish(AgentDriveState.Stopped, _locale.T("ai.drive.stopped"));
         }
         catch (Exception ex)
         {
+            if (multi.Committed && multi.First is not null)
+            {
+                multi.Failures.Add(ex.Message);
+                await FinishMultiAsync(token, card, multi, stopped: true);
+                return;
+            }
             if (State == AgentDriveState.Saving && Card is { } c && c.Status == "Executing")
             {
                 // the page's save may or may not have run: report it as failed (refund) only if finish was not sent yet
@@ -402,6 +460,127 @@ public sealed class AgentPageDriver : IAsyncDisposable
                 catch (Exception) { /* keep Executing */ }
             }
             Finish(AgentDriveState.Failed, _locale.T("ai.drive.failed", ex.Message));
+        }
+    }
+
+    private sealed class MultiRun
+    {
+        public AgentActionResult? Commit;
+        public AgentSubmitResult? First;
+        public int LaterTotal;
+        public int LaterOk;
+        public List<string> Failures { get; } = [];
+        public bool Committed => Commit is not null;
+    }
+
+    private async Task<(AgentSubmitResult Result, bool Slow)> SubmitAsync(IAgentPageTarget target, AgentPageStep step)
+    {
+        try
+        {
+            await FocusAsync(step.Target, true);
+            // success is only what the page's own save returned (its real API result)
+            return (await target.AgentSubmitAsync().WaitAsync(SubmitTimeout), false);
+        }
+        catch (TimeoutException)
+        {
+            return (new AgentSubmitResult { Ok = false, Message = _locale.T("ai.drive.slow") }, true);
+        }
+        catch (Exception ex)
+        {
+            return (new AgentSubmitResult { Ok = false, Message = ex.Message }, false);
+        }
+    }
+
+    /// <summary>One page save (all cards except multi-page routines): Executed, or Failed + refund.</summary>
+    private async Task FinishSingleAsync(string token, AgentConfirmCard card, AgentActionResult commit, AgentSubmitResult result)
+    {
+        var fin = await _api.VisualFinishAsync(token, new AgentVisualFinishRequest
+        {
+            ActionId = card.ActionId,
+            Ok = result.Ok,
+            Partial = result.Partial,
+            Message = result.Message,
+            ReceiptNo = result.ReceiptNo
+        }, CancellationToken.None);
+        // the panel's credit meter changes only now, after the page's save answered (failed save = refunded)
+        _ai.SetMeter(fin.Meter ?? commit.Meter);
+
+        if (result.Ok)
+        {
+            card.Status = "Executed";
+            _ai.Items.Add(new AiChatItem
+            {
+                Role = "info",
+                Text = string.IsNullOrWhiteSpace(result.Message) ? _locale.T("ai.status.Executed") : result.Message,
+                CreditsCharged = commit.CreditsCharged
+            });
+            if (Plan?.PrintAfter == true && !string.IsNullOrWhiteSpace(result.ReceiptNo))
+            {
+                PendingPrintReceipt = result.ReceiptNo.Trim();
+                Warnings.Add(_locale.T("ai.drive.printing"));
+            }
+            Finish(AgentDriveState.Done, string.IsNullOrWhiteSpace(result.Message) ? _locale.T("ai.drive.done") : result.Message);
+            // the result is also in the chat: fold the strip away after a moment (panel stays open)
+            var run = _runId;
+            await Task.Delay(8000);
+            if (run == _runId && State == AgentDriveState.Done)
+                await DismissAsync();
+        }
+        else
+        {
+            card.Status = "Failed";
+            var text = _locale.T("ai.drive.failed", result.Message) + (fin.Succeeded && fin.Error == "ai.failed" ? " " + (fin.Message ?? "") : "");
+            _ai.Items.Add(new AiChatItem { Role = "error", Text = text.Trim() });
+            Finish(AgentDriveState.Failed, text.Trim());
+        }
+    }
+
+    /// <summary>
+    /// Multi-page result: the first save (e.g. routine name / days / periods) succeeded. Executed when at least one later
+    /// page saved too (Partial when some did not or the run stopped, all listed); Failed + refund when none did.
+    /// </summary>
+    private async Task FinishMultiAsync(string token, AgentConfirmCard card, MultiRun multi, bool stopped)
+    {
+        var ok = multi.LaterTotal == 0 || multi.LaterOk > 0;
+        var partial = ok && (multi.Failures.Count > 0 || stopped || multi.LaterOk < multi.LaterTotal);
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(multi.First?.Message))
+            parts.Add(multi.First!.Message);
+        if (multi.LaterTotal > 0)
+            parts.Add(_locale.T("ai.drive.multiDone", multi.LaterOk, multi.LaterTotal));
+        if (multi.Failures.Count > 0)
+            parts.Add(_locale.T("ai.drive.multiFailed", string.Join("; ", multi.Failures.Take(6)) + (multi.Failures.Count > 6 ? " …" : "")));
+        if (stopped)
+            parts.Add(_locale.T("ai.drive.multiStopped"));
+        if (!ok)
+            parts.Add(_locale.T("ai.drive.multiNone"));
+        var message = string.Join(" ", parts).Trim();
+
+        AgentActionResult? fin = null;
+        try
+        {
+            fin = await _api.VisualFinishAsync(token, new AgentVisualFinishRequest
+            {
+                ActionId = card.ActionId,
+                Ok = ok,
+                Partial = partial,
+                Message = message
+            }, CancellationToken.None);
+        }
+        catch (Exception) { /* the action stays Executing (charged) until it is known */ }
+        _ai.SetMeter(fin?.Meter ?? multi.Commit?.Meter);
+        if (ok)
+        {
+            card.Status = "Executed";
+            _ai.Items.Add(new AiChatItem { Role = "info", Text = message, CreditsCharged = multi.Commit?.CreditsCharged ?? 0 });
+            Finish(AgentDriveState.Done, message);
+        }
+        else
+        {
+            card.Status = "Failed";
+            var text = (message + (fin is { Succeeded: true, Error: "ai.failed" } ? " " + (fin.Message ?? "") : "")).Trim();
+            _ai.Items.Add(new AiChatItem { Role = "error", Text = text });
+            Finish(AgentDriveState.Failed, text);
         }
     }
 

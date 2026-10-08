@@ -2,11 +2,13 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="card structure-page emp-page acc-page exam-page routine-page">
     <h1>@Locale.T("rt.assignTitle")</h1>
     <div class="filter-row no-print">
-        <select @bind="classInput" @bind:after="OnClassAsync" disabled="@busy">
+        <select data-agent="ra-class" @bind="classInput" @bind:after="OnClassAsync" disabled="@busy">
             <option value="0">@Locale.T("si.selectClass")</option>
             @foreach (var item in classes)
             {
@@ -126,7 +128,7 @@
                 <tbody>
                 @foreach (var day in sheet.Days)
                 {
-                    <tr>
+                    <tr data-agent="@($"ra-day-{day.Day}")">
                         <th class="rt-day">@day.Day</th>
                         @foreach (var cell in day.Cells)
                         {
@@ -153,7 +155,7 @@
             </table>
         </div>
         <div class="filter-row no-print">
-            <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.createBtn")</button>
+            <button type="button" class="acc-btn acc-btn-primary" data-agent="ra-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.createBtn")</button>
         </div>
     }
 </div>
@@ -184,6 +186,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Driver.Attach(this);
         await SetBusyAsync(Locale.T("sms.loading"));
         try
         {
@@ -191,6 +194,7 @@
             structure = await Api.GetClassStructureAsync(Session.AccessToken!);
             classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
             routines.AddRange(await Api.GetRoutineNamesAsync(Session.AccessToken!, false));
+            booted = true;
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
@@ -279,12 +283,14 @@
 
     private async Task SaveAsync()
     {
+        assignedOk = false;
         await SetBusyAsync(Locale.T("rt.saving"));
         try
         {
             if (!await OnlineAsync()) return;
             var result = await Api.AssignClassRoutineAsync(Session.AccessToken!, BuildRequest());
             if (!result.Succeeded) { Show(FormatErr(result), true); return; }
+            assignedOk = true;
             Show(Locale.T(result.Message ?? "rt.assigned"));
             await LoadGridAsync();
         }
@@ -339,5 +345,119 @@
             return false;
         }
         return true;
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted, assignedOk;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/routine/assign";
+    public bool AgentReady => booted && !busy;
+
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => ApplyAgentStepAsync(step), ex => AgentStepResult.Stop(ex.Message));
+
+    /// <summary>Visual-mode submit = the page's own "Create" button for the selected class / section.</summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var thrown = await AgentCallAsync<string?>(async () => { await SaveAsync(); return null; }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
+        return assignedOk
+            ? new AgentSubmitResult { Ok = true, Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.assigned") : popupText }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.fail") : popupText };
+    }
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "select" when step.Field == "target":
+            {
+                if (classes.All(x => x.ClassID != step.Id))
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("si.selectClass")));
+                classInput = step.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                routineInfoId = 0;
+                await OnClassAsync(); // groups / sections / shifts of the class (no grid yet: no routine selected)
+                string? Pick(List<ClassPartDto> list, int id)
+                {
+                    if (id <= 0)
+                        return "0";
+                    return list.Any(x => x.ServerId == id) ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                }
+                var section = Pick(sections, step.Slots.FirstOrDefault(x => x.Index == 0)?.Id ?? 0);
+                var group = Pick(groups, step.Slots.FirstOrDefault(x => x.Index == 1)?.Id ?? 0);
+                var shift = Pick(shifts, step.Slots.FirstOrDefault(x => x.Index == 2)?.Id ?? 0);
+                if (section is null || group is null || shift is null)
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("exam.allSection")));
+                sectionInput = section;
+                groupInput = group;
+                shiftInput = shift;
+                // the routine saved a moment ago on Routine Create
+                routines.Clear();
+                routines.AddRange(await Api.GetRoutineNamesAsync(Session.AccessToken!, false));
+                var routine = ReadyRoutines.Where(x => string.Equals(x.Name.Trim(), (step.Value ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(x => x.RoutineInfoID).FirstOrDefault();
+                if (routine is null)
+                    return AgentStepResult.Stop(Locale.T("ai.drive.noOption", step.Value ?? ""));
+                routineInfoId = routine.RoutineInfoID;
+                await LoadGridAsync();
+                if (sheet.Days.Count == 0)
+                    return AgentStepResult.Stop(Locale.T("rt.alreadyHint"));
+                return AgentStepResult.Done;
+            }
+            case "row" when step.Field == "day":
+            {
+                var day = sheet.Days.FirstOrDefault(d => string.Equals(d.Day, step.Value, StringComparison.OrdinalIgnoreCase)
+                                                         || (step.Value is { Length: >= 3 } v && d.Day.StartsWith(v, StringComparison.OrdinalIgnoreCase)));
+                if (day is null)
+                    return AgentStepResult.Skip(Locale.T("ai.drive.noRow", step.Value ?? ""));
+                var missed = 0;
+                foreach (var slot in step.Slots)
+                {
+                    var at = AgentClock(slot.Text);
+                    var cell = day.Cells.FirstOrDefault(c => !c.OffTime && at is not null && AgentClock(c.StartTime) == at);
+                    if (cell is null || sheet.Subjects.All(x => x.Id != slot.Id))
+                    {
+                        missed++;
+                        continue;
+                    }
+                    cell.SubjectID = slot.Id;
+                    cell.TeacherID = 0;
+                    cell.Teachers.Clear();
+                    if (slot.Id2 <= 0)
+                        continue;
+                    // same teacher list as choosing the subject by hand (Teacher-Subject, free at this time)
+                    var taken = TakenTeachers(day, cell);
+                    cell.Teachers.AddRange((await Api.GetRoutineTeachersAsync(Session.AccessToken!, ClassId, cell.SubjectID, day.Day, cell.StartTime, cell.EndTime, 0))
+                        .Where(x => !taken.Contains(x.Id)));
+                    if (cell.Teachers.Any(x => x.Id == slot.Id2))
+                        cell.TeacherID = slot.Id2;
+                    else
+                        missed++;
+                }
+                return missed > 0
+                    ? AgentStepResult.Skip(Locale.T("ai.drive.noOption", $"{day.Day}: {Locale.T("rt.selectSubject")}/{Locale.T("rt.selectTeacher")} ×{missed}"))
+                    : AgentStepResult.Done;
+            }
+        }
+        return AgentStepResult.Done;
+    }
+
+    /// <summary>Card times are invariant "h:mm tt"; page times may be in the app's culture.</summary>
+    private static TimeSpan? AgentClock(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var a))
+            return a.TimeOfDay;
+        return DateTime.TryParse(text, out var b) ? b.TimeOfDay : null;
     }
 }

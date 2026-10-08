@@ -126,6 +126,10 @@ public sealed class AgentPermissionGuard
             case AgentToolNames.DraftExamRoutine:
                 // the Exam Routine page (English or Bangla menu entry) saves the same tables
                 return await HasRouteAsync(s, RouteExamRoutine, ct) || await HasRouteAsync(s, RouteExamRoutineBn, ct);
+            case AgentToolNames.EditPhotoRoutine:
+                // edits an open class / exam routine card: either routine permission (checked again per card tool)
+                return (await HasRouteAsync(s, RouteRoutineCreate, ct) && await HasRouteAsync(s, RouteRoutineAssign, ct))
+                       || await HasRouteAsync(s, RouteExamRoutine, ct) || await HasRouteAsync(s, RouteExamRoutineBn, ct);
             case AgentToolNames.DraftSms:
                 if (!await HasRouteAsync(s, RouteSmsSend, ct))
                     return false;

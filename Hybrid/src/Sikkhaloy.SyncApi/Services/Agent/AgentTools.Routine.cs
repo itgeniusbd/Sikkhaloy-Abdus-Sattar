@@ -19,6 +19,8 @@ public sealed class RoutinePayload
     /// <summary>All periods in time order, breaks included (OffTime = true).</summary>
     public List<RoutinePeriodDraft> Periods { get; set; } = [];
     public List<RoutineTargetPayload> Targets { get; set; } = [];
+    /// <summary>Photo routines: red items that will not be saved (listed again in the result message).</summary>
+    public List<string> NotSaved { get; set; } = [];
 }
 
 public sealed class RoutineTargetPayload
@@ -90,8 +92,8 @@ public sealed partial class AgentTools
         ["items"] = Obj(props)
     };
 
-    private static List<JsonObject> GetObjects(JsonObject o, string name) =>
-        o[name] is JsonArray arr ? arr.OfType<JsonObject>().Take(400).ToList() : [];
+    private static List<JsonObject> GetObjects(JsonObject o, string name, int max = 400) =>
+        o[name] is JsonArray arr ? arr.OfType<JsonObject>().Take(max).ToList() : [];
 
     private static List<string> GetStrings(JsonObject o, string name)
     {
@@ -763,7 +765,7 @@ WHERE c.SchoolID = @SchoolID AND c.EducationYearID = @YearID AND c.TeacherID <> 
         return new ExecOutcome
         {
             Ok = true,
-            Message = $"ক্লাস রুটিন \"{p.Name}\" সংরক্ষণ হয়েছে ({p.Targets.Count}টি শ্রেণি/শাখা)।",
+            Message = $"ক্লাস রুটিন \"{p.Name}\" সংরক্ষণ হয়েছে ({p.Targets.Count}টি শ্রেণি/শাখা)।" + NotSavedText(p.NotSaved),
             ResultJson = JsonSerializer.Serialize(new { routine_info_id = id, targets = p.Targets.Count }, AgentStore.Json),
             Links = links
         };

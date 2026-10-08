@@ -17,6 +17,8 @@ public sealed class ExamRoutinePayload
     public string Name { get; set; } = "";
     public List<ExamRoutineClassPayload> Classes { get; set; } = [];
     public List<ExamRoutineRowPayload> Rows { get; set; } = [];
+    /// <summary>Photo routines: red items that will not be saved (listed again in the result message).</summary>
+    public List<string> NotSaved { get; set; } = [];
 }
 
 public sealed class ExamRoutineClassPayload
@@ -563,7 +565,7 @@ public sealed partial class AgentTools
         return new ExecOutcome
         {
             Ok = true,
-            Message = $"পরীক্ষার রুটিন \"{req.RoutineName}\" সংরক্ষণ হয়েছে ({p.Classes.Count}টি শ্রেণি, {p.Rows.Count}টি সারি)। Exam Routine পেজে নামটি বেছে দেখুন/প্রিন্ট করুন।",
+            Message = $"পরীক্ষার রুটিন \"{req.RoutineName}\" সংরক্ষণ হয়েছে ({p.Classes.Count}টি শ্রেণি, {p.Rows.Count}টি সারি)। Exam Routine পেজে নামটি বেছে দেখুন/প্রিন্ট করুন।" + NotSavedText(p.NotSaved),
             ResultJson = JsonSerializer.Serialize(new { routine_id = saved.Count, rows = p.Rows.Count }, AgentStore.Json),
             Links = links
         };

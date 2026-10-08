@@ -36,6 +36,11 @@ public sealed class AgentController : ControllerBase
     public async Task<ActionResult<AgentChatResponse>> Ocr([FromBody] AgentOcrRequest? request, CancellationToken ct) =>
         Ok(await _agent.OcrMarksAsync(JwtTokenService.FromPrincipal(User), request, ct));
 
+    /// <summary>Progress of a long photo read ("3/8 parts"), only for the caller's own request id.</summary>
+    [HttpGet("ocr/progress/{id}")]
+    public ActionResult<AgentOcrProgressDto> OcrProgress(string id) =>
+        Ok(_agent.OcrProgressOf(JwtTokenService.FromPrincipal(User), id));
+
     [HttpPost("propose")]
     public async Task<ActionResult<AgentActionResult>> Propose([FromBody] AgentProposeRequest? request, CancellationToken ct) =>
         Ok(await _agent.ProposeAsync(JwtTokenService.FromPrincipal(User), request, ct));

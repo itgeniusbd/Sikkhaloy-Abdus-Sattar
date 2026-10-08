@@ -23,6 +23,8 @@ public sealed partial class AgentService
     public const string OcrToolName = "ocr_extract";
     private const int MaxOcrColumns = 6;
     private const int OcrParallel = 3;
+    /// <summary>Parts of big routines read at the same time (all files of the message together).</summary>
+    private const int OcrChunkParallel = 4;
     private const string KindMarks = "marksheet";
     private const string KindExamRoutine = "exam_routine";
     private const string KindClassRoutine = "class_routine";
@@ -72,6 +74,8 @@ public sealed partial class AgentService
         public string Text { get; set; } = "";
         public string Summary { get; set; } = "";
         public List<string> Warnings { get; set; } = [];
+        /// <summary>Why this file produced no card although it was read (e.g. a routine above the safe size); shown as is.</summary>
+        public string FailNote { get; set; } = "";
     }
 
     private sealed class SheetGroup
@@ -175,55 +179,56 @@ public sealed partial class AgentService
                 hint.Append("User note: ").AppendLine(note);
             var baseHint = hint.ToString();
 
-            // ---- one vision call per file (a few at a time)
-            var results = new LlmResponse[files.Count];
-            using (var slots = new SemaphoreSlim(OcrParallel))
+            // ---- one vision call per file (a few at a time); a big routine is then read again in parts (ReadFileAsync)
+            var progress = OcrProgressStart(s, request.ProgressId, files.Count);
+            var reads = new OcrFileRead[files.Count];
+            using (var fileSlots = new SemaphoreSlim(OcrParallel))
+            using (var chunkSlots = new SemaphoreSlim(OcrChunkParallel))
             {
                 await Task.WhenAll(files.Select(async (f, i) =>
                 {
-                    await slots.WaitAsync(ct);
+                    await fileSlots.WaitAsync(ct);
                     try
                     {
-                        var llmRequest = new LlmRequest
-                        {
-                            SystemPrompt = OcrPrompt,
-                            Messages =
-                            [
-                                new LlmMessage
-                                {
-                                    Role = "user",
-                                    Text = baseHint + (files.Count > 1 ? $"This is file {i + 1} of {files.Count} sent together.\n" : ""),
-                                    ImageBytes = f.Bytes,
-                                    ImageMimeType = f.Mime
-                                }
-                            ],
-                            MaxOutputTokens = 16384,
-                            Temperature = 0,
-                            JsonOutput = true
-                        };
-                        results[i] = await provider.GenerateAsync(quote.Model.ProviderModelId, llmRequest, ct);
-                        llmRequest.Messages.Clear();
+                        reads[i] = await ReadFileAsync(provider, quote.Model, baseHint, f, i, files.Count, chunkSlots, progress, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        results[i] = new LlmResponse { Ok = false, ErrorKind = LlmErrorKind.Other, Error = ex.GetType().Name };
+                        reads[i] = new OcrFileRead { Page = new OcrPage { No = i + 1 } };
+                        reads[i].Calls.Add(new LlmResponse { Ok = false, ErrorKind = LlmErrorKind.Other, Error = ex.GetType().Name });
                     }
                     finally
                     {
-                        slots.Release();
+                        fileSlots.Release();
                     }
                 }));
             }
+            if (progress is not null)
+                progress.Stage = "drafting";
 
             var pages = new List<OcrPage>();
+            var results = new List<LlmResponse>();
+            var partNotes = new List<string>();
             for (var i = 0; i < files.Count; i++)
             {
-                var llm = results[i];
-                await _billing.LogUsageAsync(s.SchoolID, s.RegistrationID, conversationId, quote.Model, llm.InputTokens, llm.OutputTokens, llm.Ok, ct);
-                var page = llm.Ok ? ParsePage(llm.Text, i + 1) : new OcrPage { No = i + 1 };
+                var read = reads[i];
+                foreach (var call in read.Calls)
+                {
+                    await _billing.LogUsageAsync(s.SchoolID, s.RegistrationID, conversationId, quote.Model, call.InputTokens, call.OutputTokens, call.Ok, ct);
+                    if (!call.Ok)
+                        _log.LogWarning("AI OCR provider error {Kind}: {Error}", call.ErrorKind, call.Error);
+                }
+                results.AddRange(read.Calls);
+                var page = read.Page;
                 pages.Add(page);
-                if (!llm.Ok)
-                    _log.LogWarning("AI OCR provider error {Kind}: {Error}", llm.ErrorKind, llm.Error);
+                var prefix = files.Count > 1 ? $"ছবি {i + 1}: " : "";
+                if (read.Parts > 0)
+                    partNotes.Add(prefix + $"বড় রুটিন — {read.Parts}টি অংশে পড়া হয়েছে" +
+                                  (read.FailedParts.Count > 0
+                                      ? $"; {read.FailedParts.Count}টি অংশ পড়া যায়নি ({string.Join("; ", read.FailedParts.Take(6))}) — ওই অংশের ঘরগুলো কার্ডে নেই, চ্যাটে লিখে বা 'সম্পাদনা'-তে যোগ করুন অথবা শুধু ওই অংশের ছবি আবার পাঠান।"
+                                      : "।"));
+                if (page.FailNote.Length > 0)
+                    partNotes.Add(prefix + page.FailNote);
                 await _store.InsertActionAsync(new AgentActionRow
                 {
                     ConversationID = conversationId,
@@ -234,7 +239,7 @@ public sealed partial class AgentService
                     Role = s.Role,
                     ToolName = OcrToolName,
                     Kind = "Read",
-                    Status = llm.Ok ? AgentActionStatus.Executed : AgentActionStatus.Failed,
+                    Status = page.Ok ? AgentActionStatus.Executed : AgentActionStatus.Failed,
                     ModelID = quote.Model.ModelID,
                     ResultJson = JsonSerializer.Serialize(new
                     {
@@ -242,13 +247,16 @@ public sealed partial class AgentService
                         of = files.Count,
                         mime = files[i].Mime,
                         kind = page.Ok ? page.Kind : "",
-                        rows = page.Sheet?.Rows.Count ?? 0
+                        rows = page.Sheet?.Rows.Count ?? 0,
+                        calls = read.Calls.Count,
+                        parts = read.Parts,
+                        failed_parts = read.FailedParts.Count
                     }, AgentStore.Json),
-                    Error = llm.Ok ? null : AiBillingService.Trim(llm.Error ?? "provider error", 500)
+                    Error = page.Ok ? null : AiBillingService.Trim(read.Calls.LastOrDefault(c => !c.Ok)?.Error ?? (page.FailNote.Length > 0 ? page.FailNote : "provider error"), 500)
                 }, null, ct);
             }
 
-            if (pages.All(p => !p.Ok))
+            if (pages.All(p => !p.Ok) && pages.All(p => p.FailNote.Length == 0))
             {
                 var kind = results.Select(r => r.ErrorKind).FirstOrDefault(k => k != LlmErrorKind.None);
                 var fail = ChatFail(kind == LlmErrorKind.NotConfigured ? "ai.notConfigured" : "ai.providerError");
@@ -337,12 +345,14 @@ public sealed partial class AgentService
                 }
                 drafted = true;
                 draftsToday++;
-                card.Warnings.InsertRange(0, mergeNotes.Concat(list.SelectMany(p => p.Warnings)).Distinct().Take(4));
+                card.Warnings.InsertRange(0, mergeNotes.Concat(list.SelectMany(p => p.Warnings)).Distinct().Take(6));
                 response.Cards.Add(card);
-                reply.Add(prefix + $"\"{card.Title}\" এর প্রিভিউ বানিয়েছি। ছবির সাথে মিলিয়ে 'নিশ্চিত করুন' চাপুন; হলুদ ঘর অনিশ্চিত, লাল তালিকার ঘর সংরক্ষণ হবে না।");
+                reply.Add(prefix + $"\"{card.Title}\" এর প্রিভিউ বানিয়েছি। ছবির সাথে মিলিয়ে নিন — কোনো ঘর ভুল হলে কার্ডের 'সম্পাদনা' চেপে ঘরেই ঠিক করুন, " +
+                          "অথবা চ্যাটে লিখুন (যেমন \"বৃহস্পতিবার ৩য় পিরিয়ড গণিত করো\"); ছবি আবার পড়া হবে না। হলুদ ঘর অনিশ্চিত, লাল ঘর ঠিক না করলে সংরক্ষণ হবে না। তারপর 'নিশ্চিত করুন' চাপুন।");
                 await _store.AddNoteAsync(conversationId, s.SchoolID,
-                    $"(ব্যবহারকারী {what}ের ছবি দিয়েছেন; ছবি থেকে \"{card.Title}\" কার্ড তৈরি হয়েছে। এটি চ্যাটে বদলানো যায় না — " +
-                    $"ভুল থাকলে নিশ্চিত করার পরে {page} পেজে ঠিক করতে বা নতুন ছবি দিতে বলুন।)", ct);
+                    $"(ব্যবহারকারী {what}ের ছবি দিয়েছেন; ছবি থেকে \"{card.Title}\" কার্ড #{card.ActionId} তৈরি হয়েছে (এখনো সংরক্ষণ হয়নি)। " +
+                    "ঘর বদলাতে/মুছতে/যোগ করতে বললে edit_photo_routine ডাকবে (ছবি আবার চাইবে না)। কার্ডের বর্তমান রুটিন: " +
+                    AiBillingService.Trim(card.Summary, 3000) + ")", ct);
             }
 
             // ---- anything else: answer / summarize / draft text only, no action
@@ -363,7 +373,8 @@ public sealed partial class AgentService
                                             : "ছবিতে পড়ার মতো লেখা পাওয়া যায়নি।");
             }
 
-            var failed = pages.Where(p => !p.Ok).Select(p => p.No).ToList();
+            reply.AddRange(partNotes);
+            var failed = pages.Where(p => !p.Ok && p.FailNote.Length == 0).Select(p => p.No).ToList();
             if (failed.Count > 0)
                 reply.Add($"{PagesText(failed, true)} পড়া যায়নি (AI উত্তর দেয়নি) — শুধু ওগুলো আবার পাঠান।");
 
@@ -376,6 +387,7 @@ public sealed partial class AgentService
         {
             foreach (var f in files)
                 Array.Clear(f.Bytes);
+            OcrProgressEnd(request.ProgressId);
         }
     }
 
@@ -597,7 +609,7 @@ public sealed partial class AgentService
             {
                 if (r["entries"] is JsonArray es)
                 {
-                    foreach (var e in es.OfType<JsonObject>().Where(_ => items.Count < 400))
+                    foreach (var e in es.OfType<JsonObject>().Where(_ => items.Count <= AgentTools.MaxPhotoCells))
                         items.Add(e.DeepClone());
                 }
                 continue;
@@ -620,7 +632,7 @@ public sealed partial class AgentService
             }
             if (r["cells"] is JsonArray cs)
             {
-                foreach (var c in cs.OfType<JsonObject>().Where(_ => items.Count < 400))
+                foreach (var c in cs.OfType<JsonObject>().Where(_ => items.Count <= AgentTools.MaxPhotoCells))
                 {
                     var copy = (JsonObject)c.DeepClone();
                     if (Str(copy["class"]).Length == 0 && pageClass.Length > 0)
@@ -641,8 +653,7 @@ public sealed partial class AgentService
         args[classRoutine ? "cells" : "entries"] = items;
         if (classRoutine)
             args["periods"] = periods ?? new JsonArray();
-        if (items.Count >= 400)
-            notes.Add("ছবিতে ৪০০টির বেশি ঘর — প্রথম ৪০০টি নেওয়া হয়েছে।");
+        // more than MaxPhotoCells: the draft refuses with a clear "send it in parts" message (nothing is cut silently)
         return args;
     }
 
@@ -902,6 +913,16 @@ Rules:
 - Put "class" / "section" / "shift" at the top when the whole sheet is for one class. When the sheet has rows or blocks for several
   classes or sections, put "class" and "section" in every cell instead and leave the top ones "".
 - "low": true when you are not sure about that cell.
+
+=== big routines
+If an exam_routine or class_routine has more than about 150 entries / cells, do NOT list the entries / cells (the answer would be
+cut off). Return the routine object with its header fields, "too_big": true and a "layout" instead:
+- exam_routine: {"title":"","exam":"","year":"","too_big":true,"layout":{"dates":["15/11/2026", ... every exam date in order],
+  "classes":["ষষ্ঠ", ... every class / class column in order]}}
+- class_routine: {"title":"","class":"","section":"","shift":"","too_big":true,"periods":[... as usual],
+  "layout":{"blocks":["ষষ্ঠ ক", ... every class / section block or column in order],"days":["শনিবার", ... in order]}}
+The app then asks for the routine in parts. When the user message says "PART k/n", never set too_big: list every entry / cell of
+exactly that part (dates / classes / blocks / days named there), with the same rules as above.
 
 === other
 Shape: {"title":"","text":"","summary":""}

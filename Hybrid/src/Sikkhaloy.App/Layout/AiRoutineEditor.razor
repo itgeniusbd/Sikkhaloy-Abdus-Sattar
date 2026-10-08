@@ -1,0 +1,445 @@
+@inherits LocaleAwareComponent
+@using System.Globalization
+
+@* Inline editor of a photo-routine card: fix yellow cells, map red rows to a real class / subject / teacher, add or
+   delete rows. Clashes are re-checked on every change; "Apply" re-proposes the same card (free, same action). *@
+<div class="re">
+    <div class="re-head">
+        <label class="re-name">
+            <span>@Locale.T("ai.re.name")</span>
+            <input type="text" value="@editor.Name" disabled="@Busy" @onchange="e => { editor.Name = e.Value?.ToString() ?? string.Empty; }" />
+        </label>
+        <div class="re-filter" role="group">
+            <button type="button" class="@(filter == "all" ? "is-on" : null)" @onclick='() => SetFilter("all")'>@Locale.T("ai.re.all", editor.Items.Count)</button>
+            <button type="button" class="is-red @(filter == "red" ? "is-on" : null)" @onclick='() => SetFilter("red")'>@Locale.T("ai.re.red", RedCount)</button>
+            <button type="button" class="is-low @(filter == "low" ? "is-on" : null)" @onclick='() => SetFilter("low")'>@Locale.T("ai.re.low", LowCount)</button>
+        </div>
+    </div>
+    <p class="re-help">@Locale.T("ai.re.help")</p>
+    <div class="re-wrap">
+        <table class="re-table">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    @if (IsExam)
+                    {
+                        <th>@Locale.T("ai.re.date")</th>
+                        <th>@Locale.T("ai.re.start")</th>
+                        <th>@Locale.T("ai.re.end")</th>
+                        <th>@Locale.T("ai.re.class")</th>
+                        <th>@Locale.T("ai.re.subject")</th>
+                    }
+                    else
+                    {
+                        <th>@Locale.T("ai.re.day")</th>
+                        <th>@Locale.T("ai.re.period")</th>
+                        <th>@Locale.T("ai.re.class")</th>
+                        <th>@Locale.T("ai.re.section")</th>
+                        <th>@Locale.T("ai.re.shift")</th>
+                        <th>@Locale.T("ai.re.subject")</th>
+                        <th>@Locale.T("ai.re.teacher")</th>
+                    }
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (PageItems.Count == 0)
+                {
+                    <tr><td colspan="@(IsExam ? 7 : 9)" class="re-empty">@Locale.T("ai.re.empty")</td></tr>
+                }
+                @foreach (var it in PageItems)
+                {
+                    var item = it;
+                    var red = item.Error.Length > 0;
+                    <tr class="@(red ? "is-red" : item.Low ? "is-low" : null)">
+                        <td class="re-no">@(editor.Items.IndexOf(item) + 1)</td>
+                        @if (IsExam)
+                        {
+                            <td><input type="date" value="@item.Date" disabled="@Busy" @onchange="e => Edit(item, () => item.Date = e.Value?.ToString() ?? string.Empty)" /></td>
+                            <td><input type="time" value="@HtmlTime(item.Start)" disabled="@Busy" @onchange="e => Edit(item, () => item.Start = FromHtmlTime(e.Value?.ToString()))" /></td>
+                            <td><input type="time" value="@HtmlTime(item.End)" disabled="@Busy" @onchange="e => Edit(item, () => { item.End = FromHtmlTime(e.Value?.ToString()); if (item.Note == AgentRoutineArgs.EndGuessNote) item.Note = string.Empty; })" /></td>
+                            <td>@ClassSelect(item)</td>
+                            <td>@SubjectSelect(item)</td>
+                        }
+                        else
+                        {
+                            <td>
+                                <select value="@item.Day" disabled="@Busy" @onchange="e => Edit(item, () => item.Day = e.Value?.ToString() ?? string.Empty)">
+                                    @if (editor.Days.All(d => d.Code != item.Day))
+                                    {
+                                        <option value="@item.Day">— @item.Day —</option>
+                                    }
+                                    @foreach (var d in editor.Days)
+                                    {
+                                        <option value="@d.Code">@d.Name</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>
+                                <select value="@item.Period" disabled="@Busy" @onchange="e => Edit(item, () => item.Period = ToInt(e.Value))">
+                                    @if (Teaching.All(p => p.No != item.Period))
+                                    {
+                                        <option value="@item.Period">—</option>
+                                    }
+                                    @foreach (var p in Teaching)
+                                    {
+                                        <option value="@p.No">@p.No (@p.Start)</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>@ClassSelect(item)</td>
+                            <td>
+                                @{ var sections = GroupOf(editor.Sections, item.ClassId); }
+                                <select value="@item.SectionId" disabled="@(Busy || item.ClassId <= 0)" @onchange="e => Edit(item, () => { item.SectionId = ToInt(e.Value); item.SectionText = sections.FirstOrDefault(x => x.Id == item.SectionId)?.Name ?? string.Empty; })">
+                                    <option value="0">@(item.SectionId == 0 && item.SectionText.Length > 0 ? $"— {item.SectionText} —" : Locale.T("ai.re.none"))</option>
+                                    @foreach (var o in sections)
+                                    {
+                                        <option value="@o.Id">@o.Name</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>
+                                @{ var shifts = GroupOf(editor.Shifts, item.ClassId); }
+                                <select value="@item.ShiftId" disabled="@(Busy || item.ClassId <= 0)" @onchange="e => Edit(item, () => { item.ShiftId = ToInt(e.Value); item.ShiftText = shifts.FirstOrDefault(x => x.Id == item.ShiftId)?.Name ?? string.Empty; })">
+                                    <option value="0">@Locale.T("ai.re.none")</option>
+                                    @foreach (var o in shifts)
+                                    {
+                                        <option value="@o.Id">@o.Name</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>@SubjectSelect(item)</td>
+                            <td>
+                                @{ var teachers = TeachersOf(item); }
+                                <select value="@item.TeacherId" disabled="@(Busy || item.SubjectId <= 0)" @onchange="e => Edit(item, () => { item.TeacherId = ToInt(e.Value); item.TeacherText = teachers.FirstOrDefault(x => x.Id == item.TeacherId)?.Name ?? string.Empty; })">
+                                    <option value="0">@(item.TeacherId == 0 && item.TeacherText.Length > 0 ? $"— {item.TeacherText} —" : Locale.T("ai.re.none"))</option>
+                                    @foreach (var o in teachers)
+                                    {
+                                        <option value="@o.Id">@o.Name</option>
+                                    }
+                                </select>
+                            </td>
+                        }
+                        <td class="re-act">
+                            <button type="button" class="re-del" disabled="@Busy" title="@Locale.T("ai.re.delete")" aria-label="@Locale.T("ai.re.delete")" @onclick="() => Delete(item)">✕</button>
+                        </td>
+                    </tr>
+                    @if (red || item.Note.Length > 0 || item.Low)
+                    {
+                        <tr class="re-msg @(red ? "is-red" : "is-low")">
+                            <td></td>
+                            <td colspan="@(IsExam ? 6 : 8)">@(red ? item.Error : item.Note.Length > 0 ? item.Note : Locale.T("ai.re.unsure"))</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (Filtered.Count > PageSize)
+    {
+        <div class="re-pager">
+            <button type="button" disabled="@(page <= 0)" @onclick="() => page--">‹</button>
+            <span>@($"{page * PageSize + 1}–{Math.Min(Filtered.Count, (page + 1) * PageSize)} / {Filtered.Count}")</span>
+            <button type="button" disabled="@((page + 1) * PageSize >= Filtered.Count)" @onclick="() => page++">›</button>
+        </div>
+    }
+    <div class="re-actions">
+        <button type="button" class="re-btn" disabled="@(Busy || editor.Items.Count >= MaxItems)" @onclick="Add">+ @Locale.T("ai.re.add")</button>
+        <button type="button" class="re-btn is-primary" disabled="@(Busy || editor.Items.Count == 0)" @onclick="ApplyAsync">@Locale.T("ai.re.apply")</button>
+        <button type="button" class="re-btn is-ghost" disabled="@Busy" @onclick="() => OnCancel.InvokeAsync()">@Locale.T("ai.cancel")</button>
+    </div>
+    <small class="re-foot">@Locale.T("ai.re.foot", RedCount)</small>
+</div>
+
+@code {
+    private const int PageSize = 40;
+    private const int MaxItems = 5000;
+
+    [Parameter, EditorRequired] public AgentRoutineEditor Source { get; set; } = new();
+    [Parameter] public bool Busy { get; set; }
+    /// <summary>Called with the new draft arguments (AgentRoutineArgs) when the user presses Apply.</summary>
+    [Parameter] public EventCallback<string> OnApply { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private AgentRoutineEditor editor = new();
+    private AgentRoutineEditor? loaded;
+    private readonly HashSet<AgentRoutineItem> touched = [];
+    private string filter = "all";
+    private int page;
+
+    private bool IsExam => string.Equals(editor.Kind, "exam", StringComparison.OrdinalIgnoreCase);
+    private List<AgentRoutineSlot> Teaching => editor.Periods.Where(p => !p.Break && p.No > 0).OrderBy(p => p.No).ToList();
+    private int RedCount => editor.Items.Count(x => x.Error.Length > 0);
+    private int LowCount => editor.Items.Count(x => x.Error.Length == 0 && x.Low);
+    private List<AgentRoutineItem> Filtered => filter switch
+    {
+        "red" => editor.Items.Where(x => x.Error.Length > 0).ToList(),
+        "low" => editor.Items.Where(x => x.Error.Length == 0 && x.Low).ToList(),
+        _ => editor.Items
+    };
+    private List<AgentRoutineItem> PageItems
+    {
+        get
+        {
+            var list = Filtered;
+            var pages = Math.Max(1, (list.Count + PageSize - 1) / PageSize);
+            page = Math.Clamp(page, 0, pages - 1);
+            return list.Skip(page * PageSize).Take(PageSize).ToList();
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(loaded, Source))
+            return;
+        // work on a copy: the card keeps showing what the server validated until "Apply"
+        loaded = Source;
+        editor = System.Text.Json.JsonSerializer.Deserialize<AgentRoutineEditor>(System.Text.Json.JsonSerializer.Serialize(Source)) ?? new();
+        touched.Clear();
+        page = 0;
+        filter = editor.Items.Any(x => x.Error.Length > 0) ? "red" : "all";
+    }
+
+    private void SetFilter(string value)
+    {
+        filter = value;
+        page = 0;
+    }
+
+    private RenderFragment ClassSelect(AgentRoutineItem item) => __builder =>
+    {
+        <select value="@item.ClassId" disabled="@Busy" @onchange="e => Edit(item, () => SetClass(item, ToInt(e.Value)))">
+            <option value="0">@(item.ClassId == 0 && item.ClassText.Length > 0 ? $"— {item.ClassText} —" : Locale.T("ai.re.pick"))</option>
+            @foreach (var o in editor.Classes)
+            {
+                <option value="@o.Id">@o.Name</option>
+            }
+        </select>
+    };
+
+    private RenderFragment SubjectSelect(AgentRoutineItem item) => __builder =>
+    {
+        var subjects = GroupOf(editor.Subjects, item.ClassId);
+        <select value="@item.SubjectId" disabled="@(Busy || item.ClassId <= 0)" @onchange="e => Edit(item, () => SetSubject(item, ToInt(e.Value)))">
+            <option value="0">@(item.SubjectId == 0 && item.SubjectText.Length > 0 ? $"— {item.SubjectText} —" : Locale.T("ai.re.pick"))</option>
+            @foreach (var o in subjects)
+            {
+                <option value="@o.Id">@o.Name</option>
+            }
+        </select>
+    };
+
+    private static List<AgentOption> GroupOf(List<AgentOptionGroup> groups, int key) =>
+        groups.FirstOrDefault(g => g.Key == key)?.Options ?? [];
+
+    private List<AgentOption> TeachersOf(AgentRoutineItem item) =>
+        editor.Teachers.FirstOrDefault(t => t.ClassId == item.ClassId && t.SubjectId == item.SubjectId)?.Options ?? [];
+
+    private void SetClass(AgentRoutineItem item, int id)
+    {
+        if (id == item.ClassId)
+            return;
+        item.ClassId = id;
+        item.ClassText = editor.Classes.FirstOrDefault(x => x.Id == id)?.Name ?? string.Empty;
+        item.SectionId = item.ShiftId = 0;
+        item.SectionText = item.ShiftText = string.Empty;
+        if (GroupOf(editor.Subjects, id).All(x => x.Id != item.SubjectId))
+            item.SubjectId = 0;
+        else
+            item.SubjectText = GroupOf(editor.Subjects, id).First(x => x.Id == item.SubjectId).Name;
+        if (TeachersOf(item).All(x => x.Id != item.TeacherId))
+        {
+            item.TeacherId = 0;
+            item.TeacherText = string.Empty;
+        }
+    }
+
+    private void SetSubject(AgentRoutineItem item, int id)
+    {
+        item.SubjectId = id;
+        item.SubjectText = GroupOf(editor.Subjects, item.ClassId).FirstOrDefault(x => x.Id == id)?.Name ?? string.Empty;
+        if (TeachersOf(item).All(x => x.Id != item.TeacherId))
+        {
+            item.TeacherId = 0;
+            item.TeacherText = string.Empty;
+        }
+    }
+
+    private void Edit(AgentRoutineItem item, Action change)
+    {
+        change();
+        item.Low = false;       // checked by a person now
+        item.Outside = false;   // re-checked by the server on Apply
+        if (!IsExam && item.Note.Length > 0 && item.Note != AgentRoutineArgs.EndGuessNote)
+            item.Note = string.Empty;
+        touched.Add(item);
+        Recheck();
+    }
+
+    private void Delete(AgentRoutineItem item)
+    {
+        editor.Items.Remove(item);
+        touched.Remove(item);
+        Recheck();
+    }
+
+    private void Add()
+    {
+        var last = Filtered.LastOrDefault() ?? editor.Items.LastOrDefault();
+        var item = IsExam
+            ? new AgentRoutineItem { Date = last?.Date ?? string.Empty, Start = last?.Start ?? string.Empty, End = last?.End ?? string.Empty, ClassId = last?.ClassId ?? 0, ClassText = last?.ClassText ?? string.Empty }
+            : new AgentRoutineItem
+            {
+                Day = last?.Day ?? editor.Days.FirstOrDefault()?.Code ?? string.Empty,
+                Period = last?.Period ?? Teaching.FirstOrDefault()?.No ?? 1,
+                ClassId = last?.ClassId ?? 0,
+                ClassText = last?.ClassText ?? string.Empty,
+                SectionId = last?.SectionId ?? 0,
+                SectionText = last?.SectionText ?? string.Empty,
+                ShiftId = last?.ShiftId ?? 0,
+                ShiftText = last?.ShiftText ?? string.Empty
+            };
+        var at = last is null ? editor.Items.Count : editor.Items.IndexOf(last) + 1;
+        editor.Items.Insert(Math.Clamp(at, 0, editor.Items.Count), item);
+        touched.Add(item);
+        Recheck();
+        filter = "all";
+        page = Math.Max(0, editor.Items.IndexOf(item)) / PageSize;
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (Busy || editor.Items.Count == 0)
+            return;
+        await OnApply.InvokeAsync(AgentRoutineArgs.Build(editor));
+    }
+
+    // ---------------------------------------------------------------- live checks (same rules as the server draft)
+
+    private void Recheck()
+    {
+        var keep = editor.Items.Where(x => x.Outside && !touched.Contains(x)).ToDictionary(x => x, x => x.Error);
+        foreach (var it in editor.Items)
+            it.Error = string.Join("; ", IsExam ? ExamErrors(it) : ClassErrors(it));
+        if (IsExam)
+            ExamClashes();
+        else
+            ClassClashes();
+        foreach (var (it, error) in keep)
+        {
+            if (it.Error.Length == 0)
+                it.Error = error;
+        }
+    }
+
+    private List<string> ExamErrors(AgentRoutineItem it)
+    {
+        var errors = new List<string>();
+        if (!DateTime.TryParseExact(it.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            errors.Add(Locale.T("ai.re.needDate"));
+        var a = Clock(it.Start);
+        var b = Clock(it.End);
+        if (a is null || b is null)
+            errors.Add(Locale.T("ai.re.needTime"));
+        else if (b <= a)
+            errors.Add(Locale.T("ai.re.badTime"));
+        if (editor.Classes.All(x => x.Id != it.ClassId))
+            errors.Add(Locale.T("ai.re.needClass"));
+        else if (GroupOf(editor.Subjects, it.ClassId).All(x => x.Id != it.SubjectId))
+            errors.Add(Locale.T("ai.re.needSubject"));
+        return errors;
+    }
+
+    private void ExamClashes()
+    {
+        foreach (var g in editor.Items.Where(x => x.Error.Length == 0).GroupBy(x => (x.ClassId, x.Date)))
+        {
+            var list = g.OrderBy(x => Clock(x.Start)).ToList();
+            var kept = new List<AgentRoutineItem>();
+            foreach (var it in list)
+            {
+                var other = kept.FirstOrDefault(k => Clock(k.Start) < Clock(it.End) && Clock(it.Start) < Clock(k.End));
+                if (other is null)
+                {
+                    kept.Add(it);
+                    continue;
+                }
+                if (other.SubjectId == it.SubjectId && other.Start == it.Start && other.End == it.End)
+                    continue; // the same exam twice: the server keeps one
+                it.Error = Locale.T("ai.re.examClash", SubjectName(other));
+            }
+        }
+    }
+
+    private List<string> ClassErrors(AgentRoutineItem it)
+    {
+        var errors = new List<string>();
+        if (editor.Days.All(d => d.Code != it.Day))
+            errors.Add(Locale.T("ai.re.needDay"));
+        if (Teaching.All(p => p.No != it.Period))
+            errors.Add(Locale.T("ai.re.needPeriod"));
+        if (editor.Classes.All(x => x.Id != it.ClassId))
+        {
+            errors.Add(Locale.T("ai.re.needClass"));
+            return errors;
+        }
+        if (it.SectionId == 0 && it.SectionText.Length > 0 || it.SectionId > 0 && GroupOf(editor.Sections, it.ClassId).All(x => x.Id != it.SectionId))
+            errors.Add(Locale.T("ai.re.needSection"));
+        if (GroupOf(editor.Subjects, it.ClassId).All(x => x.Id != it.SubjectId))
+            errors.Add(Locale.T("ai.re.needSubject"));
+        return errors;
+    }
+
+    private void ClassClashes()
+    {
+        var boxes = new Dictionary<(int, int, int, string, int), AgentRoutineItem>();
+        var teacherAt = new Dictionary<(int, string, int), AgentRoutineItem>();
+        foreach (var it in editor.Items.Where(x => x.Error.Length == 0))
+        {
+            var box = (it.ClassId, it.SectionId, it.ShiftId, it.Day, it.Period);
+            if (boxes.TryGetValue(box, out var first))
+            {
+                if (first.SubjectId != it.SubjectId || it.TeacherId > 0 && it.TeacherId != first.TeacherId)
+                    it.Error = Locale.T("ai.re.boxClash", SubjectName(first));
+                continue; // the same subject twice: the server keeps one
+            }
+            if (it.TeacherId > 0)
+            {
+                if (teacherAt.TryGetValue((it.TeacherId, it.Day, it.Period), out var other))
+                {
+                    it.Error = Locale.T("ai.re.teacherClash", it.TeacherText, Label(other));
+                    continue;
+                }
+                teacherAt[(it.TeacherId, it.Day, it.Period)] = it;
+            }
+            boxes[box] = it;
+        }
+    }
+
+    private string SubjectName(AgentRoutineItem it) =>
+        GroupOf(editor.Subjects, it.ClassId).FirstOrDefault(x => x.Id == it.SubjectId)?.Name ?? it.SubjectText;
+
+    private static string Label(AgentRoutineItem it) =>
+        string.Join(" ", new[] { it.ClassText, it.SectionText, it.ShiftText }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    // ---------------------------------------------------------------- helpers
+
+    private static int ToInt(object? value) => int.TryParse(value?.ToString(), out var n) ? n : 0;
+
+    /// <summary>Card times are invariant "h:mm tt".</summary>
+    private static TimeSpan? Clock(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        string[] formats = ["h:mm tt", "hh:mm tt", "H:mm", "HH:mm", "h:mmtt", "h tt"];
+        return DateTime.TryParseExact(text.Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var d)
+            || DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out d)
+            ? d.TimeOfDay
+            : null;
+    }
+
+    private static string HtmlTime(string? text) => Clock(text) is { } t ? t.ToString(@"hh\:mm", CultureInfo.InvariantCulture) : string.Empty;
+
+    private static string FromHtmlTime(string? html) =>
+        Clock(html) is { } t ? DateTime.Today.Add(t).ToString("h:mm tt", CultureInfo.InvariantCulture) : string.Empty;
+}

@@ -2,6 +2,8 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="card sa-page structure-page routine-page rt-create">
     <header class="rt-hero no-print">
@@ -24,7 +26,7 @@
             <label class="rt-field">
                 <span>@Locale.T("rt.enterName")</span>
                 <div class="rt-name-row">
-                    <input type="text" @bind="newName" disabled="@busy" placeholder="@Locale.T("rt.nameHint")" />
+                    <input type="text" data-agent="rc-name" @bind="newName" disabled="@busy" placeholder="@Locale.T("rt.nameHint")" />
                     <button type="button" class="rt-btn" disabled="@busy" @onclick="SaveNameAsync">@Locale.T("rt.add")</button>
                     <button type="button" class="rt-btn is-ghost" disabled="@busy" @onclick="() => showNames = true">@Locale.T("rt.manageNames")</button>
                 </div>
@@ -48,7 +50,7 @@
                 </div>
             }
             <p class="rt-box-h">@Locale.T("rt.daysHelp")</p>
-            <div class="rt-days">
+            <div class="rt-days" data-agent="rc-days">
                 @foreach (var day in days)
                 {
                     <button type="button" class="rt-chip @(day.On ? "is-on" : null)" disabled="@(busy || assigned || routineInfoId <= 0)"
@@ -92,7 +94,7 @@
         </section>
     </div>
 
-    <table class="mgrid rt-list">
+    <table class="mgrid rt-list" data-agent="rc-periods">
         <thead>
             <tr>
                 <th>#</th>
@@ -141,7 +143,7 @@
     @if (!assigned && periods.Count > 0)
     {
         <div class="rt-save no-print">
-            <button type="button" class="rt-btn" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.saveContinue")</button>
+            <button type="button" class="rt-btn" data-agent="rc-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.saveContinue")</button>
             <a class="rt-btn is-ghost" href="/routine/assign">@Locale.T("rt.goAssign")</a>
         </div>
     }
@@ -201,7 +203,12 @@
     private bool offTime, busy, popupError, showNames, assigned;
     private string? popupText, busyTitle;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Driver.Attach(this);
+        await LoadAsync();
+        booted = true;
+    }
 
     private async Task LoadAsync(int keepId = 0, string? selectName = null)
     {
@@ -317,6 +324,7 @@
 
     private async Task SaveAsync()
     {
+        createdOk = false;
         if (routineInfoId <= 0) { Show(Locale.T("rt.needRoutine"), true); return; }
         if (!days.Any(x => x.On)) { Show(Locale.T("rt.needDay"), true); return; }
         await SetBusyAsync(Locale.T("rt.saving"));
@@ -330,6 +338,7 @@
                 Periods = periods
             });
             if (!result.Succeeded) { Show(FormatErr(result), true); return; }
+            createdOk = true;
             Show(Locale.T(result.Message ?? "rt.created"));
             await LoadAsync(routineInfoId);
         }
@@ -414,4 +423,117 @@
         return true;
     }
     private sealed class DayPick(string code) { public string Code { get; } = code; public bool On { get; set; } }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted, createdOk;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/routine/create";
+    public bool AgentReady => booted && !busy;
+
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => Task.FromResult(ApplyAgentStep(step)), ex => AgentStepResult.Stop(ex.Message));
+
+    /// <summary>
+    /// Visual-mode submit = the page's own two buttons in order: "Add" (routine name) and "Save &amp; continue" (days +
+    /// periods). If the second save fails, the name just added is removed again (the page's own delete), so nothing half
+    /// made is left behind.
+    /// </summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var thrown = await AgentCallAsync<string?>(async () =>
+        {
+            var name = newName.Trim();
+            var draftDays = days.Where(x => x.On).Select(x => x.Code).ToList();
+            var draftPeriods = periods.ToList();
+            createdOk = false;
+            await SetBusyAsync(Locale.T("rt.saving"));
+            int id;
+            try
+            {
+                if (!await OnlineAsync()) return null;
+                var result = await Api.SaveRoutineNameAsync(Session.AccessToken!, new SaveRoutineNameRequest { Name = name });
+                if (!result.Succeeded) { Show(FormatErr(result), true); return null; }
+                newName = "";
+                allNames.Clear();
+                allNames.AddRange(await Api.GetRoutineNamesAsync(Session.AccessToken!, false));
+                id = allNames.Where(x => string.Equals(x.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)).Select(x => x.RoutineInfoID).DefaultIfEmpty(0).Max();
+                if (id <= 0) { Show(Locale.T("rt.fail"), true); return null; }
+            }
+            finally { busy = false; }
+
+            // the card's days / periods stay as filled; select the new name and press "Save & continue"
+            routineInfoId = id;
+            assigned = false;
+            foreach (var day in days)
+                day.On = draftDays.Contains(day.Code);
+            periods.Clear();
+            periods.AddRange(draftPeriods);
+            await SaveAsync();
+            if (!createdOk)
+            {
+                var why = popupText;
+                try { await Api.DeleteRoutineNameAsync(Session.AccessToken!, id); } catch (Exception) { /* keep the name; the user can delete it */ }
+                ClearSelection();
+                await LoadAsync();
+                popupText = why;
+                popupError = true;
+            }
+            return null;
+        }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
+        return createdOk
+            ? new AgentSubmitResult { Ok = true, Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.created") : popupText }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.fail") : popupText };
+    }
+
+    private AgentStepResult ApplyAgentStep(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "new":
+                // a new routine: nothing selected, the name typed in the name box (saved only after "Yes")
+                ClearSelection();
+                newName = step.Value ?? "";
+                break;
+            case "days":
+            {
+                var codes = (step.Value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                foreach (var day in days)
+                    day.On = codes.Contains(day.Code, StringComparer.OrdinalIgnoreCase);
+                break;
+            }
+            case "period":
+            {
+                if (!DateTime.TryParse(step.Value2, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var a)
+                    || !DateTime.TryParse(step.Value3, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var b))
+                    return AgentStepResult.Stop(Locale.T("rt.badTime"));
+                var start = DateTime.Today.Add(a.TimeOfDay);
+                var end = DateTime.Today.Add(b.TimeOfDay);
+                if (end <= start)
+                    return AgentStepResult.Stop(Locale.T("rt.badTime"));
+                if (periods.Any(p => Overlaps(p, start, end)))
+                    return AgentStepResult.Stop(Locale.T("rt.timeExists"));
+                // same format as the page's own "+ Add to list"
+                periods.Add(new RoutinePeriodDraft
+                {
+                    Period = string.IsNullOrWhiteSpace(step.Value) ? Locale.T("rt.period") : step.Value.Trim(),
+                    StartTime = start.ToString("h:mm tt"),
+                    EndTime = end.ToString("h:mm tt"),
+                    Duration = (int)(end - start).TotalMinutes + " min",
+                    OffTime = step.Flag
+                });
+                break;
+            }
+        }
+        return AgentStepResult.Done;
+    }
 }

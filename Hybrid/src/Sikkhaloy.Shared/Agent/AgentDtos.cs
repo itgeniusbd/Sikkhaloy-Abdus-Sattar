@@ -138,6 +138,114 @@ public sealed class AgentConfirmCard
 
     /// <summary>Short plain-text summary of the draft for the assistant (used for follow-up edits by chat). No phone numbers.</summary>
     public string Summary { get; set; } = "";
+
+    /// <summary>Photo routines only: every read cell (incl. red / yellow ones) with the school's own option lists, so
+    /// the panel can edit cells inline before saving. Null for other cards.</summary>
+    public AgentRoutineEditor? RoutineEdit { get; set; }
+}
+
+/// <summary>
+/// Inline editor model of a photo routine card. Items are the cells exactly as they will be re-proposed (ids from the
+/// school's lists only; the server validates everything again). Red items (<see cref="AgentRoutineItem.Error"/>) are
+/// not saved until fixed; yellow items (<see cref="AgentRoutineItem.Low"/>) are saved but should be checked.
+/// </summary>
+public sealed class AgentRoutineEditor
+{
+    /// <summary>exam / class</summary>
+    public string Kind { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<AgentRoutineItem> Items { get; set; } = [];
+    public List<AgentOption> Classes { get; set; } = [];
+    /// <summary>Subjects per class (Key = ClassID).</summary>
+    public List<AgentOptionGroup> Subjects { get; set; } = [];
+    /// <summary>Class routine: sections per class (Key = ClassID).</summary>
+    public List<AgentOptionGroup> Sections { get; set; } = [];
+    /// <summary>Class routine: shifts per class (Key = ClassID).</summary>
+    public List<AgentOptionGroup> Shifts { get; set; } = [];
+    /// <summary>Class routine: teachers allowed for a class + subject (Teacher-Subject assignments).</summary>
+    public List<AgentTeacherGroup> Teachers { get; set; } = [];
+    /// <summary>Class routine: teaching periods (No = 1-based) and breaks (No = 0).</summary>
+    public List<AgentRoutineSlot> Periods { get; set; } = [];
+    /// <summary>Class routine: day codes (Sat..Fri) with Bangla labels.</summary>
+    public List<AgentOptionText> Days { get; set; } = [];
+    /// <summary>Extra top-level arguments kept on re-propose (exam name, year, title...).</summary>
+    public string BaseArgsJson { get; set; } = "{}";
+}
+
+public sealed class AgentRoutineItem
+{
+    /// <summary>Exam: yyyy-MM-dd.</summary>
+    public string Date { get; set; } = "";
+    /// <summary>Exam: "h:mm tt" (invariant).</summary>
+    public string Start { get; set; } = "";
+    public string End { get; set; } = "";
+    /// <summary>Class routine: Sat..Fri.</summary>
+    public string Day { get; set; } = "";
+    /// <summary>Class routine: 1-based teaching period.</summary>
+    public int Period { get; set; }
+    public int ClassId { get; set; }
+    public int SectionId { get; set; }
+    public int ShiftId { get; set; }
+    public int SubjectId { get; set; }
+    public int TeacherId { get; set; }
+    /// <summary>Text as read from the photo (shown while no id is picked).</summary>
+    public string ClassText { get; set; } = "";
+    public string SectionText { get; set; } = "";
+    public string ShiftText { get; set; } = "";
+    public string SubjectText { get; set; } = "";
+    public string TeacherText { get; set; } = "";
+    /// <summary>Uncertain reading (yellow): saved, but check it.</summary>
+    public bool Low { get; set; }
+    /// <summary>Why this item will NOT be saved (red); empty = will be saved.</summary>
+    public string Error { get; set; } = "";
+    /// <summary>Hint shown on a saved item (e.g. "teacher not matched: saved without teacher").</summary>
+    public string Note { get; set; } = "";
+    /// <summary>The red error comes from saved data (e.g. the teacher already teaches in another routine): the panel
+    /// cannot re-check it locally, so it stays until the item is changed; the server checks it again on apply.</summary>
+    public bool Outside { get; set; }
+}
+
+public sealed class AgentOption
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class AgentOptionText
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class AgentOptionGroup
+{
+    public int Key { get; set; }
+    public List<AgentOption> Options { get; set; } = [];
+}
+
+public sealed class AgentTeacherGroup
+{
+    public int ClassId { get; set; }
+    public int SubjectId { get; set; }
+    public List<AgentOption> Options { get; set; } = [];
+}
+
+public sealed class AgentRoutineSlot
+{
+    public int No { get; set; }
+    public string Start { get; set; } = "";
+    public string End { get; set; } = "";
+    public bool Break { get; set; }
+}
+
+/// <summary>Progress of a long photo read (big routines are read in parts).</summary>
+public sealed class AgentOcrProgressDto
+{
+    public bool Found { get; set; }
+    public int Done { get; set; }
+    public int Total { get; set; }
+    /// <summary>reading / parts / drafting</summary>
+    public string Stage { get; set; } = "";
 }
 
 /// <summary>Fee collection preview: rows are the student's due pay orders picked for this receipt (oldest first).</summary>
@@ -306,6 +414,8 @@ public sealed class AgentOcrRequest
     public int SubjectId { get; set; }
     public int SubExamId { get; set; }
     public int SectionId { get; set; }
+    /// <summary>Optional client id (GUID text) to poll the reading progress of a long request.</summary>
+    public string? ProgressId { get; set; }
 }
 
 public sealed class AgentOcrFile
@@ -373,12 +483,14 @@ public sealed class AgentPagePlan
     /// <summary>Fee: open the page's own receipt print after a successful save (only when the user asked).</summary>
     public bool PrintAfter { get; set; }
     public int Credits { get; set; }
+    /// <summary>Extra line under "Submit?" (e.g. multi-page routines: what will be saved after Yes).</summary>
+    public string AskNote { get; set; } = "";
 }
 
 /// <summary>One page action. The page applies it through its own state / handlers.</summary>
 public sealed class AgentPageStep
 {
-    /// <summary>select / row / pick / text / check / find / submit</summary>
+    /// <summary>select / row / pick / text / check / find / new / days / period / page / submit</summary>
     public string Op { get; set; } = "";
     /// <summary>Which control (exam, class, section, group, shift, subject, subExam, mode, findIds, title, body, sms, due, ...).</summary>
     public string Field { get; set; } = "";
@@ -390,10 +502,23 @@ public sealed class AgentPageStep
     public bool Flag { get; set; }
     /// <summary>Marks cells for a "row" step (one per sub-exam; SubExamId 0 = no sub-exam).</summary>
     public List<AgentPageCell> Cells { get; set; } = [];
+    /// <summary>Second / third value (routine rows: start / end time).</summary>
+    public string Value2 { get; set; } = "";
+    public string Value3 { get; set; } = "";
+    /// <summary>Routine rows: per-column / per-period picks (exam: Index = class column; class routine: Text = period start).</summary>
+    public List<AgentPageSlot> Slots { get; set; } = [];
     /// <summary>Status-line phase: filter / marks / recipients / text / fee / classes / submit.</summary>
     public string Phase { get; set; } = "";
     /// <summary>data-agent key of the element to highlight / scroll to.</summary>
     public string Target { get; set; } = "";
+}
+
+public sealed class AgentPageSlot
+{
+    public int Index { get; set; }
+    public string Text { get; set; } = "";
+    public int Id { get; set; }
+    public int Id2 { get; set; }
 }
 
 public sealed class AgentPageCell

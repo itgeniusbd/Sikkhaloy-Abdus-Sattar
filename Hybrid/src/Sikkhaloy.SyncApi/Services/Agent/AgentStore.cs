@@ -310,6 +310,61 @@ SELECT * FROM dbo.AI_Agent_Action WHERE ActionID = @ID AND SchoolID = @SchoolID 
         };
     }
 
+    /// <summary>
+    /// Edits an open (Proposed) photo-routine card in place: same ActionID and locked credit quote, new payload, new
+    /// confirm token (the old one stops working) and the normalized arguments kept in ResultJson for chat edits.
+    /// When <paramref name="oldTokenHash"/> is given it must still match (panel edit); chat edits pass null.
+    /// </summary>
+    public async Task<bool> UpdateProposedAsync(SessionSnapshot s, long actionId, string? oldTokenHash, string payloadJson,
+        string newTokenHash, string argsJson, int minutes, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+UPDATE dbo.AI_Agent_Action
+SET PayloadJson = @Payload, PayloadHash = @PayloadHash, ConfirmTokenHash = @NewHash, ResultJson = @Args,
+    ExpiresAt = DATEADD(MINUTE, @Minutes, SYSDATETIME())
+WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID AND Status = N'Proposed'
+  AND ExpiresAt >= SYSDATETIME() AND (@OldHash IS NULL OR ConfirmTokenHash = @OldHash)
+""", con);
+        cmd.Parameters.AddWithValue("@ID", actionId);
+        cmd.Parameters.AddWithValue("@SchoolID", s.SchoolID);
+        cmd.Parameters.AddWithValue("@RegID", s.RegistrationID);
+        cmd.Parameters.Add("@Payload", System.Data.SqlDbType.NVarChar, -1).Value = payloadJson;
+        cmd.Parameters.AddWithValue("@PayloadHash", Sha256Hex(payloadJson));
+        cmd.Parameters.AddWithValue("@NewHash", newTokenHash);
+        cmd.Parameters.Add("@Args", System.Data.SqlDbType.NVarChar, -1).Value = argsJson;
+        cmd.Parameters.AddWithValue("@Minutes", Math.Clamp(minutes, 1, 60));
+        cmd.Parameters.Add("@OldHash", System.Data.SqlDbType.NVarChar, 64).Value = (object?)oldTokenHash ?? DBNull.Value;
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    /// <summary>Newest open card of these tools in the conversation (chat edits of a photo routine card).</summary>
+    public async Task<AgentActionRow?> LatestProposedAsync(SessionSnapshot s, Guid conversationId, IReadOnlyList<string> toolNames, CancellationToken ct)
+    {
+        long id;
+        await using (var con = _connections.Create())
+        {
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand($"""
+SELECT TOP 1 ActionID FROM dbo.AI_Agent_Action
+WHERE SchoolID = @SchoolID AND RegistrationID = @RegID AND ConversationID = @Conv AND Status = N'Proposed'
+  AND ExpiresAt >= SYSDATETIME() AND ToolName IN ({string.Join(",", toolNames.Select((_, i) => "@T" + i))})
+ORDER BY ActionID DESC
+""", con);
+            cmd.Parameters.AddWithValue("@SchoolID", s.SchoolID);
+            cmd.Parameters.AddWithValue("@RegID", s.RegistrationID);
+            cmd.Parameters.AddWithValue("@Conv", conversationId);
+            for (var i = 0; i < toolNames.Count; i++)
+                cmd.Parameters.AddWithValue("@T" + i, toolNames[i]);
+            var o = await cmd.ExecuteScalarAsync(ct);
+            if (o is null or DBNull)
+                return null;
+            id = Convert.ToInt64(o);
+        }
+        return await GetActionAsync(id, s, ct);
+    }
+
     /// <summary>Marks stale cards Expired (Proposed past ExpiresAt) for this user.</summary>
     public async Task ExpireStaleAsync(SessionSnapshot s, CancellationToken ct)
     {

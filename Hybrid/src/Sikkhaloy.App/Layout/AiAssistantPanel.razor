@@ -133,6 +133,10 @@ else if (Ai.Visible)
                     @if (Driver.State == AgentDriveState.Asking)
                     {
                         <p class="ai-drive-hint">@Locale.T("ai.drive.askHint", Driver.Plan?.Credits ?? Driver.Card?.Credits ?? 1)</p>
+                        @if (!string.IsNullOrWhiteSpace(Driver.Plan?.AskNote))
+                        {
+                            <p class="ai-drive-hint">@Driver.Plan!.AskNote</p>
+                        }
                     }
                     @foreach (var w in Driver.Warnings)
                     {
@@ -281,7 +285,7 @@ else if (Ai.Visible)
                     @if (Ai.Busy && !UiBusy)
                     {
                         <div class="ai-msg is-assistant">
-                            <div class="ai-bubble ai-typing"><i></i><i></i><i></i> @Locale.T("ai.thinking")</div>
+                            <div class="ai-bubble ai-typing"><i></i><i></i><i></i> @(ocrProgressText ?? Locale.T("ai.thinking"))</div>
                         </div>
                     }
                 </div>
@@ -451,6 +455,8 @@ else if (Ai.Visible)
         var open = status == "Proposed";
         var busy = busyCardId == card.ActionId;
         var isEditing = open && editing.ContainsKey(card.ActionId);
+        var routineOpen = open && card.RoutineEdit is not null && routineEditing.Contains(card.ActionId);
+        var nothingToSave = NothingToSave(card);
         <div class="ai-card is-@card.Kind @(open ? null : "is-closed")">
             <div class="ai-card-head">
                 <span class="ai-card-kind">@Locale.T("ai.kind." + card.Kind)</span>
@@ -626,7 +632,13 @@ else if (Ai.Visible)
                     <dd>@Money(fee.StudentTotalDue)</dd>
                 </dl>
             }
-            @foreach (var g in card.Grids)
+            @if (routineOpen)
+            {
+                <AiRoutineEditor Source="card.RoutineEdit!" Busy="@(busy || DriveBusy)"
+                                 OnApply="args => ApplyRoutineEditAsync(x.Item, card, args)"
+                                 OnCancel="() => routineEditing.Remove(card.ActionId)" />
+            }
+            @foreach (var g in card.Grids.Where(_ => !routineOpen))
             {
                 @if (!string.IsNullOrWhiteSpace(g.Title))
                 {
@@ -686,7 +698,11 @@ else if (Ai.Visible)
             }
             @if (open)
             {
-                @if (!EditableInPanel(card))
+                @if (card.RoutineEdit is not null)
+                {
+                    <small class="ai-card-hint">@Locale.T("ai.re.hint")</small>
+                }
+                else if (!EditableInPanel(card))
                 {
                     <small class="ai-card-hint">@Locale.T("ai.editByChat")</small>
                 }
@@ -700,20 +716,24 @@ else if (Ai.Visible)
                     {
                         @if (Driver.PreferVisual(card))
                         {
-                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
-                            <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.drive.direct")</button>
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                            <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.drive.direct")</button>
                         }
                         else
                         {
-                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
                             @if (AgentPageDriver.Supports(card) && Driver.VisualOn)
                             {
-                                <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                                <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
                             }
                         }
                         @if (EditableInPanel(card))
                         {
                             <button type="button" class="ai-btn" disabled="@(busy || DriveBusy)" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                        }
+                        else if (card.RoutineEdit is not null && !routineOpen)
+                        {
+                            <button type="button" class="ai-btn" disabled="@(busy || DriveBusy)" @onclick="() => routineEditing.Add(card.ActionId)">@Locale.T("ai.edit")</button>
                         }
                         <button type="button" class="ai-btn is-ghost" disabled="@(busy || DriveBusy)" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
                     }
@@ -877,6 +897,35 @@ else if (Ai.Visible)
 
     /// <summary>Fee and routine cards are changed by chat (the assistant re-drafts); the others have an inline editor.</summary>
     private static bool EditableInPanel(AgentConfirmCard card) => card.Kind is "notice" or "homework" or "sms" or "marks";
+
+    /// <summary>Photo routine cards opened in the inline editor (<see cref="AiRoutineEditor"/>).</summary>
+    private readonly HashSet<long> routineEditing = [];
+
+    /// <summary>Every row of a photo routine is red: confirming would save nothing.</summary>
+    private static bool NothingToSave(AgentConfirmCard card) =>
+        card.RoutineEdit is { Items.Count: > 0 } e && e.Items.All(i => i.Error.Length > 0);
+
+    /// <summary>
+    /// A photo routine card corrected by chat comes back with the SAME action id (new token): the copy shown earlier is
+    /// marked "Edited" so only the newest one can be confirmed.
+    /// </summary>
+    private void SupersedeOlderCards(IEnumerable<AgentConfirmCard> fresh)
+    {
+        foreach (var card in fresh)
+        {
+            foreach (var item in Ai.Items)
+            {
+                foreach (var old in item.Cards)
+                {
+                    if (!ReferenceEquals(old, card) && old.ActionId == card.ActionId && old.Status == "Proposed")
+                    {
+                        old.Status = "Edited";
+                        routineEditing.Remove(old.ActionId);
+                    }
+                }
+            }
+        }
+    }
 
     private static string Money(decimal v) => v.ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1048,6 +1097,7 @@ else if (Ai.Visible)
             if (r.ConversationId != Guid.Empty)
                 Ai.ConversationId = r.ConversationId;
             Ai.SetMeter(r.Meter);
+            SupersedeOlderCards(r.Cards ?? []);
             Ai.Items.Add(new AiChatItem
             {
                 Role = r.Succeeded ? "assistant" : "error",
@@ -1462,8 +1512,10 @@ else if (Ai.Visible)
         input = "";
         Ai.Busy = true;
         Ai.Notify();
+        var progressId = Guid.NewGuid().ToString("N");
         var request = new AgentOcrRequest
         {
+            ProgressId = progressId,
             ConversationId = Ai.ConversationId,
             Note = note.Length > 0 ? note : null,
             Kind = kind.Length > 0 ? kind : null,
@@ -1471,6 +1523,8 @@ else if (Ai.Visible)
         };
         foreach (var f in files)
             Array.Clear(f.Bytes);
+        using var pollStop = new CancellationTokenSource();
+        var poll = PollOcrProgressAsync(Session.AccessToken, progressId, pollStop.Token);
         try
         {
             var r = await AgentApi.OcrAsync(Session.AccessToken, request);
@@ -1493,10 +1547,41 @@ else if (Ai.Visible)
         }
         finally
         {
+            pollStop.Cancel();
+            try { await poll; } catch (Exception) { /* progress is decoration only */ }
+            ocrProgressText = null;
             foreach (var f in request.Files)
                 f.Base64 = "";
             Ai.Busy = false;
             Ai.Notify();
+        }
+    }
+
+    /// <summary>Shown in the typing bubble while a photo is read (big routines are read in parts).</summary>
+    private string? ocrProgressText;
+
+    private async Task PollOcrProgressAsync(string token, string progressId, CancellationToken ct)
+    {
+        ocrProgressText = Locale.T("ai.ocr.reading");
+        await InvokeAsync(StateHasChanged);
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(1500, ct); }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                var p = await AgentApi.OcrProgressAsync(token, progressId, ct);
+                if (ct.IsCancellationRequested)
+                    return;
+                if (!p.Found)
+                    continue;
+                ocrProgressText = p.Stage == "drafting" ? Locale.T("ai.ocr.drafting")
+                    : p.Total > 1 ? Locale.T("ai.ocr.parts", p.Done, p.Total)
+                    : Locale.T("ai.ocr.reading");
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception) { /* keep polling; the read itself is unaffected */ }
         }
     }
 
@@ -1553,6 +1638,52 @@ else if (Ai.Visible)
                     item.Cards[index] = r.Card;
                 else
                     item.Cards.Add(r.Card);
+            }
+            else
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    /// <summary>Inline routine editor "Apply": re-proposes the SAME card (no new draft, no credit) and shows the re-checked card.</summary>
+    private async Task ApplyRoutineEditAsync(AiChatItem item, AgentConfirmCard card, string argsJson)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        Ai.Notify();
+        try
+        {
+            var r = await AgentApi.ProposeAsync(Session.AccessToken, new AgentProposeRequest
+            {
+                ConversationId = Ai.ConversationId,
+                ReplacesActionId = card.ActionId,
+                ReplacesToken = card.Token,
+                ToolName = card.ToolName,
+                ArgsJson = argsJson
+            });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded && r.Card is not null)
+            {
+                routineEditing.Remove(card.ActionId);
+                var index = item.Cards.IndexOf(card);
+                if (index >= 0)
+                    item.Cards[index] = r.Card;
+                else
+                    item.Cards.Add(r.Card);
+                SupersedeOlderCards([r.Card]);
+                if (r.Card.RoutineEdit is { } e && e.Items.Any(i => i.Error.Length > 0))
+                    routineEditing.Add(r.Card.ActionId); // still red rows: keep the editor open on the fresh card
             }
             else
             {

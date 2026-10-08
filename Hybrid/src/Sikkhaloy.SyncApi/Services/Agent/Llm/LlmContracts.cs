@@ -55,6 +55,8 @@ public sealed class LlmRequest
     public double Temperature { get; set; } = 0.2;
     /// <summary>Ask the provider for a JSON-only answer (e.g. OCR extraction).</summary>
     public bool JsonOutput { get; set; }
+    /// <summary>Per-call time limit in seconds (0 = provider default 60 s; clamped to 10..300). Big photo reads use more.</summary>
+    public int TimeoutSeconds { get; set; }
 }
 
 public enum LlmErrorKind

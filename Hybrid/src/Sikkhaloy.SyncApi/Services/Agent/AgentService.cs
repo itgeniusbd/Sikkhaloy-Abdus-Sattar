@@ -332,6 +332,16 @@ public sealed partial class AgentService
                                 stepCharges.Add((action, chargeKey));
                         }
                     }
+                    else if (call.Name == AgentToolNames.EditPhotoRoutine)
+                    {
+                        var (edited, json) = await EditPhotoRoutineByChatAsync(s, conversationId, call.ArgsJson, ctx, ct);
+                        result = json;
+                        if (edited is not null)
+                        {
+                            response.Cards.RemoveAll(c => c.ActionId == edited.ActionId);
+                            response.Cards.Add(edited);
+                        }
+                    }
                     else if (AgentToolNames.IsDraft(call.Name))
                     {
                         if (counts.DraftsToday + draftsThisTurn >= Math.Max(1, settings.DailyDraftLimitPerUser))
@@ -632,11 +642,27 @@ public sealed partial class AgentService
             ModelID = quote.Model.ModelID,
             TaskWeight = quote.TaskWeight,
             Multiplier = quote.Multiplier,
-            CreditsQuoted = quote.Credits
+            CreditsQuoted = quote.Credits,
+            // photo routines: the normalized arguments stay with the open card so typed chat corrections can edit it
+            ResultJson = IsPhotoRoutineCard(toolName, draft.ArgsJson) ? draft.ArgsJson : null
         }, minutes, ct);
         if (supersede)
             await _store.SupersedeAsync(s, conversationId, toolName, actionId, ct);
 
+        var card = FillCard(draft, actionId, token, toolName, quote, ctx, minutes);
+        if (quote.Switched)
+            card.Warnings.Add("আপনার বাছাই করা মডেলটি এখন পাওয়া যাচ্ছে না, তাই বিকল্প মডেল ব্যবহার হচ্ছে।");
+        return (card, null);
+    }
+
+    private static string Shorten(string? text, int max) =>
+        string.IsNullOrEmpty(text) ? "" : text.Length > max ? text[..max] + "…" : text;
+
+    private static bool IsPhotoRoutineCard(string toolName, string? argsJson) =>
+        AgentTools.IsPhotoRoutineTool(toolName) && AgentTools.IsPhotoArgs(argsJson);
+
+    private static AgentConfirmCard FillCard(DraftOutcome draft, long actionId, string token, string toolName, AiQuote quote, Ctx ctx, int minutes)
+    {
         var card = draft.Card;
         card.ActionId = actionId;
         card.Token = token;
@@ -657,9 +683,58 @@ public sealed partial class AgentService
         card.Status = AgentActionStatus.Proposed;
         if (card.CreditsLow)
             card.Warnings.Add($"AI ক্রেডিট যথেষ্ট নয় (নিশ্চিত করতে দরকার {quote.Credits}, আছে {ctx.Wallet.Available})। নিশ্চিত করার আগে ক্রেডিট কিনুন।");
-        if (quote.Switched)
-            card.Warnings.Add("আপনার বাছাই করা মডেলটি এখন পাওয়া যাচ্ছে না, তাই বিকল্প মডেল ব্যবহার হচ্ছে।");
-        return (card, null);
+        return card;
+    }
+
+    /// <summary>
+    /// Re-validates an open photo-routine card with new arguments and updates it in place (same card number and locked
+    /// credit quote, new confirm token). No AI call, no new card row (so no daily-draft use), no extra credit.
+    /// </summary>
+    private async Task<(AgentConfirmCard? Card, string? Error, string? ErrorKey)> UpdatePhotoCardAsync(
+        SessionSnapshot s, AgentActionRow old, string argsJson, Ctx ctx, string? oldTokenHash, CancellationToken ct)
+    {
+        var draft = await _tools.PrepareDraftAsync(s, old.ToolName, argsJson, ctx.Settings, null, ct);
+        if (!draft.Ok)
+            return (null, draft.Error, "ai.draftInvalid");
+        var minutes = Math.Clamp(ctx.Settings.PendingActionMinutes, 1, 60);
+        var token = AgentStore.NewToken();
+        if (!await _store.UpdateProposedAsync(s, old.ActionID, oldTokenHash, draft.PayloadJson, AgentStore.Sha256Hex(token), draft.ArgsJson, minutes, ct))
+            return (null, null, "ai.actionExpired");
+        return (FillCard(draft, old.ActionID, token, old.ToolName, QuoteFromAction(old, ctx), ctx, minutes), null, null);
+    }
+
+    /// <summary>edit_photo_routine (chat): applies typed corrections to the newest open photo-routine card of the conversation.</summary>
+    private async Task<(AgentConfirmCard? Card, string ResultJson)> EditPhotoRoutineByChatAsync(
+        SessionSnapshot s, Guid conversationId, string? argsJson, Ctx ctx, CancellationToken ct)
+    {
+        var old = await _store.LatestProposedAsync(s, conversationId, [AgentToolNames.DraftClassRoutine, AgentToolNames.DraftExamRoutine], ct);
+        if (old is null || !IsPhotoRoutineCard(old.ToolName, old.ResultJson))
+            return (null, AgentTools.Error("এই চ্যাটে ছবি থেকে বানানো কোনো খোলা (নিশ্চিত না করা) রুটিন কার্ড নেই। আগে রুটিনের ছবি পাঠান।"));
+        if (!await _guard.CanUseToolAsync(s, old.ToolName, null, ct))
+            return (null, AgentTools.Error("এই কাজের অনুমতি নেই।"));
+        var edit = ParseArgs(argsJson);
+        var applied = await _tools.ApplyPhotoRoutineChangesAsync(s, old.ToolName, old.ResultJson!, edit, ct);
+        if (applied.Changed == 0)
+            return (null, JsonSerializer.Serialize(new
+            {
+                status = "nothing_changed",
+                action_id = old.ActionID,
+                not_applied = applied.Missed,
+                note = "কার্ডে কিছুই বদলানো হয়নি। ব্যবহারকারীকে কারণ জানাও / কোন শ্রেণি-বার-পিরিয়ড তা জিজ্ঞেস করো।"
+            }, AgentStore.Json));
+        var (card, error, key) = await UpdatePhotoCardAsync(s, old, applied.ArgsJson, ctx, null, ct);
+        if (card is null)
+            return (null, AgentTools.Error(error ?? AgentMessages.Text(key ?? "ai.actionExpired")));
+        return (card, JsonSerializer.Serialize(new
+        {
+            status = "card_updated",
+            action_id = card.ActionId,
+            applied = applied.Done,
+            not_applied = applied.Missed,
+            warnings = card.Warnings,
+            summary = string.IsNullOrWhiteSpace(card.Summary) ? null : card.Summary,
+            note = "একই কার্ড আপডেট হয়েছে (নতুন করে ছবি পড়া হয়নি, বাড়তি ক্রেডিট লাগেনি)। কিছুই এখনো সংরক্ষণ হয়নি; ব্যবহারকারী কার্ডে 'নিশ্চিত করুন' চাপলে তবেই হবে।"
+        }, AgentStore.Json));
     }
 
     /// <summary>Re-draft from the panel ("Edit") without an LLM call. Free; counts toward the daily draft limit.</summary>
@@ -674,13 +749,35 @@ public sealed partial class AgentService
         if (!await _guard.CanUseToolAsync(s, tool, null, ct))
             return ActionFail("ai.toolForbidden");
 
+        await _store.ExpireStaleAsync(s, ct);
+
+        // photo routine edited in the panel: the same card is updated in place (free, no new card, no daily-draft use)
+        if (request!.ReplacesActionId > 0 && IsPhotoRoutineCard(tool, request.ArgsJson))
+        {
+            var open = await _store.GetActionAsync(request.ReplacesActionId, s, ct);
+            if (open is not null && open.Status == AgentActionStatus.Proposed && open.ToolName == tool)
+            {
+                if (!AgentStore.TokenMatches(request.ReplacesToken, open.ConfirmTokenHash))
+                    return ActionFail("ai.badToken");
+                var (edited, editError, editKey) = await UpdatePhotoCardAsync(s, open, request.ArgsJson, ctx, open.ConfirmTokenHash, ct);
+                if (edited is null)
+                    return new AgentActionResult { Error = editKey ?? "ai.draftInvalid", Message = editError };
+                await _store.AddNoteAsync(open.ConversationID, s.SchoolID, $"(ব্যবহারকারী কার্ড #{edited.ActionId} এর ঘরগুলো সম্পাদনা করেছেন; একই কার্ড আপডেট হয়েছে। এখনকার রুটিন: {Shorten(edited.Summary, 3000)})", ct);
+                return new AgentActionResult
+                {
+                    Succeeded = true,
+                    Card = edited,
+                    Meter = AiBillingService.BuildMeter(ctx.Wallet, ctx.Settings, _billing.Quote(ctx.Models, ctx.Settings, ctx.Wallet, AiTaskKeys.Answer))
+                };
+            }
+        }
+
         var counts = await _store.GetCountsAsync(s, ct);
         if (counts.DraftsToday >= Math.Max(1, ctx.Settings.DailyDraftLimitPerUser))
             return ActionFail("ai.dailyDraftLimit");
-        await _store.ExpireStaleAsync(s, ct);
 
         Guid? conversationId = null;
-        if (request!.ReplacesActionId > 0)
+        if (request.ReplacesActionId > 0)
         {
             var old = await _store.GetActionAsync(request.ReplacesActionId, s, ct);
             if (old is null)
@@ -963,6 +1060,7 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
 - {(canFee ? "ফি/বেতন আদায় (টাকা জমা): শিক্ষার্থীর ID থেকে draft_fee_collect ডাকবে (student_id, মাস/ফি থাকলে fee_hint, টাকা থাকলে amount, ছাড় থাকলে discount, হিসাব থাকলে account যেমন Cash, SMS না চাইলে send_sms=false)। কোন বকেয়া আছে জানতে বা অস্পষ্ট হলে আগে fee_dues দেখবে। টাকার পরিমাণ নিজে বানাবে না; বকেয়ার চেয়ে বেশি নেওয়া যায় না।" : "ফি আদায়ের অনুমতি এই ব্যবহারকারীর নেই।")}
 - {(canRoutine ? "ক্লাস রুটিন: আগে routine_options দিয়ে শ্রেণি/শাখা এবং (class_ids দিয়ে) বিষয় ও শিক্ষক দেখবে। রুটিনের নাম, কোন শ্রেণি/শাখা, দিনে কয়টি পিরিয়ড, শুরুর সময়, পিরিয়ডের দৈর্ঘ্য, বিরতি ও সাপ্তাহিক ছুটি না জানা থাকলে সংক্ষেপে একবারে জিজ্ঞেস করবে; তারপর draft_class_routine ডাকবে। রুটিন তুমি নিজে সাজাবে না, সার্ভারের সলভার সাজায়। পরিবর্তন চাইলে (যেমন কোনো ঘরে নির্দিষ্ট বিষয়, কোনো বিষয় সপ্তাহে কতবার, অন্য শিক্ষক, অন্যভাবে সাজানো) আগের আর্গুমেন্টসহ draft_class_routine আবার ডাকবে fixed / subject_counts / teacher_overrides / seed বদলে।" : "")}
 - {(canExamRoutine ? "পরীক্ষার রুটিন: exam_routine_options দিয়ে শ্রেণি ও পরীক্ষা দেখবে। কোন পরীক্ষা/রুটিনের নাম, কোন শ্রেণিগুলো ও শুরুর তারিখ না জানা থাকলে জিজ্ঞেস করবে (সময়, দিনে কয়টি পরীক্ষা, ছুটি, বিরতি না বললে ডিফল্ট: সকাল ১০টা, ৩ ঘণ্টা, দিনে ১টি, শুক্রবার ছুটি); তারিখ yyyy-MM-dd আকারে দেবে। তারপর draft_exam_routine ডাকবে; রুটিন তুমি নিজে সাজাবে না। পরিবর্তন চাইলে (কোনো বিষয় নির্দিষ্ট তারিখে, বিষয়ের ক্রম, ছুটির দিন, বিরতি, কোনো বিষয় বাদ) আগের আর্গুমেন্টসহ draft_exam_routine আবার ডাকবে fixed / subject_order / holidays / gap_days / exclude বদলে।" : "")}
+- {(canRoutine || canExamRoutine ? "ছবি থেকে বানানো রুটিন কার্ড (নিশ্চিত করার আগে) বদলাতে বললে (যেমন 'বৃহস্পতিবার ৩য় পিরিয়ড গণিত করো', '১৫/১১ সপ্তম শ্রেণি ইংরেজি', 'শনিবার ২য় পিরিয়ডের শিক্ষক রহিম', 'এই ঘর মুছে দাও') edit_photo_routine ডাকবে — একই কার্ড আপডেট হয়, ছবি আবার পড়া হয় না, ছবি আবার চাইবে না এবং draft_class_routine / draft_exam_routine ডাকবে না। কোন শ্রেণি/শাখা অস্পষ্ট হলে জিজ্ঞেস করবে। লাল ঘর সংরক্ষণ হয় না; ব্যবহারকারী কার্ডের 'সম্পাদনা' দিয়েও ঘর বদলাতে পারেন।" : "")}
 - {(canGuide ? "কোনো কাজ ধাপে ধাপে কিভাবে করবে জানতে চাইলে (যেমন 'রেজাল্ট কিভাবে করবো', 'নতুন সেশন শুরু', 'ভর্তি', 'ফি সেটআপ', 'হাজিরা ডিভাইস চালু', 'SMS কিভাবে পাঠাবো') workflow_guide ডাকবে; অ্যাপ ধাপগুলো চেকলিস্ট আকারে দেখায়, তুমি শুধু ২-৪ লাইনে কোন ধাপ বাকি ও পরের ধাপ কী বলবে। ধাপের ক্রম নিজে বানাবে না।" : "")}
 - খরচ: প্রতিটি বার্তায় ১ ক্রেডিট (প্রশ্ন, গাইড, পেজ খোলা)। কোনো কাজ করে দিলে সেই কাজের মোট ক্রেডিট (২-৫, মডেল অনুযায়ী গুণ) — কাজ সফল হলে বাকিটা কাটে, ব্যর্থ হলে ফেরত। খরচ জানতে চাইলে এভাবেই বলবে; নিজে সংখ্যা বানাবে না।
 - খসড়া টুল শুধু একটি নিশ্চিতকরণ কার্ড দেখায়। কখনো বলবে না যে কিছু সংরক্ষণ বা পাঠানো হয়ে গেছে; বলবে কার্ডটি দেখে "নিশ্চিত করুন" চাপতে।
