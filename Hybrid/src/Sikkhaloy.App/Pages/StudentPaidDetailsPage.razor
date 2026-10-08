@@ -41,13 +41,61 @@
         }
         <input type="date" value="@fromText" @onchange="OnFrom" title="@Locale.T("rpt.from")" />
         <input type="date" value="@toText" @onchange="OnTo" title="@Locale.T("rpt.to")" />
+        <select class="paid-by" @bind="receivedBy" @bind:after="LoadAsync" title="@Locale.T("rpt.receivedBy")" aria-label="@Locale.T("rpt.receivedBy")">
+            <option value="">@Locale.T("rpt.receivedBy"): @Locale.T("rpt.allCollectors")</option>
+            @foreach (var c in CollectorOptions)
+            {
+                <option value="@c.RegistrationID">@c.Name</option>
+            }
+        </select>
         <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="LoadAsync">@Locale.T("acc.find")</button>
         <button type="button" class="acc-btn rpt-print" disabled="@busy" @onclick="PrintAsync">@Locale.T("rpt.print")</button>
     </div>
     <NetBanner Text="@error" />
     @if (data is not null)
     {
-        <div class="rpt-banner">@RangeText @Locale.T("rpt.income"): @Tk(data.Total) @Locale.T("acc.tk")</div>
+        <div class="rpt-banner">
+            @RangeText @Locale.T("rpt.income"): @Tk(data.Total) @Locale.T("acc.tk")
+            @if (SelectedCollector is { } who)
+            {
+                <span class="paid-by-tag">· @Locale.T("rpt.receivedBy"): @who</span>
+            }
+        </div>
+        @if (receivedBy.Length == 0 && data.Collectors.Count > 0)
+        {
+            <div class="paid-by-sum">
+                <h2>@Locale.T("rpt.collectorSummary")</h2>
+                <table class="mgrid">
+                    <thead>
+                        <tr>
+                            <th>@Locale.T("rpt.receivedBy")</th>
+                            <th class="num">@Locale.T("rpt.receiptCount")</th>
+                            <th class="num">@Locale.T("rpt.collected")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in data.Collectors)
+                        {
+                            <tr>
+                                <td>@c.Name</td>
+                                <td class="num">@c.Receipts</td>
+                                <td class="num">@Tk(c.Total)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    @if (data.Collectors.Count > 1)
+                    {
+                        <tfoot>
+                            <tr>
+                                <th>@Locale.T("rpt.total")</th>
+                                <th class="num">@data.Collectors.Sum(x => x.Receipts)</th>
+                                <th class="num">@Tk(data.Collectors.Sum(x => x.Total))</th>
+                            </tr>
+                        </tfoot>
+                    }
+                </table>
+            </div>
+        }
         <table class="mgrid">
             <thead>
                 <tr>
@@ -60,12 +108,13 @@
                     <th>@Locale.T("rpt.paidDetails")</th>
                     <th class="num">@Locale.T("rpt.total")</th>
                     <th>@Locale.T("rpt.pDate")</th>
+                    <th>@Locale.T("rpt.receivedBy")</th>
                 </tr>
             </thead>
             <tbody>
             @if (data.Receipts.Count == 0)
             {
-                <tr><td colspan="9">@Locale.T("rpt.empty")</td></tr>
+                <tr><td colspan="10">@Locale.T("rpt.empty")</td></tr>
             }
             @foreach (var rec in data.Receipts)
             {
@@ -83,7 +132,8 @@
                         }
                     </td>
                     <td class="num">@Tk(rec.TotalAmount)</td>
-                    <td>@rec.PaidDate.ToString("d-MM-yy")</td>
+                    <td class="paid-when">@PaidWhen(rec.PaidDate)</td>
+                    <td class="paid-who">@rec.ReceivedBy</td>
                 </tr>
             }
             </tbody>
@@ -109,6 +159,10 @@
     private List<NameAmountDto> groups = [];
     private List<NameAmountDto> sections = [];
     private string yearId = "%", groupId = "%", sectionId = "%", fromText = "", toText = "", error = "";
+    // Received By filter: "" = all collectors, otherwise the RegistrationID that created the receipt
+    private string receivedBy = "";
+    // collectors seen in the last loads, so the selected one stays listed when the range changes
+    private readonly Dictionary<int, string> knownCollectors = new();
     private int classId;
     private bool busy;
 
@@ -164,8 +218,35 @@
         finally { busy = false; }
     }
 
-    private async Task LoadCoreAsync() =>
-        data = await Api.GetPaidDetailsAsync(Session.AccessToken, yearId, classId, groupId, sectionId, Parse(fromText), Parse(toText));
+    private async Task LoadCoreAsync()
+    {
+        int? by = int.TryParse(receivedBy, out var id) ? id : null;
+        data = await Api.GetPaidDetailsAsync(Session.AccessToken, yearId, classId, groupId, sectionId, Parse(fromText), Parse(toText), by);
+        foreach (var c in data.Collectors)
+            knownCollectors[c.RegistrationID] = c.Name;
+    }
+
+    /// <summary>Users who collected in the selected range (+ the selected one if it has nothing in this range).</summary>
+    private IEnumerable<PaidCollectorDto> CollectorOptions
+    {
+        get
+        {
+            var list = (data?.Collectors ?? new List<PaidCollectorDto>()).OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (int.TryParse(receivedBy, out var id) && list.All(x => x.RegistrationID != id))
+                list.Insert(0, new PaidCollectorDto { RegistrationID = id, Name = knownCollectors.GetValueOrDefault(id, "#" + id) });
+            return list;
+        }
+    }
+
+    private string? SelectedCollector =>
+        int.TryParse(receivedBy, out var id) ? knownCollectors.GetValueOrDefault(id, "#" + id) : null;
+
+    /// <summary>8-10-26 01:55 PM; rows saved without a time (old / V2 date-only) show just the date.</summary>
+    private static string PaidWhen(DateTime when) =>
+        when == DateTime.MinValue ? ""
+        : when.TimeOfDay == TimeSpan.Zero
+            ? when.ToString("d-MM-yy", System.Globalization.CultureInfo.InvariantCulture)
+            : when.ToString("d-MM-yy hh:mm tt", System.Globalization.CultureInfo.InvariantCulture);
 
     private void OnFrom(ChangeEventArgs e) => fromText = e.Value?.ToString() ?? "";
     private void OnTo(ChangeEventArgs e) => toText = e.Value?.ToString() ?? "";

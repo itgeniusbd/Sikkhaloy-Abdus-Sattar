@@ -12921,6 +12921,17 @@ a.cls-act { text-decoration: none; color: inherit; }
     margin: 0.22rem 0.5rem 0.32rem auto;
     display: inline-flex;
 }
+.pc-due-banner .pc-due-all {
+    margin-left: 0.6rem;
+    font-weight: 600;
+    font-size: 0.74rem;
+    color: #be123c;
+    opacity: 0.85;
+}
+.pc-page input.pc-num.is-over {
+    border-color: #e11d48 !important;
+    box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.18);
+}
 .pc-due-banner {
     background: linear-gradient(90deg, #fff1f2, #ffe4e6);
     color: #9f1239;
@@ -14373,6 +14384,17 @@ a.cls-act { text-decoration: none; color: inherit; }
 .paid-rpt h1 { font-size: 1.15rem; margin: 0 0 0.7rem; }
 .paid-rpt .rpt-filters select { min-width: 148px; }
 .paid-rpt .paid-lines p { margin: 0; text-align: right; line-height: 1.45; }
+.paid-rpt .rpt-filters select.paid-by { min-width: 190px; }
+.paid-rpt .paid-by-tag { font-weight: 700; margin-left: 0.35rem; }
+.paid-rpt .paid-when { white-space: nowrap; }
+.paid-rpt .paid-who { white-space: nowrap; }
+.paid-rpt .paid-by-sum { margin: 0 0 0.85rem; max-width: 640px; }
+.paid-rpt .paid-by-sum h2 { font-size: 0.95rem; margin: 0 0 0.35rem; color: #0f766e; }
+.paid-rpt .paid-by-sum tfoot th { background: #f1f5f9; color: #0f172a; }
+@media print {
+    .paid-rpt .paid-by-sum { max-width: none; break-inside: avoid; }
+    .paid-rpt .paid-by-sum tfoot th { background: #fff !important; }
+}
 .ie-rpt h1 { font-size: 1.15rem; margin: 0 0 0.7rem; }
 .ie-rpt h1 small { font-weight: 500; font-size: 0.85rem; color: #64748b; margin-left: 0.35rem; }
 .po-rpt .rpt-fees { grid-template-columns: 1fr 1fr 1fr 1.5fr 1.5fr; }

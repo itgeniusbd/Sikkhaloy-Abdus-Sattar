@@ -200,6 +200,19 @@ public sealed class PaidDetailsDto
 {
     public decimal Total { get; set; }
     public List<PaidReceiptDto> Receipts { get; set; } = [];
+    /// <summary>Received By filter the list / total were built with (null = all collectors).</summary>
+    public int? ReceivedBy { get; set; }
+    /// <summary>Who collected how much for the same filters (always every collector).</summary>
+    public List<PaidCollectorDto> Collectors { get; set; } = [];
+}
+
+public sealed class PaidCollectorDto
+{
+    /// <summary>Income_MoneyReceipt.RegistrationID (0 = no user, e.g. online payment).</summary>
+    public int RegistrationID { get; set; }
+    public string Name { get; set; } = "";
+    public int Receipts { get; set; }
+    public decimal Total { get; set; }
 }
 
 public sealed class PaidReceiptDto
@@ -214,6 +227,9 @@ public sealed class PaidReceiptDto
     public decimal TotalAmount { get; set; }
     public DateTime PaidDate { get; set; }
     public List<string> Details { get; set; } = [];
+    /// <summary>User who created the receipt (Income_MoneyReceipt.RegistrationID).</summary>
+    public int ReceivedByID { get; set; }
+    public string ReceivedBy { get; set; } = "";
 }
 
 public sealed class MyAccountsDto

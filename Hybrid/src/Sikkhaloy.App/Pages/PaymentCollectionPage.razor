@@ -137,7 +137,15 @@
 
     @if (bundle?.Student is not null)
     {
-        <div class="pc-due-banner">@Locale.T("acc.currentDueBanner", bundle.CurrentDue.ToString("0.##"), Locale.T("acc.tk"))</div>
+        @* CURRENT DUE = overdue only (End date before today, the same rule as the red row highlight and the late fee);
+           the whole session's unpaid total is shown beside it in small text when it differs. *@
+        <div class="pc-due-banner" title="@Locale.T("acc.currentDueHint")">
+            @Locale.T("acc.currentDueBanner", OverdueDue.ToString("0.##"), Locale.T("acc.tk"))
+            @if (bundle.CurrentDue != OverdueDue)
+            {
+                <span class="pc-due-all">@Locale.T("acc.sessionDueSmall", bundle.CurrentDue.ToString("0.##"), Locale.T("acc.tk"))</span>
+            }
+        </div>
 
         <section class="pc-sheet">
             @DueTable(bundle.CurrentDues)
@@ -512,12 +520,12 @@
                             <td>@row.PayFor</td>
                             <td>@row.EndDate.ToString("dd-MMM-yyyy")</td>
                             <td>@row.Amount.ToString("0.##")</td>
-                            <td><input type="number" class="pc-num" min="0" step="1" @bind="row.Discount" @bind:after="() => row.Discount = Whole(row.Discount)" disabled="@(busy || !row.Selected)" /></td>
-                            <td><input type="number" class="pc-num" min="0" step="1" @bind="row.LateFee" @bind:after="() => row.LateFee = Whole(row.LateFee)" disabled="@(busy || !row.Selected)" /></td>
+                            <td><input type="number" class="pc-num" min="0" step="1" value="@(AmountText(row, "disc", row.Discount))" @oninput="@(e => OnAmountInput(row, "disc", e))" @onchange="@(() => OnAmountCommit(row, "disc"))" disabled="@(busy || !row.Selected)" /></td>
+                            <td><input type="number" class="pc-num" min="0" step="1" value="@(AmountText(row, "late", row.LateFee))" @oninput="@(e => OnAmountInput(row, "late", e))" @onchange="@(() => OnAmountCommit(row, "late"))" disabled="@(busy || !row.Selected)" /></td>
                             <td>@row.LateFeeDiscount.ToString("0.##")</td>
                             <td>@row.PaidAmount.ToString("0.##")</td>
-                            <td class="acc-due">@row.Due.ToString("0.##")</td>
-                            <td><input type="number" class="pc-num" min="0" step="1" @bind="row.PayNow" @bind:after="() => row.PayNow = Whole(row.PayNow)" disabled="@(busy || !row.Selected)" /></td>
+                            <td class="acc-due">@LiveDue(row).ToString("0.##")</td>
+                            <td><input type="number" class="pc-num @(PayOver(row) ? "is-over" : null)" min="0" step="1" max="@(PayCap(row).ToString("0.##"))" value="@(AmountText(row, "pay", row.PayNow))" @oninput="@(e => OnAmountInput(row, "pay", e))" @onchange="@(() => OnAmountCommit(row, "pay"))" disabled="@(busy || !row.Selected)" title="@(PayOver(row) ? Locale.T("acc.payCapped", PayCap(row).ToString("0.##")) : null)" /></td>
                         </tr>
                     }
                 }
@@ -529,11 +537,81 @@
     private void SetDue(DueRowDto row, ChangeEventArgs e)
     {
         row.Selected = e.Value is true or "true" or "True";
+        ClearDrafts(row);
         if (row.Selected && row.PayNow <= 0)
-            row.PayNow = row.Due;
+            row.PayNow = PayCap(row);
         if (!row.Selected)
             row.PayNow = 0;
     }
+
+    // ------------------------------------------------------------------ live amount inputs (Pay / Concession / Late fee)
+    // Each keystroke updates the row (Due, TOTAL AMOUNT recalc at once). The text being typed is kept per input so a
+    // re-render never rewrites the box mid-typing (empty = 0, "-" or a partial number is left alone); the box is
+    // normalised (whole, not negative, Pay capped at Due) when it loses focus.
+
+    private readonly Dictionary<string, string> amountDrafts = new();
+
+    private static string DraftKey(DueRowDto row, string field) => row.PayOrderID + ":" + field;
+
+    private string AmountText(DueRowDto row, string field, decimal value) =>
+        amountDrafts.TryGetValue(DraftKey(row, field), out var text) ? text : value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static decimal ParseAmount(string? raw) =>
+        decimal.TryParse((raw ?? "").Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var n) ? Whole(n) : 0;
+
+    /// <summary>Due with the concession / late fee typed on screen (same rule as the server: late fee only once overdue).</summary>
+    private decimal LiveDue(DueRowDto row)
+    {
+        var loadedDiscount = loadedDiscounts.TryGetValue(row.PayOrderID, out var d) ? d : row.Discount;
+        var lateDelta = row.Overdue ? row.LateFee - row.StoredLateFee : 0;
+        return Math.Max(0, row.Due + lateDelta - (row.Discount - loadedDiscount));
+    }
+
+    /// <summary>Most that can be paid now: the live due, never above the saved due (the server rejects more until the concession is saved).</summary>
+    private decimal PayCap(DueRowDto row) => Math.Min(LiveDue(row), Math.Max(0, row.Due));
+
+    private bool PayOver(DueRowDto row) =>
+        amountDrafts.TryGetValue(DraftKey(row, "pay"), out var text) && ParseAmount(text) > PayCap(row);
+
+    private void OnAmountInput(DueRowDto row, string field, ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? "";
+        // A number box reports "" while it is empty or holds a partial entry such as "-": the model counts it as 0
+        // but the last rendered text is kept, so Blazor does not write into the box while the user is typing.
+        var key = DraftKey(row, field);
+        if (raw.Length > 0 || !amountDrafts.ContainsKey(key))
+            amountDrafts[key] = raw.Length > 0 ? raw : AmountText(row, field, field == "pay" ? row.PayNow : field == "disc" ? row.Discount : row.LateFee);
+        var value = ParseAmount(raw);
+        if (field == "pay")
+        {
+            row.PayNow = Math.Min(value, PayCap(row));
+            return;
+        }
+        var capBefore = PayCap(row);
+        if (field == "disc")
+            row.Discount = value;
+        else
+            row.LateFee = value;
+        // Pay that was the full due follows the new due; Pay above the new due is lowered to it
+        var cap = PayCap(row);
+        if (row.PayNow == capBefore || row.PayNow > cap)
+        {
+            row.PayNow = cap;
+            amountDrafts.Remove(DraftKey(row, "pay"));   // the Pay box is not being typed in now
+        }
+    }
+
+    private void OnAmountCommit(DueRowDto row, string field) => amountDrafts.Remove(DraftKey(row, field));
+
+    private void ClearDrafts(DueRowDto row)
+    {
+        amountDrafts.Remove(DraftKey(row, "pay"));
+        amountDrafts.Remove(DraftKey(row, "disc"));
+        amountDrafts.Remove(DraftKey(row, "late"));
+    }
+
+    /// <summary>CURRENT DUE banner: this session's dues whose End date is before today (rows shown red, late fee applies).</summary>
+    private decimal OverdueDue => bundle is null ? 0 : bundle.CurrentDues.Where(x => x.Overdue).Sum(x => x.Due);
 
     private void ClearDuePicks()
     {
@@ -622,6 +700,7 @@
                 return;
             }
             ClearDuePicks();
+            amountDrafts.Clear();
             loadedDiscounts = bundle.CurrentDues.Concat(bundle.OtherDues).Concat(bundle.InventoryDues)
                 .GroupBy(x => x.PayOrderID).ToDictionary(g => g.Key, g => g.First().Discount);
             photoUrl = Session.Current is null ? null : Sync.GetStudentPhotoDataUrl(Session.Current.SchoolID, bundle.Student.StudentID);
@@ -804,6 +883,7 @@
                 if (row is null)
                     return AgentStepResult.Stop(Locale.T("ai.drive.noRow", Locale.T("acc.due")));
                 row.Selected = true;
+                ClearDrafts(row);
                 if (step.Flag)
                     row.Discount = step.Discount;
                 row.PayNow = step.Amount;

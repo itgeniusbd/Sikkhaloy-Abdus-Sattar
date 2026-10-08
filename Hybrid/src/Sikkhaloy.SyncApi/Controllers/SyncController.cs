@@ -1989,10 +1989,10 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/reports/paid")]
-    public async Task<ActionResult<PaidDetailsDto>> AccReportPaid(string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    public async Task<ActionResult<PaidDetailsDto>> AccReportPaid(string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _reports.GetPaidAsync(session, yearId, classId, groupId, sectionId, from, to, cancellationToken));
+        return Ok(await _reports.GetPaidAsync(session, yearId, classId, groupId, sectionId, from, to, receivedBy, cancellationToken));
     }
 
     [HttpGet("accounts/reports/my")]

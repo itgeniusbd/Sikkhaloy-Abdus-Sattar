@@ -1097,61 +1097,129 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @YearID
         return (new DateTime(today.Year, today.Month, 1), today);
     }
 
-    public async Task<PaidDetailsDto> GetPaidAsync(SessionSnapshot session, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, CancellationToken ct)
-    {
-        await using var con = _connections.Create();
-        await con.OpenAsync(ct);
-        var dto = new PaidDetailsDto
-        {
-            Total = await ScalarAsync(con, """
-SELECT ISNULL(SUM(Income_PaymentRecord.PaidAmount), 0)
-FROM Income_PaymentRecord
-INNER JOIN Income_MoneyReceipt ON Income_PaymentRecord.MoneyReceiptID = Income_MoneyReceipt.MoneyReceiptID
-INNER JOIN StudentsClass ON Income_MoneyReceipt.StudentClassID = StudentsClass.StudentClassID
+    // Student Paid Details: who received each receipt = Income_MoneyReceipt.RegistrationID (Hybrid and V2 both write the
+    // logged-in user there). Display name: Admin (admin / sub-admin) -> Teacher -> login user name.
+    private const string PaidCollectorNameApply = """
+OUTER APPLY (
+    SELECT TOP 1 n.Name
+    FROM (
+        SELECT 1 AS O, LTRIM(RTRIM(ISNULL(a.FirstName, N'') + N' ' + ISNULL(a.LastName, N''))) AS Name
+        FROM dbo.Admin AS a WHERE a.RegistrationID = {0}
+        UNION ALL
+        SELECT 2, LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N'')))
+        FROM dbo.Teacher AS t WHERE t.TeacherRegistrationID = {0} AND t.SchoolID = @SchoolID
+        UNION ALL
+        SELECT 3, LTRIM(RTRIM(ISNULL(r.UserName, N'')))
+        FROM dbo.Registration AS r WHERE r.RegistrationID = {0} AND r.SchoolID = @SchoolID
+    ) AS n
+    WHERE n.Name <> N''
+    ORDER BY n.O
+) AS who
+""";
+
+    private const string PaidFilterSql = """
 WHERE StudentsClass.SchoolID = @SchoolID
+  AND Income_MoneyReceipt.SchoolID = @SchoolID
   AND (StudentsClass.ClassID = @ClassID OR @ClassID = 0)
   AND Income_MoneyReceipt.EducationYearID LIKE @YearID
   AND StudentsClass.SectionID LIKE @SectionID
   AND StudentsClass.SubjectGroupID LIKE @GroupID
   AND CAST(Income_MoneyReceipt.PaidDate AS DATE) BETWEEN ISNULL(@From, '1-1-1000') AND ISNULL(@To, '1-1-3000')
-""", c =>
-            {
-                AddSchool(c, session);
-                c.Parameters.AddWithValue("@ClassID", classId);
-                c.Parameters.AddWithValue("@YearID", Like(yearId));
-                c.Parameters.AddWithValue("@SectionID", Like(sectionId));
-                c.Parameters.AddWithValue("@GroupID", Like(groupId));
-                AddDates(c, from, to);
-            }, ct)
+""";
+
+    private const string PaidCollectorFilterSql = """
+  AND (@ByUser = 0 OR ISNULL(Income_MoneyReceipt.RegistrationID, 0) = @RegID)
+""";
+
+    /// <param name="receivedBy">null = every collector; otherwise the RegistrationID that created the receipt (0 = none / online).</param>
+    public async Task<PaidDetailsDto> GetPaidAsync(SessionSnapshot session, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+
+        void Bind(SqlCommand c)
+        {
+            AddSchool(c, session);
+            c.Parameters.AddWithValue("@ClassID", classId);
+            c.Parameters.AddWithValue("@YearID", Like(yearId));
+            c.Parameters.AddWithValue("@SectionID", Like(sectionId));
+            c.Parameters.AddWithValue("@GroupID", Like(groupId));
+            c.Parameters.AddWithValue("@ByUser", receivedBy.HasValue ? 1 : 0);
+            c.Parameters.AddWithValue("@RegID", receivedBy ?? 0);
+            AddDates(c, from, to);
+        }
+
+        var dto = new PaidDetailsDto
+        {
+            ReceivedBy = receivedBy,
+            Total = await ScalarAsync(con, $"""
+SELECT ISNULL(SUM(Income_PaymentRecord.PaidAmount), 0)
+FROM Income_PaymentRecord
+INNER JOIN Income_MoneyReceipt ON Income_PaymentRecord.MoneyReceiptID = Income_MoneyReceipt.MoneyReceiptID
+INNER JOIN StudentsClass ON Income_MoneyReceipt.StudentClassID = StudentsClass.StudentClassID
+{PaidFilterSql}{PaidCollectorFilterSql}
+""", Bind, ct)
         };
 
-        await using var cmd = new SqlCommand("""
+        // per-collector summary for the same filters (every collector, so the Received By list and the summary stay complete)
+        try
+        {
+            await using var sum = new SqlCommand($"""
+SELECT g.RegID, g.Receipts, g.Amount, g.PaymentBy, who.Name
+FROM (
+    SELECT ISNULL(Income_MoneyReceipt.RegistrationID, 0) AS RegID,
+           COUNT(DISTINCT Income_MoneyReceipt.MoneyReceiptID) AS Receipts,
+           ISNULL(SUM(Income_PaymentRecord.PaidAmount), 0) AS Amount,
+           MAX(ISNULL(Income_MoneyReceipt.PaymentBy, N'')) AS PaymentBy
+    FROM Income_MoneyReceipt
+    INNER JOIN StudentsClass ON Income_MoneyReceipt.StudentClassID = StudentsClass.StudentClassID
+    LEFT JOIN Income_PaymentRecord ON Income_PaymentRecord.MoneyReceiptID = Income_MoneyReceipt.MoneyReceiptID
+    {PaidFilterSql}
+    GROUP BY ISNULL(Income_MoneyReceipt.RegistrationID, 0)
+) AS g
+{string.Format(CultureInfo.InvariantCulture, PaidCollectorNameApply, "g.RegID")}
+ORDER BY g.Amount DESC, who.Name
+""", con);
+            Bind(sum);
+            await using var reader = await sum.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var regId = ToInt(reader["RegID"]);
+                dto.Collectors.Add(new PaidCollectorDto
+                {
+                    RegistrationID = regId,
+                    Name = CollectorName(regId, Text(reader["Name"]), Text(reader["PaymentBy"])),
+                    Receipts = ToInt(reader["Receipts"]),
+                    Total = ToDec(reader["Amount"])
+                });
+            }
+        }
+        catch (SqlException)
+        {
+            // the summary is extra information; the list below still loads
+        }
+
+        await using var cmd = new SqlCommand($"""
 SELECT Student.ID, StudentsClass.RollNo, Student.StudentsName, CreateClass.Class, CreateSection.Section,
-       Income_MoneyReceipt.MoneyReceipt_SN, CAST(Income_MoneyReceipt.PaidDate AS DATE) AS PaidDate,
-       Income_MoneyReceipt.MoneyReceiptID, Income_MoneyReceipt.TotalAmount
+       Income_MoneyReceipt.MoneyReceipt_SN, Income_MoneyReceipt.PaidDate,
+       Income_MoneyReceipt.MoneyReceiptID, Income_MoneyReceipt.TotalAmount,
+       ISNULL(Income_MoneyReceipt.RegistrationID, 0) AS RegID, ISNULL(Income_MoneyReceipt.PaymentBy, N'') AS PaymentBy,
+       who.Name AS Collector
 FROM Income_MoneyReceipt
 INNER JOIN StudentsClass ON Income_MoneyReceipt.StudentClassID = StudentsClass.StudentClassID
 INNER JOIN Student ON StudentsClass.StudentID = Student.StudentID
 LEFT JOIN CreateSection ON StudentsClass.SectionID = CreateSection.SectionID
 LEFT JOIN CreateClass ON StudentsClass.ClassID = CreateClass.ClassID
-WHERE StudentsClass.SchoolID = @SchoolID
-  AND (StudentsClass.ClassID = @ClassID OR @ClassID = 0)
-  AND Income_MoneyReceipt.EducationYearID LIKE @YearID
-  AND StudentsClass.SectionID LIKE @SectionID
-  AND StudentsClass.SubjectGroupID LIKE @GroupID
-  AND CAST(Income_MoneyReceipt.PaidDate AS DATE) BETWEEN ISNULL(@From, '1-1-1000') AND ISNULL(@To, '1-1-3000')
+{string.Format(CultureInfo.InvariantCulture, PaidCollectorNameApply, "Income_MoneyReceipt.RegistrationID")}
+{PaidFilterSql}{PaidCollectorFilterSql}
 ORDER BY StudentsClass.ClassID, CASE WHEN ISNUMERIC(StudentsClass.RollNo) = 1 THEN CAST(StudentsClass.RollNo AS int) ELSE 0 END
 """, con);
-        AddSchool(cmd, session);
-        cmd.Parameters.AddWithValue("@ClassID", classId);
-        cmd.Parameters.AddWithValue("@YearID", Like(yearId));
-        cmd.Parameters.AddWithValue("@SectionID", Like(sectionId));
-        cmd.Parameters.AddWithValue("@GroupID", Like(groupId));
-        AddDates(cmd, from, to);
+        Bind(cmd);
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
             while (await reader.ReadAsync(ct))
             {
+                var regId = ToInt(reader["RegID"]);
                 dto.Receipts.Add(new PaidReceiptDto
                 {
                     MoneyReceiptID = ToInt(reader["MoneyReceiptID"]),
@@ -1162,7 +1230,9 @@ ORDER BY StudentsClass.ClassID, CASE WHEN ISNUMERIC(StudentsClass.RollNo) = 1 TH
                     ClassName = Text(reader["Class"]),
                     Section = Text(reader["Section"]),
                     TotalAmount = ToDec(reader["TotalAmount"]),
-                    PaidDate = Day(reader["PaidDate"])
+                    PaidDate = Day(reader["PaidDate"]),
+                    ReceivedByID = regId,
+                    ReceivedBy = CollectorName(regId, Text(reader["Collector"]), Text(reader["PaymentBy"]))
                 });
             }
         }
@@ -1183,6 +1253,16 @@ WHERE Income_PaymentRecord.MoneyReceiptID = @ID
         }
 
         return dto;
+    }
+
+    /// <summary>Collector display name; receipts without a user (online payment etc.) show how they were paid.</summary>
+    private static string CollectorName(int regId, string name, string paymentBy)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            return name.Trim();
+        if (!string.IsNullOrWhiteSpace(paymentBy) && !paymentBy.Trim().Equals("Institution", StringComparison.OrdinalIgnoreCase))
+            return paymentBy.Trim();
+        return regId > 0 ? "#" + regId.ToString(CultureInfo.InvariantCulture) : "—";
     }
 
     public async Task<MyAccountsDto> GetMyAccountsAsync(SessionSnapshot session, int registrationId, DateTime? from, DateTime? to, CancellationToken ct)
