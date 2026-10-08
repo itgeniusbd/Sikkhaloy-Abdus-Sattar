@@ -17,7 +17,9 @@ public sealed class MenuTreeDto
 
     public bool ContainsRoute(string? route)
     {
-        var want = (route ?? "").Trim().TrimStart('/');
+        // Query string / fragment never change which page opens: "students?class=5" is the "students" page
+        // (dashboard class links, accounts summary links, pay-order redirects) - compare the path only.
+        var want = RoutePath(route);
         if (string.IsNullOrWhiteSpace(want))
             return false;
         foreach (var category in Categories ?? [])
@@ -65,10 +67,20 @@ public sealed class MenuTreeDto
     private static bool RouteMatches(string? linkRoute, string want)
     {
         // Exact route only — parent /students must NOT grant /students/new (per-page access).
-        var have = (linkRoute ?? "").Trim().TrimStart('/');
+        var have = RoutePath(linkRoute);
         if (string.IsNullOrWhiteSpace(have))
             return false;
         return have.Equals(want, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Route path only: no leading/trailing slash, query string or fragment.</summary>
+    public static string RoutePath(string? route)
+    {
+        var path = (route ?? "").Trim();
+        var cut = path.IndexOfAny(['?', '#']);
+        if (cut >= 0)
+            path = path[..cut];
+        return path.Trim().Trim('/');
     }
 }
 

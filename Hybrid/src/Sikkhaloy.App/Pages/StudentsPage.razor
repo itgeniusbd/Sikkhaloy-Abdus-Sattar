@@ -231,6 +231,7 @@
     private bool printing;
     private string? message;
     [SupplyParameterFromQuery] public int Class { get; set; }
+    private int queryClass;
 
     private string classInput = "0";
     private string groupInput = "0";
@@ -310,21 +311,37 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Class <= 0 || appliedClass == Class.ToString())
+        // Same page, new query (dashboard class link while already on /students, or sidebar /students after a class link).
+        if (Class == queryClass)
             return;
+        var leftClassLink = queryClass > 0 && Class <= 0;
         ApplyClassFromQuery();
+        if (leftClassLink)
+        {
+            classInput = appliedClass = "0";
+            groupInput = sectionInput = shiftInput = "0";
+            appliedGroup = appliedSection = appliedShift = "0";
+            currentPage = 1;
+        }
         if (classes.Count == 0)
             return;
         await LoadClassPartsAsync();
         ApplyFilter();
+        if (Class > 0 && Session.Current is not null)
+            await RefreshPlacementsAsync(Session.Current, Class);
     }
 
+    /// <summary>/students?class=ID (dashboard "Old &amp; new students" class links): pre-select that class and show its list.</summary>
     private void ApplyClassFromQuery()
     {
+        queryClass = Class;
         if (Class <= 0)
             return;
         classInput = Class.ToString();
         appliedClass = classInput;
+        groupInput = sectionInput = shiftInput = "0";
+        appliedGroup = appliedSection = appliedShift = "0";
+        currentPage = 1;
     }
 
     private void OnSessionChanged() => _ = InvokeAsync(LoadLocalAsync);
