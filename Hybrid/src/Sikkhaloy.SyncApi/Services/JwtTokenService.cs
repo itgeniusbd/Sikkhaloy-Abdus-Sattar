@@ -23,6 +23,21 @@ public sealed class JwtTokenService
     public const string SectionNameClaim = "section_name";
     public const string TeacherIdClaim = "teacher_id";
     public const string EmployeeIdClaim = "employee_id";
+    /// <summary>When the user last typed the password (unix seconds); carried over when a token is renewed.</summary>
+    public const string AuthTimeClaim = "auth_time";
+
+    /// <summary>Token lifetime when <c>Jwt:LifetimeHours</c> is not set (or not a positive number).</summary>
+    public const int DefaultLifetimeHours = 24;
+    /// <summary>
+    /// How long after it ran out a token may still be renewed through api/auth/refresh (<c>Jwt:RefreshGraceHours</c>;
+    /// 0 = only tokens that have not run out). The account is re-checked on every renewal.
+    /// </summary>
+    public const int DefaultRefreshGraceHours = 12;
+    /// <summary>
+    /// Renewals stop this many days after the last password login (<c>Jwt:MaxSessionDays</c>; 0 = no limit), so a
+    /// saved login cannot be kept alive for ever without the password.
+    /// </summary>
+    public const int DefaultMaxSessionDays = 30;
 
     private readonly IConfiguration _configuration;
 
@@ -31,12 +46,22 @@ public sealed class JwtTokenService
         _configuration = configuration;
     }
 
-    public (string Token, DateTimeOffset ExpiresAt) Create(SessionSnapshot session)
+    public TimeSpan Lifetime => TimeSpan.FromHours(ReadPositive("Jwt:LifetimeHours", DefaultLifetimeHours));
+
+    private int ReadPositive(string key, int fallback) =>
+        int.TryParse(_configuration[key], out var value) && value > 0 ? value : fallback;
+
+    private int ReadNonNegative(string key, int fallback) =>
+        int.TryParse(_configuration[key], out var value) && value >= 0 ? value : fallback;
+
+    /// <param name="authTime">When the password was last checked; null = now (a password login).</param>
+    public (string Token, DateTimeOffset ExpiresAt) Create(SessionSnapshot session, DateTimeOffset? authTime = null)
     {
         var key = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is missing.");
         var issuer = _configuration["Jwt:Issuer"] ?? "sikkhaloy-hybrid";
-        var hours = int.TryParse(_configuration["Jwt:LifetimeHours"], out var value) ? value : 12;
-        var expires = DateTimeOffset.UtcNow.AddHours(hours);
+        var now = DateTimeOffset.UtcNow;
+        var expires = now.Add(Lifetime);
+        var signedIn = authTime is { } given && given <= now ? given : now;
 
         var claims = new[]
         {
@@ -56,7 +81,8 @@ public sealed class JwtTokenService
             new Claim(ClassNameClaim, session.ClassName ?? ""),
             new Claim(SectionNameClaim, session.SectionName ?? ""),
             new Claim(TeacherIdClaim, session.TeacherID.ToString()),
-            new Claim(EmployeeIdClaim, session.EmployeeID.ToString())
+            new Claim(EmployeeIdClaim, session.EmployeeID.ToString()),
+            new Claim(AuthTimeClaim, signedIn.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
 
         var credentials = new SigningCredentials(
@@ -71,6 +97,75 @@ public sealed class JwtTokenService
             signingCredentials: credentials);
 
         return (new JwtSecurityTokenHandler().WriteToken(token), expires);
+    }
+
+    /// <summary>When the user behind this token last typed the password (null for tokens made before this claim).</summary>
+    public static DateTimeOffset? AuthTimeOf(ClaimsPrincipal user)
+    {
+        var text = user.FindFirstValue(AuthTimeClaim);
+        return long.TryParse(text, out var seconds) && seconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
+    }
+
+    /// <summary>
+    /// Checks a token sent to api/auth/refresh. The signature, issuer and audience must be valid exactly as for every
+    /// other call; only the expiry is relaxed: a token that ran out at most <c>Jwt:RefreshGraceHours</c> ago is still
+    /// accepted (desktop background sync after the PC was switched off for a while). Renewal ends
+    /// <c>Jwt:MaxSessionDays</c> after the last password login. The caller must still re-check the account.
+    /// </summary>
+    public RefreshCheck CheckForRefresh(string? accessToken)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+            return RefreshCheck.Refused("login.expired");
+
+        var key = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is missing.");
+        var issuer = _configuration["Jwt:Issuer"] ?? "sikkhaloy-hybrid";
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = false,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = issuer,
+            ValidAudience = issuer,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            NameClaimType = ClaimTypes.Name,
+            RoleClaimType = RoleClaim
+        };
+
+        ClaimsPrincipal principal;
+        SecurityToken validated;
+        try
+        {
+            principal = new JwtSecurityTokenHandler { MapInboundClaims = false }
+                .ValidateToken(accessToken.Trim(), parameters, out validated);
+        }
+        catch (Exception)
+        {
+            return RefreshCheck.Refused("login.expired");
+        }
+
+        if (validated.ValidTo == DateTime.MinValue)
+            return RefreshCheck.Refused("login.expired");
+
+        var now = DateTimeOffset.UtcNow;
+        var expires = new DateTimeOffset(DateTime.SpecifyKind(validated.ValidTo, DateTimeKind.Utc));
+        var grace = TimeSpan.FromHours(ReadNonNegative("Jwt:RefreshGraceHours", DefaultRefreshGraceHours));
+        if (expires.Add(grace) < now)
+            return RefreshCheck.Refused("login.expired");
+
+        // tokens made before auth_time existed: count from when they were issued
+        var signedIn = AuthTimeOf(principal)
+                       ?? (validated.ValidFrom > DateTime.MinValue
+                           ? new DateTimeOffset(DateTime.SpecifyKind(validated.ValidFrom, DateTimeKind.Utc))
+                           : expires.Subtract(Lifetime));
+        var maxDays = ReadNonNegative("Jwt:MaxSessionDays", DefaultMaxSessionDays);
+        if (maxDays > 0 && signedIn.AddDays(maxDays) < now)
+            return RefreshCheck.Refused("login.expired");
+
+        return new RefreshCheck(true, null, principal, signedIn);
     }
 
     public static SessionSnapshot FromPrincipal(ClaimsPrincipal user)
@@ -169,4 +264,10 @@ public sealed class JwtTokenService
 
         return "";
     }
+}
+
+/// <summary>Result of <see cref="JwtTokenService.CheckForRefresh"/>.</summary>
+public sealed record RefreshCheck(bool Ok, string? Error, ClaimsPrincipal? Principal, DateTimeOffset AuthTime)
+{
+    public static RefreshCheck Refused(string error) => new(false, error, null, default);
 }

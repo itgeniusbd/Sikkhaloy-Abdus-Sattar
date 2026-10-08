@@ -46,26 +46,34 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded || result.Session is null)
             return Ok(result);
 
-        var (token, expires) = _tokens.Create(result.Session);
+        var (token, expires) = _tokens.Create(result.Session, JwtTokenService.AuthTimeOf(User));
         result.AccessToken = token;
         result.ExpiresAt = expires;
         return Ok(result);
     }
 
     /// <summary>
-    /// Renews a still-valid token for the same session (desktop background sync keeps its saved login alive while the
-    /// PC is on). Read-only: the user must still exist, be approved, not locked out and have a valid registration.
+    /// Renews a token for the same session (desktop background sync keeps its saved login alive while the PC is on).
+    /// The token must be correctly signed; it may have run out at most Jwt:RefreshGraceHours ago, and renewals end
+    /// Jwt:MaxSessionDays after the last password login. Read-only: the user must still exist, be approved, not locked
+    /// out and have a valid registration.
     /// </summary>
     [HttpPost("refresh")]
-    [Microsoft.AspNetCore.Authorization.Authorize]
+    [Microsoft.AspNetCore.Authorization.AllowAnonymous]
     public async Task<ActionResult<LoginResponse>> Refresh(CancellationToken cancellationToken)
     {
-        var session = JwtTokenService.FromPrincipal(User);
+        var header = Request.Headers.Authorization.ToString();
+        var bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+        var check = _tokens.CheckForRefresh(bearer);
+        if (!check.Ok || check.Principal is null)
+            return Ok(new LoginResponse { Succeeded = false, Error = check.Error ?? "login.expired" });
+
+        var session = JwtTokenService.FromPrincipal(check.Principal);
         var result = await _auth.RefreshAsync(session, cancellationToken);
         if (!result.Succeeded || result.Session is null)
             return Ok(result);
 
-        var (token, expires) = _tokens.Create(result.Session);
+        var (token, expires) = _tokens.Create(result.Session, check.AuthTime);
         result.AccessToken = token;
         result.ExpiresAt = expires;
         return Ok(result);
@@ -80,7 +88,7 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded || result.Session is null)
             return Ok(result);
 
-        var (token, expires) = _tokens.Create(result.Session);
+        var (token, expires) = _tokens.Create(result.Session, JwtTokenService.AuthTimeOf(User));
         result.AccessToken = token;
         result.ExpiresAt = expires;
         return Ok(result);

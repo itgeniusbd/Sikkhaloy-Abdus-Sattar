@@ -22,7 +22,7 @@ internal sealed class AgentWorker
     private static readonly TimeSpan OfflineRecheck = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromHours(4);
     private static readonly TimeSpan FullCacheEvery = TimeSpan.FromHours(12);
-    private static readonly TimeSpan RefreshTokenWhenLeft = TimeSpan.FromHours(6);
+    private static readonly TimeSpan RefreshTokenEvery = TimeSpan.FromMinutes(55);
     private static readonly TimeSpan RefreshTokenUrgent = TimeSpan.FromMinutes(75);
 
     private readonly IServiceProvider _services;
@@ -152,14 +152,17 @@ internal sealed class AgentWorker
         var token = login.AccessToken;
         var expires = login.ExpiresAt;
         var now = DateTimeOffset.UtcNow;
-        if (expires <= now.AddMinutes(2) || string.Equals(Hash(token), _refusedTokenHash, StringComparison.Ordinal))
+        if (string.Equals(Hash(token), _refusedTokenHash, StringComparison.Ordinal))
             return Expired(status, interval, "saved login has expired - open the app and log in");
 
-        // keep the saved login alive while the PC is on (server re-checks the account every time)
+        // Keep the saved login alive while the PC is on: renew about once an hour (the server only re-checks the account,
+        // read-only), so after a shutdown the saved login still has almost its full lifetime (24 h) left. A login that
+        // ran out while the PC was off is sent for renewal too; the server accepts it only within its grace window
+        // (Jwt:RefreshGraceHours) and up to Jwt:MaxSessionDays after the last password login.
+        var expired = expires <= now.AddMinutes(2);
         var left = expires - now;
         var lastRefresh = status.LastTokenRefreshUtc;
-        if (left < RefreshTokenUrgent
-            || (left < RefreshTokenWhenLeft && (lastRefresh is null || DateTime.UtcNow - lastRefresh.Value > TimeSpan.FromMinutes(50))))
+        if (expired || left < RefreshTokenUrgent || lastRefresh is null || DateTime.UtcNow - lastRefresh.Value > RefreshTokenEvery)
         {
             status.LastTokenRefreshUtc = DateTime.UtcNow;
             try
@@ -170,6 +173,7 @@ internal sealed class AgentWorker
                     Wait(auth.UpdateCachedTokenAsync(login.Session.UserName, renewed.AccessToken, renewed.ExpiresAt));
                     token = renewed.AccessToken;
                     expires = renewed.ExpiresAt;
+                    expired = expires <= DateTimeOffset.UtcNow.AddMinutes(2);
                     AgentLog.Write($"login renewed, valid until {expires.ToLocalTime():yyyy-MM-dd HH:mm}");
                 }
                 else if (renewed is { Succeeded: false })
@@ -180,13 +184,28 @@ internal sealed class AgentWorker
                         _refusedTokenHash = Hash(token);
                         return Expired(status, interval, "server refused the saved login (" + renewed.Error + ")");
                     }
+
+                    if (expired)
+                        return Skip(status, BackgroundSyncStatus.ResultFailed, interval,
+                            "saved login ran out and renewal failed (" + renewed.Error + ") - will retry");
+                }
+                else if (renewed is null && expired)
+                {
+                    // the server has no renewal yet (older SyncApi): only a new login in the app helps
+                    _refusedTokenHash = Hash(token);
                 }
             }
             catch (Exception ex)
             {
                 AgentLog.Write("login renewal not possible now: " + ex.GetType().Name);
+                if (expired)
+                    return Skip(status, BackgroundSyncStatus.ResultOffline, Min(OfflineRecheck, interval),
+                        "saved login ran out and the server cannot be reached to renew it - will retry");
             }
         }
+
+        if (expired)
+            return Expired(status, interval, "saved login has expired - open the app and log in");
 
         using var stop = new CancellationTokenSource();
         var onYield = ThreadPool.RegisterWaitForSingleObject(_yield, (_, _) => SafeCancel(stop), null, Timeout.Infinite, true);
