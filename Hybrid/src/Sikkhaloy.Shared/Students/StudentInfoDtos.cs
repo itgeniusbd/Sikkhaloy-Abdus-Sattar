@@ -239,11 +239,16 @@ public sealed class StudentFaultReportPageDto
 /// <summary>Student picker row for adding reports (no phone numbers).</summary>
 public sealed class StudentFaultStudentDto
 {
+    /// <summary>dbo.Student.StudentID (photo lookup on the selected-student card).</summary>
+    public int StudentID { get; set; }
     public string StudentCode { get; set; } = "";
     public string Name { get; set; } = "";
     public string? RollNo { get; set; }
     public string? ClassName { get; set; }
     public string? SectionName { get; set; }
+    public string? GroupName { get; set; }
+    public string? ShiftName { get; set; }
+    public string? Gender { get; set; }
 }
 
 /// <summary>Same report line(s) for one or many students (single report, daily report rows or a whole class).</summary>

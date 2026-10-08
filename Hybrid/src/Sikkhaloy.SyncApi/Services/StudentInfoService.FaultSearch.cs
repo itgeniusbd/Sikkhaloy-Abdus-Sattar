@@ -151,11 +151,14 @@ ORDER BY COUNT(1) DESC, LTRIM(RTRIM(Fault_Title))
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
         var sql = """
-SELECT TOP (@Take) st.ID, st.StudentsName, sc.RollNo, cc.Class, cs.Section
+SELECT TOP (@Take) st.StudentID, st.ID, st.StudentsName, st.Gender, sc.RollNo, cc.Class, cs.Section,
+       csg.SubjectGroup, csh.Shift
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.CreateClass AS cc ON cc.ClassID = sc.ClassID
 LEFT JOIN dbo.CreateSection AS cs ON cs.SectionID = TRY_CONVERT(int, sc.SectionID)
+LEFT JOIN dbo.CreateSubjectGroup AS csg ON csg.SubjectGroupID = TRY_CONVERT(int, sc.SubjectGroupID)
+LEFT JOIN dbo.CreateShift AS csh ON csh.ShiftID = TRY_CONVERT(int, sc.ShiftID)
 WHERE st.Status = N'Active'
   AND sc.SchoolID = @SchoolID
   AND sc.EducationYearID = @EducationYearID
@@ -180,11 +183,15 @@ ORDER BY ISNULL(cc.SN, 2147483647), cc.Class, ISNULL(cs.Section, N''),
                 continue;
             items.Add(new StudentFaultStudentDto
             {
+                StudentID = ToInt(reader["StudentID"]),
                 StudentCode = code.Trim(),
                 Name = NullString(reader["StudentsName"]) ?? "",
                 RollNo = NullString(reader["RollNo"]),
                 ClassName = NullString(reader["Class"]),
-                SectionName = NullString(reader["Section"])
+                SectionName = NullString(reader["Section"]),
+                GroupName = NullString(reader["SubjectGroup"]),
+                ShiftName = NullString(reader["Shift"]),
+                Gender = NullString(reader["Gender"])
             });
         }
         return items;
