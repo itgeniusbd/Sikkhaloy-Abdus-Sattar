@@ -1669,11 +1669,74 @@ public sealed class SyncController : ControllerBase
         return Ok(await _accounts.GetStudentBundleAsync(session, id, cancellationToken));
     }
 
+    /// <summary>Header the desktop sends when it replays a write from its offline queue (outbox).</summary>
+    public const string QueuedWriteHeader = "X-Sikkhaloy-Queued";
+
     [HttpPost("accounts/collect")]
     public async Task<ActionResult<AccountsResult>> AccCollect([FromBody] CollectPaymentRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.CollectAsync(session, request, cancellationToken));
+        var result = await _accounts.CollectAsync(session, request, cancellationToken);
+        if (result.Succeeded)
+            return Ok(result);
+        // a refused collection is never "200 OK": 409 = already paid / more than due, 422 = invalid, 500 = retry later
+        var status = AccountsService.CollectCodes.HttpStatus(result.Code);
+        if ((status is 409 or 422) && Request.Headers.ContainsKey(QueuedWriteHeader))
+        {
+            result.Conflict = true;
+            result.ConflictId = await _accounts.RecordSyncConflictAsync(
+                session, "api/sync/accounts/collect", request, result, CancellationToken.None);
+        }
+        return StatusCode(status, result);
+    }
+
+    private static readonly string[] SyncConflictViewRoutes =
+        ["/accounts/collect", "/accounts/collect-by-date", "/accounts/reports/summary"];
+
+    [HttpGet("accounts/sync-conflicts")]
+    public async Task<ActionResult<SyncConflictListDto>> AccSyncConflicts(string? status, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        // see: Admin + Payment Collection / Collect by date / Accounts Summary holders; resolve: Admin + Accounts Summary
+        if (!await _reports.HoldsAnyMenuRouteAsync(session, cancellationToken, SyncConflictViewRoutes))
+            return Forbid();
+        var all = string.Equals(status, "all", StringComparison.OrdinalIgnoreCase);
+        var dto = await _accounts.ListSyncConflictsAsync(session, all, cancellationToken);
+        dto.CanResolve = await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken);
+        return Ok(dto);
+    }
+
+    [HttpGet("accounts/sync-conflicts/count")]
+    public async Task<ActionResult<SyncConflictCountDto>> AccSyncConflictCount(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.SchoolID <= 0
+            || !await _reports.HoldsAnyMenuRouteAsync(session, cancellationToken, SyncConflictViewRoutes))
+            return Ok(new SyncConflictCountDto());
+        return Ok(new SyncConflictCountDto { Open = await _accounts.CountOpenSyncConflictsAsync(session, cancellationToken) });
+    }
+
+    [HttpPost("accounts/sync-conflicts/{id:int}/resolve")]
+    public async Task<ActionResult<AccountsResult>> AccSyncConflictResolve(int id, [FromBody] ResolveSyncConflictRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken))
+            return Forbid();
+        var result = await _accounts.ResolveSyncConflictAsync(session, id, request, cancellationToken);
+        if (result.Succeeded)
+            return Ok(result);
+        // missing note / bad action / already resolved = 400; not enough due etc. = the collect codes (409 / 422 / 500)
+        return StatusCode(string.IsNullOrWhiteSpace(result.Code) ? 400 : AccountsService.CollectCodes.HttpStatus(result.Code), result);
+    }
+
+    /// <summary>The desktop asks what became of its refused offline receipts (any user of the school, own school only).</summary>
+    [HttpPost("accounts/sync-conflicts/state")]
+    public async Task<ActionResult<List<SyncConflictStateDto>>> AccSyncConflictState([FromBody] SyncConflictStateRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.SchoolID <= 0)
+            return Ok(new List<SyncConflictStateDto>());
+        return Ok(await _accounts.SyncConflictStatesAsync(session, request?.Ops, cancellationToken));
     }
 
     [HttpPost("accounts/add-more")]

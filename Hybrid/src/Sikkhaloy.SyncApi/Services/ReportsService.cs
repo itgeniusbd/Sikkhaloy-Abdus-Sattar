@@ -1302,7 +1302,11 @@ WHERE d.RegID > 0;
     /// (by RegistrationID, like MasterDataService.GetMenuAsync) for a Link_Pages page that HybridMenuRoutes maps to
     /// <paramref name="route"/>. Income Expense Summary by user inherits Accounts Summary's access this way.
     /// </summary>
-    public async Task<bool> HoldsMenuRouteAsync(SessionSnapshot session, string route, CancellationToken ct)
+    public Task<bool> HoldsMenuRouteAsync(SessionSnapshot session, string route, CancellationToken ct) =>
+        HoldsAnyMenuRouteAsync(session, ct, route);
+
+    /// <summary>Admin always; others when their page access (Link_Users) maps to any of the given Hybrid routes.</summary>
+    public async Task<bool> HoldsAnyMenuRouteAsync(SessionSnapshot session, CancellationToken ct, params string[] routes)
     {
         if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
             return true;
@@ -1322,7 +1326,8 @@ WHERE u.RegistrationID = @RegistrationID
         {
             var link = new MenuLinkDto { Title = Text(reader["PageTitle"]), PageUrl = Text(reader["PageURL"]) };
             HybridMenuRoutes.Apply(link);
-            if (string.Equals((link.Route ?? "").Trim(), route, StringComparison.OrdinalIgnoreCase))
+            var linkRoute = (link.Route ?? "").Trim();
+            if (routes.Any(route => string.Equals(linkRoute, route, StringComparison.OrdinalIgnoreCase)))
                 return true;
         }
         return false;

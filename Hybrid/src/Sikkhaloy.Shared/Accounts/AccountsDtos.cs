@@ -15,6 +15,15 @@ public sealed class AccountsResult
     public int Failed { get; set; }
     public string? ReceiptNo { get; set; }
     public bool Queued { get; set; }
+    /// <summary>Machine-readable reason when <see cref="Succeeded"/> is false (e.g. alreadyPaid, overDue, invalid).</summary>
+    public string? Code { get; set; }
+    /// <summary>Human-readable detail of a rejection (which pay order, due vs sent).</summary>
+    public string? Detail { get; set; }
+    /// <summary>True when the server rejected a queued (offline) write for good and recorded it in Hybrid_Sync_Conflict.</summary>
+    public bool Conflict { get; set; }
+    public int ConflictId { get; set; }
+    /// <summary>True when the same offline receipt (ClientOpId) was already saved before; the existing receipt is returned.</summary>
+    public bool Duplicate { get; set; }
 }
 
 public sealed class PaymentRoleDto
@@ -255,6 +264,12 @@ public sealed class FeeStudentBundleDto
     public List<DueRowDto> InventoryDues { get; set; } = [];
     public List<ReceiptListDto> Receipts { get; set; } = [];
     public List<ReceiptListDto> PreviousReceipts { get; set; } = [];
+    /// <summary>Desktop only: true when the server could not be reached and the dues come from the local cache.</summary>
+    public bool FromCache { get; set; }
+    /// <summary>Desktop only: when the cached dues shown were last downloaded from the server (UTC).</summary>
+    public DateTime? CachedUtc { get; set; }
+    /// <summary>Desktop only: last full download of the school's unpaid pay orders (UTC).</summary>
+    public DateTime? LastFullPullUtc { get; set; }
 }
 
 public sealed class CollectPaymentRequest
@@ -267,6 +282,12 @@ public sealed class CollectPaymentRequest
     public bool SendSms { get; set; }
     public string? StudentCode { get; set; }
     public List<CollectPaymentItem> Items { get; set; } = [];
+    /// <summary>Idempotency key: one GUID per receipt made on the desktop. A retry with the same key never makes a second receipt.</summary>
+    public Guid? ClientOpId { get; set; }
+    /// <summary>Local (offline) receipt number shown/printed on the desktop, e.g. OFF-20261008-101500123.</summary>
+    public string? OfflineRef { get; set; }
+    /// <summary>When the money was actually taken on the desktop (local time); used as the paid date when no date was picked.</summary>
+    public DateTime? OfflineCollectedAt { get; set; }
 }
 
 public sealed class CollectPaymentItem
