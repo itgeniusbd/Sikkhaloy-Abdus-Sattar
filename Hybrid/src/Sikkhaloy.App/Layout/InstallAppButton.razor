@@ -1,0 +1,113 @@
+@inherits LocaleAwareComponent
+@implements IAsyncDisposable
+@inject AppHostInfo Host
+@inject IJSRuntime JS
+
+@* "📲 অ্যাপ হিসেবে ইনস্টল করুন" (web only). Android / Chrome / Edge: the browser's own install prompt; otherwise a
+   step-by-step guide (iPhone Safari Share → Add to Home Screen, Android menu ⋮, Facebook/Messenger → open in Chrome).
+   The click is a plain onclick so prompt() keeps the user gesture; the guide popup is drawn by push.js on <body>.
+   Hidden in the installed app (standalone), inside native app WebViews and on the desktop app. *@
+@if (show)
+{
+    @if (Variant == "card")
+    {
+        <div class="inst-card no-print">
+            <img src="/pwa/icon-192.png" alt="" class="inst-card-ico" />
+            <div class="inst-card-text">
+                <strong>@Locale.T("install.cardTitle")</strong>
+                <span>@Locale.T("install.sub")</span>
+            </div>
+            <button type="button" class="inst-btn is-main" onclick="window.sikkhaloyInstall && window.sikkhaloyInstall.click()">@Locale.T("install.btn")</button>
+        </div>
+    }
+    else
+    {
+        <button type="button" class="inst-btn no-print @VariantClass" title="@Locale.T("install.sub")" onclick="window.sikkhaloyInstall && window.sikkhaloyInstall.click()">@Locale.T("install.btn")</button>
+    }
+}
+
+@code {
+    /// <summary>"pill" (landing hero), "block" (login page, full width), "card" (portal dashboards), "chip" (small).</summary>
+    [Parameter] public string Variant { get; set; } = "pill";
+
+    private bool show;
+    private string sentLang = "";
+    private DotNetObjectReference<InstallAppButton>? selfRef;
+
+    private string VariantClass => Variant switch
+    {
+        "block" => "is-block",
+        "chip" => "is-chip",
+        _ => "is-pill"
+    };
+
+    private static readonly string[] Keys =
+    [
+        "title", "close", "ios1", "ios2", "ios3", "iosNote", "iosSafari", "and1", "and2", "and3", "andNote",
+        "inappTitle", "inapp1", "inapp2", "inapp3", "copy", "copied", "desk1"
+    ];
+
+    private Dictionary<string, string> Texts() => Keys.ToDictionary(k => k, k => Locale.T("install." + k));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Host.IsWeb)
+            return;
+        try
+        {
+            if (firstRender)
+            {
+                selfRef = DotNetObjectReference.Create(this);
+                var state = await JS.InvokeAsync<InstallState?>("sikkhaloyInstall.register", selfRef, Texts());
+                sentLang = Locale.Code;
+                if (state?.Show == true)
+                {
+                    show = true;
+                    StateHasChanged();
+                }
+            }
+            else if (sentLang != Locale.Code)
+            {
+                sentLang = Locale.Code;
+                await JS.InvokeVoidAsync("sikkhaloyInstall.setText", Texts());
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException
+                                       or InvalidOperationException or ObjectDisposedException)
+        {
+            // push.js not loaded (old cached page): no button
+        }
+    }
+
+    [JSInvokable]
+    public Task OnInstallChanged(bool canPrompt, bool installed) => InvokeAsync(() =>
+    {
+        if (installed && show)
+        {
+            show = false;
+            StateHasChanged();
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        base.Dispose();
+        if (selfRef is null)
+            return;
+        try
+        {
+            await JS.InvokeVoidAsync("sikkhaloyInstall.unregister", selfRef);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException
+                                       or InvalidOperationException or ObjectDisposedException)
+        {
+        }
+        selfRef.Dispose();
+    }
+
+    private sealed class InstallState
+    {
+        public bool Show { get; set; }
+        public bool CanPrompt { get; set; }
+    }
+}

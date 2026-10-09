@@ -634,6 +634,12 @@
                 <button class="btn-primary" @onclick="SyncNow" disabled="@busy">@(busy ? Locale.T("students.syncing") : Locale.T("students.sync"))</button>
             </div>
         }
+        else
+        {
+            <div class="dash-hero-actions">
+                <InstallAppButton Variant="chip" />
+            </div>
+        }
     </div>
 
     @if (showDueModal && access.HasDue && !access.IsBlocked)
