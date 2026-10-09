@@ -13,14 +13,17 @@ public sealed class PaymentSmsService
     private readonly ReportsService _reports;
     private readonly LocalOfficeMode _local;
     private readonly OfficeSmsGateway _gateway;
+    private readonly Push.PushNotifier _push;
 
     public PaymentSmsService(
-        EduConnectionFactory connections, ReportsService reports, LocalOfficeMode local, OfficeSmsGateway gateway)
+        EduConnectionFactory connections, ReportsService reports, LocalOfficeMode local, OfficeSmsGateway gateway,
+        Push.PushNotifier push)
     {
         _connections = connections;
         _reports = reports;
         _local = local;
         _gateway = gateway;
+        _push = push;
     }
 
     public async Task<PaymentSmsSettingDto> GetSettingAsync(SessionSnapshot session, CancellationToken cancellationToken)
@@ -393,6 +396,20 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
         }
     }
 
+    /// <summary>
+    /// After a fee collection (background): free Web Push to the student's devices, then the receipt SMS when
+    /// <paramref name="sendSms"/> - unless the school turned on "পুশ গেলে SMS পাঠাবে না" and a device accepted the push.
+    /// </summary>
+    public async Task TryNotifyAfterCollectAsync(
+        SessionSnapshot session, int studentId, decimal amount, string receiptNo, string details, bool sendSms,
+        CancellationToken cancellationToken)
+    {
+        var pushed = await _push.NotifyPaymentAsync(session, studentId, null, null, amount, receiptNo, sendSms, cancellationToken);
+        if (!sendSms || pushed)
+            return;
+        await TrySendAfterCollectAsync(session, studentId, "", "", "", amount, receiptNo, details, cancellationToken);
+    }
+
     private async Task<AccountsResult> SendCoreAsync(
         SessionSnapshot session, int studentId, string studentCode, string studentName, string phone,
         decimal amount, string receiptNo, string details, CancellationToken cancellationToken)
@@ -703,6 +720,11 @@ WHERE st.ID = @ID AND st.SchoolID = @SchID AND po.SchoolID = @SchID
                         phone = reader["SMSPhoneNo"]?.ToString() ?? phone;
                     }
                 }
+
+                // free Web Push first; with the school's "skip the attendance SMS when the push arrived" setting a
+                // delivered push replaces the SMS (default: the SMS still goes)
+                if (await _push.NotifyAttendanceAsync(session, row.StudentID, code, name, status, request.AttendanceDate, cancellationToken))
+                    continue;
 
                 if (!IsValidBdMobile(phone))
                     continue;

@@ -25,6 +25,8 @@ builder.Services.AddScoped<TeacherFeedbackInbox>();
 builder.Services.AddScoped<OfflineAuthService>();
 builder.Services.AddScoped<ISyncApiClient, SyncApiClient>();
 builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
+builder.Services.AddScoped<IPushApiClient, PushApiClient>();
+builder.Services.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AuthorityAccess>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AgentPageDriver>();
@@ -43,7 +45,21 @@ builder.Services.AddHttpClient(SyncApiClient.HttpClientName, client =>
 
 var app = builder.Build();
 
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // the push service worker and the PWA manifest must never be served stale after a deploy
+    OnPrepareResponse = context =>
+    {
+        var path = context.Context.Request.Path.Value;
+        if (string.Equals(path, "/sw.js", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, "/manifest.json", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Context.Response.Headers.CacheControl = "no-cache";
+            if (path!.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+                context.Context.Response.Headers["Service-Worker-Allowed"] = "/";
+        }
+    }
+});
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

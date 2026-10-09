@@ -149,6 +149,7 @@ public static class AgentPageIndex
         new("/sms/recharge", "SMS Recharge", "SMS", "sms recharge|sms balance|রিচার্জ"),
         new("/sms/templates", "SMS Template Management", "SMS", "sms template|টেমপ্লেট"),
         new("/ai/billing", "AI Balance & Packs", "SMS", "ai balance|ai pack|credit|ক্রেডিট|এআই"),
+        new("/sms/push", "Push Notification", "SMS", "push notification|free notification|পুশ নোটিফিকেশন|ফ্রি নোটিফিকেশন|নোটিফিকেশন পাঠাও"),
         new("/routine/edit", "Edit Routine", "Routines › Class Routine", "edit routine|রুটিন সংশোধন"),
         new("/routine/class", "Class Routine", "Routines › Class Routine", "class routine|routine|রুটিন|ক্লাস রুটিন"),
         new("/routine/create", "Create Routine", "Routines › Class Routine", "create routine|রুটিন তৈরি"),

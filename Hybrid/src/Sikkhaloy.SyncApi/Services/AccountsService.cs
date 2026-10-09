@@ -1242,15 +1242,17 @@ ORDER BY CASE WHEN sc.EducationYearID = @YearID THEN 0 ELSE 1 END,
             }
             await tx.CommitAsync(cancellationToken);
 
-            if (request!.SendSms && outcome.Orders is not null)
+            if (outcome.Orders is not null)
             {
                 var details = string.Concat(items.Select(x =>
                 {
                     var order = outcome.Orders[x.PayOrderID];
                     return $", {order.Role}: {order.PayFor}";
                 }));
-                _ = _sms.TrySendAfterCollectAsync(session, request.StudentID, "", "", "", outcome.Total,
-                    outcome.Result.ReceiptNo ?? "", details, CancellationToken.None);
+                // free Web Push to the student's devices always; the receipt SMS only when asked (and, with the
+                // school's "skip SMS when the push arrived" setting, only when no device accepted the push)
+                _ = _sms.TryNotifyAfterCollectAsync(session, request!.StudentID, outcome.Total,
+                    outcome.Result.ReceiptNo ?? "", details, request.SendSms, CancellationToken.None);
             }
             return outcome.Result;
         }

@@ -253,7 +253,8 @@ public static class HybridMenuRoutes
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
         new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
         new("/accounts/sync-conflicts", "Sync Conflicts", "Accounts", "Income"),
-        new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts", "All Session Report")
+        new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts", "All Session Report"),
+        new("/sms/push", "Push Notification", "SMS", "")
     ];
 
     /// <summary>
@@ -302,6 +303,13 @@ public static class HybridMenuRoutes
         if (lower.Contains("attendance/guideline"))
         {
             link.Route = AttendanceGuidelineRoute;
+            link.Ready = true;
+            return;
+        }
+
+        if (lower.TrimStart('/') == "sms/push")
+        {
+            link.Route = PushNotificationRoute;
             link.Ready = true;
             return;
         }
@@ -1584,6 +1592,7 @@ public static class HybridMenuRoutes
         EnsureStudentReports(tree);
         EnsureUserAccountsSummary(tree);
         EnsureSyncConflicts(tree);
+        EnsurePushNotification(tree);
         OrderTailCategories(tree);
     }
 
@@ -1717,6 +1726,28 @@ public static class HybridMenuRoutes
         if (list is null)
             return;
         list.Insert(list.FindIndex(x => RouteIs(x, "/students")) + 1, link);
+    }
+
+    public const string PushNotificationRoute = "/sms/push";
+    private const int PushNotificationLinkId = -9503;
+
+    /// <summary>
+    /// Hybrid-only page "Push Notification" (free Web Push to guardians / teachers, /sms/push): right after "Send SMS"
+    /// for every user who can send SMS, until it is registered in Link_Pages (Hybrid_Pages_Register.sql).
+    /// </summary>
+    private static void EnsurePushNotification(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(PushNotificationRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, PushNotificationRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/sms/send")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/sms/send"));
+        target.Insert(at + 1, Link(PushNotificationLinkId, "Push Notification", PushNotificationRoute));
     }
 
     private const string AiBillingRoute = "/ai/billing";

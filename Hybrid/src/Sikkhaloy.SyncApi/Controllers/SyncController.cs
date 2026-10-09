@@ -2397,10 +2397,14 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("exam/publish")]
-    public async Task<ActionResult<ExamResult>> ExamPublish([FromBody] ExamPublishRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ExamResult>> ExamPublish([FromBody] ExamPublishRequest request,
+        [FromServices] Sikkhaloy.SyncApi.Services.Push.PushNotifier push, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _exams.PublishResultAsync(session, request, cancellationToken));
+        var result = await _exams.PublishResultAsync(session, request, cancellationToken);
+        if (result.Succeeded && request is not null)
+            _ = push.NotifyResultAsync(session, request.ClassID, request.ExamID, cumulative: false);
+        return Ok(result);
     }
 
     [HttpPost("exam/delete-result")]
@@ -2490,10 +2494,14 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("exam/cumulative/publish")]
-    public async Task<ActionResult<ExamResult>> ExamCumulativePublish([FromBody] CumulativePublishRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ExamResult>> ExamCumulativePublish([FromBody] CumulativePublishRequest request,
+        [FromServices] Sikkhaloy.SyncApi.Services.Push.PushNotifier push, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _exams.PublishCumulativeResultAsync(session, request, cancellationToken));
+        var result = await _exams.PublishCumulativeResultAsync(session, request, cancellationToken);
+        if (result.Succeeded && request is not null)
+            _ = push.NotifyResultAsync(session, request.ClassID, request.CumulativeNameID, cumulative: true);
+        return Ok(result);
     }
 
     [HttpGet("exam/cumulative/merit")]

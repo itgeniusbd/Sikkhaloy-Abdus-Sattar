@@ -8,10 +8,12 @@ namespace Sikkhaloy.SyncApi.Services;
 public sealed class StudentManagementService
 {
     private readonly EduConnectionFactory _connections;
+    private readonly Push.PushNotifier _push;
 
-    public StudentManagementService(EduConnectionFactory connections)
+    public StudentManagementService(EduConnectionFactory connections, Push.PushNotifier push)
     {
         _connections = connections;
+        _push = push;
     }
 
     public async Task<IReadOnlyList<SmStudentRowDto>> ListClassStudentsAsync(
@@ -1043,6 +1045,8 @@ INSERT INTO dbo.StudentNoticeClass (StudentNoticeId, ClassId) VALUES (@StudentNo
             }
 
             await tx.CommitAsync(cancellationToken);
+            // free Web Push to the guardians of these classes (background; never affects the save)
+            _ = _push.NotifyNoticeAsync(session, id, title, request.Notice, request.IsHomeWork, classIds);
             return new StudentInfoResult { Succeeded = true, Count = 1 };
         }
         catch

@@ -1,0 +1,390 @@
+@model "/sms/push"
+@implements IDisposable
+@inject AppSession Session
+@inject IPushApiClient PushApi
+@using Sikkhaloy.Shared.Push
+
+@* Free Web Push (VAPID) to guardians / teachers / office: compose + send with sent / failed counts, per-school
+   settings (events, "পুশ গেলে SMS পাঠাবে না"), recent sends. Needs the internet (desktop: online only). *@
+<div class="sms-ui-page push-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            </span>
+            <div>
+                <h1>পুশ নোটিফিকেশন</h1>
+                <p>অভিভাবক, শিক্ষক আর অফিসের ফোনে/ব্রাউজারে সম্পূর্ণ ফ্রি নোটিফিকেশন, SMS খরচ ছাড়াই।</p>
+            </div>
+        </div>
+        @if (model is not null && model.SchemaReady)
+        {
+            <div class="sms-ui-bal push-devices">
+                <small>নোটিফিকেশন চালু আছে</small>
+                <span><strong>@model.Devices.Students</strong> শিক্ষার্থী/অভিভাবক</span>
+                <span><strong>@model.Devices.Teachers</strong> শিক্ষক · <strong>@model.Devices.Office</strong> অফিস</span>
+            </div>
+        }
+    </header>
+
+    @if (loading)
+    {
+        <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+    }
+    else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+    {
+        <div class="sms-ui-alert is-warn">@PushDeviceService.ErrorText(model?.LoadError ?? "push.badReply")</div>
+    }
+    else
+    {
+        @if (!model.Configured)
+        {
+            <div class="sms-ui-alert is-warn">সার্ভারে পুশ নোটিফিকেশনের কী (VAPID) এখনো সেট করা হয়নি, তাই কিছু পাঠানো যাবে না। সার্ভারের সেটিংসে WebPush:PublicKey, WebPush:PrivateKey আর WebPush:Subject বসাতে হবে।</div>
+        }
+        @if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">ডাটাবেসে পুশ নোটিফিকেশনের টেবিল নেই। Hybrid\Database\Push_Notification_Migration.sql চালাতে হবে (@@Apply = 1)।</div>
+        }
+        <div class="sms-ui-alert is-info">
+            <span>অভিভাবক/শিক্ষক একবার hybrid.sikkhaloy.com-এ লগইন করে উপরের "নোটিফিকেশন চালু করুন" চাপলে তবেই তার ফোনে যাবে। iPhone-এ আগে Safari থেকে "Add to Home Screen" করতে হয় (iOS 16.4+)।</span>
+        </div>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head">
+                <h2>নোটিফিকেশন পাঠান</h2>
+                <span>সর্বোচ্চ ৩০০ অক্ষর</span>
+            </div>
+            <div class="sms-ui-modes no-print">
+                @foreach (var (key, label) in Audiences)
+                {
+                    <label class="@(audience == key ? "is-on" : null)">
+                        <input type="radio" name="push-audience" checked="@(audience == key)" disabled="@busy" @onchange="() => SetAudience(key)" />
+                        <span>@label</span>
+                    </label>
+                }
+            </div>
+            @if (audience == PushAudience.Classes)
+            {
+                <div class="push-classes">
+                    @if (model.Classes.Count == 0)
+                    {
+                        <em>কোনো শ্রেণি পাওয়া যায়নি।</em>
+                    }
+                    @foreach (var cls in model.Classes)
+                    {
+                        <label class="push-class @(classIds.Contains(cls.ClassID) ? "is-on" : null)">
+                            <input type="checkbox" checked="@classIds.Contains(cls.ClassID)" disabled="@busy" @onchange="e => ToggleClass(cls.ClassID, e)" />
+                            <span>@cls.Name</span>
+                            <small title="নোটিফিকেশন চালু থাকা শিক্ষার্থী">@cls.Subscribed</small>
+                        </label>
+                    }
+                </div>
+            }
+            <div class="sms-ui-compose push-compose">
+                <label for="push-title">শিরোনাম (খালি রাখলে প্রতিষ্ঠানের নাম)</label>
+                <input id="push-title" maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="@SchoolTitle" />
+                <label for="push-body">মেসেজ</label>
+                <textarea id="push-body" maxlength="300" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
+                <p class="sms-ui-counter">@((body ?? "").Length)/300</p>
+            </div>
+            <div class="push-actions">
+                <button type="button" class="sms-ui-btn" disabled="@(busy || !CanSend)" @onclick="SendAsync">পুশ নোটিফিকেশন পাঠান</button>
+                <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !CanSend)" title="এই অ্যাকাউন্টের নিজের ডিভাইসে একটি টেস্ট নোটিফিকেশন" @onclick="TestAsync">নিজের ডিভাইসে টেস্ট (@model.MyDevices)</button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(sendMessage))
+            {
+                <div class="sms-ui-alert @(sendOk ? "is-info" : "is-warn") push-progress">@sendMessage</div>
+            }
+            @if (progress is not null)
+            {
+                <div class="push-stats">
+                    <span>ডিভাইস <strong>@progress.Targets</strong></span>
+                    <span class="is-ok">সফল <strong>@progress.Sent</strong></span>
+                    <span class="is-bad">ব্যর্থ <strong>@progress.Failed</strong></span>
+                    <span>মেয়াদ শেষ <strong>@progress.Expired</strong></span>
+                    <span>@StatusText(progress.Status)</span>
+                </div>
+            }
+        </section>
+
+        @if (model.SchemaReady)
+        {
+            <section class="sms-ui-card">
+                <div class="sms-ui-card-head">
+                    <h2>সেটিংস</h2>
+                    <span>শুধু এই প্রতিষ্ঠানের জন্য</span>
+                </div>
+                <div class="push-settings">
+                    <label class="push-check is-main"><input type="checkbox" @bind="settings.Enabled" disabled="@busy" /><span>পুশ নোটিফিকেশন চালু</span></label>
+                    <fieldset disabled="@(!settings.Enabled || busy)">
+                        <legend>কোন কোন ঘটনায় অভিভাবকের কাছে যাবে</legend>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Notice" /><span>নোটিশ প্রকাশ</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Homework" /><span>হোমওয়ার্ক</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Attendance" /><span>অনুপস্থিত / দেরি (হাজিরার SMS যাদের যায়)</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Payment" /><span>ফি জমার রসিদ</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Result" /><span>রেজাল্ট প্রকাশ</span></label>
+                    </fieldset>
+                    <fieldset disabled="@(!settings.Enabled || busy)">
+                        <legend>SMS খরচ কমানো</legend>
+                        <label class="push-check"><input type="checkbox" @bind="settings.SkipSmsWhenPushed" /><span>পুশ গেলে SMS পাঠাবে না (ফি জমার রসিদ): অভিভাবকের অন্তত একটি ডিভাইসে পুশ পৌঁছালে রসিদের SMS যাবে না।</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.SkipAttendanceSms" /><span>হাজিরার (অনুপস্থিত/দেরি) SMS-ও বাদ দেবে, যদি পুশ পৌঁছায়। বন্ধ থাকলে হাজিরার SMS সবসময় যাবে।</span></label>
+                        <small>পুশ না পৌঁছালে (নোটিফিকেশন চালু নেই, ফোনে নেট নেই) আগের মতোই SMS যাবে।</small>
+                    </fieldset>
+                    <div class="push-actions">
+                        <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="SaveSettingsAsync">সেটিংস সংরক্ষণ</button>
+                        @if (!string.IsNullOrWhiteSpace(settingsMessage))
+                        {
+                            <span class="push-saved @(settingsOk ? "is-ok" : "is-bad")">@settingsMessage</span>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <section class="sms-ui-card">
+                <div class="sms-ui-card-head">
+                    <h2>সাম্প্রতিক পাঠানো</h2>
+                    <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">রিফ্রেশ</button>
+                </div>
+                <div class="sms-ui-table-wrap">
+                    <table class="sms-ui-table">
+                        <thead>
+                            <tr><th>সময়</th><th>ধরন</th><th>মেসেজ</th><th>কাকে</th><th>ডিভাইস</th><th>সফল</th><th>ব্যর্থ</th><th>মেয়াদ শেষ</th><th>পাঠিয়েছেন</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (model.Logs.Count == 0)
+                            {
+                                <tr><td colspan="9">এখনো কিছু পাঠানো হয়নি।</td></tr>
+                            }
+                            @foreach (var row in model.Logs)
+                            {
+                                <tr>
+                                    <td>@row.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")</td>
+                                    <td>@KindText(row.Kind)</td>
+                                    <td class="push-log-body"><strong>@row.Title</strong><br />@row.Body</td>
+                                    <td>@AudienceText(row.Audience)</td>
+                                    <td>@row.Targets</td>
+                                    <td class="push-ok">@row.Sent</td>
+                                    <td class="push-bad">@row.Failed</td>
+                                    <td>@row.Expired</td>
+                                    <td>@(row.CreatedBy ?? "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private static readonly (string Key, string Label)[] Audiences =
+    [
+        (PushAudience.Guardians, "সকল অভিভাবক/শিক্ষার্থী"),
+        (PushAudience.Classes, "নির্দিষ্ট শ্রেণি"),
+        (PushAudience.Teachers, "শিক্ষক"),
+        (PushAudience.Office, "অফিস (অ্যাডমিন/সাব-অ্যাডমিন)"),
+        (PushAudience.Everyone, "সবাই")
+    ];
+
+    private PushAdminPageDto? model;
+    private PushSettingsDto settings = new();
+    private PushLogDto? progress;
+    private bool loading = true;
+    private bool busy;
+    private bool sendOk;
+    private bool settingsOk;
+    private string audience = PushAudience.Guardians;
+    private readonly HashSet<int> classIds = [];
+    private string? title;
+    private string? body;
+    private string? sendMessage;
+    private string? settingsMessage;
+    private CancellationTokenSource? poll;
+
+    private bool CanSend => model is { Configured: true, SchemaReady: true } && settings.Enabled;
+    private string SchoolTitle => string.IsNullOrWhiteSpace(Session.Current?.SchoolName) ? "প্রতিষ্ঠানের নাম" : Session.Current!.SchoolName;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = model is null;
+        model = await PushApi.GetAdminAsync(Session.AccessToken);
+        settings = model.Settings ?? new PushSettingsDto();
+        loading = false;
+    }
+
+    private void SetAudience(string key)
+    {
+        audience = key;
+        sendMessage = null;
+    }
+
+    private void ToggleClass(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true)
+            classIds.Add(id);
+        else
+            classIds.Remove(id);
+    }
+
+    private async Task SendAsync()
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            sendOk = false;
+            sendMessage = PushDeviceService.ErrorText("push.needBody");
+            return;
+        }
+        busy = true;
+        sendMessage = null;
+        progress = null;
+        try
+        {
+            var result = await PushApi.SendAsync(Session.AccessToken, new PushSendRequest
+            {
+                Audience = audience,
+                ClassIds = classIds.ToList(),
+                Title = title,
+                Body = body ?? ""
+            });
+            sendOk = result.Succeeded;
+            if (!result.Succeeded)
+            {
+                sendMessage = PushDeviceService.ErrorText(result.Error);
+                return;
+            }
+            sendMessage = "পাঠানো শুরু হয়েছে। নিচে ফলাফল দেখুন।";
+            body = "";
+            title = "";
+            StartPolling(result.LogId);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task TestAsync()
+    {
+        busy = true;
+        progress = null;
+        try
+        {
+            var result = await PushApi.TestAsync(Session.AccessToken);
+            sendOk = result.Succeeded;
+            sendMessage = result.Succeeded
+                ? $"টেস্ট নোটিফিকেশন পাঠানো হচ্ছে ({result.Targets}টি ডিভাইসে)।"
+                : PushDeviceService.ErrorText(result.Error);
+            if (result.Succeeded)
+                StartPolling(result.LogId);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void StartPolling(long logId)
+    {
+        poll?.Cancel();
+        if (logId <= 0)
+            return;
+        var cts = poll = new CancellationTokenSource();
+        _ = InvokeAsync(async () =>
+        {
+            for (var i = 0; i < 45 && !cts.IsCancellationRequested; i++)
+            {
+                try
+                {
+                    await Task.Delay(i == 0 ? 800 : 2000, cts.Token);
+                }
+                catch (TaskCanceledException)
+                {
+                    return;
+                }
+                var row = await PushApi.GetLogAsync(Session.AccessToken, logId, cts.Token);
+                if (cts.IsCancellationRequested)
+                    return;
+                if (row is not null)
+                {
+                    progress = row;
+                    StateHasChanged();
+                    if (row.Status is not ("queued" or "sending"))
+                        break;
+                }
+            }
+            if (!cts.IsCancellationRequested)
+            {
+                await LoadAsync();
+                StateHasChanged();
+            }
+        });
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        busy = true;
+        settingsMessage = null;
+        try
+        {
+            var result = await PushApi.SaveSettingsAsync(Session.AccessToken, settings);
+            settingsOk = result.Succeeded;
+            settingsMessage = result.Succeeded ? "সংরক্ষণ হয়েছে।" : PushDeviceService.ErrorText(result.Error);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string StatusText(string? status) => status switch
+    {
+        "queued" => "অপেক্ষায়…",
+        "sending" => "পাঠানো হচ্ছে…",
+        "done" => "শেষ হয়েছে",
+        "skipped" => "পাঠানো হয়নি (সার্ভারে কী নেই)",
+        "dropped" => "পাঠানো যায়নি (লাইন পূর্ণ)",
+        "timeout" => "সময় শেষ",
+        "error" => "ত্রুটি",
+        _ => status ?? ""
+    };
+
+    private static string KindText(string kind) => kind switch
+    {
+        PushKinds.Manual => "নিজে পাঠানো",
+        PushKinds.Test => "টেস্ট",
+        PushKinds.Notice => "নোটিশ",
+        PushKinds.Homework => "হোমওয়ার্ক",
+        PushKinds.Result => "রেজাল্ট",
+        PushKinds.Attendance => "হাজিরা",
+        PushKinds.Payment => "ফি রসিদ",
+        _ => kind
+    };
+
+    private string AudienceText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "—";
+        if (value.StartsWith("classes:", StringComparison.Ordinal) || value.StartsWith("class:", StringComparison.Ordinal))
+        {
+            var ids = value[(value.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var names = ids.Select(x => int.TryParse(x, out var id) ? model?.Classes.FirstOrDefault(c => c.ClassID == id)?.Name : null)
+                .Where(x => !string.IsNullOrWhiteSpace(x));
+            var text = string.Join(", ", names);
+            return text.Length == 0 ? "শ্রেণি" : text;
+        }
+        return value switch
+        {
+            PushAudience.Guardians => "সকল অভিভাবক",
+            PushAudience.Teachers => "শিক্ষক",
+            PushAudience.Office => "অফিস",
+            PushAudience.Everyone => "সবাই",
+            "self" => "নিজের ডিভাইস",
+            _ => value
+        };
+    }
+
+    public void Dispose() => poll?.Cancel();
+}

@@ -71,6 +71,15 @@ builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentStore>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentTools>();
 builder.Services.AddScoped<Sikkhaloy.SyncApi.Services.Agent.AgentService>();
 builder.Services.AddScoped<LegacyEndpointGuard>();
+// Free Web Push (VAPID keys only from config: WebPush:PublicKey / PrivateKey / Subject). Singletons + one background
+// queue, so fee / attendance / notice requests never wait for the browser push services.
+builder.Services.AddHttpClient(Sikkhaloy.SyncApi.Services.Push.WebPushSender.HttpClientName,
+    client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.WebPushSender>();
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushStore>();
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>());
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");

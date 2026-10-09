@@ -93,6 +93,7 @@ else
             <button type="button" class="sp-side-out" @onclick="Logout">@OutIco @Locale.T("stu.logout")</button>
         </aside>
         <main class="sp-main">
+            <PushOptIn />
             <div @key="Session.Current?.EducationYearID ?? 0">
                 @Body
             </div>

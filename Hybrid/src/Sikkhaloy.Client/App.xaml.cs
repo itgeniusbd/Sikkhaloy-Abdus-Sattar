@@ -103,6 +103,9 @@ public partial class App : System.Windows.Application
         collection.AddSingleton<OfflineAuthService>();
         collection.AddSingleton<ISyncApiClient, SyncApiClient>();
         collection.AddSingleton<IAgentApiClient, AgentApiClient>();
+        collection.AddSingleton<IPushApiClient, PushApiClient>();
+        // scoped like the page drivers: needs that view's IJSRuntime (push itself is web only, a no-op here)
+        collection.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
         collection.AddSingleton<Sikkhaloy.App.Services.AiAssistantState>();
         collection.AddSingleton<Sikkhaloy.App.Services.AuthorityAccess>();
         // scoped: one per BlazorWebView (needs that view's NavigationManager / IJSRuntime)

@@ -10,6 +10,7 @@
 @inject SyncLoopService SyncLoop
 @inject AdminFeedbackInbox FeedbackInbox
 @inject AppHostInfo Host
+@inject PushDeviceService PushDevice
 
 @if (Session.IsAuthority)
 {
@@ -235,6 +236,7 @@ else
             {
                 <div class="year-loading">@Locale.T("sidebar.yearLoading")</div>
             }
+            <PushOptIn />
             @Body
         </main>
     </div>
@@ -831,6 +833,8 @@ else
 
     private void Logout()
     {
+        if (!Session.IsImpersonating)
+            _ = PushDevice.ForgetThisDeviceAsync(Session.AccessToken);
         Session.Clear();
         Nav.NavigateTo("/", replace: true);
     }

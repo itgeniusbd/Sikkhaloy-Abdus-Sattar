@@ -1,0 +1,46 @@
+.push-devices { display: flex; flex-direction: column; gap: 0.1rem; min-width: 210px; }
+.push-devices span { font-size: 0.86rem; color: #334155; font-weight: 600; }
+.push-devices strong { display: inline; font-size: 1.15rem; color: #059669; }
+.push-classes {
+    display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.85rem;
+    padding: 0.6rem; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafc;
+}
+.push-class {
+    display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;
+    padding: 0.32rem 0.65rem; border-radius: 999px; border: 1px solid #cfe8e4; background: #fff;
+    font-weight: 700; font-size: 0.84rem; color: #0f2744;
+}
+.push-class.is-on { background: #ecfdf5; border-color: #10b981; }
+.push-class small {
+    min-width: 1.4rem; text-align: center; border-radius: 999px; padding: 0 0.35rem;
+    background: #e0f2fe; color: #075985; font-weight: 800;
+}
+.push-class input { accent-color: #0f766e; margin: 0; }
+.push-compose input {
+    display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: 10px;
+    padding: 0.55rem 0.8rem; font: inherit; margin-bottom: 0.6rem;
+}
+.push-compose label { display: block; }
+.push-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.push-progress { margin-top: 0.7rem; }
+.push-stats {
+    display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.6rem;
+    padding: 0.6rem 0.8rem; border-radius: 10px; background: #f1f5f9; font-weight: 700; color: #334155;
+}
+.push-stats .is-ok strong { color: #047857; }
+.push-stats .is-bad strong { color: #b91c1c; }
+.push-settings { display: flex; flex-direction: column; gap: 0.7rem; }
+.push-settings fieldset {
+    border: 1px solid #e2e8f0; border-radius: 12px; padding: 0.6rem 0.85rem 0.7rem; margin: 0;
+    display: flex; flex-direction: column; gap: 0.4rem;
+}
+.push-settings fieldset:disabled { opacity: 0.55; }
+.push-settings legend { font-weight: 800; color: #0f2744; padding: 0 0.3rem; font-size: 0.9rem; }
+.push-settings small { color: #64748b; font-weight: 600; }
+.push-check { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 0.5rem; font-weight: 600; cursor: pointer; }
+.push-check input { width: 17px; height: 17px; margin-top: 0.15rem; accent-color: #0f766e; flex: 0 0 auto; }
+.push-check.is-main { font-weight: 800; font-size: 1rem; }
+.push-saved { font-weight: 800; }
+.push-saved.is-ok, .push-ok { color: #047857; font-weight: 800; }
+.push-saved.is-bad, .push-bad { color: #b91c1c; font-weight: 800; }
+.push-log-body { min-width: 220px; max-width: 420px; white-space: pre-line; }

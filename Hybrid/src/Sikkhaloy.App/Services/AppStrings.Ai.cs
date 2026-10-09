@@ -14,6 +14,7 @@ public static partial class AppStrings
     private static readonly Dictionary<string, string> AiEn = new(StringComparer.OrdinalIgnoreCase)
     {
         ["menu.AI Balance & Packs"] = "AI Balance & Packs",
+        ["menu.Push Notification"] = "Push Notification",
         ["menu.AI Billing"] = "AI Billing",
         ["auth.m.aiBilling"] = "AI Billing",
         ["auth.noAccess.kicker"] = "Page Access",
@@ -332,6 +333,7 @@ public static partial class AppStrings
     private static readonly Dictionary<string, string> AiBn = new(StringComparer.OrdinalIgnoreCase)
     {
         ["menu.AI Balance & Packs"] = "AI ব্যালেন্স ও প্যাক",
+        ["menu.Push Notification"] = "পুশ নোটিফিকেশন",
         ["menu.AI Billing"] = "AI বিলিং",
         ["auth.m.aiBilling"] = "AI বিলিং",
         ["auth.noAccess.kicker"] = "পেজ অ্যাক্সেস",

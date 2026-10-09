@@ -12,6 +12,7 @@
       Punch Guideline                  -> whoever has a student attendance page
       Sync Conflicts                   -> whoever has Payment Collection / Collect by date / Accounts Summary
       Income Expense Summary by user   -> whoever has Accounts Summary
+      Push Notification (/sms/push)    -> whoever has Send SMS (free Web Push; Push_Notification_Migration.sql)
   Once a page is registered here the app (SyncApi menu, sidebar, MainLayout page check, AI assistant, the page's own
   API checks) treats it like every other page: Admin always, Sub-Admin only when ticked in Manage Page Access.
   A page that is not registered keeps the old automatic rule above (nothing changes until you run this).
@@ -71,7 +72,8 @@ VALUES ( 1, N'/inventory/items',               N'Item Add',                     
        (10, N'/student-info/guardian-contact', N'Guardian Contact',               N'Student Information', NULL,                  N'%/Students_List.aspx',           N'STUDENT_LIST'),
        (11, N'/attendance/guideline',          N'Punch Guideline',                N'Attendances',         N'Student',            NULL,                              N'STUDENT_ATT'),
        (12, N'/accounts/sync-conflicts',       N'Sync Conflicts',                 N'Accounts',            N'Income',             N'%/Payment_Collection_By_Date.aspx', N'COLLECT'),
-       (13, N'/accounts/reports/user-summary', N'Income Expense Summary by user', N'Accounts',            N'All Session Report', N'%/Final_Reports.aspx',           N'SUMMARY');
+       (13, N'/accounts/reports/user-summary', N'Income Expense Summary by user', N'Accounts',            N'All Session Report', N'%/Final_Reports.aspx',           N'SUMMARY'),
+       (14, N'/sms/push',                      N'Push Notification',              N'SMS',                 NULL,                  N'%/SMS/Send_SMS.aspx',            N'SEND_SMS');
 
 -- category / sub category / existing row per page
 DECLARE @Plan TABLE (
@@ -151,6 +153,7 @@ BEGIN
                                                   OR h.PageURL LIKE N'%/Payment_Collection_By_Date.aspx'
                                                   OR h.PageURL LIKE N'%/Final_Reports.aspx'))
             OR (p.ImpliedBy = N'SUMMARY'      AND h.PageURL LIKE N'%/Final_Reports.aspx')
+            OR (p.ImpliedBy = N'SEND_SMS'     AND h.PageURL LIKE N'%/SMS/Send_SMS.aspx')
         UNION
         SELECT p.Seq, s.SchoolID, s.RegistrationID, s.UserName
         FROM @Pages AS p
