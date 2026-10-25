@@ -1,4 +1,4 @@
-/*
+﻿/*
   Face_Attendance_Pages_Register.sql - registers the 4 face + GPS attendance admin pages in the school page-access tables
   (dbo.Link_Pages, category "Attendances"), so they show in Basic Settings > Sub-Admin Management > Manage Page Access
   and can be given to a Sub-Admin one by one. Admin always sees them once registered.
@@ -95,7 +95,8 @@ BEGIN
         FROM @Pages AS p WHERE p.Seq = @Seq;
         INSERT INTO @New (Seq, LinkID) VALUES (@Seq, CAST(SCOPE_IDENTITY() AS INT));
     END
-    PRINT CONCAT('Pages registered: ', (SELECT COUNT(*) FROM @New));
+    DECLARE @NewCount INT = (SELECT COUNT(*) FROM @New);
+    PRINT CONCAT('Pages registered: ', @NewCount);
     PRINT 'No Sub-Admin was given any page (tick them in Manage Page Access).';
     COMMIT;
 
