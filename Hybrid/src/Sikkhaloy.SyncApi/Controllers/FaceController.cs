@@ -224,6 +224,17 @@ public sealed class FaceController : ControllerBase
         return Ok(await _face.GetRosterAsync(device, ct));
     }
 
+    /// <summary>Today's latest successful punches of this institution for the tablet's "recent attendance" slider.</summary>
+    [HttpGet("kiosk/recent")]
+    public async Task<IActionResult> KioskRecent([FromQuery] int take = 20, CancellationToken ct = default)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceRecentDto { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetKioskRecentAsync(device, take, ct));
+    }
+
     [HttpPost("kiosk/punch")]
     public async Task<IActionResult> KioskPunch([FromBody] FacePunchRequest? request, CancellationToken ct)
     {

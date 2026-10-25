@@ -4,72 +4,100 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#0a2a2c" />
     <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
     <link rel="apple-touch-icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" />
-    <link rel="manifest" href="/_content/Sikkhaloy.App/face/kiosk.webmanifest?v=1" />
+    <link rel="manifest" href="/_content/Sikkhaloy.App/face/kiosk.webmanifest?v=2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Gate attendance</title>
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=2" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=4" />
 </head>
 <body>
 <main id="app" class="state-boot">
-    <video id="video" playsinline muted autoplay></video>
     <div id="frame" aria-hidden="true"></div>
 
-    <!-- no face yet: a quiet scanning guide in the middle of the picture -->
-    <div id="guide" aria-hidden="true"><i></i></div>
-
-    <!-- face ring: follows the detected face, fills with the recognition progress, then tick / cross -->
-    <div id="face" class="idle" aria-hidden="true">
-        <svg class="ring" viewBox="0 0 100 100">
-            <circle class="track" cx="50" cy="50" r="46" />
-            <g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g>
-        </svg>
-        <div id="faceMark">
-            <svg viewBox="0 0 64 64">
-                <path class="tick" d="M17 33l10 10 20-22" />
-                <path class="cross" d="M20 20l24 24M44 20L20 44" />
-                <path class="bang" d="M32 16v20M32 45v1" />
-            </svg>
-        </div>
-        <div id="facePct">0%</div>
-    </div>
-
-    <div id="head">
-        <header id="top">
+    <header id="top">
+        <div id="brand">
+            <span id="brandIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10l9-5 9 5M5 10v8M19 10v8M9 18v-6M15 18v-6M3 20h18M3 10h18"/></svg></span>
             <div id="school" data-i="k.title">গেট হাজিরা</div>
-            <div id="timebox">
-                <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
-                <div id="date"></div>
-            </div>
-            <div id="chips">
-                <span id="chipGps" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="t" data-i="k.gpsLabel">জিপিএস</span></span>
-                <span id="chipNet" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg><span class="t" data-i="k.net">নেট</span></span>
-                <span id="chipQueue" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4h16v-4M12 4v11M8 8l4-4 4 4"/></svg><span class="t">0</span></span>
-                <span id="chipToday" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l3 3 5.4-6"/></svg><span class="t">0</span></span>
-                <span id="chipRoster" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.3M15.5 5.2a3 3 0 0 1 0 5.6"/></svg><span class="t">0</span></span>
-            </div>
-        </header>
+            <span id="tools">
+                <button id="muteBtn" type="button" data-i-aria="k.v.mute" aria-label="Sound on / off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path class="w" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="x" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
+                <button id="fsBtn" type="button" hidden data-i-aria="k.full" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+                <button id="gear" type="button" data-i-aria="k.gear" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+            </span>
+        </div>
+        <div id="timebox">
+            <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
+            <span id="timeSep" aria-hidden="true"></span>
+            <div id="date"></div>
+        </div>
+        <div id="chips">
+            <span id="chipGps" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="t" data-i="k.gpsLabel">জিপিএস</span></span>
+            <span id="chipNet" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg><span class="t" data-i="k.net">নেট</span></span>
+            <span id="chipQueue" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4h16v-4M12 4v11M8 8l4-4 4 4"/></svg><span class="t">0</span></span>
+            <span id="chipToday" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l3 3 5.4-6"/></svg><span class="t">0</span></span>
+            <span id="chipLive" class="live"><i aria-hidden="true"></i><span class="t" data-i="k.live">লাইভ</span></span>
+        </div>
+    </header>
 
+    <section id="status">
         <div id="banner" hidden></div>
-
-        <section id="panel">
-            <div id="hint" data-kind="scan"><span id="hintIcon"></span><span id="hintText"></span></div>
-            <div id="result" hidden>
-                <img id="resultPhoto" alt="" />
-                <div id="resultText">
-                    <strong id="resultName"></strong>
-                    <small id="resultSub"></small>
-                </div>
-                <div id="resultMsgBox"><span id="resultIcon"></span><span id="resultMsg"></span></div>
+        <div id="hint" data-kind="scan"><span id="hintIcon"></span><span id="hintText"></span></div>
+        <div id="result" hidden>
+            <div id="resultIcon" aria-hidden="true"></div>
+            <div id="resultText">
+                <div id="resultTitle"></div>
+                <strong id="resultName"></strong>
+                <div id="resultLine"><span id="resultSub"></span><span id="resultDash"> – </span><span id="resultMsg"></span></div>
             </div>
-        </section>
-    </div>
+        </div>
+    </section>
 
-    <button id="fsBtn" type="button" hidden><span aria-hidden="true">⛶</span> <span data-i="k.full">ফুল স্ক্রিন</span></button>
-    <button id="tapStart" type="button" class="big" hidden data-i="k.start">শুরু করুন</button>
-    <button id="gear" type="button" data-i-aria="k.gear" aria-label="Settings">⚙</button>
+    <section id="stage">
+        <div id="cam" class="m-scan">
+            <div id="disc">
+                <video id="video" playsinline muted autoplay></video>
+                <!-- no face yet: a quiet scanning guide in the middle of the picture -->
+                <div id="guide" aria-hidden="true"><b></b><b></b><b></b><b></b><i></i></div>
+                <!-- the corner brackets follow the detected face; the badge shows the tick / cross -->
+                <div id="face" aria-hidden="true">
+                    <b></b><b></b><b></b><b></b>
+                </div>
+            </div>
+            <svg id="ring" viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="halo" cx="50" cy="50" r="48.2" />
+                <circle class="track" cx="50" cy="50" r="46" />
+                <g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g>
+            </svg>
+            <div id="facePct">0%</div>
+            <div id="faceMark">
+                <svg viewBox="0 0 64 64">
+                    <path class="tick" d="M17 33l10 10 20-22" />
+                    <path class="cross" d="M20 20l24 24M44 20L20 44" />
+                    <path class="bang" d="M32 16v20M32 45v1" />
+                </svg>
+            </div>
+        </div>
+        <button id="tapStart" type="button" class="big" hidden data-i="k.start">শুরু করুন</button>
+    </section>
+
+    <section id="recent" aria-live="polite">
+        <div id="recentHead">
+            <span id="recentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+            <div id="recentTitles">
+                <div id="recentTitle" data-i="k.recent.title">সাম্প্রতিক হাজিরা প্রদানকারী</div>
+                <div id="recentSub" data-i="k.recent.sub"></div>
+            </div>
+            <span id="recentTotal"></span>
+        </div>
+        <div id="slider">
+            <button id="recPrev" type="button" class="arrow" data-i-aria="k.recent.prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <div id="track"></div>
+            <button id="recNext" type="button" class="arrow" data-i-aria="k.recent.next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+        <div id="dots" aria-hidden="true"></div>
+    </section>
+
 
     <div id="start" class="overlay">
         <div class="card">
@@ -112,6 +140,16 @@
                 <button id="setRoster" type="button" data-i="k.refresh">তালিকা রিফ্রেশ</button>
                 <button id="setFlush" type="button" data-i="k.flush">জমা পাঠান</button>
             </div>
+            <div class="row" id="voiceRow">
+                <button id="setVoice" type="button" data-i="k.v.on">Voice: on</button>
+                <button id="setName" type="button" data-i="k.v.nameOn">Say the name: on</button>
+                <button id="setTest" type="button" data-i="k.v.test">Test voice</button>
+            </div>
+            <div class="row vol">
+                <label for="setVol" id="setVolLabel">Volume</label>
+                <input id="setVol" type="range" min="0" max="100" step="10" value="100" />
+            </div>
+            <p id="voiceInfo" class="note"></p>
             <div class="row">
                 <button id="setLang" type="button" data-i="k.langBtn">English</button>
                 <button id="setReset" type="button" class="danger" data-i="k.reset">টোকেন মুছুন</button>
@@ -120,6 +158,6 @@
         </div>
     </div>
 </main>
-<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=3"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=5"></script>
 </body>
 </html>

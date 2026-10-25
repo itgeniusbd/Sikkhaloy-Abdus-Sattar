@@ -41,6 +41,8 @@ internal static class FaceKioskEndpoints
             Forward(context, http, HttpMethod.Get, "api/face/kiosk/config")).AllowAnonymous();
         app.MapGet("/face-api/kiosk/roster", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Get, "api/face/kiosk/roster")).AllowAnonymous();
+        app.MapGet("/face-api/kiosk/recent", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/recent")).AllowAnonymous();
         app.MapPost("/face-api/kiosk/punch", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Post, "api/face/kiosk/punch")).AllowAnonymous();
     }

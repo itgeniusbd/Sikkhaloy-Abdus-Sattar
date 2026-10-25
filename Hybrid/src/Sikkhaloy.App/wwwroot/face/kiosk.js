@@ -2,7 +2,8 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
-import { t, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=3';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=5';
+import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
@@ -19,25 +20,33 @@ const GPS_STALE_MS = 120000;
 const MAX_QUEUE_AGE_MS = 36 * 3600 * 1000;
 const CAM_WATCH_MS = 4000;          // camera watchdog: a stream that stops or freezes is restarted
 const RESULT_MS = 4200;           // how long the person's card and the tick / cross stay on the screen
+const RECENT_KEY = 'face.kiosk.recent';   // last list shown in the slider (so a reload while offline is not empty)
+const RECENT_MAX = 20;
+const RECENT_FETCH = 20;
+const SLIDE_MS = 4500;            // the slider moves by itself every few seconds
+const SLIDE_IDLE_MS = 12000;      // ... but not for a while after somebody touched it
 
 const $ = id => document.getElementById(id);
 const el = {
     app: $('app'), video: $('video'), school: $('school'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
     banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
-    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipRoster: $('chipRoster'), chipToday: $('chipToday'),
-    result: $('result'), photo: $('resultPhoto'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rIcon: $('resultIcon'),
-    face: $('face'), facePct: $('facePct'),
+    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipToday: $('chipToday'),
+    result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rIcon: $('resultIcon'),
+    cam: $('cam'), disc: $('disc'), face: $('face'), facePct: $('facePct'), prog: document.querySelector('#ring .prog'),
+    recent: $('recent'), slider: $('slider'), track: $('track'), dots: $('dots'), recPrev: $('recPrev'), recNext: $('recNext'), recTotal: $('recentTotal'),
     installBox: $('installBox'), installBtn: $('installBtn'), fsBtn: $('fsBtn'), tapStart: $('tapStart'), revoked: $('revoked'), revNote: $('revNote'),
     start: $('start'), startTitle: $('startTitle'), startText: $('startText'), startBtn: $('startBtn'), startNote: $('startNote'),
     tokenBox: $('tokenBox'), tokenInput: $('tokenInput'), tokenSave: $('tokenSave'),
-    gear: $('gear'), settings: $('settings'), setInfo: $('setInfo')
+    gear: $('gear'), settings: $('settings'), setInfo: $('setInfo'),
+    muteBtn: $('muteBtn'), setVoice: $('setVoice'), setName: $('setName'), setTest: $('setTest'), setVol: $('setVol'), setVolLabel: $('setVolLabel'), voiceInfo: $('voiceInfo')
 };
 
 const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
     running: false, busy: false, flushing: false, deviceBad: false,
-    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, today: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false
+    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, today: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
+    recent: [], recentTotal: 0, recentPage: 0, recentTouched: 0, recentTimer: 0
 };
 
 // ---------------------------------------------------------------- IndexedDB (roster cache + punch queue)
@@ -79,7 +88,7 @@ async function saveToken(value) {
 }
 async function forgetToken() {
     st.token = '';
-    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(CONFIG_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(CONFIG_KEY); localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
     try { await kvSet('token', ''); } catch { /* ignore */ }
 }
 async function restoreToken() {
@@ -102,7 +111,8 @@ const ICON = {
     unknown: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>',
     check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
     cross: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    bang: '<svg viewBox="0 0 24 24"><path d="M12 5v9M12 19v.01"/></svg>'
+    bang: '<svg viewBox="0 0 24 24"><path d="M12 5v9M12 19v.01"/></svg>',
+    queued: '<svg viewBox="0 0 24 24"><path d="M4 15v4h16v-4M12 4v11M8 8l4-4 4 4"/></svg>'
 };
 const HINT_ICON = { scan: 'scan', closer: 'closer', blink: 'blink', turn: 'turn', unknown: 'unknown', marked: 'check', again: 'unknown', hold: 'scan', sending: 'scan' };
 
@@ -138,9 +148,16 @@ function haversine(lat1, lon1, lat2, lon2) {
 
 function serverNow() { return new Date(Date.now() + st.offset); }
 
+/** Spoken announcements (see kiosk-voice.js); the beeps below are the fallback when no voice can speak. */
+const voice = createVoice({
+    getLang, tIn, storage: localStorage,
+    fallback: kind => (kind === 'ok' || kind === 'late' ? soundOk() : kind === 'dup' ? soundDup() : soundBad())
+});
+
 function beep(freqs, ms = 140, type = 'sine', gain = 0.25) {
     const ctx = st.audio;
-    if (!ctx) return;
+    if (!ctx || voice.cfg.muted || voice.cfg.vol <= 0) return;
+    gain *= voice.cfg.vol;
     let t = ctx.currentTime;
     for (const f of freqs) {
         const osc = ctx.createOscillator();
@@ -169,14 +186,17 @@ function flash(kind) {
 /** Colour of a result card / ring: ok = green, warn = amber (late, already marked, queued, unknown), bad = red. */
 const TONE = { ok: 'ok', dup: 'warn', warn: 'warn', bad: 'bad' };
 
-function showCard(tone, person, message, sub, icon) {
+/** The banner: big icon, headline, the name in capitals, then class / role and the status. */
+function showCard(tone, person, title, sub, message, icon) {
     el.result.hidden = false;
     el.result.className = 'tone-' + tone;
-    el.photo.src = person && person.thumb ? 'data:image/jpeg;base64,' + person.thumb : '';
+    el.rTitle.textContent = title || '';
     el.rName.textContent = person ? person.name : '';
-    el.rName.classList.toggle('long', !!person && person.name.length > 24);   // long names get a smaller size so they stay whole
-    el.rMsg.textContent = message;
     el.rSub.textContent = sub || '';
+    el.rMsg.textContent = message || '';
+    el.rSub.hidden = !sub;
+    el.rMsg.hidden = !message;
+    el.rDash.hidden = !(sub && message);
     el.rIcon.innerHTML = icon ? ICON[icon] : '';
     el.hint.hidden = true;
 }
@@ -189,7 +209,7 @@ function hideCard() {
 /** A person is recognised and we wait (blink / turn / hold still): the card shows who it is and what to do. */
 function showPending(person, message, icon) {
     if (st.resultActive) return;
-    showCard('live', person, message, person.info || '', icon);
+    showCard('live', person, message, person.info || '', '', icon);
 }
 
 function clearPending() {
@@ -197,16 +217,24 @@ function clearPending() {
     hideCard();
 }
 
-/** late: the punch worked but it is not an on-time present (amber tick). */
-function showResult(kind, person, message, sub, late) {
+/** Voice for a result (or the beep when no voice is available). kind: ok | dup | warn | bad; warn with a person = saved offline = a success. */
+function announce(kind, tone, person) {
+    const say = kind === 'ok' ? (tone === 'warn' ? 'late' : 'ok') : kind === 'dup' ? 'dup' : kind === 'bad' ? 'bad' : person ? 'ok' : '';
+    if (say && voice.announce(say, person)) return;
+    if (voice.cfg.muted) return;
+    if (kind === 'ok') soundOk(); else if (kind === 'dup') soundDup(); else soundBad();
+}
+
+/** title = the headline of the banner; message = the status after the dash (e.g. "present (09:12)"). late: the punch worked but it is not an on-time present (amber tick). */
+function showResult(kind, person, title, sub, message, late) {
     clearTimeout(st.resultTimer);
     const tone = kind === 'ok' && late ? 'warn' : TONE[kind] || 'bad';
     st.resultActive = true;
-    showCard(tone, person, message, sub, tone === 'ok' ? 'check' : tone === 'bad' ? 'cross' : kind === 'warn' ? 'bang' : 'check');
+    showCard(tone, person, title, sub, message, tone === 'ok' ? 'check' : tone === 'bad' ? 'cross' : kind === 'warn' ? 'bang' : 'check');
     el.result.classList.toggle('shake', tone === 'bad');
     ringResult(tone, kind === 'warn' ? 'bang' : tone === 'bad' ? 'cross' : 'tick');
     flash(tone === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : kind);
-    if (kind === 'ok') soundOk(); else if (kind === 'dup') soundDup(); else soundBad();
+    announce(kind, tone, person);
     st.resultTimer = setTimeout(() => {
         st.resultActive = false;
         hideCard();
@@ -216,46 +244,49 @@ function showResult(kind, person, message, sub, late) {
 
 // ---------------------------------------------------------------- face ring (follows the face; fills with the recognition progress)
 
+/** The brackets sit on the face inside the round window (the picture is cropped like object-fit: cover). */
 function ringPlace(box) {
     if (!box || !el.video.videoWidth) return;
     st.lastBox = box;
-    const W = el.app.clientWidth, H = el.app.clientHeight, vw = el.video.videoWidth, vh = el.video.videoHeight;
+    const W = el.disc.clientWidth, H = el.disc.clientHeight, vw = el.video.videoWidth, vh = el.video.videoHeight;
+    if (!W || !H) return;
     const scale = Math.max(W / vw, H / vh);                       // object-fit: cover
     let cx = (box.x + box.width / 2) * scale + (W - vw * scale) / 2;
     const cy = (box.y + box.height / 2) * scale + (H - vh * scale) / 2;
     if (el.video.style.transform.includes('-1')) cx = W - cx;     // the front camera is mirrored
-    const size = Math.min(Math.max(box.width, box.height) * scale * 1.55, Math.min(W, H) * 0.96);
+    const w = Math.min(box.width * scale * 1.5, W * 0.9), h = Math.min(box.height * scale * 1.6, H * 0.9);
     const f = el.face;
-    f.style.width = f.style.height = size.toFixed(0) + 'px';
-    f.style.left = (cx - size / 2).toFixed(0) + 'px';
-    f.style.top = (cy - size / 2).toFixed(0) + 'px';
+    f.style.width = w.toFixed(0) + 'px';
+    f.style.height = h.toFixed(0) + 'px';
+    f.style.left = Math.max(0, Math.min(W - w, cx - w / 2)).toFixed(0) + 'px';
+    f.style.top = Math.max(0, Math.min(H - h, cy - h / 2)).toFixed(0) + 'px';
     f.classList.add('show');
 }
 
 function ringHide() { el.face.classList.remove('show'); st.lastBox = null; }
 
+function camClass(add) { el.cam.className = el.cam.className.replace(/\b(m|mk)-\S+/g, '').trim() + ' ' + add; }
+
 /** mode: scan (searching) | progress (pct) | unknown | marked. A result (green / amber / red) keeps the ring until its timer ends. */
 function ringMode(mode, pct = 0) {
     if (st.resultActive) return;
-    const f = el.face;
-    f.className = f.className.replace(/\b(m|mk)-\S+/g, '').trim() + ' m-' + mode;
-    if (!f.classList.contains('show') && st.lastBox) f.classList.add('show');
+    camClass('m-' + mode);
+    if (!el.face.classList.contains('show') && st.lastBox) el.face.classList.add('show');
     if (mode === 'progress') {
         const p = Math.max(0, Math.min(100, Math.round(pct)));
         st.progress = p;
-        f.querySelector('.prog').style.strokeDashoffset = String(100 - p);
+        el.prog.style.strokeDashoffset = String(100 - p);
         el.facePct.textContent = num(p) + '%';
     } else {
-        f.querySelector('.prog').style.strokeDashoffset = '';
+        el.prog.style.strokeDashoffset = '';
     }
 }
 
 function ringResult(tone, mark) {
-    const f = el.face;
-    f.className = f.className.replace(/\b(m|mk)-\S+/g, '').trim() + ' m-' + (tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'warn') + ' mk-' + mark;
-    f.querySelector('.prog').style.strokeDashoffset = '';
+    camClass('m-' + (tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'warn') + ' mk-' + mark);
+    el.prog.style.strokeDashoffset = '';
     el.facePct.textContent = num(100) + '%';
-    if (st.lastBox) f.classList.add('show');
+    if (st.lastBox) el.face.classList.add('show');
 }
 
 // ---------------------------------------------------------------- server calls
@@ -344,9 +375,10 @@ function applyStatic() {
     updateNet();
     updateGps();
     updateQueueChip();
-    updateRosterChip();
     updateTodayChip();
     updateClock();
+    renderRecent();
+    updateVoiceUi();
     if (!el.settings.hidden) openSettings();
 }
 
@@ -363,8 +395,6 @@ function setStartText(key, ...args) {
     st.startArgs = args;
     el.startText.textContent = t(key, ...args);
 }
-
-function updateRosterChip() { chip(el.chipRoster, t('k.chip.roster', num(st.people.length)), ''); }
 
 // punches taken at this gate today (kept in this browser only, so it also counts while offline)
 function todayKey() { const d = serverNow(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -544,7 +574,7 @@ async function processFrame() {
         ringMode('unknown');
         setHint(t('k.h.unknown'), 'unknown');
         if (st.unknown === 12) {
-            showResult('warn', null, t('k.r.unknown'), t('k.r.unknownSub'));
+            showResult('warn', null, t('k.r.unknown'), t('k.r.unknownSub'), '');
         }
         return;
     }
@@ -637,21 +667,23 @@ async function submitPunch(person, face, livenessPassed) {
         if (r.outcome === 'Applied') {
             const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
             bumpToday();
-            showResult('ok', person, text || t('k.r.ok'), sub + extra, !onTime);
+            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, text || t('k.r.ok'), !onTime);
+            addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late');
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
-            showResult('dup', person, text || t('k.r.dup'), sub);
+            showResult('dup', person, t('k.scan.dup'), sub, '');
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else {
-            showResult('bad', person, text || t('k.r.fail'), sub);
+            showResult('bad', person, t('k.scan.bad'), sub, text || t('k.r.fail'));
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_BAD_MS);
         }
     } else if (outcome.kind === 'auth') {
         banner(t('k.b.revoked'), 'bad');
-        showResult('bad', person, t('k.r.revoked'), sub);
+        showResult('bad', person, t('k.scan.bad'), sub, t('k.r.revoked'));
     } else {
         bumpToday();
-        showResult('warn', person, t('k.r.queued'), t('k.r.queuedSub', sub, st.queueCount));
+        showResult('warn', person, t('k.scan.queued'), t('k.r.queuedSub', sub, st.queueCount), '');
+        addRecent(person, 'Queued');
         st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
     }
 }
@@ -699,6 +731,172 @@ function updateQueueChip() {
     chip(el.chipQueue, t('k.chip.queue', num(st.queueCount)), st.queueCount > 0 ? 'warn' : '');
 }
 
+// ---------------------------------------------------------------- recent attendance slider
+
+const pad2 = n => String(n).padStart(2, '0');
+const stateOf = v => (v === 'Exit' ? 'Exit' : v === 'Late' || v === 'Late Abs' ? 'Late' : v === 'Queued' ? 'Queued' : 'Pre');
+const TAG = { Pre: ['', 'k.tag.present'], Late: ['late', 'k.tag.late'], Exit: ['exit', 'k.tag.exit'], Queued: ['queued', 'k.tag.queued'] };
+
+function fmtHm(hm) {
+    const m = /^(\d{1,2}):(\d{2})/.exec(hm || '');
+    if (!m) return '';
+    try {
+        return new Date(2000, 0, 1, +m[1], +m[2]).toLocaleTimeString(getLang() === 'en' ? 'en-US' : 'bn-BD', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/[\s\u202f]+/g, ' ');
+    } catch { return m[1] + ':' + m[2]; }
+}
+
+function loadRecentCache() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || 'null');
+        if (saved && saved.d === todayKey() && Array.isArray(saved.items)) {
+            st.recent = saved.items.slice(0, RECENT_MAX);
+            st.recentTotal = saved.total | 0;
+            return;
+        }
+    } catch { /* corrupt: start empty */ }
+    st.recent = [];
+    st.recentTotal = 0;
+}
+
+function saveRecent() {
+    try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify({ d: todayKey(), total: st.recentTotal, items: st.recent.map(({ fresh, ...rest }) => rest) }));
+    } catch { /* storage full */ }
+}
+
+/** A successful punch at this gate goes to the front of the slider at once (the server list only refreshes it later). */
+function addRecent(person, state) {
+    const now = serverNow();
+    const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
+    const had = st.recent.findIndex(x => x.key === item.key);
+    if (had >= 0) st.recent.splice(had, 1); else st.recentTotal++;
+    st.recent.unshift(item);
+    st.recent.length = Math.min(st.recent.length, RECENT_MAX);
+    st.recentTouched = 0;
+    saveRecent();
+    renderRecent(true);
+}
+
+/** Today's latest punches of the whole institution (other gates, the teachers' phones) from the server. Names come with it, photos from the roster. */
+async function loadRecent() {
+    if (!st.token || !navigator.onLine) return;
+    const r = await api('/recent?take=' + RECENT_FETCH, { timeout: 12000 });
+    if (r.status !== 200 || !r.json || r.json.error) return;
+    const merged = new Map();
+    for (const i of r.json.items || []) {
+        const key = i.t + ':' + i.id;
+        merged.set(key, { key, t: i.t, id: i.id, name: i.name, info: i.info || '', state: stateOf(i.state), ts: Date.parse(i.time) || 0, hm: ((/T(\d{2}:\d{2})/.exec(i.time || '')) || [])[1] || '' });
+    }
+    for (const x of st.recent) {
+        const y = merged.get(x.key);
+        if (!y || (x.ts > y.ts && x.state !== 'Queued')) merged.set(x.key, x);
+    }
+    st.recent = [...merged.values()].sort((a, b) => b.ts - a.ts).slice(0, RECENT_MAX);
+    st.recentTotal = Math.max(r.json.total | 0, st.recent.length);
+    saveRecent();
+    renderRecent(false);
+}
+
+function recentCard(x) {
+    const [cls, key] = TAG[x.state] || TAG.Pre;
+    const card = document.createElement('div');
+    card.className = 'rc ' + cls + (x.fresh ? ' fresh' : '');
+    card.title = x.name + (x.info ? ' · ' + x.info : '');
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    const person = st.people.find(p => p.t === x.t && p.id === x.id);
+    if (person && person.thumb) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = 'data:image/jpeg;base64,' + person.thumb;
+        ph.append(img);
+    } else {
+        const ini = document.createElement('span');
+        ini.className = 'ini';
+        ini.textContent = Array.from(x.name.trim())[0] || '?';
+        ph.append(ini);
+    }
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = t(key);
+    const tm = document.createElement('span');
+    tm.className = 'tm';
+    tm.textContent = fmtHm(x.hm);
+    ph.append(tag, tm);
+    const nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = x.name;
+    card.append(ph, nm);
+    return card;
+}
+
+function renderRecent(toStart) {
+    const list = st.recent;
+    el.recTotal.textContent = list.length ? t('k.recent.total', num(Math.max(st.recentTotal, list.length))) : '';
+    const keep = el.track.scrollLeft;
+    el.track.replaceChildren();
+    if (!list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'recEmpty';
+        empty.textContent = t('k.recent.empty');
+        el.track.append(empty);
+    } else {
+        for (const x of list) el.track.append(recentCard(x));
+    }
+    el.track.style.scrollBehavior = 'auto';
+    el.track.scrollLeft = toStart ? 0 : keep;
+    el.track.style.scrollBehavior = '';
+    updateSlider();
+    if (list.some(x => x.fresh)) setTimeout(() => list.forEach(x => { x.fresh = false; }), 1800);
+}
+
+function sliderGeometry() {
+    const first = el.track.querySelector('.rc');
+    const card = first ? first.offsetWidth + 8 : 0;
+    const per = card ? Math.max(1, Math.floor((el.track.clientWidth + 8) / card)) : 1;
+    return { card, per, step: card * per, max: Math.max(0, el.track.scrollWidth - el.track.clientWidth) };
+}
+
+function updateSlider() {
+    const g = sliderGeometry();
+    const n = st.recent.length;
+    el.slider.classList.toggle('fits', n <= g.per);
+    const pages = n > g.per ? Math.ceil(n / g.per) : 0;
+    if (el.dots.children.length !== pages) {
+        el.dots.replaceChildren(...Array.from({ length: pages }, () => document.createElement('i')));
+    }
+    if (pages) {
+        const on = g.max && el.track.scrollLeft >= g.max - 4 ? pages - 1 : Math.min(pages - 1, Math.round(el.track.scrollLeft / g.step));
+        [...el.dots.children].forEach((d, i) => d.classList.toggle('on', i === on));
+    }
+}
+
+/** dir: 1 next page, -1 previous page; the ends wrap round. */
+function slide(dir, manual) {
+    const g = sliderGeometry();
+    if (!g.step || st.recent.length <= g.per) return;
+    if (manual) st.recentTouched = Date.now();
+    const at = el.track.scrollLeft;
+    let target = at + dir * g.step;
+    if (dir > 0 && at >= g.max - 4) target = 0;
+    else if (dir < 0 && at <= 4) target = g.max;
+    el.track.scrollTo({ left: Math.max(0, Math.min(g.max, target)), behavior: 'smooth' });
+}
+
+function wireSlider() {
+    el.recPrev.addEventListener('click', () => slide(-1, true));
+    el.recNext.addEventListener('click', () => slide(1, true));
+    ['pointerdown', 'wheel', 'touchstart'].forEach(e => el.track.addEventListener(e, () => { st.recentTouched = Date.now(); }, { passive: true }));
+    let frame = 0;
+    el.track.addEventListener('scroll', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(updateSlider); }, { passive: true });
+    if ('ResizeObserver' in window) new ResizeObserver(updateSlider).observe(el.track);
+    window.addEventListener('resize', updateSlider);
+    setInterval(() => {
+        if (document.hidden || Date.now() - st.recentTouched < SLIDE_IDLE_MS) return;
+        slide(1, false);
+    }, SLIDE_MS);
+}
+
 // ---------------------------------------------------------------- start / housekeeping
 
 function updateClock() {
@@ -736,8 +934,8 @@ async function pollConfig() {
     if (ok) {
         el.school.textContent = st.cfg.schoolName || t('k.title');
         if (st.cfg.rosterVersion && st.cfg.rosterVersion !== previous) await loadRoster(true);
-        updateRosterChip();
         updateGps();
+        loadRecent();
     }
 }
 
@@ -791,7 +989,8 @@ async function begin() {
         await core.loadLib();
         setStartText('k.s.roster');
         await loadRoster(false);
-        updateRosterChip();
+        renderRecent(false);          // photos come from the roster
+        loadRecent();
         startGps();
         await keepAwake();
         el.start.hidden = true;
@@ -871,6 +1070,7 @@ const isFull = () => !!document.fullscreenElement || isInstalled();
 
 async function goFull() {
     st.tapped = true;
+    voice.unlock();
     try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (st.audio.state !== 'running') await st.audio.resume(); } catch { /* no audio */ }
     if (!document.fullscreenElement) { try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* not allowed */ } }
     updateFsUi();
@@ -879,7 +1079,7 @@ async function goFull() {
 function updateFsUi() {
     const full = isFull();
     el.fsBtn.hidden = full || !st.running;
-    const soundOff = !st.audio || st.audio.state !== 'running';
+    const soundOff = !st.audio || st.audio.state !== 'running' || (voice.supported() && voice.cfg.on && !voice.cfg.muted && !voice.unlocked);
     el.tapStart.hidden = !st.running || st.tapped || (full && !soundOff) || st.revokedShown;
 }
 
@@ -917,7 +1117,42 @@ function wireInstall() {
     updateInstallUi();
 }
 
+// ---------------------------------------------------------------- voice settings (gear) and the speaker button
+
+function updateVoiceUi() {
+    const c = voice.cfg;
+    el.app.classList.toggle('muted', c.muted);
+    el.muteBtn.title = c.muted ? t('k.v.muted') : t('k.v.mute');
+    el.muteBtn.setAttribute('aria-pressed', String(c.muted));
+    el.setVoice.textContent = t(c.on ? 'k.v.on' : 'k.v.off');
+    el.setVoice.classList.toggle('off', !c.on);
+    el.setName.textContent = t(c.name ? 'k.v.nameOn' : 'k.v.nameOff');
+    el.setName.classList.toggle('off', !c.name);
+    el.setVol.value = String(Math.round(c.vol * 100));
+    el.setVolLabel.textContent = t('k.v.vol', num(Math.round(c.vol * 100)));
+    const d = voice.describe();
+    el.voiceInfo.textContent = c.muted ? t('k.v.muted') : !d.supported || d.count === 0 ? t('k.v.none')
+        : getLang() === 'bn' && !d.bn ? t('k.v.noBn') + (d.en ? ' (' + d.en + ')' : '')
+        : t('k.v.using', getLang() === 'bn' ? d.bn : d.en);
+}
+
+function wireVoice() {
+    el.muteBtn.addEventListener('click', () => { voice.unlock(); voice.setMuted(!voice.cfg.muted); updateVoiceUi(); });
+    el.setVoice.addEventListener('click', () => { voice.setOn(!voice.cfg.on); updateVoiceUi(); });
+    el.setName.addEventListener('click', () => { voice.setName(!voice.cfg.name); updateVoiceUi(); });
+    el.setVol.addEventListener('input', () => { voice.setVol(Number(el.setVol.value) / 100); updateVoiceUi(); });
+    el.setTest.addEventListener('click', () => {
+        voice.unlock();
+        const r = voice.test({ t: 'S', id: 0, name: t('k.v.testName') });
+        if (!r.ok) { soundOk(); }
+        updateVoiceUi();
+    });
+    // the voice list of some browsers arrives a moment after the page
+    try { speechSynthesis.addEventListener('voiceschanged', updateVoiceUi); } catch { /* no speech */ }
+}
+
 function wireUi() {
+    wireVoice();
     el.startBtn.addEventListener('click', async () => {
         await goFull();
         begin();
@@ -938,6 +1173,7 @@ function wireUi() {
     });
     // first tap anywhere wakes the audio (autoplay rules) and asks for full screen once
     document.addEventListener('pointerup', async () => {
+        voice.unlock();
         try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (st.audio.state !== 'running') await st.audio.resume(); } catch { /* no audio */ }
         if (!st.fsAsked && st.running && !isFull()) { st.fsAsked = true; await goFull(); } else updateFsUi();
     }, { passive: true });
@@ -957,7 +1193,7 @@ function wireUi() {
             el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
         } catch (error) { setHint(error.message, 'unknown'); }
     });
-    $('setRoster').addEventListener('click', async () => { await loadConfig(); await loadRoster(true); updateRosterChip(); openSettings(); });
+    $('setRoster').addEventListener('click', async () => { await loadConfig(); await loadRoster(true); await loadRecent(); openSettings(); });
     $('setFlush').addEventListener('click', async () => { await flush(); openSettings(); });
     $('setReset').addEventListener('click', async () => {
         if (!confirm(t('k.confirmReset'))) return;
@@ -997,7 +1233,9 @@ async function openSettings() {
     }
     core.setLang(getLang());
     loadToday();
+    loadRecentCache();
     wireUi();
+    wireSlider();
     applyStatic();
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/attendance/gate-kiosk-sw.js', { scope: '/attendance/' }).catch(() => { });
