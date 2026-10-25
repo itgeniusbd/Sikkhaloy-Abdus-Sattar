@@ -1,0 +1,255 @@
+@page "/attendance/my-punch"
+@page "/teacher/my-punch"
+@layout TeacherLayout
+@implements IAsyncDisposable
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using Sikkhaloy.Shared.Face
+
+@* Teacher's own phone attendance: the face must match AND the phone must be inside the school area. The server re-checks both. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<div class="sms-ui-page fc-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>
+            </span>
+            <div>
+                <h1>আমার হাজিরা</h1>
+                <p>প্রতিষ্ঠানের এলাকায় থেকে ফেস দেখিয়ে হাজিরা দিন</p>
+            </div>
+        </div>
+        @if (status is { Error: null })
+        {
+            <div class="sms-ui-bal"><small>@status.Code</small><span><strong>@status.Name</strong></span></div>
+        }
+    </header>
+
+    <div class="fc-me">
+        @if (loading)
+        {
+            <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+        }
+        else if (status is null || !string.IsNullOrWhiteSpace(status.Error))
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(status?.Error ?? "face.badReply")</div>
+        }
+        else if (!status.Enabled)
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.phoneOff")</div>
+        }
+        else if (status.Descriptors.Count == 0)
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.notEnrolled")</div>
+        }
+        else if (status.Latitude is null)
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.noGeofence")</div>
+        }
+        else
+        {
+            <div class="fc-status">
+                <span class="fc-pill @(string.IsNullOrEmpty(status.Today) ? "is-warn" : "is-ok")">আজ: @(string.IsNullOrEmpty(status.Today) ? "হাজিরা হয়নি" : status.Today)</span>
+                <span class="fc-pill @GpsClass">@GpsText</span>
+            </div>
+
+            <div class="fc-video">
+                <video @ref="video" playsinline muted></video>
+                <div class="fc-hint">@hint</div>
+            </div>
+
+            <div class="fc-actions" style="margin-top:.7rem">
+                @if (!cameraOn)
+                {
+                    <button type="button" class="fc-big" disabled="@busy" @onclick="OpenAsync">ক্যামেরা ও লোকেশন চালু করুন</button>
+                }
+                else
+                {
+                    <button type="button" class="fc-big" disabled="@(busy || !gpsInside)" @onclick="PunchAsync">@(busy ? "দেখা হচ্ছে…" : "হাজিরা দিন")</button>
+                }
+            </div>
+            @if (cameraOn && !gpsInside && gps is not null)
+            {
+                <p class="fc-bad">আপনি প্রতিষ্ঠানের এলাকার বাইরে (@gps.Distance মি দূরে, সীমা @status.RadiusMeters মি) — এলাকায় না এলে হাজিরা হবে না।</p>
+            }
+            @if (!string.IsNullOrEmpty(gpsError)) { <p class="fc-bad">@gpsError</p> }
+            @if (result is not null)
+            {
+                <div class="fc-result @ResultClass">@result.Message
+                    @if (!string.IsNullOrEmpty(result.Time)) { <small style="display:block;font-weight:600">সময়: @result.Time @(string.IsNullOrEmpty(result.Attendance) ? "" : "· " + result.Attendance)</small> }
+                </div>
+            }
+            <p class="fc-muted">ক্যামেরা ও লোকেশন শুধু হাজিরার জন্য ব্যবহার হয়। নকল লোকেশন (Mock/Fake GPS) অ্যাপ চালু থাকলে হাজিরা বাতিল বা যাচাইয়ে পাঠানো হয়।@(status.Liveness ? " আসল মানুষ যাচাইয়ের জন্য ক্যামেরার সামনে একবার " + (status.LivenessMode == "Turn" ? "মাথা ঘোরাতে" : "চোখ পিটপিট করতে") + " বলা হতে পারে।" : "")</p>
+        }
+    </div>
+</div>
+
+@code {
+    private FaceMyStatusDto? status;
+    private bool loading = true;
+    private bool busy;
+    private bool cameraOn;
+    private ElementReference video;
+    private string hint = "ক্যামেরা বন্ধ";
+    private GpsInfo? gps;
+    private bool gpsInside;
+    private string? gpsError;
+    private FacePunchResult? result;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<MyPunchPage>? self;
+
+    private string GpsClass => gps is null ? "is-warn" : gpsInside ? "is-ok" : "is-bad";
+    private string GpsText => gps is null ? "লোকেশন: অপেক্ষা" : gpsInside ? $"এলাকার ভেতরে ({gps.Distance} মি)" : $"এলাকার বাইরে ({gps.Distance} মি)";
+    private string ResultClass => result is null ? "" : result.Outcome == "Applied" ? "is-ok" : result.Outcome == "Duplicate" ? "is-dup" : "is-bad";
+
+    protected override async Task OnInitializedAsync()
+    {
+        status = await FaceApi.GetMyStatusAsync(Session.AccessToken);
+        loading = false;
+    }
+
+    private async Task<IJSObjectReference> ModuleAsync() =>
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=1");
+
+    private async Task OpenAsync()
+    {
+        if (status is null)
+            return;
+        busy = true;
+        gpsError = null;
+        hint = "ক্যামেরা ও মডেল চালু হচ্ছে (প্রথমবার একটু সময় লাগে)…";
+        StateHasChanged();
+        await Task.Yield();
+        try
+        {
+            var m = await ModuleAsync();
+            self ??= DotNetObjectReference.Create(this);
+            await m.InvokeVoidAsync("open", video, new
+            {
+                latitude = status.Latitude,
+                longitude = status.Longitude,
+                radius = status.RadiusMeters,
+                liveness = status.Liveness,
+                mode = status.LivenessMode,
+                maxDistance = status.MaxDistance,
+                descriptors = status.Descriptors
+            }, self);
+            cameraOn = true;
+            hint = "ক্যামেরার দিকে তাকিয়ে \"হাজিরা দিন\" চাপুন";
+        }
+        catch (JSException ex)
+        {
+            hint = ex.Message.Replace("Error: ", "").Split('\n')[0];
+        }
+        busy = false;
+    }
+
+    private async Task PunchAsync()
+    {
+        if (status is null || busy)
+            return;
+        busy = true;
+        result = null;
+        try
+        {
+            var m = await ModuleAsync();
+            var proof = await m.InvokeAsync<Proof>("capture");
+            if (!proof.Ok)
+            {
+                hint = proof.Reason == "timeout" ? "মুখ পাওয়া/মেলানো যায়নি — আলোতে সোজা তাকিয়ে আবার চেষ্টা করুন" : "বাতিল";
+                busy = false;
+                return;
+            }
+
+            hint = "পাঠানো হচ্ছে…";
+            StateHasChanged();
+            var now = DateTime.UtcNow;
+            result = await FaceApi.MyPunchAsync(Session.AccessToken, new FacePunchRequest
+            {
+                ClientPunchId = Guid.NewGuid(),
+                UserType = FaceKinds.Teacher,
+                Descriptor = proof.Descriptor ?? "",
+                Image = proof.Image,
+                FaceHash = proof.FaceHash,
+                Latitude = proof.Latitude,
+                Longitude = proof.Longitude,
+                AccuracyM = proof.AccuracyM,
+                LivenessPassed = proof.LivenessPassed,
+                MockLocation = proof.MockLocation,
+                ConstantFix = proof.ConstantFix,
+                CapturedAt = proof.CapturedAt,
+                SentAt = now
+            });
+            hint = result.Succeeded ? "হয়ে গেছে" : "হাজিরা হয়নি";
+            if (result.Succeeded)
+                status = await FaceApi.GetMyStatusAsync(Session.AccessToken);
+        }
+        catch (JSException ex)
+        {
+            hint = ex.Message.Replace("Error: ", "").Split('\n')[0];
+        }
+        busy = false;
+    }
+
+    [JSInvokable]
+    public Task OnGps(GpsInfo info)
+    {
+        gps = info;
+        gpsInside = info.Inside && !info.Poor;
+        gpsError = info.Poor ? "লোকেশন পরিষ্কার নয় (সিগন্যাল দুর্বল), খোলা জায়গায় গিয়ে অপেক্ষা করুন" : null;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnGpsError(string text)
+    {
+        gpsError = text;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnHint(string text)
+    {
+        hint = text;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("close");
+                await module.DisposeAsync();
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+        self?.Dispose();
+    }
+
+    public sealed class GpsInfo
+    {
+        public int Distance { get; set; }
+        public int Accuracy { get; set; }
+        public bool Inside { get; set; }
+        public bool Poor { get; set; }
+    }
+
+    private sealed class Proof
+    {
+        public bool Ok { get; set; }
+        public string? Reason { get; set; }
+        public string? Descriptor { get; set; }
+        public string? Image { get; set; }
+        public string? FaceHash { get; set; }
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public double? AccuracyM { get; set; }
+        public bool? LivenessPassed { get; set; }
+        public bool? MockLocation { get; set; }
+        public bool? ConstantFix { get; set; }
+        public DateTime? CapturedAt { get; set; }
+    }
+}
