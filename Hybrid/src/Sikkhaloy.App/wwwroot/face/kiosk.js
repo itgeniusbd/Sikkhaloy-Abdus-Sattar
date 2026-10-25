@@ -2,12 +2,13 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
-import { t, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=2';
+import { t, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=3';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
 const CONFIG_KEY = 'face.kiosk.config';
 const LANG_KEY = 'face.kiosk.lang';
+const TODAY_KEY = 'face.kiosk.today';     // { d: 'YYYY-MM-DD', n: punches taken at this gate today }
 const MIN_FACE_WIDTH = 0.2;       // face must be at least 20 % of the frame width
 const STABLE_FRAMES = 2;          // same person on N frames in a row before a punch
 const AMBIGUOUS_GAP = 0.03;       // second-best person closer than this to the best one = do not guess
@@ -16,12 +17,17 @@ const COOLDOWN_BAD_MS = 6000;
 const LIVENESS_TIMEOUT_MS = 10000;
 const GPS_STALE_MS = 120000;
 const MAX_QUEUE_AGE_MS = 36 * 3600 * 1000;
+const CAM_WATCH_MS = 4000;          // camera watchdog: a stream that stops or freezes is restarted
+const RESULT_MS = 4200;           // how long the person's card and the tick / cross stay on the screen
 
 const $ = id => document.getElementById(id);
 const el = {
-    app: $('app'), video: $('video'), school: $('school'), clock: $('clock'), banner: $('banner'), hint: $('hint'),
-    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipRoster: $('chipRoster'),
-    result: $('result'), photo: $('resultPhoto'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'),
+    app: $('app'), video: $('video'), school: $('school'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
+    banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
+    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipRoster: $('chipRoster'), chipToday: $('chipToday'),
+    result: $('result'), photo: $('resultPhoto'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rIcon: $('resultIcon'),
+    face: $('face'), facePct: $('facePct'),
+    installBox: $('installBox'), installBtn: $('installBtn'), fsBtn: $('fsBtn'), tapStart: $('tapStart'), revoked: $('revoked'), revNote: $('revNote'),
     start: $('start'), startTitle: $('startTitle'), startText: $('startText'), startBtn: $('startBtn'), startNote: $('startNote'),
     tokenBox: $('tokenBox'), tokenInput: $('tokenInput'), tokenSave: $('tokenSave'),
     gear: $('gear'), settings: $('settings'), setInfo: $('setInfo')
@@ -31,7 +37,7 @@ const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
     running: false, busy: false, flushing: false, deviceBad: false,
-    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, queueCount: 0, audio: null, wake: null, started: false
+    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, today: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false
 };
 
 // ---------------------------------------------------------------- IndexedDB (roster cache + punch queue)
@@ -65,9 +71,51 @@ const qAll = () => idb('queue', 'readonly', s => s.getAll());
 const qPut = rec => idb('queue', 'readwrite', s => s.put(rec));
 const qDel = id => idb('queue', 'readwrite', s => s.delete(id));
 
+// The device token is kept in localStorage AND IndexedDB: if the browser clears one of them the installed kiosk still starts by itself.
+async function saveToken(value) {
+    st.token = value;
+    try { localStorage.setItem(TOKEN_KEY, value); } catch { /* private mode */ }
+    try { await kvSet('token', value); } catch { /* ignore */ }
+}
+async function forgetToken() {
+    st.token = '';
+    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(CONFIG_KEY); } catch { /* ignore */ }
+    try { await kvSet('token', ''); } catch { /* ignore */ }
+}
+async function restoreToken() {
+    let value = '';
+    try { value = localStorage.getItem(TOKEN_KEY) || ''; } catch { /* ignore */ }
+    if (!value) {
+        try { value = (await kvGet('token')) || ''; } catch { /* ignore */ }
+        if (value) { try { localStorage.setItem(TOKEN_KEY, value); } catch { /* ignore */ } }
+    }
+    return value;
+}
+
 // ---------------------------------------------------------------- small helpers
 
-function setHint(text) { if (el.hint.textContent !== text) el.hint.textContent = text; }
+const ICON = {
+    scan: '<svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="10" r="3"/><path d="M6.5 18c1-3 3-4 5.5-4s4.5 1 5.5 4"/></svg>',
+    closer: '<svg viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="3"/></svg>',
+    blink: '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    turn: '<svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M3 12h18"/></svg>',
+    unknown: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+    cross: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    bang: '<svg viewBox="0 0 24 24"><path d="M12 5v9M12 19v.01"/></svg>'
+};
+const HINT_ICON = { scan: 'scan', closer: 'closer', blink: 'blink', turn: 'turn', unknown: 'unknown', marked: 'check', again: 'unknown', hold: 'scan', sending: 'scan' };
+
+/** The prompt above the picture (kind picks icon and colour): scan | closer | unknown | marked | again | blink | turn | hold | sending. */
+function setHint(text, kind = 'scan') {
+    if (el.hintText.textContent !== text) el.hintText.textContent = text;
+    if (el.hint.dataset.kind !== kind) {
+        el.hint.dataset.kind = kind;
+        el.hintIcon.innerHTML = ICON[HINT_ICON[kind] || 'scan'];
+    }
+    // the prompt and the person's card share one place: the card wins while it is shown
+    el.hint.hidden = !text || !el.result.hidden;
+}
 
 function banner(text, kind) {
     if (!text) { el.banner.hidden = true; return; }
@@ -76,7 +124,10 @@ function banner(text, kind) {
     el.banner.textContent = text;
 }
 
-function chip(node, text, kind) { node.textContent = text; node.className = 'chip ' + (kind || ''); }
+function chip(node, text, kind) { node.querySelector('.t').textContent = text; node.className = 'chip ' + (kind || ''); }
+
+/** Counters follow the language's digits (Bangla digits in bn). */
+function num(n) { try { return Number(n).toLocaleString(getLang() === 'en' ? 'en-US' : 'bn-BD', { useGrouping: false }); } catch { return String(n); } }
 
 function haversine(lat1, lon1, lat2, lon2) {
     const R = 6371000, rad = Math.PI / 180;
@@ -115,17 +166,96 @@ function flash(kind) {
     st.flashTimer = setTimeout(() => el.app.classList.remove('flash-' + kind), 1400);
 }
 
-function showResult(kind, person, message, sub) {
-    clearTimeout(st.resultTimer);
+/** Colour of a result card / ring: ok = green, warn = amber (late, already marked, queued, unknown), bad = red. */
+const TONE = { ok: 'ok', dup: 'warn', warn: 'warn', bad: 'bad' };
+
+function showCard(tone, person, message, sub, icon) {
     el.result.hidden = false;
-    el.result.className = kind === 'ok' ? '' : kind;
+    el.result.className = 'tone-' + tone;
     el.photo.src = person && person.thumb ? 'data:image/jpeg;base64,' + person.thumb : '';
     el.rName.textContent = person ? person.name : '';
+    el.rName.classList.toggle('long', !!person && person.name.length > 24);   // long names get a smaller size so they stay whole
     el.rMsg.textContent = message;
     el.rSub.textContent = sub || '';
-    flash(kind);
+    el.rIcon.innerHTML = icon ? ICON[icon] : '';
+    el.hint.hidden = true;
+}
+
+function hideCard() {
+    el.result.hidden = true;
+    el.hint.hidden = !el.hintText.textContent;
+}
+
+/** A person is recognised and we wait (blink / turn / hold still): the card shows who it is and what to do. */
+function showPending(person, message, icon) {
+    if (st.resultActive) return;
+    showCard('live', person, message, person.info || '', icon);
+}
+
+function clearPending() {
+    if (st.resultActive || el.result.hidden) return;
+    hideCard();
+}
+
+/** late: the punch worked but it is not an on-time present (amber tick). */
+function showResult(kind, person, message, sub, late) {
+    clearTimeout(st.resultTimer);
+    const tone = kind === 'ok' && late ? 'warn' : TONE[kind] || 'bad';
+    st.resultActive = true;
+    showCard(tone, person, message, sub, tone === 'ok' ? 'check' : tone === 'bad' ? 'cross' : kind === 'warn' ? 'bang' : 'check');
+    el.result.classList.toggle('shake', tone === 'bad');
+    ringResult(tone, kind === 'warn' ? 'bang' : tone === 'bad' ? 'cross' : 'tick');
+    flash(tone === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : kind);
     if (kind === 'ok') soundOk(); else if (kind === 'dup') soundDup(); else soundBad();
-    st.resultTimer = setTimeout(() => { el.result.hidden = true; }, 3800);
+    st.resultTimer = setTimeout(() => {
+        st.resultActive = false;
+        hideCard();
+        if (!st.faceOn) ringHide(); else ringMode('scan');
+    }, RESULT_MS);
+}
+
+// ---------------------------------------------------------------- face ring (follows the face; fills with the recognition progress)
+
+function ringPlace(box) {
+    if (!box || !el.video.videoWidth) return;
+    st.lastBox = box;
+    const W = el.app.clientWidth, H = el.app.clientHeight, vw = el.video.videoWidth, vh = el.video.videoHeight;
+    const scale = Math.max(W / vw, H / vh);                       // object-fit: cover
+    let cx = (box.x + box.width / 2) * scale + (W - vw * scale) / 2;
+    const cy = (box.y + box.height / 2) * scale + (H - vh * scale) / 2;
+    if (el.video.style.transform.includes('-1')) cx = W - cx;     // the front camera is mirrored
+    const size = Math.min(Math.max(box.width, box.height) * scale * 1.55, Math.min(W, H) * 0.96);
+    const f = el.face;
+    f.style.width = f.style.height = size.toFixed(0) + 'px';
+    f.style.left = (cx - size / 2).toFixed(0) + 'px';
+    f.style.top = (cy - size / 2).toFixed(0) + 'px';
+    f.classList.add('show');
+}
+
+function ringHide() { el.face.classList.remove('show'); st.lastBox = null; }
+
+/** mode: scan (searching) | progress (pct) | unknown | marked. A result (green / amber / red) keeps the ring until its timer ends. */
+function ringMode(mode, pct = 0) {
+    if (st.resultActive) return;
+    const f = el.face;
+    f.className = f.className.replace(/\b(m|mk)-\S+/g, '').trim() + ' m-' + mode;
+    if (!f.classList.contains('show') && st.lastBox) f.classList.add('show');
+    if (mode === 'progress') {
+        const p = Math.max(0, Math.min(100, Math.round(pct)));
+        st.progress = p;
+        f.querySelector('.prog').style.strokeDashoffset = String(100 - p);
+        el.facePct.textContent = num(p) + '%';
+    } else {
+        f.querySelector('.prog').style.strokeDashoffset = '';
+    }
+}
+
+function ringResult(tone, mark) {
+    const f = el.face;
+    f.className = f.className.replace(/\b(m|mk)-\S+/g, '').trim() + ' m-' + (tone === 'ok' ? 'ok' : tone === 'bad' ? 'bad' : 'warn') + ' mk-' + mark;
+    f.querySelector('.prog').style.strokeDashoffset = '';
+    el.facePct.textContent = num(100) + '%';
+    if (st.lastBox) f.classList.add('show');
 }
 
 // ---------------------------------------------------------------- server calls
@@ -215,6 +345,7 @@ function applyStatic() {
     updateGps();
     updateQueueChip();
     updateRosterChip();
+    updateTodayChip();
     updateClock();
     if (!el.settings.hidden) openSettings();
 }
@@ -233,19 +364,36 @@ function setStartText(key, ...args) {
     el.startText.textContent = t(key, ...args);
 }
 
-function updateRosterChip() { chip(el.chipRoster, t('k.chip.roster', st.people.length), ''); }
+function updateRosterChip() { chip(el.chipRoster, t('k.chip.roster', num(st.people.length)), ''); }
+
+// punches taken at this gate today (kept in this browser only, so it also counts while offline)
+function todayKey() { const d = serverNow(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function loadToday() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(TODAY_KEY) || 'null');
+        st.today = saved && saved.d === todayKey() ? saved.n | 0 : 0;
+    } catch { st.today = 0; }
+}
+function bumpToday() {
+    loadToday();
+    st.today++;
+    try { localStorage.setItem(TODAY_KEY, JSON.stringify({ d: todayKey(), n: st.today })); } catch { /* storage full */ }
+    updateTodayChip();
+}
+function updateTodayChip() { chip(el.chipToday, t('k.chip.today', num(st.today)), st.today > 0 ? 'info' : ''); }
 
 /** One line for a punch result, built from its fields so it follows the language (the server's Bangla message is the last fallback). */
-function punchText(r, person) {
-    const name = r.name || (person && person.name) || '';
+function punchText(r, person, statusOnly) {
+    const name = statusOnly ? '' : r.name || (person && person.name) || '';
     const time = r.time || '';
     if (r.outcome === 'Applied' || r.outcome === 'Duplicate') {
         const key = r.outcome === 'Duplicate' ? 'face.res.dup'
             : r.reason === 'Exit' ? 'face.res.exit'
             : r.attendance === 'Pre' ? 'face.res.pre'
             : r.attendance === 'Late' ? 'face.res.late' : 'face.res.lateAbs';
-        const text = t(key, name, time);
-        return time ? text : text.replace(' ()', '');
+        let text = t(key, name, time);
+        if (!time) text = text.replace(' ()', '');
+        return statusOnly ? text.replace(/^\s*[—-]\s*/, '') : text;
     }
     if (r.reason && has('face.r.' + r.reason)) return t('face.r.' + r.reason);
     return r.message || '';
@@ -268,11 +416,12 @@ function updateGps() {
     }
     st.distance = haversine(st.fix.latitude, st.fix.longitude, cfg.latitude, cfg.longitude);
     st.inside = st.distance - Math.min(st.fix.accuracy || 0, 30) <= cfg.radiusMeters;
-    chip(el.chipGps, st.inside ? t('k.gps.in') : t('k.gps.out', Math.round(st.distance)), st.inside ? 'ok' : 'bad');
+    chip(el.chipGps, st.inside ? t('k.gps.in') : t('k.gps.out', num(Math.round(st.distance))), st.inside ? 'ok' : 'bad');
 }
 
 function startGps() {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation || st.gpsOn) return;
+    st.gpsOn = true;
     core.watchPosition(fix => {
         st.fix = fix;
         st.fixAt = Date.now();
@@ -290,6 +439,37 @@ function punchBlock() {
     if (!st.fix || Date.now() - st.fixAt >= GPS_STALE_MS) return t('k.b.noFix');
     if (!st.inside) return t('k.b.outside');
     return '';
+}
+
+// ---------------------------------------------------------------- revoked device: stop everything and say so clearly
+
+function showRevoked() {
+    if (st.revokedShown) return;
+    st.revokedShown = true;
+    st.running = false;
+    st.cand = null;
+    core.stopCamera(el.video);
+    ringHide();
+    banner('');
+    el.revNote.textContent = '';
+    el.revoked.hidden = false;
+    el.tapStart.hidden = true;
+    el.settings.hidden = true;
+}
+
+async function revokedRetry() {
+    el.revNote.textContent = '';
+    const ok = await loadConfig();
+    if (st.deviceBad) { el.revNote.textContent = t('k.rev.still'); return; }
+    st.revokedShown = false;
+    el.revoked.hidden = true;
+    if (ok || st.cfg) begin();
+}
+
+async function revokedNew() {
+    if (!confirm(t('k.confirmReset'))) return;
+    await forgetToken();
+    location.reload();
 }
 
 // ---------------------------------------------------------------- recognition
@@ -315,30 +495,54 @@ function match(descriptor) {
 const keyOf = p => p.t + ':' + p.id;
 const needLiveness = p => (p.t === 'S' ? st.cfg.studentLiveness : st.cfg.teacherLiveness);
 
+/** How far recognition is, 0-100: a little for a face, more for a close match, the rest while the same person is held steady (and the live-face check). */
+function progressOf(cand, distance, live) {
+    const limit = st.cfg && st.cfg.maxDistance ? st.cfg.maxDistance : 0.5;
+    const conf = Math.max(0, Math.min(1, 1 - distance / limit));
+    const hold = Math.min(1, cand.frames / STABLE_FRAMES);
+    const steady = live ? (hold + (cand.live.passed ? 1 : 0.15)) / 2 : hold;
+    return 8 + 22 * conf + 70 * steady * (0.85 + 0.15 * conf) - (live && !cand.live.passed ? 6 : 0);
+}
+
+function noFace() {
+    st.faceOn = false;
+    st.cand = null;
+    st.unknown = 0;
+    clearPending();
+    if (!st.resultActive) ringHide();
+    el.app.classList.toggle('scanning', !st.resultActive && !punchBlock());
+}
+
 async function processFrame() {
     const faces = await core.detectAll(el.video);
     const block = punchBlock();
     banner(block, block ? 'bad' : '');
     if (faces.length === 0) {
-        st.cand = null;
-        st.unknown = 0;
-        setHint(block ? '' : t('k.h.look'));
+        noFace();
+        setHint(block ? '' : t('k.h.align'), 'scan');
         return;
     }
     const face = faces[0];
+    st.faceOn = true;
+    el.app.classList.remove('scanning');
+    ringPlace(face.box);
     if (face.box.width < el.video.videoWidth * MIN_FACE_WIDTH) {
         st.cand = null;
-        setHint(block ? '' : t('k.h.closer'));
+        clearPending();
+        ringMode('scan');
+        setHint(block ? '' : t('k.h.closer'), 'closer');
         return;
     }
-    if (block) { st.cand = null; setHint(''); return; }
-    if (st.people.length === 0) { setHint(t('k.h.nobody')); return; }
+    if (block) { st.cand = null; clearPending(); ringHide(); setHint(''); return; }
+    if (st.people.length === 0) { clearPending(); ringMode('unknown'); setHint(t('k.h.nobody'), 'unknown'); return; }
 
     const found = match(face.descriptor);
     if (!found) {
         st.cand = null;
         st.unknown++;
-        setHint(t('k.h.unknown'));
+        clearPending();
+        ringMode('unknown');
+        setHint(t('k.h.unknown'), 'unknown');
         if (st.unknown === 12) {
             showResult('warn', null, t('k.r.unknown'), t('k.r.unknownSub'));
         }
@@ -349,7 +553,9 @@ async function processFrame() {
     const key = keyOf(person);
     const until = st.cooldown.get(key);
     if (until && until > Date.now()) {
-        setHint(t('k.h.marked', person.name));
+        clearPending();
+        ringMode('marked');
+        setHint(t('k.h.marked', person.name), 'marked');
         return;
     }
     if (!st.cand || st.cand.key !== key) {
@@ -364,17 +570,29 @@ async function processFrame() {
         if (!cand.live.passed) {
             if (Date.now() - cand.start > LIVENESS_TIMEOUT_MS) {
                 st.cand = null;
-                setHint(t('k.h.again'));
+                clearPending();
+                ringMode('scan');
+                setHint(t('k.h.again'), 'again');
             } else {
-                setHint(t(st.cfg.livenessMode === 'Turn' ? 'k.h.turn' : 'k.h.blink', person.name));
+                const turn = st.cfg.livenessMode === 'Turn';
+                ringMode('progress', progressOf(cand, found.d, true));
+                showPending(person, t(turn ? 'k.p.turn' : 'k.p.blink'), turn ? 'turn' : 'blink');
+                setHint(t(turn ? 'k.h.turn' : 'k.h.blink', person.name), turn ? 'turn' : 'blink');
             }
             return;
         }
     }
-    if (cand.frames < STABLE_FRAMES) return;
+    if (cand.frames < STABLE_FRAMES) {
+        ringMode('progress', progressOf(cand, found.d, live));
+        showPending(person, t('k.p.hold'), 'scan');
+        setHint(t('k.h.found', person.name), 'hold');
+        return;
+    }
 
     st.cand = null;
     st.busy = true;
+    ringMode('progress', 96);
+    showPending(person, t('k.p.sending'), 'scan');
     try {
         await submitPunch(person, face, live ? true : null);
     } finally {
@@ -384,6 +602,8 @@ async function processFrame() {
 
 async function tick() {
     if (!st.running) return;
+    if (st.deviceBad) { showRevoked(); return; }
+    if (st.camBad) banner(t('k.cam.recover'), 'warn');
     const t0 = performance.now();
     try {
         if (!st.busy && el.video.readyState >= 2) await processFrame();
@@ -413,9 +633,11 @@ async function submitPunch(person, face, livenessPassed) {
     if (outcome.kind === 'done') {
         const r = outcome.result;
         const extra = r.lateArrived ? t('k.r.lateArrived') : '';
-        const text = punchText(r, person);
+        const text = punchText(r, person, true);
         if (r.outcome === 'Applied') {
-            showResult('ok', person, text || t('k.r.ok'), sub + extra);
+            const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
+            bumpToday();
+            showResult('ok', person, text || t('k.r.ok'), sub + extra, !onTime);
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
             showResult('dup', person, text || t('k.r.dup'), sub);
@@ -428,6 +650,7 @@ async function submitPunch(person, face, livenessPassed) {
         banner(t('k.b.revoked'), 'bad');
         showResult('bad', person, t('k.r.revoked'), sub);
     } else {
+        bumpToday();
         showResult('warn', person, t('k.r.queued'), t('k.r.queuedSub', sub, st.queueCount));
         st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
     }
@@ -473,20 +696,27 @@ async function flush() {
 }
 
 function updateQueueChip() {
-    chip(el.chipQueue, t('k.chip.queue', st.queueCount), st.queueCount > 0 ? 'warn' : '');
+    chip(el.chipQueue, t('k.chip.queue', num(st.queueCount)), st.queueCount > 0 ? 'warn' : '');
 }
 
 // ---------------------------------------------------------------- start / housekeeping
 
 function updateClock() {
     const now = serverNow();
-    let text;
+    const locale = getLang() === 'en' ? 'en-US' : 'bn-BD';
     try {
-        text = now.toLocaleTimeString(getLang() === 'en' ? 'en-US' : 'bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
+        const parts = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).formatToParts(now);
+        const get = type => (parts.find(p => p.type === type) || { value: '' }).value;
+        el.clockHm.textContent = get('hour') + ':' + get('minute');
+        el.clockSec.textContent = ':' + get('second');
+        el.clockAp.textContent = get('dayPeriod');
+        el.date.textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     } catch {
-        text = now.toTimeString().slice(0, 5);
+        el.clockHm.textContent = now.toTimeString().slice(0, 5);
+        el.clockSec.textContent = ':' + now.toTimeString().slice(6, 8);
+        el.clockAp.textContent = '';
+        el.date.textContent = now.toDateString();
     }
-    el.clock.textContent = text;
     const skew = Math.abs(st.offset);
     el.clock.title = skew > 120000 ? t('k.clockSkew') : '';
 }
@@ -496,9 +726,13 @@ function updateNet() {
 }
 
 async function pollConfig() {
+    loadToday();                 // a new day starts at 0
+    updateTodayChip();
     if (!navigator.onLine) return;
     const previous = st.rosterVersion;
     const ok = await loadConfig();
+    if (st.deviceBad && st.running) showRevoked();
+    if (!st.wake || st.wake.released) keepAwake();
     if (ok) {
         el.school.textContent = st.cfg.schoolName || t('k.title');
         if (st.cfg.rosterVersion && st.cfg.rosterVersion !== previous) await loadRoster(true);
@@ -509,7 +743,10 @@ async function pollConfig() {
 
 async function keepAwake() {
     try {
-        if ('wakeLock' in navigator && document.visibilityState === 'visible') st.wake = await navigator.wakeLock.request('screen');
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+            st.wake = await navigator.wakeLock.request('screen');
+            st.wake.addEventListener('release', () => { if (document.visibilityState === 'visible') setTimeout(keepAwake, 1000); });
+        }
     } catch { /* not supported */ }
 }
 
@@ -529,9 +766,9 @@ async function begin() {
         updateNet();
         const online = await loadConfig();
         if (st.deviceBad) {
-            setStartNote(t('k.s.tokenBad'));
-            el.tokenBox.hidden = false;
-            setStartText('k.s.newToken');
+            el.start.hidden = true;
+            st.revokedShown = false;
+            showRevoked();
             return;
         }
         if (!st.cfg) {
@@ -550,6 +787,7 @@ async function begin() {
         }
         el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
         setStartText('k.s.model');
+        watchCamera();
         await core.loadLib();
         setStartText('k.s.roster');
         await loadRoster(false);
@@ -567,11 +805,16 @@ async function begin() {
             setInterval(pollConfig, 60000);
             setInterval(flush, 20000);
             setInterval(updateGps, 5000);
+            setInterval(cameraWatchdog, CAM_WATCH_MS);
         }
         st.running = true;
+        setHint(t('k.h.align'), 'scan');
+        el.app.classList.add('scanning');
+        updateFsUi();
         updateClock();
         flush();
         tick();
+        needGesture();
     } catch (error) {
         console.error(error);
         setStartNote(t('k.s.failed', error.message || error));
@@ -581,23 +824,122 @@ async function begin() {
     }
 }
 
+// ---------------------------------------------------------------- camera watchdog (a stream that ends or freezes is restarted by itself)
+
+function watchCamera() {
+    const stream = el.video.srcObject;
+    const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    if (track) track.addEventListener('ended', () => { if (st.running) recoverCamera(); });
+}
+
+async function recoverCamera() {
+    if (st.camRecovering || !st.running) return;
+    st.camRecovering = true;
+    st.camBad = true;
+    try {
+        await core.startCamera(el.video, st.facing);
+        el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
+        watchCamera();
+        st.camBad = false;
+        st.camRetry = 0;
+        st.camStall = 0;
+        banner('');
+    } catch (error) {
+        st.camRetry++;           // the next watchdog round tries again
+        console.warn('camera restart failed', error);
+    } finally {
+        st.camRecovering = false;
+    }
+}
+
+function cameraWatchdog() {
+    if (!st.running || st.camRecovering) return;
+    const stream = el.video.srcObject;
+    const track = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    const live = track && track.readyState === 'live';
+    const moved = el.video.currentTime !== st.camTime;
+    st.camTime = el.video.currentTime;
+    st.camStall = live && !el.video.paused && moved ? 0 : st.camStall + 1;
+    if (!live || st.camStall >= 2) recoverCamera();
+    else if (el.video.paused) el.video.play().catch(() => { });
+}
+
+// ---------------------------------------------------------------- full screen, sound and install
+
+const isInstalled = () => ['fullscreen', 'standalone'].some(m => window.matchMedia && window.matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
+const isFull = () => !!document.fullscreenElement || isInstalled();
+
+async function goFull() {
+    st.tapped = true;
+    try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (st.audio.state !== 'running') await st.audio.resume(); } catch { /* no audio */ }
+    if (!document.fullscreenElement) { try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* not allowed */ } }
+    updateFsUi();
+}
+
+function updateFsUi() {
+    const full = isFull();
+    el.fsBtn.hidden = full || !st.running;
+    const soundOff = !st.audio || st.audio.state !== 'running';
+    el.tapStart.hidden = !st.running || st.tapped || (full && !soundOff) || st.revokedShown;
+}
+
+/** After an automatic start: one big tap is shown only when the browser still wants a gesture (full screen / sound). */
+function needGesture() {
+    try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ }
+    updateFsUi();
+}
+
+function updateInstallUi() {
+    el.installBox.hidden = isInstalled();
+    el.installBtn.hidden = !st.installEvent;
+}
+
+function wireInstall() {
+    window.addEventListener('beforeinstallprompt', event => {
+        event.preventDefault();
+        st.installEvent = event;
+        updateInstallUi();
+    });
+    window.addEventListener('appinstalled', () => {
+        st.installEvent = null;
+        el.installBox.hidden = false;
+        el.installBtn.hidden = true;
+        setStartNote(t('k.installed'));
+    });
+    el.installBtn.addEventListener('click', async () => {
+        const event = st.installEvent;
+        if (!event) return;
+        event.prompt();
+        try { await event.userChoice; } catch { /* ignore */ }
+        st.installEvent = null;
+        updateInstallUi();
+    });
+    updateInstallUi();
+}
+
 function wireUi() {
     el.startBtn.addEventListener('click', async () => {
-        try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); await st.audio.resume(); } catch { /* no audio */ }
-        try { await document.documentElement.requestFullscreen?.(); } catch { /* not allowed */ }
+        await goFull();
         begin();
     });
-    el.tokenSave.addEventListener('click', () => {
+    el.tapStart.addEventListener('click', goFull);
+    el.fsBtn.addEventListener('click', goFull);
+    document.addEventListener('fullscreenchange', updateFsUi);
+    $('revRetry').addEventListener('click', revokedRetry);
+    $('revNew').addEventListener('click', revokedNew);
+    wireInstall();
+    el.tokenSave.addEventListener('click', async () => {
         const value = el.tokenInput.value.trim();
         if (!value) return;
-        st.token = value;
-        localStorage.setItem(TOKEN_KEY, value);
+        await saveToken(value);
         el.tokenInput.value = '';
+        st.deviceBad = false;
         begin();
     });
-    // first touch anywhere wakes the audio (autoplay rules) and goes full screen once
-    document.addEventListener('pointerdown', async () => {
+    // first tap anywhere wakes the audio (autoplay rules) and asks for full screen once
+    document.addEventListener('pointerup', async () => {
         try { st.audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (st.audio.state !== 'running') await st.audio.resume(); } catch { /* no audio */ }
+        if (!st.fsAsked && st.running && !isFull()) { st.fsAsked = true; await goFull(); } else updateFsUi();
     }, { passive: true });
 
     // settings: long press on the gear (so a child cannot reset the tablet by accident)
@@ -607,20 +949,19 @@ function wireUi() {
     $('langBtn').addEventListener('click', switchLang);
     $('setLang').addEventListener('click', switchLang);
     $('setClose').addEventListener('click', () => { el.settings.hidden = true; });
-    $('setFull').addEventListener('click', async () => { try { await document.documentElement.requestFullscreen?.(); } catch { /* ignore */ } });
+    $('setFull').addEventListener('click', goFull);
     $('setCam').addEventListener('click', async () => {
         st.facing = st.facing === 'user' ? 'environment' : 'user';
         try {
             await core.startCamera(el.video, st.facing);
             el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
-        } catch (error) { setHint(error.message); }
+        } catch (error) { setHint(error.message, 'unknown'); }
     });
     $('setRoster').addEventListener('click', async () => { await loadConfig(); await loadRoster(true); updateRosterChip(); openSettings(); });
     $('setFlush').addEventListener('click', async () => { await flush(); openSettings(); });
-    $('setReset').addEventListener('click', () => {
+    $('setReset').addEventListener('click', async () => {
         if (!confirm(t('k.confirmReset'))) return;
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(CONFIG_KEY);
+        await forgetToken();
         location.reload();
     });
     window.addEventListener('online', () => { updateNet(); pollConfig(); flush(); });
@@ -629,11 +970,13 @@ function wireUi() {
         if (document.visibilityState === 'visible') {
             keepAwake();
             if (el.video.paused && el.video.srcObject) el.video.play().catch(() => { });
+            cameraWatchdog();
         }
     });
 }
 
 async function openSettings() {
+    if (st.revokedShown) return;
     const items = await qAll();
     st.queueCount = items.length;
     updateQueueChip();
@@ -643,15 +986,17 @@ async function openSettings() {
     el.settings.hidden = false;
 }
 
-(function boot() {
+(async function boot() {
     pickLang();                 // before the token is taken out of the address: that also drops ?lang=
     const match = /[#&]t=([^&]+)/.exec(location.hash);
     if (match) {
-        localStorage.setItem(TOKEN_KEY, decodeURIComponent(match[1]));
+        await saveToken(decodeURIComponent(match[1]));      // first open from the setup link / QR: keep the token on this device
         history.replaceState(null, '', location.pathname);    // the token must not stay in the address bar
+    } else {
+        st.token = await restoreToken();                      // every later launch (home-screen icon) has no token in the address
     }
-    st.token = localStorage.getItem(TOKEN_KEY) || '';
     core.setLang(getLang());
+    loadToday();
     wireUi();
     applyStatic();
     if ('serviceWorker' in navigator) {
@@ -661,6 +1006,6 @@ async function openSettings() {
         el.tokenBox.hidden = false;
         setStartText('k.s.needToken');
     } else {
-        begin();        // after a power cut the tablet starts by itself when the browser already has the permissions
+        begin();        // permissions already granted: camera, location and screen-on start by themselves
     }
 })();

@@ -5,41 +5,71 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#0b1220" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" />
+    <link rel="manifest" href="/_content/Sikkhaloy.App/face/kiosk.webmanifest?v=1" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Gate attendance</title>
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=1" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=2" />
 </head>
 <body>
 <main id="app" class="state-boot">
     <video id="video" playsinline muted autoplay></video>
     <div id="frame" aria-hidden="true"></div>
 
-    <header id="top">
-        <div id="school" data-i="k.title">গেট হাজিরা</div>
-        <div id="clock">--:--</div>
-        <div id="chips">
-            <span id="chipNet" class="chip" data-i="k.net">নেট</span>
-            <span id="chipGps" class="chip" data-i="k.gpsLabel">জিপিএস</span>
-            <span id="chipQueue" class="chip">0</span>
-            <span id="chipRoster" class="chip">0</span>
+    <!-- no face yet: a quiet scanning guide in the middle of the picture -->
+    <div id="guide" aria-hidden="true"><i></i></div>
+
+    <!-- face ring: follows the detected face, fills with the recognition progress, then tick / cross -->
+    <div id="face" class="idle" aria-hidden="true">
+        <svg class="ring" viewBox="0 0 100 100">
+            <circle class="track" cx="50" cy="50" r="46" />
+            <g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g>
+        </svg>
+        <div id="faceMark">
+            <svg viewBox="0 0 64 64">
+                <path class="tick" d="M17 33l10 10 20-22" />
+                <path class="cross" d="M20 20l24 24M44 20L20 44" />
+                <path class="bang" d="M32 16v20M32 45v1" />
+            </svg>
         </div>
-    </header>
+        <div id="facePct">0%</div>
+    </div>
 
-    <div id="banner" hidden></div>
+    <div id="head">
+        <header id="top">
+            <div id="school" data-i="k.title">গেট হাজিরা</div>
+            <div id="timebox">
+                <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
+                <div id="date"></div>
+            </div>
+            <div id="chips">
+                <span id="chipGps" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="t" data-i="k.gpsLabel">জিপিএস</span></span>
+                <span id="chipNet" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg><span class="t" data-i="k.net">নেট</span></span>
+                <span id="chipQueue" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4h16v-4M12 4v11M8 8l4-4 4 4"/></svg><span class="t">0</span></span>
+                <span id="chipToday" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l3 3 5.4-6"/></svg><span class="t">0</span></span>
+                <span id="chipRoster" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.3M15.5 5.2a3 3 0 0 1 0 5.6"/></svg><span class="t">0</span></span>
+            </div>
+        </header>
 
-    <section id="result" hidden>
-        <img id="resultPhoto" alt="" />
-        <div id="resultText">
-            <strong id="resultName"></strong>
-            <span id="resultMsg"></span>
-            <small id="resultSub"></small>
-        </div>
-    </section>
+        <div id="banner" hidden></div>
 
-    <footer id="bottom">
-        <div id="hint" data-i="k.h.look">ক্যামেরার দিকে তাকান</div>
-        <button id="gear" type="button" data-i-aria="k.gear" aria-label="Settings">⚙</button>
-    </footer>
+        <section id="panel">
+            <div id="hint" data-kind="scan"><span id="hintIcon"></span><span id="hintText"></span></div>
+            <div id="result" hidden>
+                <img id="resultPhoto" alt="" />
+                <div id="resultText">
+                    <strong id="resultName"></strong>
+                    <small id="resultSub"></small>
+                </div>
+                <div id="resultMsgBox"><span id="resultIcon"></span><span id="resultMsg"></span></div>
+            </div>
+        </section>
+    </div>
+
+    <button id="fsBtn" type="button" hidden><span aria-hidden="true">⛶</span> <span data-i="k.full">ফুল স্ক্রিন</span></button>
+    <button id="tapStart" type="button" class="big" hidden data-i="k.start">শুরু করুন</button>
+    <button id="gear" type="button" data-i-aria="k.gear" aria-label="Settings">⚙</button>
 
     <div id="start" class="overlay">
         <div class="card">
@@ -50,8 +80,25 @@
                 <button id="tokenSave" type="button" data-i="k.save">সংরক্ষণ</button>
             </div>
             <button id="startBtn" type="button" class="big" data-i="k.start">শুরু করুন</button>
+            <div id="installBox" hidden>
+                <button id="installBtn" type="button" hidden data-i="k.install">হোম স্ক্রিনে যোগ করুন</button>
+                <p id="installHow" class="how" data-i="k.installHow"></p>
+            </div>
             <button id="langBtn" type="button" style="display:block;margin:.8rem auto 0;background:#1e293b" data-i="k.langBtn">English</button>
             <p id="startNote" class="note"></p>
+        </div>
+    </div>
+
+    <div id="revoked" class="overlay" hidden>
+        <div class="card bad">
+            <div class="revIcon" aria-hidden="true">⛔</div>
+            <h1 data-i="k.rev.title">ডিভাইস নিষ্ক্রিয়</h1>
+            <p data-i="k.rev.text"></p>
+            <p id="revNote" class="note"></p>
+            <div class="row">
+                <button id="revRetry" type="button" data-i="k.rev.retry">আবার যাচাই করুন</button>
+                <button id="revNew" type="button" class="big" data-i="k.rev.new">নতুন লিংক ব্যবহার করুন</button>
+            </div>
         </div>
     </div>
 
@@ -73,6 +120,6 @@
         </div>
     </div>
 </main>
-<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=2"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=3"></script>
 </body>
 </html>

@@ -3,10 +3,12 @@
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
 @inject NavigationManager Nav
+@inject IJSRuntime Js
+@implements IAsyncDisposable
 @using Sikkhaloy.Shared.Face
 
 @* Gate tablets: one token per tablet. The token is shown once; revoking it switches that tablet off at once. *@
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
 <div class="sms-ui-page fc-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -58,6 +60,32 @@
                     <span class="fc-token">@KioskLink(newToken)</span>
                     <span class="fc-muted">@Locale.T("face.dev.tokenOnly")</span><span class="fc-token">@newToken</span>
                 </div>
+                <div class="fc-setup">
+                    <div class="fc-qr">
+                        @if (!string.IsNullOrEmpty(qrSvg))
+                        {
+                            <div class="fc-qr-img" role="img" aria-label="@Locale.T("face.dev.qrAlt")">@((MarkupString)qrSvg)</div>
+                        }
+                        else
+                        {
+                            <p class="fc-bad">@Locale.T("face.dev.qrFail")</p>
+                        }
+                        <div class="fc-qr-actions">
+                            <button type="button" class="sms-ui-btn" @onclick="CopyLinkAsync">@(copied ? Locale.T("face.dev.copied") : Locale.T("face.dev.copyLink"))</button>
+                            <a class="sms-ui-btn is-ghost" href="@KioskLink(newToken)" target="_blank" rel="noopener">@Locale.T("face.dev.openHere")</a>
+                        </div>
+                    </div>
+                    <div class="fc-steps">
+                        <strong>@Locale.T("face.dev.qrTitle")</strong>
+                        <ol>
+                            <li>@Locale.T("face.dev.step1")</li>
+                            <li>@Locale.T("face.dev.step2")</li>
+                            <li>@Locale.T("face.dev.step3")</li>
+                            <li>@Locale.T("face.dev.step4")</li>
+                        </ol>
+                        <span class="fc-muted">@Locale.T("face.dev.qrOnce")</span>
+                    </div>
+                </div>
             }
         </section>
 
@@ -106,6 +134,9 @@
     private string newName = "";
     private string? newToken;
     private string? error;
+    private string? qrSvg;
+    private bool copied;
+    private IJSObjectReference? qrModule;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -116,6 +147,45 @@
         loading = false;
     }
 
+    private async Task<IJSObjectReference> QrAsync() =>
+        qrModule ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr.js?v=1");
+
+    private async Task MakeQrAsync(string token)
+    {
+        copied = false;
+        try
+        {
+            qrSvg = await (await QrAsync()).InvokeAsync<string>("svg", KioskLink(token));
+        }
+        catch (Exception)
+        {
+            qrSvg = null;       // the page still shows the link and the token
+        }
+    }
+
+    private async Task CopyLinkAsync()
+    {
+        if (string.IsNullOrEmpty(newToken))
+            return;
+        try
+        {
+            copied = await (await QrAsync()).InvokeAsync<bool>("copyText", KioskLink(newToken));
+        }
+        catch (Exception)
+        {
+            copied = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (qrModule is not null)
+        {
+            try { await qrModule.DisposeAsync(); }
+            catch (Exception) { /* the circuit is already gone */ }
+        }
+    }
+
     private string KioskLink(string token) => Nav.ToAbsoluteUri("attendance/gate-kiosk").ToString() + "?lang=" + Locale.Code + "#t=" + token;
 
     private async Task CreateAsync()
@@ -123,11 +193,14 @@
         busy = true;
         error = null;
         newToken = null;
+        qrSvg = null;
         var result = await FaceApi.CreateDeviceAsync(Session.AccessToken, new FaceDeviceCreateRequest { Name = newName.Trim(), Kind = FaceSources.Kiosk });
         if (result.Succeeded)
         {
             newToken = result.Token;
             newName = "";
+            if (!string.IsNullOrEmpty(newToken))
+                await MakeQrAsync(newToken);
             await LoadAsync();
         }
         else
