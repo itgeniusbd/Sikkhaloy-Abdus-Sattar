@@ -226,6 +226,8 @@ public sealed class FaceKioskConfigDto
     public string ServerTime { get; set; } = "";
     /// <summary>Roster version: the tablet reloads the roster when this changes.</summary>
     public string RosterVersion { get; set; } = "";
+    /// <summary>Empty when the institution has no logo; otherwise changes whenever the logo changes (the tablet then fetches kiosk/logo once and keeps it).</summary>
+    public string LogoVersion { get; set; } = "";
 }
 
 public sealed class FaceRosterPerson

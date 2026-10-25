@@ -43,8 +43,34 @@ internal static class FaceKioskEndpoints
             Forward(context, http, HttpMethod.Get, "api/face/kiosk/roster")).AllowAnonymous();
         app.MapGet("/face-api/kiosk/recent", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Get, "api/face/kiosk/recent")).AllowAnonymous();
+        app.MapGet("/face-api/kiosk/logo", (HttpContext context, IHttpClientFactory http) => ForwardLogo(context, http)).AllowAnonymous();
         app.MapPost("/face-api/kiosk/punch", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Post, "api/face/kiosk/punch")).AllowAnonymous();
+    }
+
+    private static async Task<IResult> ForwardLogo(HttpContext context, IHttpClientFactory http)
+    {
+        var ct = context.RequestAborted;
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, "api/face/kiosk/logo");
+            message.Headers.TryAddWithoutValidation(DeviceHeader, context.Request.Headers[DeviceHeader].ToString());
+            var client = http.CreateClient(SyncApiClient.HttpClientName);
+            using var response = await client.SendAsync(message, ct);
+            if (!response.IsSuccessStatusCode)
+                return Results.StatusCode((int)response.StatusCode);
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            context.Response.Headers.CacheControl = "private, max-age=300";
+            return Results.File(bytes, response.Content.Headers.ContentType?.MediaType ?? "image/png");
+        }
+        catch (HttpRequestException)
+        {
+            return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+        }
     }
 
     private static async Task<IResult> Forward(HttpContext context, IHttpClientFactory http, HttpMethod method, string path)

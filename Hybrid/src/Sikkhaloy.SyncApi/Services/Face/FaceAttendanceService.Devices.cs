@@ -176,11 +176,19 @@ WHERE DeviceID = @Id AND SchoolID = @SchoolID AND IsActive = 1
             await using var con = _connections.Create();
             await con.OpenAsync(ct);
             var settings = await LoadSettingsAsync(con, null, device.SchoolID, ct);
-            string school = "";
-            await using (var cmd = new SqlCommand("SELECT SchoolName FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID", con))
+            string school = "", logoVersion = "";
+            await using (var cmd = new SqlCommand("""
+SELECT SchoolName, CASE WHEN SchoolLogo IS NULL OR DATALENGTH(SchoolLogo) = 0 THEN N'' ELSE CONVERT(nvarchar(20), DATALENGTH(SchoolLogo)) + N'.' + CONVERT(nvarchar(20), BINARY_CHECKSUM(SchoolLogo)) END
+FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
+""", con))
             {
                 cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = device.SchoolID;
-                school = (await cmd.ExecuteScalarAsync(ct))?.ToString()?.Trim() ?? "";
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                if (await reader.ReadAsync(ct))
+                {
+                    school = reader.IsDBNull(0) ? "" : reader.GetString(0).Trim();
+                    logoVersion = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                }
             }
             return new FaceKioskConfigDto
             {
@@ -195,13 +203,32 @@ WHERE DeviceID = @Id AND SchoolID = @SchoolID AND IsActive = 1
                 LivenessMode = settings.LivenessMode,
                 MaxDistance = settings.MaxDistance,
                 ServerTime = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-                RosterVersion = await RosterVersionAsync(con, device.SchoolID, ct)
+                RosterVersion = await RosterVersionAsync(con, device.SchoolID, ct),
+                LogoVersion = logoVersion
             };
         }
         catch (SqlException ex)
         {
             _log.LogWarning(ex, "Face kiosk config failed.");
             return new FaceKioskConfigDto { Error = "face.dbError" };
+        }
+    }
+
+    /// <summary>The institution's logo (SchoolInfo.SchoolLogo, the same picture the website and reports use) for the gate tablet header.</summary>
+    public async Task<byte[]?> GetKioskLogoAsync(FaceDeviceInfo device, CancellationToken ct)
+    {
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand("SELECT SchoolLogo FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID", con);
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = device.SchoolID;
+            return await cmd.ExecuteScalarAsync(ct) is byte[] { Length: > 0 } bytes ? bytes : null;
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Face kiosk logo failed.");
+            return null;
         }
     }
 

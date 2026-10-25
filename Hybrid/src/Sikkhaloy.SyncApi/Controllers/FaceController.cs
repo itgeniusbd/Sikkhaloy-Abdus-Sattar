@@ -214,6 +214,25 @@ public sealed class FaceController : ControllerBase
         return Ok(await _face.GetKioskConfigAsync(device, ct));
     }
 
+    /// <summary>Institution logo for the tablet header (image bytes, 404 when the institution has none).</summary>
+    [HttpGet("kiosk/logo")]
+    public async Task<IActionResult> KioskLogo(CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized();
+        var bytes = await _face.GetKioskLogoAsync(device, ct);
+        if (bytes is null)
+            return NotFound();
+        Response.Headers.CacheControl = "private, max-age=300";
+        var mime = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? "image/png"
+            : bytes.Length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 ? "image/jpeg"
+            : bytes.Length > 3 && bytes[0] == 0x47 && bytes[1] == 0x49 ? "image/gif"
+            : bytes.Length > 11 && bytes[0] == 0x52 && bytes[8] == 0x57 ? "image/webp"
+            : "image/png";
+        return File(bytes, mime);
+    }
+
     [HttpGet("kiosk/roster")]
     public async Task<IActionResult> KioskRoster(CancellationToken ct)
     {
