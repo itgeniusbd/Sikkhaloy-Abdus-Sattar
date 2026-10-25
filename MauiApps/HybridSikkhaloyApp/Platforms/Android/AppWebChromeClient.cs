@@ -38,6 +38,7 @@ public class AppWebChromeClient : MauiWebChromeClient
 
 	public AppWebChromeClient(WebViewHandler handler) : base(handler)
 	{
+		AppLocationBridge.TryInstall(handler);
 	}
 
 	// ---------------------------------------------------------------- load progress
@@ -268,6 +269,55 @@ public class AppWebChromeClient : MauiWebChromeClient
 		}
 	}
 
+	// ---------------------------------------------------------------- geolocation (face + GPS attendance page)
+
+	// Only the Hybrid portal may ask for the phone's location (the college website in the same app may not).
+	static readonly HashSet<string> LocationHosts = new(StringComparer.OrdinalIgnoreCase) { "hybrid.sikkhaloy.com" };
+
+	public override void OnGeolocationPermissionsShowPrompt(string? origin, GeolocationPermissions.ICallback? callback)
+	{
+		if (callback is null)
+			return;
+
+		bool trusted = false;
+		try
+		{
+			trusted = Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+				&& string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+				&& LocationHosts.Contains(uri.Host);
+		}
+		catch (Exception)
+		{
+		}
+
+		if (!trusted)
+		{
+			callback.Invoke(origin, false, false);
+			return;
+		}
+
+		_ = GrantLocationAsync(origin, callback);
+	}
+
+	static async Task GrantLocationAsync(string? origin, GeolocationPermissions.ICallback callback)
+	{
+		bool granted = false;
+		try
+		{
+			var status = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
+			if (status != PermissionStatus.Granted)
+				status = await MainThread.InvokeOnMainThreadAsync(() => Permissions.RequestAsync<Permissions.LocationWhenInUse>());
+			granted = status == PermissionStatus.Granted;
+		}
+		catch (Exception)
+		{
+		}
+
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			try { callback.Invoke(origin, granted, false); } catch { }
+		});
+	}
 	// ---------------------------------------------------------------- live camera (getUserMedia)
 
 	public override void OnPermissionRequest(PermissionRequest? request)
