@@ -2,14 +2,14 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=6';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=7';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
 const CONFIG_KEY = 'face.kiosk.config';
 const LANG_KEY = 'face.kiosk.lang';
-const TODAY_KEY = 'face.kiosk.today';     // { d: 'YYYY-MM-DD', n: punches taken at this gate today }
+const LOGO_KEY = 'face.kiosk.logo';     // { v: logo version from the server, url: small data URL } so the header logo also shows offline
 const MIN_FACE_WIDTH = 0.2;       // face must be at least 20 % of the frame width
 const STABLE_FRAMES = 2;          // same person on N frames in a row before a punch
 const AMBIGUOUS_GAP = 0.03;       // second-best person closer than this to the best one = do not guess
@@ -23,17 +23,15 @@ const RESULT_MS = 4200;           // how long the person's card and the tick / c
 const RECENT_KEY = 'face.kiosk.recent';   // last list shown in the slider (so a reload while offline is not empty)
 const RECENT_MAX = 20;
 const RECENT_FETCH = 20;
-const SLIDE_MS = 4500;            // the slider moves by itself every few seconds
-const SLIDE_IDLE_MS = 12000;      // ... but not for a while after somebody touched it
 
 const $ = id => document.getElementById(id);
 const el = {
-    app: $('app'), video: $('video'), school: $('school'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
+    app: $('app'), video: $('video'), school: $('school'), logo: $('logo'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
     banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
-    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipToday: $('chipToday'),
+    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'),
     result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rIcon: $('resultIcon'),
     cam: $('cam'), disc: $('disc'), face: $('face'), facePct: $('facePct'), prog: document.querySelector('#ring .prog'),
-    recent: $('recent'), slider: $('slider'), track: $('track'), dots: $('dots'), recPrev: $('recPrev'), recNext: $('recNext'), recTotal: $('recentTotal'),
+    recent: $('recent'), slider: $('slider'), track: $('track'), belt: $('belt'),
     installBox: $('installBox'), installBtn: $('installBtn'), fsBtn: $('fsBtn'), tapStart: $('tapStart'), revoked: $('revoked'), revNote: $('revNote'),
     start: $('start'), startTitle: $('startTitle'), startText: $('startText'), startBtn: $('startBtn'), startNote: $('startNote'),
     tokenBox: $('tokenBox'), tokenInput: $('tokenInput'), tokenSave: $('tokenSave'),
@@ -45,8 +43,8 @@ const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
     running: false, busy: false, flushing: false, deviceBad: false, syncFail: null,
-    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, today: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
-    recent: [], recentTotal: 0, recentPage: 0, recentTouched: 0, recentTimer: 0
+    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
+    recent: []
 };
 
 // ---------------------------------------------------------------- IndexedDB (roster cache + punch queue)
@@ -88,7 +86,7 @@ async function saveToken(value) {
 }
 async function forgetToken() {
     st.token = '';
-    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(CONFIG_KEY); localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(CONFIG_KEY); localStorage.removeItem(LOGO_KEY); localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
     try { await kvSet('token', ''); } catch { /* ignore */ }
 }
 async function restoreToken() {
@@ -322,6 +320,7 @@ async function loadConfig() {
         st.deviceBad = false;
         st.cfg = r.json;
         localStorage.setItem(CONFIG_KEY, JSON.stringify(r.json));
+        syncLogo(r.json.logoVersion || '');
         const server = new Date(r.json.serverTime);
         if (!Number.isNaN(server.getTime())) st.offset = server.getTime() - Date.now();
         return true;
@@ -375,7 +374,6 @@ function applyStatic() {
     updateNet();
     updateGps();
     updateQueueChip();
-    updateTodayChip();
     updateClock();
     renderRecent();
     updateVoiceUi();
@@ -396,21 +394,7 @@ function setStartText(key, ...args) {
     el.startText.textContent = t(key, ...args);
 }
 
-// punches taken at this gate today (kept in this browser only, so it also counts while offline)
 function todayKey() { const d = serverNow(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function loadToday() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(TODAY_KEY) || 'null');
-        st.today = saved && saved.d === todayKey() ? saved.n | 0 : 0;
-    } catch { st.today = 0; }
-}
-function bumpToday() {
-    loadToday();
-    st.today++;
-    try { localStorage.setItem(TODAY_KEY, JSON.stringify({ d: todayKey(), n: st.today })); } catch { /* storage full */ }
-    updateTodayChip();
-}
-function updateTodayChip() { chip(el.chipToday, t('k.chip.today', num(st.today)), st.today > 0 ? 'info' : ''); }
 
 /** One line for a punch result, built from its fields so it follows the language (the server's Bangla message is the last fallback). */
 function punchText(r, person, statusOnly) {
@@ -666,7 +650,6 @@ async function submitPunch(person, face, livenessPassed) {
         const text = punchText(r, person, true);
         if (r.outcome === 'Applied') {
             const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
-            bumpToday();
             showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, text || t('k.r.ok'), !onTime);
             addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late');
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
@@ -681,7 +664,6 @@ async function submitPunch(person, face, livenessPassed) {
         banner(t('k.b.revoked'), 'bad');
         showResult('bad', person, t('k.scan.bad'), sub, t('k.r.revoked'));
     } else {
-        bumpToday();
         showResult('warn', person, t('k.scan.queued'), t('k.r.queuedSub', sub, st.queueCount), failLabel(outcome.status === undefined ? st.syncFail : { status: outcome.status, reason: outcome.reason }));
         addRecent(person, 'Queued');
         st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
@@ -754,13 +736,55 @@ async function flush() {
     }
 }
 
+/** The queue / failure badge exists only while something is wrong: punches waiting for the server. */
 function updateQueueChip() {
-    const why = st.queueCount > 0 ? failLabel(st.syncFail) : '';
-    chip(el.chipQueue, why ? t('k.chip.queueErr', num(st.queueCount), why) : t('k.chip.queue', num(st.queueCount)), st.queueCount > 0 ? 'warn' : '');
-    if (st.queueCount === 0) st.syncFail = null;
+    const waiting = st.queueCount > 0;
+    el.chipQueue.hidden = !waiting;
+    if (!waiting) { st.syncFail = null; el.chipQueue.querySelector('.t').textContent = ''; return; }
+    const why = failLabel(st.syncFail);
+    chip(el.chipQueue, why ? t('k.chip.queueErr', num(st.queueCount), why) : t('k.chip.queue', num(st.queueCount)), 'warn');
 }
 
-// ---------------------------------------------------------------- recent attendance slider
+// ---------------------------------------------------------------- institution logo (header)
+
+function applyLogo() {
+    let url = '';
+    try { url = (JSON.parse(localStorage.getItem(LOGO_KEY) || 'null') || {}).url || ''; } catch { /* corrupt: no logo */ }
+    if (!url) { el.logo.hidden = true; el.logo.removeAttribute('src'); return; }
+    el.logo.src = url;
+    el.logo.hidden = false;
+}
+
+/** The logo comes once per change (config carries only a version); it is shrunk to a small round-friendly picture and kept for offline starts. */
+async function syncLogo(version) {
+    if (st.logoBusy) return;
+    st.logoBusy = true;
+    try { await loadLogo(version); } finally { st.logoBusy = false; }
+}
+
+async function loadLogo(version) {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(LOGO_KEY) || 'null'); } catch { /* corrupt */ }
+    if (!version) {
+        if (saved) { try { localStorage.removeItem(LOGO_KEY); } catch { /* ignore */ } applyLogo(); }
+        return;
+    }
+    if (saved && saved.v === version && saved.url) return;
+    try {
+        const response = await fetch(API + '/logo', { headers: { 'X-Face-Device': st.token }, cache: 'no-store' });
+        if (!response.ok) return;
+        const bitmap = await createImageBitmap(await response.blob());
+        const side = 192, scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        localStorage.setItem(LOGO_KEY, JSON.stringify({ v: version, url: canvas.toDataURL('image/png') }));
+        applyLogo();
+    } catch { /* no usable logo: the header shows the name only */ }
+}
+
+// ---------------------------------------------------------------- recent attendance marquee
 
 const pad2 = n => String(n).padStart(2, '0');
 const stateOf = v => (v === 'Exit' ? 'Exit' : v === 'Late' || v === 'Late Abs' ? 'Late' : v === 'Queued' ? 'Queued' : 'Pre');
@@ -779,17 +803,15 @@ function loadRecentCache() {
         const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || 'null');
         if (saved && saved.d === todayKey() && Array.isArray(saved.items)) {
             st.recent = saved.items.slice(0, RECENT_MAX);
-            st.recentTotal = saved.total | 0;
             return;
         }
     } catch { /* corrupt: start empty */ }
     st.recent = [];
-    st.recentTotal = 0;
 }
 
 function saveRecent() {
     try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify({ d: todayKey(), total: st.recentTotal, items: st.recent.map(({ fresh, ...rest }) => rest) }));
+        localStorage.setItem(RECENT_KEY, JSON.stringify({ d: todayKey(), items: st.recent.map(({ fresh, ...rest }) => rest) }));
     } catch { /* storage full */ }
 }
 
@@ -797,11 +819,7 @@ function saveRecent() {
 function addRecent(person, state) {
     const now = serverNow();
     const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
-    const had = st.recent.findIndex(x => x.key === item.key);
-    if (had >= 0) st.recent.splice(had, 1); else st.recentTotal++;
-    st.recent.unshift(item);
-    st.recent.length = Math.min(st.recent.length, RECENT_MAX);
-    st.recentTouched = 0;
+    st.recent = dedupeRecent([item, ...st.recent.filter(x => x.key !== item.key)]);   // one card per person: the latest state replaces the earlier one
     saveRecent();
     renderRecent(true);
 }
@@ -820,10 +838,19 @@ async function loadRecent() {
         const y = merged.get(x.key);
         if (!y || (x.ts > y.ts && x.state !== 'Queued')) merged.set(x.key, x);
     }
-    st.recent = [...merged.values()].sort((a, b) => b.ts - a.ts).slice(0, RECENT_MAX);
-    st.recentTotal = Math.max(r.json.total | 0, st.recent.length);
+    st.recent = dedupeRecent([...merged.values()]);
     saveRecent();
     renderRecent(false);
+}
+
+/** One card per person (type + id): the latest punch of the person decides the tag and the time. */
+function dedupeRecent(list) {
+    const byPerson = new Map();
+    for (const x of list) {
+        const known = byPerson.get(x.key);
+        if (!known || x.ts >= known.ts) byPerson.set(x.key, x);
+    }
+    return [...byPerson.values()].sort((a, b) => b.ts - a.ts).slice(0, RECENT_MAX);
 }
 
 function recentCard(x) {
@@ -859,71 +886,77 @@ function recentCard(x) {
     return card;
 }
 
+const MARQUEE_PX_PER_S = 38;      // slow enough to read a name, fast enough to feel alive
+const MARQUEE_RESUME_MS = 2500;   // after a touch / hold the belt waits a moment, then moves on
+const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() { } };
+const mq = { off: 0, period: 0, sign: -1, held: false, resumeAt: 0, last: 0, raf: 0 };
+
 function renderRecent(toStart) {
-    const list = st.recent;
-    el.recTotal.textContent = list.length ? t('k.recent.total', num(Math.max(st.recentTotal, list.length))) : '';
-    const keep = el.track.scrollLeft;
-    el.track.replaceChildren();
+    const list = st.recent = dedupeRecent(st.recent);
+    el.belt.replaceChildren();
     if (!list.length) {
         const empty = document.createElement('div');
         empty.className = 'recEmpty';
         empty.textContent = t('k.recent.empty');
-        el.track.append(empty);
+        el.belt.append(empty);
     } else {
-        for (const x of list) el.track.append(recentCard(x));
+        for (const x of list) el.belt.append(recentCard(x));
     }
-    el.track.style.scrollBehavior = 'auto';
-    el.track.scrollLeft = toStart ? 0 : keep;
-    el.track.style.scrollBehavior = '';
-    updateSlider();
+    if (toStart) mq.off = 0;                 // a new punch is at the front: show it from the start
+    layoutMarquee();
     if (list.some(x => x.fresh)) setTimeout(() => list.forEach(x => { x.fresh = false; }), 1800);
 }
 
-function sliderGeometry() {
-    const first = el.track.querySelector('.rc');
-    const card = first ? first.offsetWidth + 8 : 0;
-    const per = card ? Math.max(1, Math.floor((el.track.clientWidth + 8) / card)) : 1;
-    return { card, per, step: card * per, max: Math.max(0, el.track.scrollWidth - el.track.clientWidth) };
+/** Few cards: a static centred row. Enough cards to overflow: the row plus one copy of it moves by exactly one row length, so the loop has no seam. */
+function layoutMarquee() {
+    el.belt.querySelectorAll('.rc.copy').forEach(node => node.remove());
+    const cards = Array.from(el.belt.querySelectorAll('.rc'));
+    mq.sign = getComputedStyle(document.documentElement).direction === 'rtl' ? 1 : -1;   // against the reading direction
+    el.belt.style.transform = '';
+    mq.period = 0;
+    if (!cards.length) { el.track.classList.add('still'); return; }
+    const gap = parseFloat(getComputedStyle(el.belt).columnGap) || 8;
+    const first = cards[0].getBoundingClientRect().width;
+    const fits = cards.length * (first + gap) - gap <= el.track.clientWidth - 4;
+    const still = fits || reduceMotion.matches;       // reduced motion: a plain row you can swipe
+    el.track.classList.toggle('still', still);
+    if (still) return;
+    for (const card of cards) {
+        const copy = card.cloneNode(true);
+        copy.classList.add('copy');
+        copy.classList.remove('fresh');
+        copy.setAttribute('aria-hidden', 'true');
+        el.belt.append(copy);
+    }
+    // the exact distance between a card and its copy (fractional widths included), so the wrap-around is pixel-perfect
+    mq.period = el.belt.querySelector('.rc.copy').getBoundingClientRect().left - cards[0].getBoundingClientRect().left;
+    mq.period = Math.abs(mq.period);
+    mq.off = mq.off % mq.period;
+    applyMarquee();
 }
 
-function updateSlider() {
-    const g = sliderGeometry();
-    const n = st.recent.length;
-    el.slider.classList.toggle('fits', n <= g.per);
-    const pages = n > g.per ? Math.ceil(n / g.per) : 0;
-    if (el.dots.children.length !== pages) {
-        el.dots.replaceChildren(...Array.from({ length: pages }, () => document.createElement('i')));
-    }
-    if (pages) {
-        const on = g.max && el.track.scrollLeft >= g.max - 4 ? pages - 1 : Math.min(pages - 1, Math.round(el.track.scrollLeft / g.step));
-        [...el.dots.children].forEach((d, i) => d.classList.toggle('on', i === on));
-    }
-}
+function applyMarquee() { el.belt.style.transform = 'translate3d(' + (mq.sign * mq.off).toFixed(2) + 'px,0,0)'; }
 
-/** dir: 1 next page, -1 previous page; the ends wrap round. */
-function slide(dir, manual) {
-    const g = sliderGeometry();
-    if (!g.step || st.recent.length <= g.per) return;
-    if (manual) st.recentTouched = Date.now();
-    const at = el.track.scrollLeft;
-    let target = at + dir * g.step;
-    if (dir > 0 && at >= g.max - 4) target = 0;
-    else if (dir < 0 && at <= 4) target = g.max;
-    el.track.scrollTo({ left: Math.max(0, Math.min(g.max, target)), behavior: 'smooth' });
+function marqueeFrame(ts) {
+    mq.raf = requestAnimationFrame(marqueeFrame);
+    const dt = Math.min(0.1, (ts - (mq.last || ts)) / 1000);
+    mq.last = ts;
+    if (!mq.period || mq.held || document.hidden || ts < mq.resumeAt) return;
+    mq.off = (mq.off + MARQUEE_PX_PER_S * dt) % mq.period;
+    applyMarquee();
 }
 
 function wireSlider() {
-    el.recPrev.addEventListener('click', () => slide(-1, true));
-    el.recNext.addEventListener('click', () => slide(1, true));
-    ['pointerdown', 'wheel', 'touchstart'].forEach(e => el.track.addEventListener(e, () => { st.recentTouched = Date.now(); }, { passive: true }));
-    let frame = 0;
-    el.track.addEventListener('scroll', () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(updateSlider); }, { passive: true });
-    if ('ResizeObserver' in window) new ResizeObserver(updateSlider).observe(el.track);
-    window.addEventListener('resize', updateSlider);
-    setInterval(() => {
-        if (document.hidden || Date.now() - st.recentTouched < SLIDE_IDLE_MS) return;
-        slide(1, false);
-    }, SLIDE_MS);
+    const hold = () => { mq.held = true; };
+    const release = () => { mq.held = false; mq.resumeAt = performance.now() + MARQUEE_RESUME_MS; };
+    el.track.addEventListener('pointerdown', hold);
+    el.track.addEventListener('touchstart', hold, { passive: true });
+    el.track.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hold(); });
+    ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(name => el.track.addEventListener(name, release));
+    if ('ResizeObserver' in window) new ResizeObserver(layoutMarquee).observe(el.track);
+    window.addEventListener('resize', layoutMarquee);
+    if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', layoutMarquee);
+    if (!mq.raf) mq.raf = requestAnimationFrame(marqueeFrame);
 }
 
 // ---------------------------------------------------------------- start / housekeeping
@@ -953,8 +986,6 @@ function updateNet() {
 }
 
 async function pollConfig() {
-    loadToday();                 // a new day starts at 0
-    updateTodayChip();
     if (!navigator.onLine) return;
     const previous = st.rosterVersion;
     const ok = await loadConfig();
@@ -1261,8 +1292,9 @@ async function openSettings() {
         st.token = await restoreToken();                      // every later launch (home-screen icon) has no token in the address
     }
     core.setLang(getLang());
-    loadToday();
     loadRecentCache();
+    applyLogo();
+    el.logo.addEventListener('error', () => { el.logo.hidden = true; });
     wireUi();
     wireSlider();
     applyStatic();

@@ -10,7 +10,7 @@
     <link rel="manifest" href="/_content/Sikkhaloy.App/face/kiosk.webmanifest?v=2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Gate attendance</title>
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=4" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=5" />
 </head>
 <body>
 <main id="app" class="state-boot">
@@ -18,7 +18,7 @@
 
     <header id="top">
         <div id="brand">
-            <span id="brandIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10l9-5 9 5M5 10v8M19 10v8M9 18v-6M15 18v-6M3 20h18M3 10h18"/></svg></span>
+            <img id="logo" alt="" hidden decoding="async" />
             <div id="school" data-i="k.title">গেট হাজিরা</div>
             <span id="tools">
                 <button id="muteBtn" type="button" data-i-aria="k.v.mute" aria-label="Sound on / off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path class="w" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="x" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button>
@@ -28,14 +28,12 @@
         </div>
         <div id="timebox">
             <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
-            <span id="timeSep" aria-hidden="true"></span>
             <div id="date"></div>
         </div>
         <div id="chips">
             <span id="chipGps" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="t" data-i="k.gpsLabel">জিপিএস</span></span>
             <span id="chipNet" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"/></svg><span class="t" data-i="k.net">নেট</span></span>
-            <span id="chipQueue" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v4h16v-4M12 4v11M8 8l4-4 4 4"/></svg><span class="t">0</span></span>
-            <span id="chipToday" class="chip"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M7.8 12.4l3 3 5.4-6"/></svg><span class="t">0</span></span>
+            <span id="chipQueue" class="chip warn" hidden role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5h.01"/></svg><span class="t"></span></span>
             <span id="chipLive" class="live"><i aria-hidden="true"></i><span class="t" data-i="k.live">লাইভ</span></span>
         </div>
     </header>
@@ -88,14 +86,10 @@
                 <div id="recentTitle" data-i="k.recent.title">সাম্প্রতিক হাজিরা প্রদানকারী</div>
                 <div id="recentSub" data-i="k.recent.sub"></div>
             </div>
-            <span id="recentTotal"></span>
         </div>
         <div id="slider">
-            <button id="recPrev" type="button" class="arrow" data-i-aria="k.recent.prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <div id="track"></div>
-            <button id="recNext" type="button" class="arrow" data-i-aria="k.recent.next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <div id="track"><div id="belt"></div></div>
         </div>
-        <div id="dots" aria-hidden="true"></div>
     </section>
 
 
@@ -158,6 +152,6 @@
         </div>
     </div>
 </main>
-<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=6"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=7"></script>
 </body>
 </html>
