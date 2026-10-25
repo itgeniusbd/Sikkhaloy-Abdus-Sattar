@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.Data.SqlClient;
 
 namespace Sikkhaloy.SyncApi.Services.Face;
@@ -18,14 +19,6 @@ public sealed partial class FaceAttendanceService
     private const string OutcomeApplied = "Applied";
     private const string OutcomeDuplicate = "Duplicate";
     private const string OutcomeRejected = "Rejected";
-
-    private sealed record ScheduleDay(int ScheduleId, TimeSpan Start, TimeSpan Late, TimeSpan End, bool OnDay);
-
-    /// <summary>Pre until the start time, Late until the late-entry time, Late Abs after it (same rule as the device flow).</summary>
-    internal static string StatusFor(TimeSpan at, ScheduleDayView day) =>
-        at <= day.Start ? "Pre" : at <= day.Late ? "Late" : "Late Abs";
-
-    internal readonly record struct ScheduleDayView(TimeSpan Start, TimeSpan Late, TimeSpan End);
 
     /// <summary>
     /// Writes the punch into the existing attendance row of the person for <paramref name="effective"/>'s date.
@@ -51,39 +44,81 @@ SELECT @r;
     }
 
     private static TimeSpan Whole(TimeSpan t) => new(t.Days, t.Hours, t.Minutes, t.Seconds);
-
-    private static async Task<ScheduleDay?> LoadScheduleAsync(
+    /// <summary>
+    /// Every schedule assigned to the person that has a Day row for the weekday of <paramref name="date"/> (one slot per ScheduleID;
+    /// several schedules per day are normal: a school with a morning and an evening shift, or per-assignment schedules).
+    /// </summary>
+    private static async Task<List<ScheduleSlot>> LoadSchedulesAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, DateTime date, CancellationToken ct)
     {
         await using var cmd = new SqlCommand(student
             ? """
-SELECT TOP (1) a.ScheduleID, d.StartTime, d.LateEntryTime, d.EndTime, ISNULL(d.Is_OnDay, 0)
+SELECT a.ScheduleID, d.StartTime, d.LateEntryTime, d.EndTime, ISNULL(d.Is_OnDay, 0)
 FROM dbo.Attendance_Schedule_AssignStudent AS a
-INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = DATENAME(dw, @Date)
+INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = @Day
 WHERE a.SchoolID = @SchoolID AND a.StudentID = @Id
-ORDER BY ISNULL(d.Is_OnDay, 0) DESC, a.Schedule_AssignStuID DESC
 """
             : """
-SELECT TOP (1) a.ScheduleID, d.StartTime, d.LateEntryTime, d.EndTime, ISNULL(d.Is_OnDay, 0)
+SELECT a.ScheduleID, d.StartTime, d.LateEntryTime, d.EndTime, ISNULL(d.Is_OnDay, 0)
 FROM dbo.Employee_Attendance_Schedule_Assign AS a
-INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = DATENAME(dw, @Date)
+INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = @Day
 WHERE a.SchoolID = @SchoolID AND a.EmployeeID = @Id
-ORDER BY ISNULL(d.Is_OnDay, 0) DESC, a.Employee_Schedule_AssignID DESC
 """, con, tx);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
         cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
-        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date.Date;
+        cmd.Parameters.Add("@Day", SqlDbType.NVarChar, 50).Value = date.ToString("dddd", CultureInfo.InvariantCulture);
+        var slots = new Dictionary<int, ScheduleSlot>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
-        if (!await reader.ReadAsync(ct))
-            return null;
-        var start = reader.IsDBNull(1) ? TimeSpan.Zero : (TimeSpan)reader.GetValue(1);
-        var late = reader.IsDBNull(2) ? start : (TimeSpan)reader.GetValue(2);
-        var end = reader.IsDBNull(3) ? new TimeSpan(23, 59, 59) : (TimeSpan)reader.GetValue(3);
-        return new ScheduleDay(reader.GetInt32(0), start, late < start ? start : late, end, Convert.ToInt32(reader.GetValue(4)) == 1);
+        while (await reader.ReadAsync(ct))
+        {
+            var start = reader.IsDBNull(1) ? TimeSpan.Zero : (TimeSpan)reader.GetValue(1);
+            var late = reader.IsDBNull(2) ? start : (TimeSpan)reader.GetValue(2);
+            var end = reader.IsDBNull(3) ? new TimeSpan(23, 59, 59) : (TimeSpan)reader.GetValue(3);
+            if (end <= start)
+                end = new TimeSpan(23, 59, 59);
+            var slot = new ScheduleSlot(reader.GetInt32(0), start, late < start ? start : late, end, Convert.ToInt32(reader.GetValue(4)) == 1);
+            if (!slots.TryGetValue(slot.ScheduleId, out var known) || (!known.OnDay && slot.OnDay))
+                slots[slot.ScheduleId] = slot;
+        }
+        return [.. slots.Values];
+    }
+
+    /// <summary>The rows the person already has on the date, whatever schedule or source they came from (locked until commit).</summary>
+    private static async Task<List<ScheduleRecord>> LoadRecordsAsync(
+        SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int studentClassId, DateTime date, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(student
+            ? """
+SELECT AttendanceRecordID, Attendance_ScheduleID, Attendance, EntryTime, ExitTime, Reason
+FROM dbo.Attendance_Record WITH (UPDLOCK, HOLDLOCK)
+WHERE SchoolID = @SchoolID AND AttendanceDate = @Date AND (StudentID = @Id OR StudentClassID = @Scid)
+ORDER BY AttendanceRecordID
+"""
+            : """
+SELECT Employee_Attendance_RecordID, Attendance_ScheduleID, AttendanceStatus, EntryTime, ExitTime, CAST(NULL AS nvarchar(500))
+FROM dbo.Employee_Attendance_Record WITH (UPDLOCK, HOLDLOCK)
+WHERE SchoolID = @SchoolID AND AttendanceDate = @Date AND EmployeeID = @Id
+ORDER BY Employee_Attendance_RecordID
+""", con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date.Date;
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+        if (student)
+            cmd.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
+        var rows = new List<ScheduleRecord>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add(new ScheduleRecord(
+                reader.GetInt32(0),
+                reader.IsDBNull(1) ? null : reader.GetInt32(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2).Trim(),
+                reader.IsDBNull(3) ? null : (TimeSpan)reader.GetValue(3),
+                reader.IsDBNull(4) ? null : (TimeSpan)reader.GetValue(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
+        return rows;
     }
 
     // ------------------------------------------------------------------ students
-
     private async Task<AttendanceOutcome> ApplyStudentAsync(
         SqlConnection con, SqlTransaction tx, int schoolId, int studentId, DateTime effective, CancellationToken ct)
     {
@@ -109,98 +144,7 @@ ORDER BY sc.StudentClassID DESC
             classId = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
             studentClassId = reader.GetInt32(3);
         }
-
-        var day = await LoadScheduleAsync(con, tx, true, schoolId, studentId, effective, ct);
-        if (day is null)
-            return new AttendanceOutcome(OutcomeRejected, "NoSchedule", null, null, 0, name, code);
-        if (!day.OnDay)
-            return new AttendanceOutcome(OutcomeRejected, "OffDay", null, null, 0, name, code);
-
-        var at = Whole(effective.TimeOfDay);
-        int recordId = 0;
-        string? status = null;
-        TimeSpan? entry = null, exit = null;
-        string? reason = null;
-        await using (var cmd = new SqlCommand("""
-SELECT TOP (1) AttendanceRecordID, Attendance, EntryTime, ExitTime, Reason
-FROM dbo.Attendance_Record WITH (UPDLOCK, HOLDLOCK)
-WHERE SchoolID = @SchoolID AND AttendanceDate = @Date AND (StudentID = @Id OR StudentClassID = @Scid)
-ORDER BY CASE WHEN Attendance_ScheduleID = @Sch THEN 0 ELSE 1 END, AttendanceRecordID
-""", con, tx))
-        {
-            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            cmd.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
-            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = studentId;
-            cmd.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
-            cmd.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            if (await reader.ReadAsync(ct))
-            {
-                recordId = reader.GetInt32(0);
-                status = reader.IsDBNull(1) ? null : reader.GetString(1).Trim();
-                entry = reader.IsDBNull(2) ? null : (TimeSpan)reader.GetValue(2);
-                exit = reader.IsDBNull(3) ? null : (TimeSpan)reader.GetValue(3);
-                reason = reader.IsDBNull(4) ? null : reader.GetString(4);
-            }
-        }
-
-        var view = new ScheduleDayView(day.Start, day.Late, day.End);
-        if (recordId > 0)
-        {
-            if (string.Equals(status, "Leave", StringComparison.OrdinalIgnoreCase))
-                return new AttendanceOutcome(OutcomeRejected, "OnLeave", status, entry, recordId, name, code);
-            if (!string.Equals(status, "Abs", StringComparison.OrdinalIgnoreCase))
-                return await ExistingEntryAsync(con, tx, true, recordId, status, entry, exit, day, at, name, code, ct);
-            // 'Abs' row (marked absent at the late time, or by hand): the face punch replaces it - below.
-        }
-
-        if (at >= day.End)
-            return new AttendanceOutcome(OutcomeRejected, "SessionOver", status, entry, recordId, name, code);
-
-        var newStatus = StatusFor(at, view);
-        if (recordId > 0)
-        {
-            await using var delete = new SqlCommand(
-                "DELETE FROM dbo.Attendance_Record WHERE AttendanceRecordID = @Rec AND Attendance = N'Abs'", con, tx);
-            delete.Parameters.Add("@Rec", SqlDbType.Int).Value = recordId;
-            await delete.ExecuteNonQueryAsync(ct);
-        }
-
-        // INSTEAD OF INSERT trigger Tr_Attendance_Record_SMS: writes the row and queues the entry / late / late-absent SMS
-        // for IsFromDevice = 1 according to the school's Attendance_Device_Setting.
-        await using (var insert = new SqlCommand("""
-INSERT INTO dbo.Attendance_Record
-    (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance,
-     AttendanceDate, Reason, EntryTime, Is_OUT, IsFromDevice)
-VALUES (@SchoolID, 0, @Year, @Id, @ClassID, @Scid, @Sch, @Status, @Date, @Reason, @Entry, 0, 1)
-""", con, tx))
-        {
-            insert.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            insert.Parameters.Add("@Year", SqlDbType.Int).Value = year;
-            insert.Parameters.Add("@Id", SqlDbType.Int).Value = studentId;
-            insert.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
-            insert.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
-            insert.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
-            insert.Parameters.Add("@Status", SqlDbType.NVarChar, 128).Value = newStatus;
-            insert.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
-            insert.Parameters.Add("@Reason", SqlDbType.NVarChar, 500).Value = (object?)reason ?? DBNull.Value;
-            insert.Parameters.Add("@Entry", SqlDbType.Time).Value = at;
-            await insert.ExecuteNonQueryAsync(ct);
-        }
-        await using (var find = new SqlCommand("""
-SELECT TOP (1) AttendanceRecordID FROM dbo.Attendance_Record
-WHERE SchoolID = @SchoolID AND StudentClassID = @Scid AND AttendanceDate = @Date AND Attendance_ScheduleID = @Sch
-ORDER BY AttendanceRecordID DESC
-""", con, tx))
-        {
-            find.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            find.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
-            find.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
-            find.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
-            var id = await find.ExecuteScalarAsync(ct);
-            recordId = id is null or DBNull ? 0 : Convert.ToInt32(id);
-        }
-        return new AttendanceOutcome(OutcomeApplied, "OK", newStatus, at, recordId, name, code);
+        return await ApplyScheduledAsync(con, tx, true, schoolId, studentId, year, classId, studentClassId, name, code, effective, ct);
     }
 
     // ------------------------------------------------------------------ teachers / staff
@@ -222,111 +166,114 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
             name = reader.GetString(0).Trim();
             code = reader.GetString(1).Trim();
         }
+        return await ApplyScheduledAsync(con, tx, false, schoolId, employeeId, 0, 0, 0, name, code, effective, ct);
+    }
 
-        var day = await LoadScheduleAsync(con, tx, false, schoolId, employeeId, effective, ct);
-        if (day is null)
-            return new AttendanceOutcome(OutcomeRejected, "NoSchedule", null, null, 0, name, code);
-        if (!day.OnDay)
-            return new AttendanceOutcome(OutcomeRejected, "OffDay", null, null, 0, name, code);
-
+    /// <summary>
+    /// One decision for staff and students alike: the schedule is chosen by the punch time among all of the person's schedules
+    /// of the day (<see cref="FaceScheduleRules"/>), the row is per person, date and schedule like the device flow writes it,
+    /// and the INSTEAD OF INSERT triggers queue the per-schedule late / absent SMS.
+    /// </summary>
+    private static async Task<AttendanceOutcome> ApplyScheduledAsync(
+        SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int year, int classId, int studentClassId,
+        string name, string code, DateTime effective, CancellationToken ct)
+    {
+        var slots = await LoadSchedulesAsync(con, tx, student, schoolId, personId, effective, ct);
+        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, studentClassId, effective, ct);
         var at = Whole(effective.TimeOfDay);
-        int recordId = 0;
-        string? status = null;
-        TimeSpan? entry = null, exit = null;
-        await using (var cmd = new SqlCommand("""
-SELECT TOP (1) Employee_Attendance_RecordID, AttendanceStatus, EntryTime, ExitTime
-FROM dbo.Employee_Attendance_Record WITH (UPDLOCK, HOLDLOCK)
-WHERE SchoolID = @SchoolID AND EmployeeID = @Id AND AttendanceDate = @Date
-ORDER BY CASE WHEN Attendance_ScheduleID = @Sch THEN 0 ELSE 1 END, Employee_Attendance_RecordID
-""", con, tx))
+        var decision = FaceScheduleRules.Decide(slots, records, at);
+        var row = decision.Record;
+
+        switch (decision.Action)
         {
-            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = employeeId;
-            cmd.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
-            cmd.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            if (await reader.ReadAsync(ct))
+            case ScheduleAction.Reject:
+                return new AttendanceOutcome(OutcomeRejected, decision.Reason, row?.Status, row?.Entry, row?.Id ?? 0, name, code);
+
+            case ScheduleAction.Duplicate:
+                return new AttendanceOutcome(OutcomeDuplicate, "OK", row!.Status, row.Exit ?? row.Entry, row.Id, name, code);
+
+            case ScheduleAction.Exit:
             {
-                recordId = reader.GetInt32(0);
-                status = reader.IsDBNull(1) ? null : reader.GetString(1).Trim();
-                entry = reader.IsDBNull(2) ? null : (TimeSpan)reader.GetValue(2);
-                exit = reader.IsDBNull(3) ? null : (TimeSpan)reader.GetValue(3);
+                await using var update = new SqlCommand(student
+                    ? "UPDATE dbo.Attendance_Record SET ExitTime = @At, Is_OUT = 1 WHERE AttendanceRecordID = @Rec AND ExitTime IS NULL"
+                    : "UPDATE dbo.Employee_Attendance_Record SET ExitTime = @At, Is_OUT = 1 WHERE Employee_Attendance_RecordID = @Rec AND ExitTime IS NULL",
+                    con, tx);
+                update.Parameters.Add("@At", SqlDbType.Time).Value = at;
+                update.Parameters.Add("@Rec", SqlDbType.Int).Value = row!.Id;
+                if (await update.ExecuteNonQueryAsync(ct) > 0)
+                    return new AttendanceOutcome(OutcomeApplied, "Exit", row.Status, at, row.Id, name, code);
+                return new AttendanceOutcome(OutcomeDuplicate, "OK", row.Status, row.Exit ?? row.Entry, row.Id, name, code);
             }
         }
 
-        var view = new ScheduleDayView(day.Start, day.Late, day.End);
-        if (recordId > 0)
+        // Entry on decision.Slot: an 'Abs' row of that schedule (marked absent at the late time, or by hand) is replaced.
+        var slot = decision.Slot!;
+        var newStatus = FaceScheduleRules.StatusFor(at, slot);
+        if (row is { IsAbsent: true })
         {
-            if (string.Equals(status, "Leave", StringComparison.OrdinalIgnoreCase))
-                return new AttendanceOutcome(OutcomeRejected, "OnLeave", status, entry, recordId, name, code);
-            if (!string.Equals(status, "Abs", StringComparison.OrdinalIgnoreCase))
-                return await ExistingEntryAsync(con, tx, false, recordId, status, entry, exit, day, at, name, code, ct);
-        }
-
-        if (at >= day.End)
-            return new AttendanceOutcome(OutcomeRejected, "SessionOver", status, entry, recordId, name, code);
-
-        var newStatus = StatusFor(at, view);
-        if (recordId > 0)
-        {
-            await using var delete = new SqlCommand(
-                "DELETE FROM dbo.Employee_Attendance_Record WHERE Employee_Attendance_RecordID = @Rec AND AttendanceStatus = N'Abs'", con, tx);
-            delete.Parameters.Add("@Rec", SqlDbType.Int).Value = recordId;
+            await using var delete = new SqlCommand(student
+                ? "DELETE FROM dbo.Attendance_Record WHERE AttendanceRecordID = @Rec AND Attendance = N'Abs'"
+                : "DELETE FROM dbo.Employee_Attendance_Record WHERE Employee_Attendance_RecordID = @Rec AND AttendanceStatus = N'Abs'", con, tx);
+            delete.Parameters.Add("@Rec", SqlDbType.Int).Value = row.Id;
             await delete.ExecuteNonQueryAsync(ct);
         }
 
-        // INSTEAD OF INSERT trigger Tr_Employee_Attendance_Record_SMS handles the staff late / absent SMS.
-        await using (var insert = new SqlCommand("""
+        // INSTEAD OF INSERT triggers Tr_Attendance_Record_SMS / Tr_Employee_Attendance_Record_SMS write the row and queue the
+        // entry / late / late-absent SMS for IsFromDevice = 1 according to the school's Attendance_Device_Setting.
+        await using (var insert = new SqlCommand(student
+            ? """
+INSERT INTO dbo.Attendance_Record
+    (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance,
+     AttendanceDate, Reason, EntryTime, Is_OUT, IsFromDevice)
+VALUES (@SchoolID, 0, @Year, @Id, @ClassID, @Scid, @Sch, @Status, @Date, @Reason, @Entry, 0, 1)
+"""
+            : """
 INSERT INTO dbo.Employee_Attendance_Record
     (SchoolID, RegistrationID, EmployeeID, Attendance_ScheduleID, AttendanceStatus, AttendanceDate, EntryTime, Is_OUT, IsFromDevice)
 VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, @Entry, 0, 1)
 """, con, tx))
         {
             insert.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            insert.Parameters.Add("@Id", SqlDbType.Int).Value = employeeId;
-            insert.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
-            insert.Parameters.Add("@Status", SqlDbType.NVarChar, 50).Value = newStatus;
+            insert.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+            insert.Parameters.Add("@Sch", SqlDbType.Int).Value = slot.ScheduleId;
+            insert.Parameters.Add("@Status", SqlDbType.NVarChar, student ? 128 : 50).Value = newStatus;
             insert.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
             insert.Parameters.Add("@Entry", SqlDbType.Time).Value = at;
+            if (student)
+            {
+                insert.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+                insert.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+                insert.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
+                insert.Parameters.Add("@Reason", SqlDbType.NVarChar, 500).Value = (object?)row?.Reason ?? DBNull.Value;
+            }
             await insert.ExecuteNonQueryAsync(ct);
         }
-        await using (var find = new SqlCommand("""
+        int recordId;
+        await using (var find = new SqlCommand(student
+            ? """
+SELECT TOP (1) AttendanceRecordID FROM dbo.Attendance_Record
+WHERE SchoolID = @SchoolID AND StudentClassID = @Scid AND AttendanceDate = @Date AND Attendance_ScheduleID = @Sch
+ORDER BY AttendanceRecordID DESC
+"""
+            : """
 SELECT TOP (1) Employee_Attendance_RecordID FROM dbo.Employee_Attendance_Record
 WHERE SchoolID = @SchoolID AND EmployeeID = @Id AND AttendanceDate = @Date AND Attendance_ScheduleID = @Sch
 ORDER BY Employee_Attendance_RecordID DESC
 """, con, tx))
         {
             find.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
-            find.Parameters.Add("@Id", SqlDbType.Int).Value = employeeId;
             find.Parameters.Add("@Date", SqlDbType.Date).Value = effective.Date;
-            find.Parameters.Add("@Sch", SqlDbType.Int).Value = day.ScheduleId;
+            find.Parameters.Add("@Sch", SqlDbType.Int).Value = slot.ScheduleId;
+            if (student)
+                find.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
+            else
+                find.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
             var id = await find.ExecuteScalarAsync(ct);
             recordId = id is null or DBNull ? 0 : Convert.ToInt32(id);
         }
         return new AttendanceOutcome(OutcomeApplied, "OK", newStatus, at, recordId, name, code);
     }
 
-    /// <summary>
-    /// The person already has an entry today (any source): after the end time the first later punch is the exit time,
-    /// otherwise it is a Duplicate and nothing changes ("first one counts").
-    /// </summary>
-    private static async Task<AttendanceOutcome> ExistingEntryAsync(
-        SqlConnection con, SqlTransaction tx, bool student, int recordId, string? status, TimeSpan? entry, TimeSpan? exit,
-        ScheduleDay day, TimeSpan at, string name, string code, CancellationToken ct)
-    {
-        if (exit is null && entry is not null && at >= day.End)
-        {
-            await using var update = new SqlCommand(student
-                ? "UPDATE dbo.Attendance_Record SET ExitTime = @At, Is_OUT = 1 WHERE AttendanceRecordID = @Rec AND ExitTime IS NULL"
-                : "UPDATE dbo.Employee_Attendance_Record SET ExitTime = @At, Is_OUT = 1 WHERE Employee_Attendance_RecordID = @Rec AND ExitTime IS NULL",
-                con, tx);
-            update.Parameters.Add("@At", SqlDbType.Time).Value = at;
-            update.Parameters.Add("@Rec", SqlDbType.Int).Value = recordId;
-            if (await update.ExecuteNonQueryAsync(ct) > 0)
-                return new AttendanceOutcome(OutcomeApplied, "Exit", status, at, recordId, name, code);
-        }
-        return new AttendanceOutcome(OutcomeDuplicate, "OK", status, exit ?? entry, recordId, name, code);
-    }
 
     /// <summary>Undo an applied punch after the office rejected it: the row goes back to absent (or loses its exit time).</summary>
     internal static async Task RevertAttendanceAsync(
