@@ -11,6 +11,7 @@ public static partial class AppStrings
     }
     private static readonly Dictionary<string, string> FaceEn = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["menu.Face Attendance"] = "Face Attendance",
         ["menu.Face Attendance Settings"] = "Face Attendance Settings",
         ["menu.Face Enrollment"] = "Face Enrollment",
         ["menu.Face Gate Devices"] = "Face Gate Devices",
@@ -290,6 +291,7 @@ public static partial class AppStrings
 
     private static readonly Dictionary<string, string> FaceBn = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["menu.Face Attendance"] = "ফেস হাজিরা",
         ["menu.Face Attendance Settings"] = "ফেস হাজিরা সেটিংস",
         ["menu.Face Enrollment"] = "ফেস নিবন্ধন",
         ["menu.Face Gate Devices"] = "ফেস গেট ডিভাইস",

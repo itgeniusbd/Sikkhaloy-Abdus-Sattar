@@ -241,11 +241,12 @@ public static class HybridMenuRoutes
     /// </summary>
     public static readonly IReadOnlyList<HybridOnlyPage> HybridOnlyPages =
     [
-        // Face + GPS attendance admin pages (Hybrid\Database\Face_Attendance_Pages_Register.sql). Registered = page access like any other page.
-        new("/attendance/face-settings", "Face Attendance Settings", "Attendances", ""),
-        new("/attendance/face-enroll", "Face Enrollment", "Attendances", ""),
-        new("/attendance/face-devices", "Face Gate Devices", "Attendances", ""),
-        new("/attendance/face-review", "Face Attendance Review", "Attendances", ""),
+        // Face + GPS attendance admin pages (Hybrid\Database\Face_Attendance_Pages_Register.sql), grouped as Attendances > Face Attendance.
+        // Registered = page access like any other page.
+        new("/attendance/face-settings", "Face Attendance Settings", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-enroll", "Face Enrollment", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-devices", "Face Gate Devices", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-review", "Face Attendance Review", "Attendances", FaceAttendanceSub),
         new("/inventory/items", "Item Add", "Inventory", ""),
         new("/inventory/suppliers", "Supplier", "Inventory", ""),
         new("/inventory/purchase", "Purchase", "Inventory", ""),
@@ -1598,7 +1599,68 @@ public static class HybridMenuRoutes
         EnsureUserAccountsSummary(tree);
         EnsureSyncConflicts(tree);
         EnsurePushNotification(tree);
+        GroupFaceAttendance(tree);
         OrderTailCategories(tree);
+    }
+
+    /// <summary>Name of the sub category (menu group) that holds the face attendance pages inside "Attendances".</summary>
+    public const string FaceAttendanceSub = "Face Attendance";
+    private const int FaceAttendanceSubId = -9801;
+
+    private static readonly string[] FaceAttendanceRoutes =
+    [
+        "/attendance/face-settings",
+        "/attendance/face-enroll",
+        "/attendance/face-devices",
+        "/attendance/face-review"
+    ];
+
+    /// <summary>
+    /// Groups the 4 face attendance admin pages into one sub category "Face Attendance" of the category they are in
+    /// (Attendances), like "Student" and "Employee". The register script puts them there in the database; this does
+    /// the same in code, so the sidebar looks right before the script has run (the pages are flat in Attendances) and
+    /// on a cached menu. Pages already in that sub category are left alone; nothing is added that was not in the tree.
+    /// </summary>
+    private static void GroupFaceAttendance(MenuTreeDto tree)
+    {
+        bool IsFace(MenuLinkDto link) => FaceAttendanceRoutes.Any(route => RouteIs(link, route));
+
+        var home = tree.Categories.FirstOrDefault(category =>
+            (category.Links ?? []).Any(IsFace)
+            || (category.Subs ?? []).Any(sub => !NameIs(sub.Name, FaceAttendanceSub) && (sub.Links ?? []).Any(IsFace)));
+        if (home is null)
+            return;
+
+        var moved = new List<MenuLinkDto>();
+        foreach (var links in (home.Subs ?? []).Where(sub => !NameIs(sub.Name, FaceAttendanceSub)).Select(sub => sub.Links).Prepend(home.Links))
+        {
+            moved.AddRange(links.Where(IsFace));
+            links.RemoveAll(link => IsFace(link));
+        }
+        home.Subs.RemoveAll(sub => sub.Links.Count == 0);
+
+        var group = home.Subs.FirstOrDefault(sub => NameIs(sub.Name, FaceAttendanceSub));
+        if (group is null)
+        {
+            group = new MenuSubDto
+            {
+                SubCategoryID = FaceAttendanceSubId,
+                Name = FaceAttendanceSub,
+                Sort = home.Subs.Count == 0 ? 1 : home.Subs.Max(sub => sub.Sort) + 1
+            };
+            home.Subs.Add(group);
+        }
+
+        foreach (var link in moved)
+        {
+            if (!group.Links.Any(existing => RouteIs(existing, link.Route)))
+                group.Links.Add(link);
+        }
+
+        var order = FaceAttendanceRoutes.ToList();
+        group.Links = group.Links
+            .OrderBy(link => order.FindIndex(route => RouteIs(link, route)))
+            .ToList();
     }
 
     public const string InventoryCategory = "Inventory";
