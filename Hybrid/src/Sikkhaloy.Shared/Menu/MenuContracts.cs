@@ -241,6 +241,11 @@ public static class HybridMenuRoutes
     /// </summary>
     public static readonly IReadOnlyList<HybridOnlyPage> HybridOnlyPages =
     [
+        // Face + GPS attendance admin pages (Hybrid\Database\Face_Attendance_Pages_Register.sql). Registered = page access like any other page.
+        new("/attendance/face-settings", "Face Attendance Settings", "Attendances", ""),
+        new("/attendance/face-enroll", "Face Enrollment", "Attendances", ""),
+        new("/attendance/face-devices", "Face Gate Devices", "Attendances", ""),
+        new("/attendance/face-review", "Face Attendance Review", "Attendances", ""),
         new("/inventory/items", "Item Add", "Inventory", ""),
         new("/inventory/suppliers", "Supplier", "Inventory", ""),
         new("/inventory/purchase", "Purchase", "Inventory", ""),

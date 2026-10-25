@@ -1,0 +1,69 @@
+/* Face attendance admin / teacher pages. Everything is prefixed fc- so it cannot touch other pages. */
+.fc-page { display: block; }
+.fc-note { margin: 0.2rem 0 0.9rem; padding: 0.7rem 0.9rem; border-radius: 12px; background: #f0f9ff; border: 1px solid #bae6fd; color: #0c4a6e; font-size: 0.88rem; line-height: 1.5; }
+.fc-note strong { color: #075985; }
+.fc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.8rem 1rem; margin-bottom: 1rem; }
+.fc-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.fc-field > span { font-weight: 700; font-size: 0.86rem; color: #0f2744; }
+.fc-field > small { color: #64748b; font-size: 0.78rem; line-height: 1.35; }
+.fc-field input[type=text], .fc-field input[type=number], .fc-field select, .fc-input {
+    border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.5rem 0.65rem; font-size: 0.95rem; background: #fff; width: 100%; box-sizing: border-box;
+}
+.fc-check { display: flex; align-items: flex-start; gap: 0.55rem; cursor: pointer; padding: 0.55rem 0.7rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.fc-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: #0f766e; flex: 0 0 auto; }
+.fc-check b { display: block; color: #0f2744; font-size: 0.92rem; }
+.fc-check small { display: block; color: #64748b; font-size: 0.78rem; line-height: 1.35; }
+.fc-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.4rem 0 0; }
+.fc-ok { color: #047857; font-weight: 700; }
+.fc-bad { color: #b91c1c; font-weight: 700; }
+.fc-muted { color: #64748b; font-size: 0.85rem; }
+.fc-pill { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 800; background: #e2e8f0; color: #334155; }
+.fc-pill.is-ok { background: #d1fae5; color: #065f46; }
+.fc-pill.is-warn { background: #fef3c7; color: #92400e; }
+.fc-pill.is-bad { background: #fee2e2; color: #991b1b; }
+.fc-token { display: block; word-break: break-all; padding: 0.6rem 0.75rem; border-radius: 10px; background: #0f2744; color: #e0f2fe; font-family: Consolas, monospace; font-size: 0.86rem; user-select: all; }
+
+/* enrolment: list on the left, camera on the right (stacked on a phone) */
+.fc-enroll { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 960px) { .fc-enroll { grid-template-columns: minmax(0, 1fr); } }
+.fc-filters { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-bottom: 0.8rem; }
+.fc-filters .fc-field { min-width: 150px; }
+.fc-seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; }
+.fc-seg button { border: 0; background: #fff; padding: 0.5rem 0.9rem; font-weight: 700; cursor: pointer; color: #334155; }
+.fc-seg button.is-on { background: #0f766e; color: #fff; }
+.fc-people { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.fc-people th { text-align: left; padding: 0.4rem 0.5rem; color: #475569; border-bottom: 2px solid #e2e8f0; font-size: 0.8rem; }
+.fc-people td { padding: 0.38rem 0.5rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+.fc-people tr.is-sel td { background: #ecfdf5; }
+.fc-people .fc-rowbtn { padding: 0.2rem 0.65rem; border-radius: 8px; border: 1px solid #94a3b8; background: #fff; cursor: pointer; font-weight: 700; font-size: 0.8rem; }
+.fc-panel { position: sticky; top: 0.6rem; border: 1px solid #cfe8e4; border-radius: 16px; background: #fff; padding: 0.9rem; box-shadow: 0 8px 20px rgba(15, 39, 68, 0.06); }
+.fc-panel h3 { margin: 0 0 0.5rem; font-size: 1rem; color: #0f2744; }
+.fc-video { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #0b1220; border-radius: 12px; overflow: hidden; }
+.fc-video video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.fc-video .fc-hint { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.35rem 0.6rem; background: rgba(15, 23, 42, 0.65); color: #fff; font-size: 0.85rem; text-align: center; }
+.fc-shots { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.6rem 0; }
+.fc-shot { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 2px solid #10b981; }
+.fc-shot img { width: 100%; height: 100%; object-fit: cover; }
+.fc-shot button { position: absolute; top: 0; right: 0; border: 0; background: rgba(15, 23, 42, 0.7); color: #fff; width: 20px; height: 20px; cursor: pointer; line-height: 1; }
+.fc-bulk { margin-top: 1rem; padding: 0.8rem; border: 1px dashed #94a3b8; border-radius: 12px; background: #f8fafc; }
+.fc-bar { height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 0.4rem 0; }
+.fc-bar > i { display: block; height: 100%; background: #10b981; }
+
+/* teacher phone punch */
+.fc-me { max-width: 560px; margin: 0 auto; }
+.fc-status { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.7rem; }
+.fc-big { width: 100%; padding: 0.95rem; border-radius: 14px; border: 0; background: #0f766e; color: #fff; font-size: 1.15rem; font-weight: 800; cursor: pointer; }
+.fc-big:disabled { background: #94a3b8; cursor: not-allowed; }
+.fc-result { margin-top: 0.8rem; padding: 0.9rem 1rem; border-radius: 14px; font-size: 1.05rem; font-weight: 800; text-align: center; }
+.fc-result.is-ok { background: #d1fae5; color: #065f46; border: 2px solid #10b981; }
+.fc-result.is-dup { background: #e0f2fe; color: #075985; border: 2px solid #38bdf8; }
+.fc-result.is-bad { background: #fee2e2; color: #991b1b; border: 2px solid #f87171; }
+
+/* admin review */
+.fc-review { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.fc-review th { text-align: left; padding: 0.4rem 0.5rem; color: #475569; border-bottom: 2px solid #e2e8f0; font-size: 0.8rem; white-space: nowrap; }
+.fc-review td { padding: 0.4rem 0.5rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+.fc-review img.fc-proof { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; cursor: pointer; border: 1px solid #cbd5e1; }
+.fc-flags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.fc-lightbox { position: fixed; inset: 0; z-index: 3000; background: rgba(15, 23, 42, 0.8); display: flex; align-items: center; justify-content: center; }
+.fc-lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 14px; background: #fff; }

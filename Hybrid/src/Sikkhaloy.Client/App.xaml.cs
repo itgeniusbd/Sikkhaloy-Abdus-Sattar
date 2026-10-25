@@ -104,6 +104,7 @@ public partial class App : System.Windows.Application
         collection.AddSingleton<ISyncApiClient, SyncApiClient>();
         collection.AddSingleton<IAgentApiClient, AgentApiClient>();
         collection.AddSingleton<IPushApiClient, PushApiClient>();
+        collection.AddSingleton<IFaceApiClient, FaceApiClient>();
         // scoped like the page drivers: needs that view's IJSRuntime (push itself is web only, a no-op here)
         collection.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
         collection.AddSingleton<Sikkhaloy.App.Services.AiAssistantState>();

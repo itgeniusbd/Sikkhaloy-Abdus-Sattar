@@ -1,0 +1,225 @@
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Sikkhaloy.Shared.Auth;
+using Sikkhaloy.Shared.Face;
+using Sikkhaloy.SyncApi.Services;
+using Sikkhaloy.SyncApi.Services.Face;
+
+namespace Sikkhaloy.SyncApi.Controllers;
+
+/// <summary>
+/// Face + GPS attendance.
+///   admin  api/face/admin/...      Admin, or a Sub-Admin holding the page (menu access); each action checks it itself.
+///   kiosk  api/face/kiosk/...      gate tablet, header X-Face-Device (token made on /attendance/face-devices)
+///   me     api/face/me, me/punch   the signed-in teacher's own phone
+/// </summary>
+[ApiController]
+[Route("api/face")]
+public sealed class FaceController : ControllerBase
+{
+    public const string SettingsPage = "/attendance/face-settings";
+    public const string EnrollPage = "/attendance/face-enroll";
+    public const string DevicesPage = "/attendance/face-devices";
+    public const string ReviewPage = "/attendance/face-review";
+    public const string DeviceHeader = "X-Face-Device";
+
+    private static readonly ConcurrentDictionary<int, (DateTime Start, int Count)> PunchWindow = new();
+    private const int PunchesPerMinute = 90;
+
+    private readonly FaceAttendanceService _face;
+    private readonly MasterDataService _masters;
+    private readonly ILogger<FaceController> _log;
+
+    public FaceController(FaceAttendanceService face, MasterDataService masters, ILogger<FaceController> log)
+    {
+        _face = face;
+        _masters = masters;
+        _log = log;
+    }
+
+    private static ObjectResult Forbidden(object body) => new(body) { StatusCode = StatusCodes.Status403Forbidden };
+
+    private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0)
+            return false;
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase) || session.RegistrationID <= 0)
+            return false;
+        try
+        {
+            var menu = await _masters.GetMenuAsync(session, ct);
+            return menu.ContainsRoute(route);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Face: menu lookup failed for {User}.", session.UserName);
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ admin: settings
+
+    [Authorize]
+    [HttpGet("admin/settings")]
+    public async Task<IActionResult> GetSettings(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, SettingsPage, ct))
+            return Forbidden(new FaceSettingsDto { LoadError = "auth.forbidden" });
+        return Ok(await _face.GetSettingsAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/settings")]
+    public async Task<IActionResult> SaveSettings([FromBody] FaceSettingsDto? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, SettingsPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.SaveSettingsAsync(session, request, ct));
+    }
+
+    // ------------------------------------------------------------------ admin: enrolment
+
+    [Authorize]
+    [HttpGet("admin/people")]
+    public async Task<IActionResult> People(
+        [FromQuery] string? kind, [FromQuery] int classId, [FromQuery] string? q, [FromQuery] bool onlyMissing, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, EnrollPage, ct))
+            return Forbidden(new FacePeopleDto { LoadError = "auth.forbidden" });
+        return Ok(await _face.ListPeopleAsync(session, kind, classId, q, onlyMissing, ct));
+    }
+
+    [Authorize]
+    [HttpGet("admin/profile-photo")]
+    public async Task<IActionResult> ProfilePhoto([FromQuery] string? kind, [FromQuery] int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, EnrollPage, ct))
+            return Forbidden(new FaceProfilePhotoDto { Error = "auth.forbidden" });
+        return Ok(await _face.GetProfilePhotoAsync(session, kind, id, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/enroll")]
+    public async Task<IActionResult> Enroll([FromBody] FaceEnrollRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, EnrollPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.EnrollAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/enroll/delete")]
+    public async Task<IActionResult> DeleteEnrollment([FromQuery] string? kind, [FromQuery] int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, EnrollPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.DeleteEnrollmentAsync(session, kind, id, ct));
+    }
+
+    // ------------------------------------------------------------------ admin: devices
+
+    [Authorize]
+    [HttpGet("admin/devices")]
+    public async Task<IActionResult> Devices(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, DevicesPage, ct))
+            return Forbidden(new FaceDevicesPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _face.ListDevicesAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/devices")]
+    public async Task<IActionResult> CreateDevice([FromBody] FaceDeviceCreateRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, DevicesPage, ct))
+            return Forbidden(new FaceDeviceCreateResult { Error = "auth.forbidden" });
+        return Ok(await _face.CreateDeviceAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/devices/{id:int}/revoke")]
+    public async Task<IActionResult> RevokeDevice(int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, DevicesPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.RevokeDeviceAsync(session, id, ct));
+    }
+
+    // ------------------------------------------------------------------ gate tablet (device token)
+
+    private async Task<FaceDeviceInfo?> DeviceAsync(CancellationToken ct) =>
+        await _face.AuthenticateDeviceAsync(Request.Headers[DeviceHeader].ToString(), ct);
+
+    [HttpGet("kiosk/config")]
+    public async Task<IActionResult> KioskConfig(CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceKioskConfigDto { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetKioskConfigAsync(device, ct));
+    }
+
+    [HttpGet("kiosk/roster")]
+    public async Task<IActionResult> KioskRoster(CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceRosterDto { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetRosterAsync(device, ct));
+    }
+
+    [HttpPost("kiosk/punch")]
+    public async Task<IActionResult> KioskPunch([FromBody] FacePunchRequest? request, CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FacePunchResult { Reason = "DeviceInvalid", Message = "ডিভাইস নিবন্ধিত নয় বা বাতিল করা হয়েছে" });
+        if (device.Kind != FaceSources.Kiosk)
+            return Forbidden(new FacePunchResult { Reason = "Disabled", Message = "এটি গেটের ট্যাবের ডিভাইস নয়" });
+        if (TooMany(device.DeviceID))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new FacePunchResult { Reason = "Busy", Message = "অনেক দ্রুত পাঞ্চ আসছে, একটু অপেক্ষা করুন" });
+        return Ok(await _face.PunchFromDeviceAsync(device, request, ct));
+    }
+
+    private static bool TooMany(int deviceId)
+    {
+        var now = DateTime.UtcNow;
+        var state = PunchWindow.AddOrUpdate(deviceId, (now, 1),
+            (_, old) => now - old.Start > TimeSpan.FromMinutes(1) ? (now, 1) : (old.Start, old.Count + 1));
+        return state.Count > PunchesPerMinute;
+    }
+
+    // ------------------------------------------------------------------ the teacher's own phone
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> MyStatus(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetMyStatusAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("me/punch")]
+    public async Task<IActionResult> MyPunch([FromBody] FacePunchRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _face.PunchFromTeacherAsync(session, request, ct));
+    }
+}

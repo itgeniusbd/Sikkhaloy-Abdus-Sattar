@@ -1,0 +1,304 @@
+// Face + GPS attendance: shared browser helpers (enrolment page, teacher phone page, gate kiosk).
+// Everything runs on the device: face-api.js (MIT, bundled in this folder) + its 3 model files. No cloud, no CDN.
+// Only the 128-number face descriptor, a small face crop and the GPS fix are sent to the school's own server.
+
+const BASE = new URL('.', import.meta.url).href;
+let libPromise = null;
+
+function loadScript(src) {
+    return new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = src;
+        el.onload = resolve;
+        el.onerror = () => reject(new Error('face-api.js লোড হয়নি'));
+        document.head.appendChild(el);
+    });
+}
+
+/** Loads face-api.js and the three nets once. Safe to call many times. */
+export function loadLib() {
+    if (!libPromise) {
+        libPromise = (async () => {
+            if (!window.faceapi) await loadScript(BASE + 'face-api.js?v=1.7.15');
+            const faceapi = window.faceapi;
+            try {
+                await faceapi.tf.setBackend('webgl');
+            } catch { /* falls back to the default backend */ }
+            await faceapi.tf.ready();
+            const models = BASE + 'models';
+            await Promise.all([
+                faceapi.nets.tinyFaceDetector.loadFromUri(models),
+                faceapi.nets.faceLandmark68Net.loadFromUri(models),
+                faceapi.nets.faceRecognitionNet.loadFromUri(models)
+            ]);
+            return faceapi;
+        })().catch(error => { libPromise = null; throw error; });
+    }
+    return libPromise;
+}
+
+// ---------------------------------------------------------------- camera
+
+let streams = new WeakMap();
+
+export async function startCamera(video, facing = 'user') {
+    stopCamera(video);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+        throw new Error('এই ব্রাউজারে ক্যামেরা চলে না (https প্রয়োজন)');
+    const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+    });
+    streams.set(video, stream);
+    video.srcObject = stream;
+    video.muted = true;
+    video.setAttribute('playsinline', '');
+    await video.play();
+    return { width: video.videoWidth, height: video.videoHeight };
+}
+
+export function stopCamera(video) {
+    const stream = streams.get(video) || video.srcObject;
+    if (stream && stream.getTracks) stream.getTracks().forEach(track => track.stop());
+    streams.delete(video);
+    video.srcObject = null;
+}
+
+// ---------------------------------------------------------------- detection
+
+const DETECTOR = () => new window.faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+
+/** All faces in the frame, largest first: [{ box, score, landmarks, descriptor }]. */
+export async function detectAll(input) {
+    const faceapi = await loadLib();
+    const found = await faceapi.detectAllFaces(input, DETECTOR()).withFaceLandmarks().withFaceDescriptors();
+    return found
+        .map(f => ({
+            box: f.detection.box,
+            score: f.detection.score,
+            landmarks: f.landmarks.positions,
+            descriptor: f.descriptor
+        }))
+        .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
+}
+
+export function descriptorToBase64(descriptor) {
+    const bytes = new Uint8Array(new Float32Array(descriptor).buffer);
+    let text = '';
+    for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+    return btoa(text);
+}
+
+export function base64ToDescriptor(b64) {
+    const text = atob(b64);
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return new Float32Array(bytes.buffer);
+}
+
+export function distance(a, b) {
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) {
+        const d = a[i] - b[i];
+        sum += d * d;
+    }
+    return Math.sqrt(sum);
+}
+
+// ---------------------------------------------------------------- crops, thumbnails, picture hash
+
+function cropToCanvas(source, box, size, margin = 0.35) {
+    const sw = source.videoWidth || source.naturalWidth || source.width;
+    const sh = source.videoHeight || source.naturalHeight || source.height;
+    const side = Math.max(box.width, box.height) * (1 + margin);
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const sx = Math.max(0, Math.min(sw - side, cx - side / 2));
+    const sy = Math.max(0, Math.min(sh - side, cy - side / 2));
+    const s = Math.min(side, sw, sh);
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    canvas.getContext('2d').drawImage(source, sx, sy, s, s, 0, 0, size, size);
+    return canvas;
+}
+
+function canvasToBase64(canvas, quality) {
+    return canvas.toDataURL('image/jpeg', quality).split(',')[1];
+}
+
+export function cropJpeg(source, box, size = 320, quality = 0.82) {
+    return canvasToBase64(cropToCanvas(source, box, size), quality);
+}
+
+/** 256-bit difference hash of the face crop (hex, 64 chars). Two shots of one printed photo give near-identical hashes. */
+export function faceHash(source, box) {
+    const small = document.createElement('canvas');
+    small.width = 17;
+    small.height = 16;
+    const ctx = small.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(cropToCanvas(source, box, 64, 0.1), 0, 0, 17, 16);
+    const data = ctx.getImageData(0, 0, 17, 16).data;
+    const gray = [];
+    for (let i = 0; i < data.length; i += 4) gray.push(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+    let hex = '';
+    let nibble = 0;
+    let count = 0;
+    for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+            nibble = (nibble << 1) | (gray[y * 17 + x] > gray[y * 17 + x + 1] ? 1 : 0);
+            if (++count === 4) {
+                hex += nibble.toString(16);
+                nibble = 0;
+                count = 0;
+            }
+        }
+    }
+    return hex;
+}
+
+// ---------------------------------------------------------------- enrolment samples
+
+function framesWidth(source) {
+    return source.videoWidth || source.naturalWidth || source.width;
+}
+
+/** One enrolment sample from the live camera: { ok, reason?, Jpeg, Thumb, Descriptor }. Needs exactly one clear face. */
+export async function captureSample(video) {
+    const faces = await detectAll(video);
+    return sampleFrom(video, faces);
+}
+
+/** The same for a stored profile photo (base64 JPEG/PNG from the school database). */
+export async function describeImage(base64, mime = 'image/jpeg') {
+    const img = new Image();
+    img.src = 'data:' + mime + ';base64,' + base64;
+    await img.decode();
+    const faces = await detectAll(img);
+    return sampleFrom(img, faces);
+}
+
+function sampleFrom(source, faces) {
+    if (faces.length === 0) return { ok: false, reason: 'noFace' };
+    if (faces.length > 1) return { ok: false, reason: 'manyFaces' };
+    const face = faces[0];
+    if (face.score < 0.6) return { ok: false, reason: 'weak' };
+    if (face.box.width < framesWidth(source) * 0.2) return { ok: false, reason: 'small' };
+    return {
+        ok: true,
+        Jpeg: cropJpeg(source, face.box, 320, 0.85),
+        Thumb: cropJpeg(source, face.box, 96, 0.7),
+        Descriptor: descriptorToBase64(face.descriptor)
+    };
+}
+
+// ---------------------------------------------------------------- liveness-lite (blink or head turn, from the 68 landmarks)
+
+function dist(p, q) {
+    return Math.hypot(p.x - q.x, p.y - q.y);
+}
+
+function eyeRatio(points, from) {
+    const a = dist(points[from + 1], points[from + 5]);
+    const b = dist(points[from + 2], points[from + 4]);
+    const c = dist(points[from], points[from + 3]);
+    return (a + b) / (2 * c);
+}
+
+/** Blink: eyes open → clearly closed → open again. Turn: head moves to one side, then comes back. */
+export function createLiveness(mode) {
+    const state = { mode, passed: false, open: 0, closed: false, side: false };
+    return {
+        get passed() { return state.passed; },
+        reset() {
+            state.passed = false;
+            state.open = 0;
+            state.closed = false;
+            state.side = false;
+        },
+        feed(points) {
+            if (state.passed || !points || points.length < 68) return state.passed;
+            if (state.mode === 'Turn') {
+                const left = points[0].x;
+                const right = points[16].x;
+                const ratio = (points[30].x - left) / Math.max(1, right - left);
+                if (Math.abs(ratio - 0.5) > 0.17) state.side = true;
+                else if (state.side && Math.abs(ratio - 0.5) < 0.08) state.passed = true;
+            } else {
+                const ear = (eyeRatio(points, 36) + eyeRatio(points, 42)) / 2;
+                state.open = Math.max(state.open * 0.995, ear);
+                if (state.open > 0.2) {
+                    if (ear < state.open * 0.72) state.closed = true;
+                    else if (state.closed && ear > state.open * 0.86) state.passed = true;
+                }
+            }
+            return state.passed;
+        }
+    };
+}
+
+// ---------------------------------------------------------------- GPS
+
+/** One GPS fix as { latitude, longitude, accuracy, timestamp } (rejects with a Bangla message). */
+export function getPosition(timeout = 15000) {
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+            reject(new Error('এই ডিভাইসে লোকেশন সুবিধা নেই'));
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            p => resolve(toFix(p)),
+            e => reject(new Error(e.code === 1
+                ? 'লোকেশনের অনুমতি দেওয়া হয়নি (সেটিংস থেকে অনুমতি দিন)'
+                : 'লোকেশন পাওয়া যায়নি, খোলা জায়গায় গিয়ে আবার চেষ্টা করুন')),
+            { enableHighAccuracy: true, timeout, maximumAge: 0 });
+    });
+}
+
+function toFix(p) {
+    return {
+        latitude: p.coords.latitude,
+        longitude: p.coords.longitude,
+        accuracy: p.coords.accuracy,
+        timestamp: p.timestamp
+    };
+}
+
+/**
+ * Keeps watching the position. A real GPS always jitters a little: many fixes at exactly the same coordinates and accuracy
+ * over 30+ seconds look like a spoofing app, so that is reported as constantFix (the server flags it for review).
+ */
+export function watchPosition(onFix, onError) {
+    const history = [];
+    const id = navigator.geolocation.watchPosition(
+        p => {
+            const fix = toFix(p);
+            history.push(fix);
+            if (history.length > 10) history.shift();
+            fix.constantFix = history.length >= 8
+                && history[history.length - 1].timestamp - history[0].timestamp > 30000
+                && history.every(h => h.latitude === fix.latitude && h.longitude === fix.longitude && h.accuracy === fix.accuracy);
+            onFix(fix);
+        },
+        e => onError && onError(e),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    return () => navigator.geolocation.clearWatch(id);
+}
+
+/** "Mock location" answer from the Android app (when the page runs inside it); null in a plain browser. */
+export function nativeMockLocation() {
+    try {
+        if (window.SikkhaloyNative && typeof window.SikkhaloyNative.isMockLocation === 'function')
+            return !!window.SikkhaloyNative.isMockLocation();
+    } catch { /* no bridge */ }
+    return null;
+}
+
+export function newGuid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const h = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}

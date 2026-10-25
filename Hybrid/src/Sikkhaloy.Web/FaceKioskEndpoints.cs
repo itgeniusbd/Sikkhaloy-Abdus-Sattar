@@ -1,0 +1,66 @@
+using System.Net.Http.Headers;
+using System.Text;
+using Sikkhaloy.LocalData.Sync;
+
+namespace Sikkhaloy.Web;
+
+/// <summary>
+/// Face attendance gate tablet. /attendance/gate-kiosk is a plain static page (no Blazor circuit, so it keeps working
+/// when the internet drops); it talks to /face-api/kiosk/* on the same origin, which forwards to SyncApi api/face/kiosk/*
+/// with the tablet's X-Face-Device token. Nothing here knows the school: the token decides it.
+/// </summary>
+internal static class FaceKioskEndpoints
+{
+    private const string DeviceHeader = "X-Face-Device";
+    private const string KioskAsset = "_content/Sikkhaloy.App/face/kiosk.html";
+
+    public static void MapFaceKiosk(this WebApplication app)
+    {
+        app.MapGet("/attendance/gate-kiosk", (IWebHostEnvironment env, HttpContext context) =>
+        {
+            var file = env.WebRootFileProvider.GetFileInfo(KioskAsset);
+            if (!file.Exists)
+                return Results.NotFound();
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.File(file.CreateReadStream(), "text/html; charset=utf-8");
+        }).AllowAnonymous();
+
+        app.MapGet("/face-api/kiosk/config", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/config")).AllowAnonymous();
+        app.MapGet("/face-api/kiosk/roster", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/roster")).AllowAnonymous();
+        app.MapPost("/face-api/kiosk/punch", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Post, "api/face/kiosk/punch")).AllowAnonymous();
+    }
+
+    private static async Task<IResult> Forward(HttpContext context, IHttpClientFactory http, HttpMethod method, string path)
+    {
+        var ct = context.RequestAborted;
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            using var message = new HttpRequestMessage(method, path);
+            message.Headers.TryAddWithoutValidation(DeviceHeader, context.Request.Headers[DeviceHeader].ToString());
+            if (method == HttpMethod.Post)
+            {
+                using var buffer = new MemoryStream();
+                await context.Request.Body.CopyToAsync(buffer, ct);
+                var content = new ByteArrayContent(buffer.ToArray());
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                message.Content = content;
+            }
+            var client = http.CreateClient(SyncApiClient.HttpClientName);
+            using var response = await client.SendAsync(message, ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            return Results.Text(text, "application/json", Encoding.UTF8, (int)response.StatusCode);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Text("{\"reason\":\"NetworkError\",\"error\":\"face.network\"}", "application/json", Encoding.UTF8, StatusCodes.Status502BadGateway);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Results.Text("{\"reason\":\"NetworkError\",\"error\":\"face.network\"}", "application/json", Encoding.UTF8, StatusCodes.Status504GatewayTimeout);
+        }
+    }
+}

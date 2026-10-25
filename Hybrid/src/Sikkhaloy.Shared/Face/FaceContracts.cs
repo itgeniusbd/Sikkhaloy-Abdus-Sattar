@@ -1,0 +1,314 @@
+namespace Sikkhaloy.Shared.Face;
+
+/// <summary>User kinds of face attendance. S = student (PersonID = StudentID), T = teacher / staff (PersonID = EmployeeID).</summary>
+public static class FaceKinds
+{
+    public const string Student = "S";
+    public const string Teacher = "T";
+
+    public static bool IsValid(string? kind) => kind is Student or Teacher;
+}
+
+/// <summary>Where a punch came from.</summary>
+public static class FaceSources
+{
+    public const string Kiosk = "Kiosk";
+    public const string Phone = "Phone";
+}
+
+/// <summary>Punch outcomes written to Hybrid_Face_Punch.Outcome.</summary>
+public static class FaceOutcomes
+{
+    public const string Applied = "Applied";
+    public const string Duplicate = "Duplicate";
+    public const string Rejected = "Rejected";
+}
+
+/// <summary>Review states of Hybrid_Face_Punch.ReviewState.</summary>
+public static class FaceReviewStates
+{
+    public const string None = "None";
+    public const string Pending = "Pending";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
+}
+
+public sealed class FaceResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
+    public long Id { get; set; }
+}
+
+/// <summary>Institution geofence + enable flags + match rules (one row per school, dbo.Hybrid_Face_Setting).</summary>
+public sealed class FaceSettingsDto
+{
+    /// <summary>False when Face_Attendance_Migration.sql has not been run on this database.</summary>
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public int RadiusMeters { get; set; } = 50;
+    public bool KioskEnabled { get; set; }
+    public bool TeacherPhoneEnabled { get; set; }
+    public bool StudentLiveness { get; set; }
+    public bool TeacherLiveness { get; set; } = true;
+    /// <summary>Blink | Turn</summary>
+    public string LivenessMode { get; set; } = "Blink";
+    /// <summary>Face distance accepted (lower is stricter). face-api.js default is 0.6; we default to 0.5.</summary>
+    public double MaxDistance { get; set; } = 0.50;
+    /// <summary>A match inside MaxDistance but closer than this margin to the limit is accepted and flagged for review.</summary>
+    public double LowScoreMargin { get; set; } = 0.08;
+    public bool RejectMock { get; set; } = true;
+    public bool GeofenceSet => Latitude is not null && Longitude is not null;
+}
+
+public sealed class FacePersonDto
+{
+    public string UserType { get; set; } = FaceKinds.Student;
+    public int PersonID { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>Class / roll for a student, designation for a teacher.</summary>
+    public string Info { get; set; } = "";
+    public int Enrolled { get; set; }
+    public bool HasProfilePhoto { get; set; }
+}
+
+public sealed class FaceClassOptionDto
+{
+    public int ClassID { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class FacePeopleDto
+{
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public List<FacePersonDto> People { get; set; } = [];
+    public List<FaceClassOptionDto> Classes { get; set; } = [];
+    /// <summary>People matching the filter (the list is capped, see <see cref="Capped"/>).</summary>
+    public int Total { get; set; }
+    /// <summary>People matching the filter that already have at least one enrolled photo.</summary>
+    public int EnrolledPeople { get; set; }
+    public bool Capped { get; set; }
+}
+
+public sealed class FaceEnrollPhoto
+{
+    /// <summary>Base64 JPEG (no data: prefix) of the captured face.</summary>
+    public string Jpeg { get; set; } = "";
+    /// <summary>Base64 JPEG ~96 px shown on the gate screen.</summary>
+    public string Thumb { get; set; } = "";
+    /// <summary>Base64 of 128 float32 (512 bytes), computed in the browser.</summary>
+    public string Descriptor { get; set; } = "";
+}
+
+public sealed class FaceEnrollRequest
+{
+    public string UserType { get; set; } = FaceKinds.Student;
+    public int PersonID { get; set; }
+    /// <summary>The person (or guardian) agreed that the face is kept only as attendance proof. Required.</summary>
+    public bool Consent { get; set; }
+    public List<FaceEnrollPhoto> Photos { get; set; } = [];
+    /// <summary>True (default): the person's earlier photos are replaced by these; false: these are added (max 6 in total).</summary>
+    public bool Replace { get; set; } = true;
+}
+
+public sealed class FaceProfilePhotoDto
+{
+    public string? Jpeg { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class FaceDeviceDto
+{
+    public int DeviceID { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Kiosk (gate tablet) | Phone</summary>
+    public string Kind { get; set; } = FaceSources.Kiosk;
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastSeen { get; set; }
+    public bool? LastInside { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime? RevokedAt { get; set; }
+}
+
+public sealed class FaceDevicesPageDto
+{
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public bool GeofenceSet { get; set; }
+    public bool KioskEnabled { get; set; }
+    public List<FaceDeviceDto> Devices { get; set; } = [];
+}
+
+public sealed class FaceDeviceCreateRequest
+{
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = FaceSources.Kiosk;
+}
+
+public sealed class FaceDeviceCreateResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public int DeviceID { get; set; }
+    /// <summary>The device token. Shown once; only its SHA-256 is stored.</summary>
+    public string? Token { get; set; }
+}
+
+/// <summary>One punch sent by a gate tablet or a teacher's phone.</summary>
+public sealed class FacePunchRequest
+{
+    /// <summary>Idempotency key made by the device; a retry of the same punch returns the first result.</summary>
+    public Guid ClientPunchId { get; set; }
+    public string UserType { get; set; } = FaceKinds.Student;
+    /// <summary>Claimed person (kiosk). The phone punch ignores it and uses the signed-in teacher.</summary>
+    public int PersonID { get; set; }
+    /// <summary>Base64 of the live face descriptor (128 float32). The server recomputes the distance to the enrolled faces.</summary>
+    public string Descriptor { get; set; } = "";
+    /// <summary>Base64 JPEG proof of the face at punch time.</summary>
+    public string? Image { get; set; }
+    /// <summary>256-bit gradient hash (hex, 64 chars) of the face crop, for the repeated-image check.</summary>
+    public string? FaceHash { get; set; }
+    /// <summary>Device clock when the face was captured (informational; never used as the attendance time).</summary>
+    public DateTime? CapturedAt { get; set; }
+    /// <summary>Device clock when this request was sent. SentAt - CapturedAt = how long the punch waited offline.</summary>
+    public DateTime? SentAt { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public double? AccuracyM { get; set; }
+    public bool? LivenessPassed { get; set; }
+    /// <summary>The device / app says the location is mocked (Android IsFromMockProvider or the web heuristic).</summary>
+    public bool? MockLocation { get; set; }
+    /// <summary>Web heuristic: identical coordinates on every sample with an unrealistic accuracy.</summary>
+    public bool? ConstantFix { get; set; }
+}
+
+public sealed class FacePunchResult
+{
+    public bool Succeeded { get; set; }
+    /// <summary>Applied | Duplicate | Rejected | Error</summary>
+    public string Outcome { get; set; } = "Error";
+    /// <summary>Machine reason: OK, NoMatch, Outside, NoGps, PoorGps, Mock, Liveness, NotEnrolled, NoSchedule, OffDay, SessionOver, OnLeave, Disabled, ...</summary>
+    public string? Reason { get; set; }
+    /// <summary>Bangla text for the screen.</summary>
+    public string Message { get; set; } = "";
+    public string? Name { get; set; }
+    public string? Code { get; set; }
+    /// <summary>Pre | Late | Late Abs (or the earlier status on a duplicate)</summary>
+    public string? Attendance { get; set; }
+    /// <summary>Time of the attendance row (HH:mm, server clock).</summary>
+    public string? Time { get; set; }
+    public double? Score { get; set; }
+    public double? DistanceM { get; set; }
+    public bool Flagged { get; set; }
+    public bool LateArrived { get; set; }
+}
+
+/// <summary>What the gate tablet needs to start (X-Face-Device token).</summary>
+public sealed class FaceKioskConfigDto
+{
+    public string? Error { get; set; }
+    public string DeviceName { get; set; } = "";
+    public string SchoolName { get; set; } = "";
+    public bool Enabled { get; set; }
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public int RadiusMeters { get; set; } = 50;
+    public bool StudentLiveness { get; set; }
+    public bool TeacherLiveness { get; set; } = true;
+    public string LivenessMode { get; set; } = "Blink";
+    public double MaxDistance { get; set; } = 0.5;
+    /// <summary>Server clock (ISO 8601, local server time) for the screen clock and the clock-skew note.</summary>
+    public string ServerTime { get; set; } = "";
+    /// <summary>Roster version: the tablet reloads the roster when this changes.</summary>
+    public string RosterVersion { get; set; } = "";
+}
+
+public sealed class FaceRosterPerson
+{
+    /// <summary>S | T</summary>
+    public string T { get; set; } = "S";
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Info { get; set; } = "";
+    /// <summary>Base64 JPEG thumbnail.</summary>
+    public string Thumb { get; set; } = "";
+    /// <summary>Base64 descriptors (128 float32 each).</summary>
+    public List<string> D { get; set; } = [];
+}
+
+public sealed class FaceRosterDto
+{
+    public string? Error { get; set; }
+    public string Version { get; set; } = "";
+    public List<FaceRosterPerson> People { get; set; } = [];
+}
+
+/// <summary>Teacher's own phone punch screen.</summary>
+public sealed class FaceMyStatusDto
+{
+    public string? Error { get; set; }
+    public bool Enabled { get; set; }
+    public string Name { get; set; } = "";
+    public string Code { get; set; } = "";
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public int RadiusMeters { get; set; } = 50;
+    public bool Liveness { get; set; } = true;
+    public string LivenessMode { get; set; } = "Blink";
+    public double MaxDistance { get; set; } = 0.5;
+    /// <summary>The teacher's own enrolled descriptors (base64) - the phone compares the live face with these.</summary>
+    public List<string> Descriptors { get; set; } = [];
+    /// <summary>Today's attendance state: "" (none), or e.g. "Pre 09:12".</summary>
+    public string Today { get; set; } = "";
+}
+
+public sealed class FaceReviewRowDto
+{
+    public long PunchID { get; set; }
+    public string UserType { get; set; } = "";
+    public int PersonID { get; set; }
+    public string Name { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string DeviceName { get; set; } = "";
+    public string Outcome { get; set; } = "";
+    public string? Reason { get; set; }
+    public string? Flags { get; set; }
+    public string ReviewState { get; set; } = "";
+    public double? Score { get; set; }
+    public double? Threshold { get; set; }
+    public double? DistanceM { get; set; }
+    public double? AccuracyM { get; set; }
+    public DateTime ServerTime { get; set; }
+    public DateTime? DeviceTime { get; set; }
+    public int? QueueAgeSec { get; set; }
+    public string? Attendance { get; set; }
+    public bool HasImage { get; set; }
+    public bool IsMock { get; set; }
+}
+
+public sealed class FaceReviewPageDto
+{
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public int PendingCount { get; set; }
+    public List<FaceReviewRowDto> Rows { get; set; } = [];
+}
+
+public sealed class FaceReviewDecision
+{
+    public long PunchID { get; set; }
+    public bool Approve { get; set; }
+}
+
+public sealed class FaceProofDto
+{
+    public string? Jpeg { get; set; }
+    public string? Error { get; set; }
+}

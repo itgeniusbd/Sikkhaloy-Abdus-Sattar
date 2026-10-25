@@ -81,6 +81,9 @@ builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>());
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();
 
+// Face + GPS attendance (gate tablet and teacher phone)
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Face.FaceAttendanceService>();
+
 var jwtKey = builder.Configuration["Jwt:Key"]
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "sikkhaloy-hybrid";

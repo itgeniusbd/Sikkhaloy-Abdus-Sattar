@@ -26,6 +26,7 @@ builder.Services.AddScoped<OfflineAuthService>();
 builder.Services.AddScoped<ISyncApiClient, SyncApiClient>();
 builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
 builder.Services.AddScoped<IPushApiClient, PushApiClient>();
+builder.Services.AddScoped<IFaceApiClient, FaceApiClient>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AuthorityAccess>();
@@ -61,6 +62,7 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 app.UseAntiforgery();
+app.MapFaceKiosk();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()

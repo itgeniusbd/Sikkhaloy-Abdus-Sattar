@@ -1,0 +1,111 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Sikkhaloy.Shared.Face;
+
+namespace Sikkhaloy.LocalData.Sync;
+
+/// <summary>Online-only client for face + GPS attendance (api/face). Never queued offline: a punch needs the server clock.</summary>
+public interface IFaceApiClient
+{
+    Task<FaceSettingsDto> GetSettingsAsync(string accessToken, CancellationToken ct = default);
+    Task<FaceResult> SaveSettingsAsync(string accessToken, FaceSettingsDto request, CancellationToken ct = default);
+    Task<FacePeopleDto> GetPeopleAsync(string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default);
+    Task<FaceProfilePhotoDto> GetProfilePhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default);
+    Task<FaceResult> EnrollAsync(string accessToken, FaceEnrollRequest request, CancellationToken ct = default);
+    Task<FaceResult> DeleteEnrollmentAsync(string accessToken, string kind, int id, CancellationToken ct = default);
+    Task<FaceDevicesPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default);
+    Task<FaceDeviceCreateResult> CreateDeviceAsync(string accessToken, FaceDeviceCreateRequest request, CancellationToken ct = default);
+    Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<FaceMyStatusDto> GetMyStatusAsync(string accessToken, CancellationToken ct = default);
+    Task<FacePunchResult> MyPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default);
+}
+
+public sealed class FaceApiClient : IFaceApiClient
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private const string NetworkError = "ইন্টারনেট বা সার্ভারের সাথে যোগাযোগ করা যাচ্ছে না";
+
+    private readonly IHttpClientFactory _httpFactory;
+
+    public FaceApiClient(IHttpClientFactory httpFactory) => _httpFactory = httpFactory;
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, string accessToken, object? body, Func<string, T> onError,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+            return onError("auth.expired");
+        try
+        {
+            using var message = new HttpRequestMessage(method, url);
+            if (body is not null)
+                message.Content = JsonContent.Create(body, body.GetType());
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            var http = _httpFactory.CreateClient(SyncApiClient.HttpClientName);
+            using var response = await http.SendAsync(message, ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized)
+                return onError("auth.expired");
+            if (response.StatusCode is System.Net.HttpStatusCode.NotFound)
+                return onError("face.notAvailable"); // older SyncApi without api/face
+            var parsed = await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct);
+            if (parsed is not null)
+                return parsed;
+            return onError(response.IsSuccessStatusCode ? "face.badReply" : $"HTTP {(int)response.StatusCode}");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return onError(NetworkError);
+        }
+        catch (HttpRequestException)
+        {
+            return onError(NetworkError);
+        }
+        catch (JsonException)
+        {
+            return onError("face.badReply");
+        }
+        catch (NotSupportedException)
+        {
+            return onError("face.badReply");
+        }
+    }
+
+    private static FaceResult ResultError(string error) => new FaceResult { Error = error };
+
+    public Task<FaceSettingsDto> GetSettingsAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/admin/settings", accessToken, null, e => new FaceSettingsDto { LoadError = e }, ct);
+
+    public Task<FaceResult> SaveSettingsAsync(string accessToken, FaceSettingsDto request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/settings", accessToken, request, ResultError, ct);
+
+    public Task<FacePeopleDto> GetPeopleAsync(
+        string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get,
+            $"api/face/admin/people?kind={Uri.EscapeDataString(kind)}&classId={classId}&q={Uri.EscapeDataString(query ?? "")}&onlyMissing={(onlyMissing ? "true" : "false")}",
+            accessToken, null, e => new FacePeopleDto { LoadError = e }, ct);
+
+    public Task<FaceProfilePhotoDto> GetProfilePhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/admin/profile-photo?kind={Uri.EscapeDataString(kind)}&id={id}", accessToken, null,
+            e => new FaceProfilePhotoDto { Error = e }, ct);
+
+    public Task<FaceResult> EnrollAsync(string accessToken, FaceEnrollRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/enroll", accessToken, request, ResultError, ct);
+
+    public Task<FaceResult> DeleteEnrollmentAsync(string accessToken, string kind, int id, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"api/face/admin/enroll/delete?kind={Uri.EscapeDataString(kind)}&id={id}", accessToken, new { }, ResultError, ct);
+
+    public Task<FaceDevicesPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/admin/devices", accessToken, null, e => new FaceDevicesPageDto { LoadError = e }, ct);
+
+    public Task<FaceDeviceCreateResult> CreateDeviceAsync(string accessToken, FaceDeviceCreateRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/devices", accessToken, request, e => new FaceDeviceCreateResult { Error = e }, ct);
+
+    public Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"api/face/admin/devices/{deviceId}/revoke", accessToken, new { }, ResultError, ct);
+
+    public Task<FaceMyStatusDto> GetMyStatusAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/me", accessToken, null, e => new FaceMyStatusDto { Error = e }, ct);
+
+    public Task<FacePunchResult> MyPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/me/punch", accessToken, request, e => new FacePunchResult { Reason = "NetworkError", Message = e }, ct);
+}
