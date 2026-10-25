@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=5';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=6';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
 const API = '/face-api/kiosk';
@@ -44,7 +44,7 @@ const el = {
 const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
-    running: false, busy: false, flushing: false, deviceBad: false,
+    running: false, busy: false, flushing: false, deviceBad: false, syncFail: null,
     startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, today: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
     recent: [], recentTotal: 0, recentPage: 0, recentTouched: 0, recentTimer: 0
 };
@@ -682,10 +682,27 @@ async function submitPunch(person, face, livenessPassed) {
         showResult('bad', person, t('k.scan.bad'), sub, t('k.r.revoked'));
     } else {
         bumpToday();
-        showResult('warn', person, t('k.scan.queued'), t('k.r.queuedSub', sub, st.queueCount), '');
+        showResult('warn', person, t('k.scan.queued'), t('k.r.queuedSub', sub, st.queueCount), failLabel(outcome.status === undefined ? st.syncFail : { status: outcome.status, reason: outcome.reason }));
         addRecent(person, 'Queued');
         st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
     }
+}
+
+/** Why the punches wait: no connection (0), too many requests (429) or the server failed (5xx / DbError / NoSchema). Shown on the chip and the queued card. */
+function noteSyncFail(rec, status, reason) {
+    st.syncFail = { status, reason };
+    rec.tries = (rec.tries || 0) + 1;
+    rec.lastStatus = status;
+    qPut(rec).catch(() => { /* the punch stays as it was */ });
+    updateQueueChip();
+}
+function failLabel(f) {
+    if (!f) return '';
+    if (f.status === 0) return t('k.fail.net');
+    if (f.status === 429) return t('k.fail.busy');
+    if (f.reason === 'NoSchema') return t('k.fail.schema');
+    if (f.reason === 'DbError') return t('k.fail.db');
+    return t('k.fail.server', num(f.status));
 }
 
 /** kind: done (server decided, row removed from the queue) | retry (keep, try later) | auth (token refused, keep). */
@@ -698,7 +715,11 @@ async function sendOne(rec) {
     };
     const r = await api('/punch', { method: 'POST', body, timeout: 25000 });
     if (r.status === 401) { st.deviceBad = true; return { kind: 'auth' }; }
-    if (r.status === 0 || r.status === 429 || r.status >= 500) return { kind: 'retry' };
+    if (r.status === 0 || r.status === 429 || r.status >= 500) {
+        const reason = (r.json && r.json.reason) || '';
+        noteSyncFail(rec, r.status, reason);
+        return { kind: 'retry', status: r.status, reason };
+    }
     await qDel(rec.id);
     st.queueCount = Math.max(0, st.queueCount - 1);
     updateQueueChip();
@@ -712,6 +733,8 @@ async function flush() {
         const items = (await qAll()).sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
         st.queueCount = items.length;
         updateQueueChip();
+        let serverErrors = 0;
+        st.syncFail = null;                       // this round tells why the rest still waits (set again by the first failure)
         for (const rec of items) {
             if (Date.now() - Date.parse(rec.capturedAt) > MAX_QUEUE_AGE_MS) {
                 await qDel(rec.id);
@@ -719,7 +742,11 @@ async function flush() {
                 continue;
             }
             const outcome = await sendOne(rec);
-            if (outcome.kind !== 'done') break;
+            if (outcome.kind === 'done') continue;
+            // no connection, rate limit or a refused token stop the round; a server error on one punch must not hold back the
+            // punches behind it (one bad record used to block the whole queue), but three in a row mean the server is failing.
+            if (outcome.kind === 'auth' || outcome.status === 0 || outcome.status === 429) break;
+            if (++serverErrors >= 3) break;
         }
     } finally {
         st.flushing = false;
@@ -728,7 +755,9 @@ async function flush() {
 }
 
 function updateQueueChip() {
-    chip(el.chipQueue, t('k.chip.queue', num(st.queueCount)), st.queueCount > 0 ? 'warn' : '');
+    const why = st.queueCount > 0 ? failLabel(st.syncFail) : '';
+    chip(el.chipQueue, why ? t('k.chip.queueErr', num(st.queueCount), why) : t('k.chip.queue', num(st.queueCount)), st.queueCount > 0 ? 'warn' : '');
+    if (st.queueCount === 0) st.syncFail = null;
 }
 
 // ---------------------------------------------------------------- recent attendance slider
