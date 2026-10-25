@@ -13,6 +13,7 @@ internal static class FaceKioskEndpoints
 {
     private const string DeviceHeader = "X-Face-Device";
     private const string KioskAsset = "_content/Sikkhaloy.App/face/kiosk.html";
+    private const string KioskWorkerAsset = "_content/Sikkhaloy.App/face/kiosk-sw.js";
 
     public static void MapFaceKiosk(this WebApplication app)
     {
@@ -23,6 +24,17 @@ internal static class FaceKioskEndpoints
                 return Results.NotFound();
             context.Response.Headers.CacheControl = "no-cache";
             return Results.File(file.CreateReadStream(), "text/html; charset=utf-8");
+        }).AllowAnonymous();
+
+        // the kiosk service worker (offline start): scope /attendance/ only, never cached by the browser itself
+        app.MapGet("/attendance/gate-kiosk-sw.js", (IWebHostEnvironment env, HttpContext context) =>
+        {
+            var file = env.WebRootFileProvider.GetFileInfo(KioskWorkerAsset);
+            if (!file.Exists)
+                return Results.NotFound();
+            context.Response.Headers.CacheControl = "no-cache";
+            context.Response.Headers["Service-Worker-Allowed"] = "/attendance/";
+            return Results.File(file.CreateReadStream(), "text/javascript; charset=utf-8");
         }).AllowAnonymous();
 
         app.MapGet("/face-api/kiosk/config", (HttpContext context, IHttpClientFactory http) =>

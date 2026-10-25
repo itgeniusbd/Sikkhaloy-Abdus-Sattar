@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="icon" href="data:," />
+    <title>গেট হাজিরা</title>
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=1" />
+</head>
+<body>
+<main id="app" class="state-boot">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="frame" aria-hidden="true"></div>
+
+    <header id="top">
+        <div id="school">গেট হাজিরা</div>
+        <div id="clock">--:--</div>
+        <div id="chips">
+            <span id="chipNet" class="chip">নেট</span>
+            <span id="chipGps" class="chip">জিপিএস</span>
+            <span id="chipQueue" class="chip">জমা 0</span>
+            <span id="chipRoster" class="chip">তালিকা 0</span>
+        </div>
+    </header>
+
+    <div id="banner" hidden></div>
+
+    <section id="result" hidden>
+        <img id="resultPhoto" alt="" />
+        <div id="resultText">
+            <strong id="resultName"></strong>
+            <span id="resultMsg"></span>
+            <small id="resultSub"></small>
+        </div>
+    </section>
+
+    <footer id="bottom">
+        <div id="hint">ক্যামেরার দিকে তাকান</div>
+        <button id="gear" type="button" aria-label="সেটিংস">⚙</button>
+    </footer>
+
+    <div id="start" class="overlay">
+        <div class="card">
+            <h1 id="startTitle">গেট হাজিরা</h1>
+            <p id="startText">শুরু করতে নিচের বোতাম চাপুন (ক্যামেরা ও লোকেশনের অনুমতি দিন)</p>
+            <div id="tokenBox" hidden>
+                <input id="tokenInput" type="text" autocomplete="off" placeholder="ডিভাইস টোকেন বসান" />
+                <button id="tokenSave" type="button">সংরক্ষণ</button>
+            </div>
+            <button id="startBtn" type="button" class="big">শুরু করুন</button>
+            <p id="startNote" class="note"></p>
+        </div>
+    </div>
+
+    <div id="settings" class="overlay" hidden>
+        <div class="card">
+            <h2>ডিভাইস সেটিংস</h2>
+            <p id="setInfo"></p>
+            <div class="row">
+                <button id="setFull" type="button">ফুল স্ক্রিন</button>
+                <button id="setCam" type="button">ক্যামেরা বদল</button>
+                <button id="setRoster" type="button">তালিকা রিফ্রেশ</button>
+                <button id="setFlush" type="button">জমা পাঠান</button>
+            </div>
+            <div class="row">
+                <button id="setReset" type="button" class="danger">টোকেন মুছুন</button>
+                <button id="setClose" type="button" class="big">বন্ধ করুন</button>
+            </div>
+        </div>
+    </div>
+</main>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=1"></script>
+</body>
+</html>
