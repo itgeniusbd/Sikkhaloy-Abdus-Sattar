@@ -312,3 +312,12 @@ public sealed class FaceProofDto
     public string? Jpeg { get; set; }
     public string? Error { get; set; }
 }
+
+/// <summary>Monthly staff attendance sheet (CSV text, UTF-8).</summary>
+public sealed class FaceSheetDto
+{
+    public string? Error { get; set; }
+    public string FileName { get; set; } = "";
+    public string Csv { get; set; } = "";
+    public int Rows { get; set; }
+}

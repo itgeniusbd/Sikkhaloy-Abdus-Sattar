@@ -17,6 +17,10 @@ public interface IFaceApiClient
     Task<FaceDevicesPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default);
     Task<FaceDeviceCreateResult> CreateDeviceAsync(string accessToken, FaceDeviceCreateRequest request, CancellationToken ct = default);
     Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<FaceReviewPageDto> GetReviewAsync(string accessToken, string state, int days, CancellationToken ct = default);
+    Task<FaceResult> DecideReviewAsync(string accessToken, FaceReviewDecision request, CancellationToken ct = default);
+    Task<FaceProofDto> GetProofAsync(string accessToken, long punchId, CancellationToken ct = default);
+    Task<FaceSheetDto> GetStaffSheetAsync(string accessToken, int year, int month, CancellationToken ct = default);
     Task<FaceMyStatusDto> GetMyStatusAsync(string accessToken, CancellationToken ct = default);
     Task<FacePunchResult> MyPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default);
 }
@@ -102,6 +106,18 @@ public sealed class FaceApiClient : IFaceApiClient
 
     public Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/face/admin/devices/{deviceId}/revoke", accessToken, new { }, ResultError, ct);
+
+    public Task<FaceReviewPageDto> GetReviewAsync(string accessToken, string state, int days, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/admin/review?state={Uri.EscapeDataString(state)}&days={days}", accessToken, null, e => new FaceReviewPageDto { LoadError = e }, ct);
+
+    public Task<FaceResult> DecideReviewAsync(string accessToken, FaceReviewDecision request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/review/decide", accessToken, request, ResultError, ct);
+
+    public Task<FaceProofDto> GetProofAsync(string accessToken, long punchId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/admin/review/proof?id={punchId}", accessToken, null, e => new FaceProofDto { Error = e }, ct);
+
+    public Task<FaceSheetDto> GetStaffSheetAsync(string accessToken, int year, int month, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/admin/sheet?year={year}&month={month}", accessToken, null, e => new FaceSheetDto { Error = e }, ct);
 
     public Task<FaceMyStatusDto> GetMyStatusAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/face/me", accessToken, null, e => new FaceMyStatusDto { Error = e }, ct);

@@ -1,0 +1,229 @@
+@page "/attendance/face-review"
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using Sikkhaloy.Shared.Face
+
+@* Suspicious face / GPS punches (low score, repeated picture, mock or outside location, near-miss) - the office approves or rejects each one. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<div class="sms-ui-page fc-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
+            </span>
+            <div>
+                <h1>সন্দেহজনক হাজিরা যাচাই</h1>
+                <p>কম স্কোর, একই ছবি বারবার, নকল/বাইরের লোকেশন — দেখে অনুমোদন বা বাতিল করুন</p>
+            </div>
+        </div>
+        @if (model is not null && string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            <div class="sms-ui-bal"><small>অপেক্ষমাণ</small><span><strong>@model.PendingCount</strong> টি</span></div>
+        }
+    </header>
+
+    <section class="sms-ui-card">
+        <div class="fc-filters">
+            <div class="fc-seg">
+                @foreach (var (value, label) in States)
+                {
+                    <button type="button" class="@(state == value ? "is-on" : null)" @onclick="() => SetStateAsync(value)">@label</button>
+                }
+            </div>
+            <label class="fc-field"><span>কত দিনের</span>
+                <select @bind="days" @bind:after="LoadAsync">
+                    <option value="3">৩ দিন</option>
+                    <option value="7">৭ দিন</option>
+                    <option value="30">৩০ দিন</option>
+                    <option value="90">৯০ দিন</option>
+                </select></label>
+            <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">রিফ্রেশ</button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(message)) { <div class="sms-ui-alert @(messageOk ? "is-info" : "is-warn")">@message</div> }
+
+        @if (loading)
+        {
+            <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+        }
+        else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(model?.LoadError ?? "face.badReply")</div>
+        }
+        else if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.noSchema")</div>
+        }
+        else if (model.Rows.Count == 0)
+        {
+            <p class="fc-muted">দেখানোর মতো কিছু নেই।</p>
+        }
+        else
+        {
+            <table class="fc-review">
+                <thead><tr><th>ছবি</th><th>সময়</th><th>নাম</th><th>সূত্র</th><th>কারণ</th><th>স্কোর</th><th>দূরত্ব</th><th>ফল</th><th>অবস্থা</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var r in model.Rows)
+                {
+                    <tr>
+                        <td>@if (r.HasImage) { <button type="button" class="fc-rowbtn" @onclick="() => ShowProofAsync(r)">দেখুন</button> } else { <span class="fc-muted">—</span> }</td>
+                        <td>@r.ServerTime.ToString("dd-MMM HH:mm")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">অফলাইনে @(r.QueueAgeSec / 60) মিনিট</small> }</td>
+                        <td><b>@r.Name</b><small class="fc-muted" style="display:block">@r.Code · @(r.UserType == FaceKinds.Student ? "ছাত্র/ছাত্রী" : "শিক্ষক/কর্মী")</small></td>
+                        <td>@(r.Source == FaceSources.Kiosk ? "গেট ট্যাব" : "ফোন")@if (!string.IsNullOrEmpty(r.DeviceName)) { <small class="fc-muted" style="display:block">@r.DeviceName</small> }</td>
+                        <td><div class="fc-flags">
+                            @foreach (var c in Causes(r)) { <span class="fc-pill is-warn">@c</span> }
+                        </div></td>
+                        <td>@(r.Score is null ? "—" : r.Score.Value.ToString("0.00"))@if (r.Threshold is not null) { <small class="fc-muted" style="display:block">সীমা @r.Threshold.Value.ToString("0.00")</small> }</td>
+                        <td>@(r.DistanceM is null ? "—" : $"{r.DistanceM.Value:0} মি")@if (r.AccuracyM is not null) { <small class="fc-muted" style="display:block">±@($"{r.AccuracyM.Value:0}") মি</small> }</td>
+                        <td>@if (r.Outcome == "Applied") { <span class="fc-pill is-ok">হাজিরা হয়েছে@(string.IsNullOrEmpty(r.Attendance) ? "" : " · " + r.Attendance)</span> } else { <span class="fc-pill is-bad">হয়নি</span> }</td>
+                        <td>@StateText(r.ReviewState)</td>
+                        <td>
+                            @if (r.ReviewState == FaceReviewStates.Pending)
+                            {
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, true)">অনুমোদন</button>
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, false)">বাতিল</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            @if (model.Rows.Count >= 300) { <p class="fc-muted">সর্বোচ্চ ৩০০টি দেখানো হচ্ছে — দিনের সীমা কমান।</p> }
+            <p class="fc-muted"><b>অনুমোদন:</b> হাজিরা না হয়ে থাকলে ঘটনার সময়েই হাজিরা লেখা হবে (এসএমএস/লেট নিয়ম একই থাকবে)। <b>বাতিল:</b> হয়ে যাওয়া হাজিরা আগের অবস্থায় (অনুপস্থিত) ফিরে যাবে।</p>
+        }
+    </section>
+
+    <section class="sms-ui-card">
+        <h3 style="margin:0 0 .5rem">মাসিক স্টাফ হাজিরা শিট (CSV/Excel)</h3>
+        <div class="fc-filters">
+            <label class="fc-field"><span>মাস</span><input type="month" @bind="sheetMonth" /></label>
+            <button type="button" class="sms-ui-btn" disabled="@sheetBusy" @onclick="DownloadSheetAsync">@(sheetBusy ? "তৈরি হচ্ছে…" : "ডাউনলোড")</button>
+        </div>
+        <p class="fc-muted">প্রতিটি কর্মীর প্রতিদিনের অবস্থা: P = সময়মতো, L = লেট, LA = লেট-অ্যাবসেন্ট, A = অনুপস্থিত, Lv = ছুটি, - = রেকর্ড নেই। শেষে মোট সংখ্যা।</p>
+    </section>
+</div>
+
+@if (proof is not null)
+{
+    <div class="fc-lightbox" @onclick="() => proof = null">
+        <img alt="" src="data:image/jpeg;base64,@proof" />
+    </div>
+}
+
+@code {
+    private static readonly (string Value, string Label)[] States =
+    [
+        (FaceReviewStates.Pending, "অপেক্ষমাণ"), (FaceReviewStates.Approved, "অনুমোদিত"), (FaceReviewStates.Rejected, "বাতিল"), ("All", "সব")
+    ];
+
+    private FaceReviewPageDto? model;
+    private string state = FaceReviewStates.Pending;
+    private int days = 30;
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? proof;
+    private DateTime sheetMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private bool sheetBusy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task SetStateAsync(string value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        model = await FaceApi.GetReviewAsync(Session.AccessToken, state, days);
+        loading = false;
+    }
+
+    private static IEnumerable<string> Causes(FaceReviewRowDto r)
+    {
+        var seen = new HashSet<string>();
+        foreach (var code in (r.Flags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(r.Reason ?? ""))
+        {
+            var text = CauseText(code);
+            if (!string.IsNullOrEmpty(text) && seen.Add(text))
+                yield return text;
+        }
+        if (r.IsMock && seen.Add("নকল লোকেশন"))
+            yield return "নকল লোকেশন";
+    }
+
+    private static string CauseText(string code) => code switch
+    {
+        "LowScore" => "কম স্কোর (সীমার কাছাকাছি)",
+        "RepeatImage" => "একই ছবি আবার",
+        "Mock" => "নকল লোকেশন",
+        "ConstantFix" => "লোকেশন একদম স্থির",
+        "LateArrived" => "অফলাইন থেকে দেরিতে এসেছে",
+        "NoMatch" => "মুখ মেলেনি (কাছাকাছি)",
+        "Liveness" => "চোখ পিটপিট/মাথা ঘোরানো হয়নি",
+        "Outside" => "এলাকার বাইরে",
+        "DeviceOutside" => "ট্যাব এলাকার বাইরে",
+        "PoorGps" => "জিপিএস দুর্বল",
+        "NoGps" => "জিপিএস নেই",
+        "OK" or "Exit" or "" => "",
+        var other => other
+    };
+
+    private static string StateText(string value) => value switch
+    {
+        FaceReviewStates.Pending => "অপেক্ষমাণ",
+        FaceReviewStates.Approved => "অনুমোদিত",
+        FaceReviewStates.Rejected => "বাতিল",
+        _ => value
+    };
+
+    private async Task ShowProofAsync(FaceReviewRowDto row)
+    {
+        var dto = await FaceApi.GetProofAsync(Session.AccessToken, row.PunchID);
+        if (!string.IsNullOrEmpty(dto.Jpeg))
+            proof = dto.Jpeg;
+        else
+            Say(FaceText.ErrorText(dto.Error ?? "face.noPhoto"), false);
+    }
+
+    private async Task DecideAsync(FaceReviewRowDto row, bool approve)
+    {
+        busy = true;
+        var result = await FaceApi.DecideReviewAsync(Session.AccessToken, new FaceReviewDecision { PunchID = row.PunchID, Approve = approve });
+        if (result.Succeeded)
+        {
+            Say($"{row.Name}: {result.Message}", true);
+            await LoadAsync();
+        }
+        else
+        {
+            Say(string.IsNullOrEmpty(result.Message) ? FaceText.ErrorText(result.Error) : $"{FaceText.ErrorText(result.Error)} — {result.Message}", false);
+        }
+        busy = false;
+    }
+
+    private async Task DownloadSheetAsync()
+    {
+        sheetBusy = true;
+        var sheet = await FaceApi.GetStaffSheetAsync(Session.AccessToken, sheetMonth.Year, sheetMonth.Month);
+        sheetBusy = false;
+        if (!string.IsNullOrEmpty(sheet.Error))
+        {
+            Say(FaceText.ErrorText(sheet.Error), false);
+            return;
+        }
+        await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-review.js?v=1");
+        await module.InvokeVoidAsync("downloadText", sheet.FileName, sheet.Csv);
+        Say($"{sheet.Rows} জন কর্মীর শিট ডাউনলোড হয়েছে।", true);
+    }
+
+    private void Say(string text, bool ok)
+    {
+        message = text;
+        messageOk = ok;
+    }
+}

@@ -29,6 +29,9 @@ public static class FaceText
         "face.photoTooBig" => "ছবির আকার অনেক বড়",
         "face.tooManyDevices" => "সর্বোচ্চ ৫০টি সক্রিয় ডিভাইস রাখা যায়",
         "face.notAvailable" => "সার্ভারে এই সুবিধা এখনো নেই (SyncApi আপডেট করতে হবে)",
+        "face.reviewNotFound" => "এই হাজিরার রেকর্ড পাওয়া যায়নি",
+        "face.reviewDone" => "এটি আগেই অনুমোদন বা বাতিল করা হয়েছে",
+        "face.reviewCannotApply" => "অনুমোদন করা গেল না",
         "face.badReply" => "সার্ভারের উত্তর বোঝা যায়নি",
         _ => code
     };

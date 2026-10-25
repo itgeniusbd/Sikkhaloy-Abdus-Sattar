@@ -157,6 +157,48 @@ public sealed class FaceController : ControllerBase
         return Ok(await _face.RevokeDeviceAsync(session, id, ct));
     }
 
+    // ------------------------------------------------------------------ admin: suspicious punches + staff sheet
+
+    [Authorize]
+    [HttpGet("admin/review")]
+    public async Task<IActionResult> Review([FromQuery] string? state, [FromQuery] int days, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ReviewPage, ct))
+            return Forbidden(new FaceReviewPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _face.ListReviewAsync(session, state, days <= 0 ? 30 : days, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/review/decide")]
+    public async Task<IActionResult> DecideReview([FromBody] FaceReviewDecision? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ReviewPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.DecideReviewAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpGet("admin/review/proof")]
+    public async Task<IActionResult> ReviewProof([FromQuery] long id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ReviewPage, ct))
+            return Forbidden(new FaceProofDto { Error = "auth.forbidden" });
+        return Ok(await _face.GetProofAsync(session, id, ct));
+    }
+
+    [Authorize]
+    [HttpGet("admin/sheet")]
+    public async Task<IActionResult> StaffSheet([FromQuery] int year, [FromQuery] int month, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ReviewPage, ct))
+            return Forbidden(new FaceSheetDto { Error = "auth.forbidden" });
+        return Ok(await _face.GetStaffSheetAsync(session, year, month, ct));
+    }
+
     // ------------------------------------------------------------------ gate tablet (device token)
 
     private async Task<FaceDeviceInfo?> DeviceAsync(CancellationToken ct) =>
