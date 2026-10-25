@@ -246,7 +246,11 @@ public sealed class FaceController : ControllerBase
         if (TooMany(device.DeviceID))
             return StatusCode(StatusCodes.Status429TooManyRequests,
                 new FacePunchResult { Reason = "Busy", Message = "অনেক দ্রুত পাঞ্চ আসছে, একটু অপেক্ষা করুন" });
-        return Ok(await _face.PunchFromDeviceAsync(device, request, ct));
+        var result = await _face.PunchFromDeviceAsync(device, request, ct);
+        // a server-side failure is not an answer about the person: 503 keeps the punch in the kiosk queue (it retries) instead of dropping it
+        if (result.Reason is "DbError" or "NoSchema" or "Busy")
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, result);
+        return Ok(result);
     }
 
     private static bool TooMany(int deviceId)

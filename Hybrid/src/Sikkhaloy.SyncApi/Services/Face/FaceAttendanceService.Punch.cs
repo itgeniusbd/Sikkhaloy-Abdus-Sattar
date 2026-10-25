@@ -168,7 +168,7 @@ public sealed partial class FaceAttendanceService
                         p.Attendance = outcome.Status;
                         p.RecordID = outcome.RecordId;
                         p.ReviewState = NeedsReview(p.Flags) ? FaceReviewStates.Pending : FaceReviewStates.None;
-                        p.ImagePath = image is null ? null : SaveProof(ctx.SchoolID, image, effective);
+                        p.ImagePath = image is null ? null : TrySaveProof(ctx.SchoolID, image, effective);
                         await InsertPunchAsync(con, tx, p, ct);
                         await tx.CommitAsync(ct);
                     }
@@ -254,7 +254,7 @@ public sealed partial class FaceAttendanceService
             if (review && TryDecode(req.Image, MaxJpegBytes, out var image))
             {
                 p.ImageSha256 = SHA256.HashData(image);
-                p.ImagePath = SaveProof(ctx.SchoolID, image, p.EffectiveTime);
+                p.ImagePath = TrySaveProof(ctx.SchoolID, image, p.EffectiveTime);
                 p.FaceHash ??= FaceMath.ParseHash(req.FaceHash) is { } hash ? FaceMath.Hex(hash) : null;
             }
             try
@@ -314,6 +314,20 @@ VALUES
         cmd.Parameters.Add("@Attendance", SqlDbType.NVarChar, 20).Value = (object?)p.Attendance ?? DBNull.Value;
         cmd.Parameters.Add("@RecordID", SqlDbType.Int).Value = (object?)p.RecordID ?? DBNull.Value;
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>The proof picture is optional evidence: a folder that cannot be written (IIS app-pool rights) must not cost the attendance row.</summary>
+    private string? TrySaveProof(int schoolId, byte[] image, DateTime when)
+    {
+        try
+        {
+            return SaveProof(schoolId, image, when);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogError(ex, "Face proof image could not be saved for school {School} (check write rights on {Root}).", schoolId, ProofRoot);
+            return null;
+        }
     }
 
     /// <summary>Proof image to SyncApi\App_Data\face-proof\{school}\{yyyyMM}\{guid}.jpg; returns the path relative to that folder.</summary>
