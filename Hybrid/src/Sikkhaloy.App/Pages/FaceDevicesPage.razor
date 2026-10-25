@@ -1,4 +1,5 @@
 @page "/attendance/face-devices"
+@inherits LocaleAwareComponent
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
 @inject NavigationManager Nav
@@ -13,64 +14,64 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg>
             </span>
             <div>
-                <h1>গেটের ট্যাবলেট (ডিভাইস)</h1>
-                <p>প্রতিটি ট্যাবের জন্য আলাদা টোকেন তৈরি করুন; হারিয়ে গেলে বাতিল করুন</p>
+                <h1>@Locale.T("face.dev.title")</h1>
+                <p>@Locale.T("face.dev.sub")</p>
             </div>
         </div>
     </header>
 
     @if (loading)
     {
-        <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+        <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
     }
     else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
     {
-        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(model?.LoadError ?? "face.badReply")</div>
+        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
     }
     else
     {
         @if (!model.SchemaReady)
         {
-            <div class="sms-ui-alert is-warn">ডাটাবেস প্রস্তুত নয়: Hybrid\Database\Face_Attendance_Migration.sql চালান (@@Apply = 1)।</div>
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dbNotReady")</div>
         }
         @if (!model.GeofenceSet)
         {
-            <div class="sms-ui-alert is-warn">প্রতিষ্ঠানের লোকেশন এখনো সেট করা হয়নি — আগে "ফেস ও জিপিএস সেটিংস" পাতায় সেট করুন।</div>
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dev.geoMissing")</div>
         }
         else if (!model.KioskEnabled)
         {
-            <div class="sms-ui-alert is-warn">গেটের ট্যাবের হাজিরা সেটিংসে বন্ধ আছে।</div>
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dev.kioskOff")</div>
         }
 
         <section class="sms-ui-card">
-            <div class="sms-ui-card-head"><h2>নতুন ট্যাব যোগ করুন</h2></div>
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.dev.new")</h2></div>
             <div class="fc-filters">
-                <label class="fc-field"><span>ট্যাবের নাম</span>
-                    <input type="text" maxlength="60" @bind="newName" @bind:event="oninput" placeholder="যেমন: প্রধান গেট ট্যাব" /></label>
-                <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(newName))" @onclick="CreateAsync">টোকেন তৈরি করুন</button>
+                <label class="fc-field"><span>@Locale.T("face.dev.name")</span>
+                    <input type="text" maxlength="60" @bind="newName" @bind:event="oninput" placeholder="@Locale.T("face.dev.namePh")" /></label>
+                <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(newName))" @onclick="CreateAsync">@Locale.T("face.dev.create")</button>
             </div>
             @if (!string.IsNullOrEmpty(error)) { <p class="fc-bad">@error</p> }
             @if (!string.IsNullOrEmpty(newToken))
             {
                 <div class="fc-note">
-                    <strong>এই লিংক এখনই কপি করুন — এটি আর দেখানো হবে না।</strong> ট্যাবের ক্রোম ব্রাউজারে লিংকটি একবার খুললেই ট্যাব নিবন্ধিত হয়ে যায়।
+                    <strong>@Locale.T("face.dev.copyNow")</strong> @Locale.T("face.dev.copyRest")
                     <span class="fc-token">@KioskLink(newToken)</span>
-                    <span class="fc-muted">শুধু টোকেন: </span><span class="fc-token">@newToken</span>
+                    <span class="fc-muted">@Locale.T("face.dev.tokenOnly")</span><span class="fc-token">@newToken</span>
                 </div>
             }
         </section>
 
         <section class="sms-ui-card">
-            <div class="sms-ui-card-head"><h2>নিবন্ধিত ডিভাইস</h2><span>@model.Devices.Count(d => d.IsActive) টি সক্রিয়</span></div>
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.dev.registered")</h2><span>@Locale.T("face.dev.activeCount", model.Devices.Count(d => d.IsActive))</span></div>
             @if (model.Devices.Count == 0)
             {
-                <p class="fc-muted">কোনো ডিভাইস নেই।</p>
+                <p class="fc-muted">@Locale.T("face.dev.none")</p>
             }
             else
             {
                 <div class="sms-ui-table-wrap">
                     <table class="sms-ui-table">
-                        <thead><tr><th>নাম</th><th>তৈরি</th><th>শেষ সংযোগ</th><th>এলাকা</th><th>অবস্থা</th><th></th></tr></thead>
+                        <thead><tr><th>@Locale.T("face.dev.thName")</th><th>@Locale.T("face.dev.thCreated")</th><th>@Locale.T("face.dev.thSeen")</th><th>@Locale.T("face.dev.thArea")</th><th>@Locale.T("face.dev.thStatus")</th><th></th></tr></thead>
                         <tbody>
                         @foreach (var d in model.Devices)
                         {
@@ -79,12 +80,12 @@
                                 <td>@d.CreatedAt.ToString("dd-MM-yyyy HH:mm")</td>
                                 <td>@(d.LastSeen?.ToString("dd-MM-yyyy HH:mm") ?? "—")</td>
                                 <td>
-                                    @if (d.LastInside is true) { <span class="fc-pill is-ok">ভেতরে</span> }
-                                    else if (d.LastInside is false) { <span class="fc-pill is-bad">বাইরে</span> }
+                                    @if (d.LastInside is true) { <span class="fc-pill is-ok">@Locale.T("face.dev.inside")</span> }
+                                    else if (d.LastInside is false) { <span class="fc-pill is-bad">@Locale.T("face.dev.outside")</span> }
                                     else { <span class="fc-muted">—</span> }
                                 </td>
-                                <td>@if (d.IsActive) { <span class="fc-pill is-ok">সক্রিয়</span> } else { <span class="fc-pill">বাতিল @(d.RevokedAt?.ToString("dd-MM-yyyy"))</span> }</td>
-                                <td>@if (d.IsActive) { <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => RevokeAsync(d)">বাতিল করুন</button> }</td>
+                                <td>@if (d.IsActive) { <span class="fc-pill is-ok">@Locale.T("face.dev.active")</span> } else { <span class="fc-pill">@Locale.T("face.dev.revokedOn", d.RevokedAt?.ToString("dd-MM-yyyy") ?? "")</span> }</td>
+                                <td>@if (d.IsActive) { <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => RevokeAsync(d)">@Locale.T("face.dev.revoke")</button> }</td>
                             </tr>
                         }
                         </tbody>
@@ -93,8 +94,7 @@
             }
         </section>
         <div class="fc-note">
-            <strong>ট্যাবে যা লাগবে:</strong> ক্রোম ব্রাউজার (https সাইট), ক্যামেরা ও লোকেশনের অনুমতি, স্ক্রিন সবসময় চালু। পেজ খুলে "ফুল স্ক্রিন" বোতাম চাপুন।
-            ইন্টারনেট চলে গেলে ট্যাব হাজিরা জমা রাখে এবং নেট এলে পাঠায় (সার্ভারের সময়ে "দেরিতে পৌঁছানো" চিহ্নিত)।
+            <strong>@Locale.T("face.dev.needH")</strong> @Locale.T("face.dev.need")
         </div>
     }
 </div>
@@ -116,7 +116,7 @@
         loading = false;
     }
 
-    private string KioskLink(string token) => Nav.ToAbsoluteUri("attendance/gate-kiosk").ToString() + "#t=" + token;
+    private string KioskLink(string token) => Nav.ToAbsoluteUri("attendance/gate-kiosk").ToString() + "?lang=" + Locale.Code + "#t=" + token;
 
     private async Task CreateAsync()
     {
@@ -132,7 +132,7 @@
         }
         else
         {
-            error = FaceText.ErrorText(result.Error);
+            error = FaceText.ErrorText(Locale, result.Error);
         }
         busy = false;
     }
@@ -143,7 +143,7 @@
         error = null;
         var result = await FaceApi.RevokeDeviceAsync(Session.AccessToken, device.DeviceID);
         if (!result.Succeeded)
-            error = FaceText.ErrorText(result.Error);
+            error = FaceText.ErrorText(Locale, result.Error);
         await LoadAsync();
         busy = false;
     }

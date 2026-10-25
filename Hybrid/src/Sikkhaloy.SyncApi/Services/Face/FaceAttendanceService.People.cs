@@ -102,7 +102,7 @@ ORDER BY ISNULL(c.SN, 0), sc.ClassID, CASE WHEN ISNUMERIC(sc.RollNo) = 1 THEN CA
                     PersonID = reader.GetInt32(0),
                     Code = reader.GetString(1).Trim(),
                     Name = reader.GetString(2).Trim(),
-                    Info = reader.GetString(3).Trim() + (roll.Length > 0 ? " · রোল " + roll : ""),
+                    Info = reader.GetString(3).Trim() + (roll.Length > 0 ? " · #" + roll : ""),
                     Enrolled = reader.GetInt32(5),
                     HasProfilePhoto = reader.GetBoolean(6)
                 });

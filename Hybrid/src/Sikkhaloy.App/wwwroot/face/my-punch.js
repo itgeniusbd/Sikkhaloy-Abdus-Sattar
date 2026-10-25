@@ -1,7 +1,7 @@
 // Teacher's own phone punch: camera + GPS + (optional) blink/turn check. Needs BOTH a face match and a GPS fix inside the school area.
 // The server repeats every check (distance, face distance, clock), so this file only guides the person and gathers proof.
 
-import * as core from './face-core.js?v=1';
+import * as core from './face-core.js?v=2';
 
 const S = { video: null, cfg: null, fix: null, stopGps: null, cancelled: false, ref: null };
 
@@ -25,6 +25,9 @@ function gpsState(fix) {
     };
 }
 
+// Texts come from the page (cfg.t) so they follow the app language.
+function T(key) { return (S.cfg && S.cfg.t && S.cfg.t[key]) || ''; }
+
 function say(kind, value) {
     if (S.ref) S.ref.invokeMethodAsync(kind, value).catch(() => { });
 }
@@ -32,12 +35,11 @@ function say(kind, value) {
 /** Camera + model + GPS watch. cfg = { latitude, longitude, radius, liveness, mode, maxDistance, descriptors[] }. */
 export async function open(video, cfg, ref) {
     close();
+    core.setLang(cfg.lang);
     S.video = video; S.cfg = cfg; S.ref = ref; S.cancelled = false; S.fix = null;
     S.stopGps = core.watchPosition(
         fix => { S.fix = fix; say('OnGps', gpsState(fix)); },
-        err => say('OnGpsError', err && err.code === 1
-            ? 'লোকেশনের অনুমতি দেওয়া হয়নি (ফোনের সেটিংস থেকে অনুমতি দিন)'
-            : 'লোকেশন পাওয়া যাচ্ছে না, খোলা জায়গায় যান'));
+        err => say('OnGpsError', err && err.code === 1 ? T('gpsDenied') : T('gpsLost')));
     await core.startCamera(video, 'user');
     await core.loadLib();
 }
@@ -68,25 +70,25 @@ export async function capture() {
     const hint = text => { if (text !== lastHint) { lastHint = text; say('OnHint', text); } };
 
     while (!S.cancelled && Date.now() - started < 30000) {
-        if (!S.fix) { hint('লোকেশন খোঁজা হচ্ছে…'); await sleep(400); continue; }
+        if (!S.fix) { hint(T('lookGps')); await sleep(400); continue; }
         const faces = await core.detectAll(video);
-        if (faces.length === 0) { stable = 0; hint('ক্যামেরার দিকে তাকান'); await sleep(250); continue; }
-        if (faces.length > 1) { stable = 0; hint('একাধিক মুখ — শুধু আপনি থাকুন'); await sleep(250); continue; }
+        if (faces.length === 0) { stable = 0; hint(T('noFace')); await sleep(250); continue; }
+        if (faces.length > 1) { stable = 0; hint(T('many')); await sleep(250); continue; }
         const face = faces[0];
-        if (face.score < 0.6 || face.box.width < video.videoWidth * 0.2) { stable = 0; hint('ক্যামেরার আরও কাছে আসুন'); await sleep(250); continue; }
+        if (face.score < 0.6 || face.box.width < video.videoWidth * 0.2) { stable = 0; hint(T('close')); await sleep(250); continue; }
 
         const best = mine.length ? Math.min(...mine.map(m => core.distance(m, face.descriptor))) : 9;
-        if (best > cfg.maxDistance) { stable = 0; hint('মুখ মিলছে না — আলোতে সোজা তাকান'); await sleep(300); continue; }
+        if (best > cfg.maxDistance) { stable = 0; hint(T('noMatch')); await sleep(300); continue; }
 
         if (liveness && !liveness.passed) {
-            hint(cfg.mode === 'Turn' ? 'এবার মাথা একটু ডানে/বাঁয়ে ঘুরিয়ে সোজা করুন' : 'এবার একবার চোখ পিটপিট করুন');
+            hint(T(cfg.mode === 'Turn' ? 'turn' : 'blink'));
             liveness.feed(face.landmarks);
             await sleep(60);
             continue;
         }
 
         stable++;
-        hint('ঠিক আছে, স্থির থাকুন…');
+        hint(T('hold'));
         if (stable < 2) { await sleep(150); continue; }
 
         const fix = S.fix;

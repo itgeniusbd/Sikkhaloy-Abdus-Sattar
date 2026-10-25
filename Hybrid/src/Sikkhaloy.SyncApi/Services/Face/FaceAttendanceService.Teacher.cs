@@ -68,7 +68,7 @@ ORDER BY Employee_Attendance_RecordID
                 {
                     var entry = ((TimeSpan)reader.GetValue(1)).ToString(@"hh\:mm", CultureInfo.InvariantCulture);
                     dto.Today = reader.GetString(0).Trim() + " " + entry
-                        + (reader.IsDBNull(2) ? "" : " · বের " + ((TimeSpan)reader.GetValue(2)).ToString(@"hh\:mm", CultureInfo.InvariantCulture));
+                        + (reader.IsDBNull(2) ? "" : "|" + ((TimeSpan)reader.GetValue(2)).ToString(@"hh\:mm", CultureInfo.InvariantCulture));
                 }
             }
             return dto;

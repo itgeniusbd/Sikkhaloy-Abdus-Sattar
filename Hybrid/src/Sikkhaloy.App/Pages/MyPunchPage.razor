@@ -1,6 +1,7 @@
 @page "/attendance/my-punch"
 @page "/teacher/my-punch"
 @layout TeacherLayout
+@inherits LocaleAwareComponent
 @implements IAsyncDisposable
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
@@ -16,8 +17,8 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>
             </span>
             <div>
-                <h1>আমার হাজিরা</h1>
-                <p>প্রতিষ্ঠানের এলাকায় থেকে ফেস দেখিয়ে হাজিরা দিন</p>
+                <h1>@Locale.T("face.my.title")</h1>
+                <p>@Locale.T("face.my.sub")</p>
             </div>
         </div>
         @if (status is { Error: null })
@@ -29,58 +30,58 @@
     <div class="fc-me">
         @if (loading)
         {
-            <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+            <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
         }
         else if (status is null || !string.IsNullOrWhiteSpace(status.Error))
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(status?.Error ?? "face.badReply")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, status?.Error ?? "face.badReply")</div>
         }
         else if (!status.Enabled)
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.phoneOff")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, "face.phoneOff")</div>
         }
         else if (status.Descriptors.Count == 0)
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.notEnrolled")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, "face.notEnrolled")</div>
         }
         else if (status.Latitude is null)
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.noGeofence")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, "face.noGeofence")</div>
         }
         else
         {
             <div class="fc-status">
-                <span class="fc-pill @(string.IsNullOrEmpty(status.Today) ? "is-warn" : "is-ok")">আজ: @(string.IsNullOrEmpty(status.Today) ? "হাজিরা হয়নি" : status.Today)</span>
+                <span class="fc-pill @(string.IsNullOrEmpty(status.Today) ? "is-warn" : "is-ok")">@Locale.T("face.my.today", string.IsNullOrEmpty(status.Today) ? Locale.T("face.my.todayNone") : TodayText(status.Today))</span>
                 <span class="fc-pill @GpsClass">@GpsText</span>
             </div>
 
             <div class="fc-video">
                 <video @ref="video" playsinline muted></video>
-                <div class="fc-hint">@hint</div>
+                <div class="fc-hint">@HintText</div>
             </div>
 
             <div class="fc-actions" style="margin-top:.7rem">
                 @if (!cameraOn)
                 {
-                    <button type="button" class="fc-big" disabled="@busy" @onclick="OpenAsync">ক্যামেরা ও লোকেশন চালু করুন</button>
+                    <button type="button" class="fc-big" disabled="@busy" @onclick="OpenAsync">@Locale.T("face.my.open")</button>
                 }
                 else
                 {
-                    <button type="button" class="fc-big" disabled="@(busy || !gpsInside)" @onclick="PunchAsync">@(busy ? "দেখা হচ্ছে…" : "হাজিরা দিন")</button>
+                    <button type="button" class="fc-big" disabled="@(busy || !gpsInside)" @onclick="PunchAsync">@Locale.T(busy ? "face.my.checking" : "face.my.punch")</button>
                 }
             </div>
             @if (cameraOn && !gpsInside && gps is not null)
             {
-                <p class="fc-bad">আপনি প্রতিষ্ঠানের এলাকার বাইরে (@gps.Distance মি দূরে, সীমা @status.RadiusMeters মি) — এলাকায় না এলে হাজিরা হবে না।</p>
+                <p class="fc-bad">@Locale.T("face.my.outsideMsg", gps.Distance, status.RadiusMeters)</p>
             }
             @if (!string.IsNullOrEmpty(gpsError)) { <p class="fc-bad">@gpsError</p> }
             @if (result is not null)
             {
-                <div class="fc-result @ResultClass">@result.Message
-                    @if (!string.IsNullOrEmpty(result.Time)) { <small style="display:block;font-weight:600">সময়: @result.Time @(string.IsNullOrEmpty(result.Attendance) ? "" : "· " + result.Attendance)</small> }
+                <div class="fc-result @ResultClass">@FaceText.PunchText(Locale, result)
+                    @if (!string.IsNullOrEmpty(result.Time)) { <small style="display:block;font-weight:600">@Locale.T("face.res.timeLabel", result.Time) @(string.IsNullOrEmpty(result.Attendance) ? "" : "· " + result.Attendance)</small> }
                 </div>
             }
-            <p class="fc-muted">ক্যামেরা ও লোকেশন শুধু হাজিরার জন্য ব্যবহার হয়। নকল লোকেশন (Mock/Fake GPS) অ্যাপ চালু থাকলে হাজিরা বাতিল বা যাচাইয়ে পাঠানো হয়।@(status.Liveness ? " আসল মানুষ যাচাইয়ের জন্য ক্যামেরার সামনে একবার " + (status.LivenessMode == "Turn" ? "মাথা ঘোরাতে" : "চোখ পিটপিট করতে") + " বলা হতে পারে।" : "")</p>
+            <p class="fc-muted">@Locale.T("face.my.note")@(status.Liveness ? Locale.T(status.LivenessMode == "Turn" ? "face.my.noteTurn" : "face.my.noteBlink") : "")</p>
         }
     </div>
 </div>
@@ -91,7 +92,7 @@
     private bool busy;
     private bool cameraOn;
     private ElementReference video;
-    private string hint = "ক্যামেরা বন্ধ";
+    private string hint = "";
     private GpsInfo? gps;
     private bool gpsInside;
     private string? gpsError;
@@ -100,17 +101,27 @@
     private DotNetObjectReference<MyPunchPage>? self;
 
     private string GpsClass => gps is null ? "is-warn" : gpsInside ? "is-ok" : "is-bad";
-    private string GpsText => gps is null ? "লোকেশন: অপেক্ষা" : gpsInside ? $"এলাকার ভেতরে ({gps.Distance} মি)" : $"এলাকার বাইরে ({gps.Distance} মি)";
+    private string GpsText => gps is null ? Locale.T("face.my.gpsWait") : gpsInside ? Locale.T("face.my.gpsIn", gps.Distance) : Locale.T("face.my.gpsOut", gps.Distance);
+
+    // "Pre 09:12" or "Pre 09:12|13:05" (the part after | is the exit time)
+    private string TodayText(string today)
+    {
+        var parts = today.Split('|', 2);
+        return parts.Length == 2 ? parts[0] + " · " + Locale.T("face.my.out", parts[1]) : parts[0];
+    }
+
+    private string HintText => string.IsNullOrEmpty(hint) ? Locale.T("face.my.camOff") : hint;
     private string ResultClass => result is null ? "" : result.Outcome == "Applied" ? "is-ok" : result.Outcome == "Duplicate" ? "is-dup" : "is-bad";
 
     protected override async Task OnInitializedAsync()
     {
+        hint = "";
         status = await FaceApi.GetMyStatusAsync(Session.AccessToken);
         loading = false;
     }
 
     private async Task<IJSObjectReference> ModuleAsync() =>
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=1");
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=2");
 
     private async Task OpenAsync()
     {
@@ -118,7 +129,7 @@
             return;
         busy = true;
         gpsError = null;
-        hint = "ক্যামেরা ও মডেল চালু হচ্ছে (প্রথমবার একটু সময় লাগে)…";
+        hint = Locale.T("face.my.hintOpening");
         StateHasChanged();
         await Task.Yield();
         try
@@ -133,10 +144,12 @@
                 liveness = status.Liveness,
                 mode = status.LivenessMode,
                 maxDistance = status.MaxDistance,
-                descriptors = status.Descriptors
+                descriptors = status.Descriptors,
+                lang = Locale.Code,
+                t = JsTexts()
             }, self);
             cameraOn = true;
-            hint = "ক্যামেরার দিকে তাকিয়ে \"হাজিরা দিন\" চাপুন";
+            hint = Locale.T("face.my.hintReady");
         }
         catch (JSException ex)
         {
@@ -157,12 +170,12 @@
             var proof = await m.InvokeAsync<Proof>("capture");
             if (!proof.Ok)
             {
-                hint = proof.Reason == "timeout" ? "মুখ পাওয়া/মেলানো যায়নি — আলোতে সোজা তাকিয়ে আবার চেষ্টা করুন" : "বাতিল";
+                hint = proof.Reason == "timeout" ? Locale.T("face.my.hintTimeout") : Locale.T("face.my.hintCancelled");
                 busy = false;
                 return;
             }
 
-            hint = "পাঠানো হচ্ছে…";
+            hint = Locale.T("face.my.hintSending");
             StateHasChanged();
             var now = DateTime.UtcNow;
             result = await FaceApi.MyPunchAsync(Session.AccessToken, new FacePunchRequest
@@ -181,7 +194,7 @@
                 CapturedAt = proof.CapturedAt,
                 SentAt = now
             });
-            hint = result.Succeeded ? "হয়ে গেছে" : "হাজিরা হয়নি";
+            hint = result.Succeeded ? Locale.T("face.my.hintDone") : Locale.T("face.my.hintFailed");
             if (result.Succeeded)
                 status = await FaceApi.GetMyStatusAsync(Session.AccessToken);
         }
@@ -197,7 +210,7 @@
     {
         gps = info;
         gpsInside = info.Inside && !info.Poor;
-        gpsError = info.Poor ? "লোকেশন পরিষ্কার নয় (সিগন্যাল দুর্বল), খোলা জায়গায় গিয়ে অপেক্ষা করুন" : null;
+        gpsError = info.Poor ? Locale.T("face.my.gpsPoor") : null;
         return InvokeAsync(StateHasChanged);
     }
 
@@ -215,8 +228,23 @@
         return InvokeAsync(StateHasChanged);
     }
 
+    private Dictionary<string, string> JsTexts() => new()
+    {
+        ["lookGps"] = Locale.T("face.my.jsLookGps"),
+        ["noFace"] = Locale.T("face.my.jsNoFace"),
+        ["many"] = Locale.T("face.my.jsMany"),
+        ["close"] = Locale.T("face.my.jsClose"),
+        ["noMatch"] = Locale.T("face.my.jsNoMatch"),
+        ["blink"] = Locale.T("face.my.jsBlink"),
+        ["turn"] = Locale.T("face.my.jsTurn"),
+        ["hold"] = Locale.T("face.my.jsHold"),
+        ["gpsDenied"] = Locale.T("face.my.jsGpsDenied"),
+        ["gpsLost"] = Locale.T("face.my.jsGpsLost")
+    };
+
     public async ValueTask DisposeAsync()
     {
+        Dispose();
         try
         {
             if (module is not null)

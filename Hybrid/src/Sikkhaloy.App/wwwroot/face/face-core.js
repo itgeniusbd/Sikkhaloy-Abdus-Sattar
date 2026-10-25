@@ -5,12 +5,35 @@
 const BASE = new URL('.', import.meta.url).href;
 let libPromise = null;
 
+// Texts of the errors thrown here. The host page calls setLang('en' | 'bn') (the app language, or the kiosk's own switch).
+const TEXT = {
+    en: {
+        lib: 'face-api.js did not load',
+        noCamera: 'This browser cannot use the camera (https is required)',
+        noGps: 'This device has no location support',
+        gpsDenied: 'Location permission was not given (allow it in settings)',
+        gpsLost: 'Location not found, go to an open place and try again'
+    },
+    bn: {
+        lib: 'face-api.js লোড হয়নি',
+        noCamera: 'এই ব্রাউজারে ক্যামেরা চলে না (https প্রয়োজন)',
+        noGps: 'এই ডিভাইসে লোকেশন সুবিধা নেই',
+        gpsDenied: 'লোকেশনের অনুমতি দেওয়া হয়নি (সেটিংস থেকে অনুমতি দিন)',
+        gpsLost: 'লোকেশন পাওয়া যায়নি, খোলা জায়গায় গিয়ে আবার চেষ্টা করুন'
+    }
+};
+let lang = 'en';
+
+export function setLang(code) { lang = code === 'bn' ? 'bn' : 'en'; }
+
+const tx = key => TEXT[lang][key];
+
 function loadScript(src) {
     return new Promise((resolve, reject) => {
         const el = document.createElement('script');
         el.src = src;
         el.onload = resolve;
-        el.onerror = () => reject(new Error('face-api.js লোড হয়নি'));
+        el.onerror = () => reject(new Error(tx('lib')));
         document.head.appendChild(el);
     });
 }
@@ -44,7 +67,7 @@ let streams = new WeakMap();
 export async function startCamera(video, facing = 'user') {
     stopCamera(video);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
-        throw new Error('এই ব্রাউজারে ক্যামেরা চলে না (https প্রয়োজন)');
+        throw new Error(tx('noCamera'));
     const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
@@ -239,18 +262,18 @@ export function createLiveness(mode) {
 
 // ---------------------------------------------------------------- GPS
 
-/** One GPS fix as { latitude, longitude, accuracy, timestamp } (rejects with a Bangla message). */
+/** One GPS fix as { latitude, longitude, accuracy, timestamp } (rejects with a message in the current language). */
 export function getPosition(timeout = 15000) {
     return new Promise((resolve, reject) => {
         if (!navigator.geolocation) {
-            reject(new Error('এই ডিভাইসে লোকেশন সুবিধা নেই'));
+            reject(new Error(tx('noGps')));
             return;
         }
         navigator.geolocation.getCurrentPosition(
             p => resolve(toFix(p)),
             e => reject(new Error(e.code === 1
-                ? 'লোকেশনের অনুমতি দেওয়া হয়নি (সেটিংস থেকে অনুমতি দিন)'
-                : 'লোকেশন পাওয়া যায়নি, খোলা জায়গায় গিয়ে আবার চেষ্টা করুন')),
+                ? tx('gpsDenied')
+                : tx('gpsLost'))),
             { enableHighAccuracy: true, timeout, maximumAge: 0 });
     });
 }

@@ -1,4 +1,5 @@
 @page "/attendance/face-review"
+@inherits LocaleAwareComponent
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
 @inject IJSRuntime Js
@@ -13,13 +14,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
             </span>
             <div>
-                <h1>সন্দেহজনক হাজিরা যাচাই</h1>
-                <p>কম স্কোর, একই ছবি বারবার, নকল/বাইরের লোকেশন — দেখে অনুমোদন বা বাতিল করুন</p>
+                <h1>@Locale.T("face.rev.title")</h1>
+                <p>@Locale.T("face.rev.sub")</p>
             </div>
         </div>
         @if (model is not null && string.IsNullOrWhiteSpace(model.LoadError))
         {
-            <div class="sms-ui-bal"><small>অপেক্ষমাণ</small><span><strong>@model.PendingCount</strong> টি</span></div>
+            <div class="sms-ui-bal"><small>@Locale.T("face.rev.pending")</small><span><strong>@model.PendingCount</strong> @Locale.T("face.rev.pendingUnit")</span></div>
         }
     </header>
 
@@ -28,79 +29,79 @@
             <div class="fc-seg">
                 @foreach (var (value, label) in States)
                 {
-                    <button type="button" class="@(state == value ? "is-on" : null)" @onclick="() => SetStateAsync(value)">@label</button>
+                    <button type="button" class="@(state == value ? "is-on" : null)" @onclick="() => SetStateAsync(value)">@Locale.T(label)</button>
                 }
             </div>
-            <label class="fc-field"><span>কত দিনের</span>
+            <label class="fc-field"><span>@Locale.T("face.rev.days")</span>
                 <select @bind="days" @bind:after="LoadAsync">
-                    <option value="3">৩ দিন</option>
-                    <option value="7">৭ দিন</option>
-                    <option value="30">৩০ দিন</option>
-                    <option value="90">৯০ দিন</option>
+                    <option value="3">@Locale.T("face.rev.d3")</option>
+                    <option value="7">@Locale.T("face.rev.d7")</option>
+                    <option value="30">@Locale.T("face.rev.d30")</option>
+                    <option value="90">@Locale.T("face.rev.d90")</option>
                 </select></label>
-            <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">রিফ্রেশ</button>
+            <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">@Locale.T("face.refresh")</button>
         </div>
 
         @if (!string.IsNullOrEmpty(message)) { <div class="sms-ui-alert @(messageOk ? "is-info" : "is-warn")">@message</div> }
 
         @if (loading)
         {
-            <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+            <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
         }
         else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(model?.LoadError ?? "face.badReply")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
         }
         else if (!model.SchemaReady)
         {
-            <div class="sms-ui-alert is-warn">@FaceText.ErrorText("face.noSchema")</div>
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, "face.noSchema")</div>
         }
         else if (model.Rows.Count == 0)
         {
-            <p class="fc-muted">দেখানোর মতো কিছু নেই।</p>
+            <p class="fc-muted">@Locale.T("face.rev.empty")</p>
         }
         else
         {
             <table class="fc-review">
-                <thead><tr><th>ছবি</th><th>সময়</th><th>নাম</th><th>সূত্র</th><th>কারণ</th><th>স্কোর</th><th>দূরত্ব</th><th>ফল</th><th>অবস্থা</th><th></th></tr></thead>
+                <thead><tr><th>@Locale.T("face.rev.thPhoto")</th><th>@Locale.T("face.rev.thTime")</th><th>@Locale.T("face.rev.thName")</th><th>@Locale.T("face.rev.thSource")</th><th>@Locale.T("face.rev.thCause")</th><th>@Locale.T("face.rev.thScore")</th><th>@Locale.T("face.rev.thDist")</th><th>@Locale.T("face.rev.thResult")</th><th>@Locale.T("face.rev.thState")</th><th></th></tr></thead>
                 <tbody>
                 @foreach (var r in model.Rows)
                 {
                     <tr>
-                        <td>@if (r.HasImage) { <button type="button" class="fc-rowbtn" @onclick="() => ShowProofAsync(r)">দেখুন</button> } else { <span class="fc-muted">—</span> }</td>
-                        <td>@r.ServerTime.ToString("dd-MMM HH:mm")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">অফলাইনে @(r.QueueAgeSec / 60) মিনিট</small> }</td>
-                        <td><b>@r.Name</b><small class="fc-muted" style="display:block">@r.Code · @(r.UserType == FaceKinds.Student ? "ছাত্র/ছাত্রী" : "শিক্ষক/কর্মী")</small></td>
-                        <td>@(r.Source == FaceSources.Kiosk ? "গেট ট্যাব" : "ফোন")@if (!string.IsNullOrEmpty(r.DeviceName)) { <small class="fc-muted" style="display:block">@r.DeviceName</small> }</td>
+                        <td>@if (r.HasImage) { <button type="button" class="fc-rowbtn" @onclick="() => ShowProofAsync(r)">@Locale.T("face.rev.view")</button> } else { <span class="fc-muted">—</span> }</td>
+                        <td>@r.ServerTime.ToString("dd-MMM HH:mm")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.offline", r.QueueAgeSec / 60)</small> }</td>
+                        <td><b>@r.Name</b><small class="fc-muted" style="display:block">@r.Code · @Locale.T(r.UserType == FaceKinds.Student ? "face.rev.student" : "face.rev.staff")</small></td>
+                        <td>@Locale.T(r.Source == FaceSources.Kiosk ? "face.rev.kiosk" : "face.rev.phone")@if (!string.IsNullOrEmpty(r.DeviceName)) { <small class="fc-muted" style="display:block">@r.DeviceName</small> }</td>
                         <td><div class="fc-flags">
                             @foreach (var c in Causes(r)) { <span class="fc-pill is-warn">@c</span> }
                         </div></td>
-                        <td>@(r.Score is null ? "—" : r.Score.Value.ToString("0.00"))@if (r.Threshold is not null) { <small class="fc-muted" style="display:block">সীমা @r.Threshold.Value.ToString("0.00")</small> }</td>
-                        <td>@(r.DistanceM is null ? "—" : $"{r.DistanceM.Value:0} মি")@if (r.AccuracyM is not null) { <small class="fc-muted" style="display:block">±@($"{r.AccuracyM.Value:0}") মি</small> }</td>
-                        <td>@if (r.Outcome == "Applied") { <span class="fc-pill is-ok">হাজিরা হয়েছে@(string.IsNullOrEmpty(r.Attendance) ? "" : " · " + r.Attendance)</span> } else { <span class="fc-pill is-bad">হয়নি</span> }</td>
+                        <td>@(r.Score is null ? "—" : r.Score.Value.ToString("0.00"))@if (r.Threshold is not null) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.limit", r.Threshold.Value.ToString("0.00"))</small> }</td>
+                        <td>@(r.DistanceM is null ? "—" : Locale.T("face.rev.metres", r.DistanceM.Value.ToString("0")))@if (r.AccuracyM is not null) { <small class="fc-muted" style="display:block">±@Locale.T("face.rev.metres", r.AccuracyM.Value.ToString("0"))</small> }</td>
+                        <td>@if (r.Outcome == "Applied") { <span class="fc-pill is-ok">@Locale.T("face.rev.marked")@(string.IsNullOrEmpty(r.Attendance) ? "" : " · " + r.Attendance)</span> } else { <span class="fc-pill is-bad">@Locale.T("face.rev.notMarked")</span> }</td>
                         <td>@StateText(r.ReviewState)</td>
                         <td>
                             @if (r.ReviewState == FaceReviewStates.Pending)
                             {
-                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, true)">অনুমোদন</button>
-                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, false)">বাতিল</button>
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, true)">@Locale.T("face.rev.approve")</button>
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, false)">@Locale.T("face.rev.reject")</button>
                             }
                         </td>
                     </tr>
                 }
                 </tbody>
             </table>
-            @if (model.Rows.Count >= 300) { <p class="fc-muted">সর্বোচ্চ ৩০০টি দেখানো হচ্ছে — দিনের সীমা কমান।</p> }
-            <p class="fc-muted"><b>অনুমোদন:</b> হাজিরা না হয়ে থাকলে ঘটনার সময়েই হাজিরা লেখা হবে (এসএমএস/লেট নিয়ম একই থাকবে)। <b>বাতিল:</b> হয়ে যাওয়া হাজিরা আগের অবস্থায় (অনুপস্থিত) ফিরে যাবে।</p>
+            @if (model.Rows.Count >= 300) { <p class="fc-muted">@Locale.T("face.rev.max")</p> }
+            <p class="fc-muted">@Locale.T("face.rev.help")</p>
         }
     </section>
 
     <section class="sms-ui-card">
-        <h3 style="margin:0 0 .5rem">মাসিক স্টাফ হাজিরা শিট (CSV/Excel)</h3>
+        <h3 style="margin:0 0 .5rem">@Locale.T("face.rev.sheetH")</h3>
         <div class="fc-filters">
-            <label class="fc-field"><span>মাস</span><input type="month" @bind="sheetMonth" /></label>
-            <button type="button" class="sms-ui-btn" disabled="@sheetBusy" @onclick="DownloadSheetAsync">@(sheetBusy ? "তৈরি হচ্ছে…" : "ডাউনলোড")</button>
+            <label class="fc-field"><span>@Locale.T("face.rev.month")</span><input type="month" @bind="sheetMonth" /></label>
+            <button type="button" class="sms-ui-btn" disabled="@sheetBusy" @onclick="DownloadSheetAsync">@Locale.T(sheetBusy ? "face.rev.building" : "face.rev.download")</button>
         </div>
-        <p class="fc-muted">প্রতিটি কর্মীর প্রতিদিনের অবস্থা: P = সময়মতো, L = লেট, LA = লেট-অ্যাবসেন্ট, A = অনুপস্থিত, Lv = ছুটি, - = রেকর্ড নেই। শেষে মোট সংখ্যা।</p>
+        <p class="fc-muted">@Locale.T("face.rev.sheetHelp")</p>
     </section>
 </div>
 
@@ -114,7 +115,7 @@
 @code {
     private static readonly (string Value, string Label)[] States =
     [
-        (FaceReviewStates.Pending, "অপেক্ষমাণ"), (FaceReviewStates.Approved, "অনুমোদিত"), (FaceReviewStates.Rejected, "বাতিল"), ("All", "সব")
+        (FaceReviewStates.Pending, "face.rev.pending"), (FaceReviewStates.Approved, "face.rev.approved"), (FaceReviewStates.Rejected, "face.rev.rejected"), ("All", "face.rev.all")
     ];
 
     private FaceReviewPageDto? model;
@@ -143,7 +144,7 @@
         loading = false;
     }
 
-    private static IEnumerable<string> Causes(FaceReviewRowDto r)
+    private IEnumerable<string> Causes(FaceReviewRowDto r)
     {
         var seen = new HashSet<string>();
         foreach (var code in (r.Flags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(r.Reason ?? ""))
@@ -152,32 +153,33 @@
             if (!string.IsNullOrEmpty(text) && seen.Add(text))
                 yield return text;
         }
-        if (r.IsMock && seen.Add("নকল লোকেশন"))
-            yield return "নকল লোকেশন";
+        var mock = CauseText("Mock");
+        if (r.IsMock && seen.Add(mock))
+            yield return mock;
     }
 
-    private static string CauseText(string code) => code switch
+    private string CauseText(string code) => code switch
     {
-        "LowScore" => "কম স্কোর (সীমার কাছাকাছি)",
-        "RepeatImage" => "একই ছবি আবার",
-        "Mock" => "নকল লোকেশন",
-        "ConstantFix" => "লোকেশন একদম স্থির",
-        "LateArrived" => "অফলাইন থেকে দেরিতে এসেছে",
-        "NoMatch" => "মুখ মেলেনি (কাছাকাছি)",
-        "Liveness" => "চোখ পিটপিট/মাথা ঘোরানো হয়নি",
-        "Outside" => "এলাকার বাইরে",
-        "DeviceOutside" => "ট্যাব এলাকার বাইরে",
-        "PoorGps" => "জিপিএস দুর্বল",
-        "NoGps" => "জিপিএস নেই",
+        "LowScore" => Locale.T("face.rev.cLow"),
+        "RepeatImage" => Locale.T("face.rev.cRepeat"),
+        "Mock" => Locale.T("face.rev.cMock"),
+        "ConstantFix" => Locale.T("face.rev.cConst"),
+        "LateArrived" => Locale.T("face.rev.cLate"),
+        "NoMatch" => Locale.T("face.rev.cNoMatch"),
+        "Liveness" => Locale.T("face.rev.cLive"),
+        "Outside" => Locale.T("face.rev.cOutside"),
+        "DeviceOutside" => Locale.T("face.rev.cDevOutside"),
+        "PoorGps" => Locale.T("face.rev.cPoorGps"),
+        "NoGps" => Locale.T("face.rev.cNoGps"),
         "OK" or "Exit" or "" => "",
         var other => other
     };
 
-    private static string StateText(string value) => value switch
+    private string StateText(string value) => value switch
     {
-        FaceReviewStates.Pending => "অপেক্ষমাণ",
-        FaceReviewStates.Approved => "অনুমোদিত",
-        FaceReviewStates.Rejected => "বাতিল",
+        FaceReviewStates.Pending => Locale.T("face.rev.pending"),
+        FaceReviewStates.Approved => Locale.T("face.rev.approved"),
+        FaceReviewStates.Rejected => Locale.T("face.rev.rejected"),
         _ => value
     };
 
@@ -187,7 +189,7 @@
         if (!string.IsNullOrEmpty(dto.Jpeg))
             proof = dto.Jpeg;
         else
-            Say(FaceText.ErrorText(dto.Error ?? "face.noPhoto"), false);
+            Say(FaceText.ErrorText(Locale, dto.Error ?? "face.noPhoto"), false);
     }
 
     private async Task DecideAsync(FaceReviewRowDto row, bool approve)
@@ -196,12 +198,12 @@
         var result = await FaceApi.DecideReviewAsync(Session.AccessToken, new FaceReviewDecision { PunchID = row.PunchID, Approve = approve });
         if (result.Succeeded)
         {
-            Say($"{row.Name}: {result.Message}", true);
+            Say($"{row.Name}: {DecisionText(result.Message)}", true);
             await LoadAsync();
         }
         else
         {
-            Say(string.IsNullOrEmpty(result.Message) ? FaceText.ErrorText(result.Error) : $"{FaceText.ErrorText(result.Error)} — {result.Message}", false);
+            Say(string.IsNullOrEmpty(result.Message) ? FaceText.ErrorText(Locale, result.Error) : $"{FaceText.ErrorText(Locale, result.Error)} — {FaceText.ReasonText(Locale, result.Message)}", false);
         }
         busy = false;
     }
@@ -213,13 +215,16 @@
         sheetBusy = false;
         if (!string.IsNullOrEmpty(sheet.Error))
         {
-            Say(FaceText.ErrorText(sheet.Error), false);
+            Say(FaceText.ErrorText(Locale, sheet.Error), false);
             return;
         }
-        await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-review.js?v=1");
+        await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-review.js?v=2");
         await module.InvokeVoidAsync("downloadText", sheet.FileName, sheet.Csv);
-        Say($"{sheet.Rows} জন কর্মীর শিট ডাউনলোড হয়েছে।", true);
+        Say(Locale.T("face.rev.sheetDone", sheet.Rows), true);
     }
+
+    // The server sends a code ("face.rv.applied", ...) as the message of a decision.
+    private string DecisionText(string? code) => AppStrings.GetOr(Locale.Code, code ?? "", code ?? "");
 
     private void Say(string text, bool ok)
     {

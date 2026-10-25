@@ -1,11 +1,13 @@
 // Gate tablet kiosk: always-on camera, on-device face matching (face-api.js), server records the punch.
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
-import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=1';
+import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
+import { t, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=2';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
 const CONFIG_KEY = 'face.kiosk.config';
+const LANG_KEY = 'face.kiosk.lang';
 const MIN_FACE_WIDTH = 0.2;       // face must be at least 20 % of the frame width
 const STABLE_FRAMES = 2;          // same person on N frames in a row before a punch
 const AMBIGUOUS_GAP = 0.03;       // second-best person closer than this to the best one = do not guess
@@ -29,7 +31,7 @@ const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
     running: false, busy: false, flushing: false, deviceBad: false,
-    cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, queueCount: 0, audio: null, wake: null, started: false
+    startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, queueCount: 0, audio: null, wake: null, started: false
 };
 
 // ---------------------------------------------------------------- IndexedDB (roster cache + punch queue)
@@ -192,6 +194,63 @@ async function loadRoster(force) {
     }
 }
 
+// ---------------------------------------------------------------- language (own switch: this page is outside the Blazor app)
+
+function pickLang() {
+    const asked = new URLSearchParams(location.search).get('lang');
+    if (asked === 'en' || asked === 'bn') localStorage.setItem(LANG_KEY, asked);
+    setLang(localStorage.getItem(LANG_KEY) || 'bn');
+}
+
+/** Static texts of kiosk.html: data-i = text, data-i-ph = placeholder, data-i-aria = aria-label. */
+function applyStatic() {
+    document.documentElement.lang = getLang();
+    document.title = t('k.title');
+    document.querySelectorAll('[data-i]').forEach(node => { node.textContent = t(node.dataset.i); });
+    document.querySelectorAll('[data-i-ph]').forEach(node => { node.placeholder = t(node.dataset.iPh); });
+    document.querySelectorAll('[data-i-aria]').forEach(node => { node.setAttribute('aria-label', t(node.dataset.iAria)); });
+    if (st.startKey) el.startText.textContent = t(st.startKey, ...st.startArgs);
+    el.school.textContent = st.cfg?.schoolName || t('k.title');
+    updateNet();
+    updateGps();
+    updateQueueChip();
+    updateRosterChip();
+    updateClock();
+    if (!el.settings.hidden) openSettings();
+}
+
+function switchLang() {
+    const next = getLang() === 'en' ? 'bn' : 'en';
+    localStorage.setItem(LANG_KEY, next);
+    setLang(next);
+    core.setLang(next);
+    applyStatic();
+}
+
+function setStartText(key, ...args) {
+    st.startKey = key;
+    st.startArgs = args;
+    el.startText.textContent = t(key, ...args);
+}
+
+function updateRosterChip() { chip(el.chipRoster, t('k.chip.roster', st.people.length), ''); }
+
+/** One line for a punch result, built from its fields so it follows the language (the server's Bangla message is the last fallback). */
+function punchText(r, person) {
+    const name = r.name || (person && person.name) || '';
+    const time = r.time || '';
+    if (r.outcome === 'Applied' || r.outcome === 'Duplicate') {
+        const key = r.outcome === 'Duplicate' ? 'face.res.dup'
+            : r.reason === 'Exit' ? 'face.res.exit'
+            : r.attendance === 'Pre' ? 'face.res.pre'
+            : r.attendance === 'Late' ? 'face.res.late' : 'face.res.lateAbs';
+        const text = t(key, name, time);
+        return time ? text : text.replace(' ()', '');
+    }
+    if (r.reason && has('face.r.' + r.reason)) return t('face.r.' + r.reason);
+    return r.message || '';
+}
+
 // ---------------------------------------------------------------- GPS (UI gate only; the server re-checks the distance)
 
 function updateGps() {
@@ -199,17 +258,17 @@ function updateGps() {
     const fresh = st.fix && Date.now() - st.fixAt < GPS_STALE_MS;
     if (!fresh) {
         st.inside = false;
-        chip(el.chipGps, 'জিপিএস নেই', 'warn');
+        chip(el.chipGps, t('k.gps.none'), 'warn');
         return;
     }
     if (!cfg || cfg.latitude == null || cfg.longitude == null) {
         st.inside = false;
-        chip(el.chipGps, 'লোকেশন সেট নেই', 'warn');
+        chip(el.chipGps, t('k.gps.noLoc'), 'warn');
         return;
     }
     st.distance = haversine(st.fix.latitude, st.fix.longitude, cfg.latitude, cfg.longitude);
     st.inside = st.distance - Math.min(st.fix.accuracy || 0, 30) <= cfg.radiusMeters;
-    chip(el.chipGps, st.inside ? 'এলাকার ভেতরে ✔' : `বাইরে (${Math.round(st.distance)} মি.)`, st.inside ? 'ok' : 'bad');
+    chip(el.chipGps, st.inside ? t('k.gps.in') : t('k.gps.out', Math.round(st.distance)), st.inside ? 'ok' : 'bad');
 }
 
 function startGps() {
@@ -224,12 +283,12 @@ function startGps() {
 
 function punchBlock() {
     const cfg = st.cfg;
-    if (st.deviceBad) return 'ডিভাইস বাতিল বা অচেনা — অফিসে জানান';
-    if (!cfg) return 'কনফিগ পাওয়া যায়নি — নেট চালু করে পাতাটি রিলোড করুন';
-    if (!cfg.enabled) return 'গেট হাজিরা এখন বন্ধ আছে';
-    if (cfg.latitude == null) return 'প্রতিষ্ঠানের লোকেশন সেট করা নেই';
-    if (!st.fix || Date.now() - st.fixAt >= GPS_STALE_MS) return 'ট্যাবের লোকেশন পাওয়া যাচ্ছে না — হাজিরা বন্ধ';
-    if (!st.inside) return 'ট্যাব স্কুলের এলাকার বাইরে, হাজিরা বন্ধ';
+    if (st.deviceBad) return t('k.b.revoked');
+    if (!cfg) return t('k.b.noCfg');
+    if (!cfg.enabled) return t('k.b.off');
+    if (cfg.latitude == null) return t('k.b.noGeo');
+    if (!st.fix || Date.now() - st.fixAt >= GPS_STALE_MS) return t('k.b.noFix');
+    if (!st.inside) return t('k.b.outside');
     return '';
 }
 
@@ -263,25 +322,25 @@ async function processFrame() {
     if (faces.length === 0) {
         st.cand = null;
         st.unknown = 0;
-        setHint(block ? '' : 'ক্যামেরার দিকে তাকান');
+        setHint(block ? '' : t('k.h.look'));
         return;
     }
     const face = faces[0];
     if (face.box.width < el.video.videoWidth * MIN_FACE_WIDTH) {
         st.cand = null;
-        setHint(block ? '' : 'আরও কাছে আসুন');
+        setHint(block ? '' : t('k.h.closer'));
         return;
     }
     if (block) { st.cand = null; setHint(''); return; }
-    if (st.people.length === 0) { setHint('কেউ নথিভুক্ত নেই'); return; }
+    if (st.people.length === 0) { setHint(t('k.h.nobody')); return; }
 
     const found = match(face.descriptor);
     if (!found) {
         st.cand = null;
         st.unknown++;
-        setHint('চেনা যাচ্ছে না — সোজা ক্যামেরার দিকে তাকান');
+        setHint(t('k.h.unknown'));
         if (st.unknown === 12) {
-            showResult('warn', null, 'মুখ চেনা যাচ্ছে না', 'নথিভুক্ত না থাকলে অফিসে জানান');
+            showResult('warn', null, t('k.r.unknown'), t('k.r.unknownSub'));
         }
         return;
     }
@@ -290,7 +349,7 @@ async function processFrame() {
     const key = keyOf(person);
     const until = st.cooldown.get(key);
     if (until && until > Date.now()) {
-        setHint(`${person.name} — হাজিরা হয়ে গেছে`);
+        setHint(t('k.h.marked', person.name));
         return;
     }
     if (!st.cand || st.cand.key !== key) {
@@ -305,9 +364,9 @@ async function processFrame() {
         if (!cand.live.passed) {
             if (Date.now() - cand.start > LIVENESS_TIMEOUT_MS) {
                 st.cand = null;
-                setHint('আবার চেষ্টা করুন');
+                setHint(t('k.h.again'));
             } else {
-                setHint(st.cfg.livenessMode === 'Turn' ? `${person.name} — মাথা একদিকে ঘুরিয়ে সামনে আসুন` : `${person.name} — চোখ পিটপিট করুন`);
+                setHint(t(st.cfg.livenessMode === 'Turn' ? 'k.h.turn' : 'k.h.blink', person.name));
             }
             return;
         }
@@ -353,22 +412,23 @@ async function submitPunch(person, face, livenessPassed) {
     const sub = person.info || '';
     if (outcome.kind === 'done') {
         const r = outcome.result;
-        const extra = r.lateArrived ? ' · দেরিতে পৌঁছানো' : '';
+        const extra = r.lateArrived ? t('k.r.lateArrived') : '';
+        const text = punchText(r, person);
         if (r.outcome === 'Applied') {
-            showResult('ok', person, r.message || 'হাজির ✔', sub + extra);
+            showResult('ok', person, text || t('k.r.ok'), sub + extra);
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
-            showResult('dup', person, r.message || 'আজ আগেই হাজিরা হয়েছে', sub);
+            showResult('dup', person, text || t('k.r.dup'), sub);
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else {
-            showResult('bad', person, r.message || 'হাজিরা হয়নি', sub);
+            showResult('bad', person, text || t('k.r.fail'), sub);
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_BAD_MS);
         }
     } else if (outcome.kind === 'auth') {
-        banner('ডিভাইস বাতিল বা অচেনা — অফিসে জানান', 'bad');
-        showResult('bad', person, 'ডিভাইস বাতিল — হাজিরা জমা আছে', sub);
+        banner(t('k.b.revoked'), 'bad');
+        showResult('bad', person, t('k.r.revoked'), sub);
     } else {
-        showResult('warn', person, 'নেওয়া হয়েছে — নেট নেই, পরে জমা হবে', `${sub} · জমা ${st.queueCount}`);
+        showResult('warn', person, t('k.r.queued'), t('k.r.queuedSub', sub, st.queueCount));
         st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
     }
 }
@@ -387,7 +447,7 @@ async function sendOne(rec) {
     await qDel(rec.id);
     st.queueCount = Math.max(0, st.queueCount - 1);
     updateQueueChip();
-    return { kind: 'done', result: r.json || { outcome: 'Rejected', message: 'উত্তর বোঝা যায়নি' } };
+    return { kind: 'done', result: r.json || { outcome: 'Rejected', message: t('k.r.badReply') } };
 }
 
 async function flush() {
@@ -413,7 +473,7 @@ async function flush() {
 }
 
 function updateQueueChip() {
-    chip(el.chipQueue, 'জমা ' + st.queueCount, st.queueCount > 0 ? 'warn' : '');
+    chip(el.chipQueue, t('k.chip.queue', st.queueCount), st.queueCount > 0 ? 'warn' : '');
 }
 
 // ---------------------------------------------------------------- start / housekeeping
@@ -422,17 +482,17 @@ function updateClock() {
     const now = serverNow();
     let text;
     try {
-        text = now.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
+        text = now.toLocaleTimeString(getLang() === 'en' ? 'en-US' : 'bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
     } catch {
         text = now.toTimeString().slice(0, 5);
     }
     el.clock.textContent = text;
     const skew = Math.abs(st.offset);
-    el.clock.title = skew > 120000 ? 'ট্যাবের ঘড়ি সার্ভারের থেকে আলাদা (সার্ভারের সময়ই ধরা হয়)' : '';
+    el.clock.title = skew > 120000 ? t('k.clockSkew') : '';
 }
 
 function updateNet() {
-    chip(el.chipNet, navigator.onLine ? 'নেট ✔' : 'নেট নেই', navigator.onLine ? 'ok' : 'warn');
+    chip(el.chipNet, navigator.onLine ? t('k.chip.net') : t('k.chip.noNet'), navigator.onLine ? 'ok' : 'warn');
 }
 
 async function pollConfig() {
@@ -440,9 +500,9 @@ async function pollConfig() {
     const previous = st.rosterVersion;
     const ok = await loadConfig();
     if (ok) {
-        el.school.textContent = st.cfg.schoolName || 'গেট হাজিরা';
+        el.school.textContent = st.cfg.schoolName || t('k.title');
         if (st.cfg.rosterVersion && st.cfg.rosterVersion !== previous) await loadRoster(true);
-        chip(el.chipRoster, 'তালিকা ' + st.people.length, '');
+        updateRosterChip();
         updateGps();
     }
 }
@@ -461,39 +521,39 @@ async function begin() {
         setStartNote('');
         if (!st.token) {
             el.tokenBox.hidden = false;
-            el.startText.textContent = 'অফিসের "ফেস গেট ডিভাইস" পাতা থেকে নেওয়া লিংক খুলুন, অথবা টোকেন এখানে বসান।';
+            setStartText('k.s.needToken');
             return;
         }
         el.tokenBox.hidden = true;
-        el.startText.textContent = 'চালু হচ্ছে…';
+        setStartText('k.s.starting');
         updateNet();
         const online = await loadConfig();
         if (st.deviceBad) {
-            setStartNote('এই ডিভাইসের টোকেন বাতিল বা ভুল। অফিস থেকে নতুন লিংক নিন।');
+            setStartNote(t('k.s.tokenBad'));
             el.tokenBox.hidden = false;
-            el.startText.textContent = 'নতুন টোকেন বসান।';
+            setStartText('k.s.newToken');
             return;
         }
         if (!st.cfg) {
-            setStartNote(online ? '' : 'প্রথমবার চালু করতে ইন্টারনেট লাগবে।');
-            el.startText.textContent = 'কনফিগ পাওয়া যায়নি।';
+            setStartNote(online ? '' : t('k.s.needNet'));
+            setStartText('k.s.noCfg');
             return;
         }
-        el.school.textContent = st.cfg.schoolName || 'গেট হাজিরা';
-        el.startText.textContent = 'ক্যামেরা চালু হচ্ছে…';
+        el.school.textContent = st.cfg.schoolName || t('k.title');
+        setStartText('k.s.camStart');
         try {
             await core.startCamera(el.video, st.facing);
         } catch (error) {
-            setStartNote(error.message || 'ক্যামেরা চালু করা যায়নি (অনুমতি দিন)');
-            el.startText.textContent = 'ক্যামেরা পাওয়া যায়নি।';
+            setStartNote(error.message || t('k.s.camFail'));
+            setStartText('k.s.camNone');
             return;
         }
         el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
-        el.startText.textContent = 'মুখ চেনার মডেল লোড হচ্ছে (প্রথমবার একটু সময় লাগে)…';
+        setStartText('k.s.model');
         await core.loadLib();
-        el.startText.textContent = 'তালিকা আনা হচ্ছে…';
+        setStartText('k.s.roster');
         await loadRoster(false);
-        chip(el.chipRoster, 'তালিকা ' + st.people.length, '');
+        updateRosterChip();
         startGps();
         await keepAwake();
         el.start.hidden = true;
@@ -514,8 +574,8 @@ async function begin() {
         tick();
     } catch (error) {
         console.error(error);
-        setStartNote('চালু করা যায়নি: ' + (error.message || error));
-        el.startText.textContent = 'আবার চেষ্টা করুন।';
+        setStartNote(t('k.s.failed', error.message || error));
+        setStartText('k.s.retry');
     } finally {
         el.startBtn.disabled = false;
     }
@@ -544,6 +604,8 @@ function wireUi() {
     let pressTimer = 0;
     el.gear.addEventListener('pointerdown', () => { pressTimer = setTimeout(openSettings, 900); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => el.gear.addEventListener(e, () => clearTimeout(pressTimer)));
+    $('langBtn').addEventListener('click', switchLang);
+    $('setLang').addEventListener('click', switchLang);
     $('setClose').addEventListener('click', () => { el.settings.hidden = true; });
     $('setFull').addEventListener('click', async () => { try { await document.documentElement.requestFullscreen?.(); } catch { /* ignore */ } });
     $('setCam').addEventListener('click', async () => {
@@ -553,10 +615,10 @@ function wireUi() {
             el.video.style.transform = st.facing === 'user' ? 'scaleX(-1)' : 'none';
         } catch (error) { setHint(error.message); }
     });
-    $('setRoster').addEventListener('click', async () => { await loadConfig(); await loadRoster(true); chip(el.chipRoster, 'তালিকা ' + st.people.length, ''); openSettings(); });
+    $('setRoster').addEventListener('click', async () => { await loadConfig(); await loadRoster(true); updateRosterChip(); openSettings(); });
     $('setFlush').addEventListener('click', async () => { await flush(); openSettings(); });
     $('setReset').addEventListener('click', () => {
-        if (!confirm('এই ট্যাবের টোকেন মুছে ফেলবেন? আবার লিংক খুলে নিবন্ধন করতে হবে।')) return;
+        if (!confirm(t('k.confirmReset'))) return;
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(CONFIG_KEY);
         location.reload();
@@ -576,27 +638,28 @@ async function openSettings() {
     st.queueCount = items.length;
     updateQueueChip();
     const cfg = st.cfg || {};
-    el.setInfo.textContent =
-        `${cfg.deviceName || ''} · টোকেন সেট আছে · তালিকা ${st.people.length} জন (${st.rosterVersion || '-'}) · জমা ${items.length} · ` +
-        `ঘড়ির পার্থক্য ${Math.round(st.offset / 1000)} সেকেন্ড` + (st.distance != null ? ` · স্কুল থেকে ${Math.round(st.distance)} মি.` : '');
+    el.setInfo.textContent = t('k.info', cfg.deviceName || '', st.people.length, st.rosterVersion || '-', items.length, Math.round(st.offset / 1000))
+        + (st.distance != null ? t('k.infoDist', Math.round(st.distance)) : '');
     el.settings.hidden = false;
 }
 
 (function boot() {
+    pickLang();                 // before the token is taken out of the address: that also drops ?lang=
     const match = /[#&]t=([^&]+)/.exec(location.hash);
     if (match) {
         localStorage.setItem(TOKEN_KEY, decodeURIComponent(match[1]));
         history.replaceState(null, '', location.pathname);    // the token must not stay in the address bar
     }
     st.token = localStorage.getItem(TOKEN_KEY) || '';
+    core.setLang(getLang());
     wireUi();
-    updateNet();
+    applyStatic();
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/attendance/gate-kiosk-sw.js', { scope: '/attendance/' }).catch(() => { });
     }
     if (!st.token) {
         el.tokenBox.hidden = false;
-        el.startText.textContent = 'অফিসের "ফেস গেট ডিভাইস" পাতা থেকে নেওয়া লিংক খুলুন, অথবা টোকেন এখানে বসান।';
+        setStartText('k.s.needToken');
     } else {
         begin();        // after a power cut the tablet starts by itself when the browser already has the permissions
     }

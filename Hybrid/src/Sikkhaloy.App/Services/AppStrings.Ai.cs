@@ -8,6 +8,8 @@ public static partial class AppStrings
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? AiBn : AiEn;
         if (table.TryGetValue(key, out value!))
             return true;
+        if (TryFace(language, key, out value))
+            return true;
         return AiEn.TryGetValue(key, out value!);
     }
 

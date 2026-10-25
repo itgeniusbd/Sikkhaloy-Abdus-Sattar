@@ -228,7 +228,7 @@ WHERE DeviceID = @Id AND SchoolID = @SchoolID AND IsActive = 1
             var seen = new HashSet<long>();
             await using var cmd = new SqlCommand("""
 SELECT e.UserType, e.PersonID, e.EnrollID, e.Descriptor, e.Thumb, s.StudentsName, s.ID,
-       ISNULL(c.Class, N'') + CASE WHEN ISNULL(sc.RollNo, N'') = N'' THEN N'' ELSE N' · রোল ' + sc.RollNo END
+       ISNULL(c.Class, N'') + CASE WHEN ISNULL(sc.RollNo, N'') = N'' THEN N'' ELSE N' · #' + sc.RollNo END
 FROM dbo.Hybrid_Face_Enroll AS e
 INNER JOIN dbo.Student AS s ON s.StudentID = e.PersonID AND s.SchoolID = e.SchoolID AND s.Status = N'Active'
 INNER JOIN dbo.StudentsClass AS sc ON sc.StudentID = s.StudentID AND sc.SchoolID = s.SchoolID AND sc.EducationYearID = @Year

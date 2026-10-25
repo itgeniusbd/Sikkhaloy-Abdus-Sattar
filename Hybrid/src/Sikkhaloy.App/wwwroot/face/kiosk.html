@@ -6,7 +6,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#0b1220" />
     <link rel="icon" href="data:," />
-    <title>গেট হাজিরা</title>
+    <title>Gate attendance</title>
     <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=1" />
 </head>
 <body>
@@ -15,13 +15,13 @@
     <div id="frame" aria-hidden="true"></div>
 
     <header id="top">
-        <div id="school">গেট হাজিরা</div>
+        <div id="school" data-i="k.title">গেট হাজিরা</div>
         <div id="clock">--:--</div>
         <div id="chips">
-            <span id="chipNet" class="chip">নেট</span>
-            <span id="chipGps" class="chip">জিপিএস</span>
-            <span id="chipQueue" class="chip">জমা 0</span>
-            <span id="chipRoster" class="chip">তালিকা 0</span>
+            <span id="chipNet" class="chip" data-i="k.net">নেট</span>
+            <span id="chipGps" class="chip" data-i="k.gpsLabel">জিপিএস</span>
+            <span id="chipQueue" class="chip">0</span>
+            <span id="chipRoster" class="chip">0</span>
         </div>
     </header>
 
@@ -37,40 +37,42 @@
     </section>
 
     <footer id="bottom">
-        <div id="hint">ক্যামেরার দিকে তাকান</div>
-        <button id="gear" type="button" aria-label="সেটিংস">⚙</button>
+        <div id="hint" data-i="k.h.look">ক্যামেরার দিকে তাকান</div>
+        <button id="gear" type="button" data-i-aria="k.gear" aria-label="Settings">⚙</button>
     </footer>
 
     <div id="start" class="overlay">
         <div class="card">
-            <h1 id="startTitle">গেট হাজিরা</h1>
-            <p id="startText">শুরু করতে নিচের বোতাম চাপুন (ক্যামেরা ও লোকেশনের অনুমতি দিন)</p>
+            <h1 id="startTitle" data-i="k.title">গেট হাজিরা</h1>
+            <p id="startText" data-i="k.startText">শুরু করতে নিচের বোতাম চাপুন (ক্যামেরা ও লোকেশনের অনুমতি দিন)</p>
             <div id="tokenBox" hidden>
-                <input id="tokenInput" type="text" autocomplete="off" placeholder="ডিভাইস টোকেন বসান" />
-                <button id="tokenSave" type="button">সংরক্ষণ</button>
+                <input id="tokenInput" type="text" autocomplete="off" data-i-ph="k.tokenPh" />
+                <button id="tokenSave" type="button" data-i="k.save">সংরক্ষণ</button>
             </div>
-            <button id="startBtn" type="button" class="big">শুরু করুন</button>
+            <button id="startBtn" type="button" class="big" data-i="k.start">শুরু করুন</button>
+            <button id="langBtn" type="button" style="display:block;margin:.8rem auto 0;background:#1e293b" data-i="k.langBtn">English</button>
             <p id="startNote" class="note"></p>
         </div>
     </div>
 
     <div id="settings" class="overlay" hidden>
         <div class="card">
-            <h2>ডিভাইস সেটিংস</h2>
+            <h2 data-i="k.setTitle">ডিভাইস সেটিংস</h2>
             <p id="setInfo"></p>
             <div class="row">
-                <button id="setFull" type="button">ফুল স্ক্রিন</button>
-                <button id="setCam" type="button">ক্যামেরা বদল</button>
-                <button id="setRoster" type="button">তালিকা রিফ্রেশ</button>
-                <button id="setFlush" type="button">জমা পাঠান</button>
+                <button id="setFull" type="button" data-i="k.full">ফুল স্ক্রিন</button>
+                <button id="setCam" type="button" data-i="k.cam">ক্যামেরা বদল</button>
+                <button id="setRoster" type="button" data-i="k.refresh">তালিকা রিফ্রেশ</button>
+                <button id="setFlush" type="button" data-i="k.flush">জমা পাঠান</button>
             </div>
             <div class="row">
-                <button id="setReset" type="button" class="danger">টোকেন মুছুন</button>
-                <button id="setClose" type="button" class="big">বন্ধ করুন</button>
+                <button id="setLang" type="button" data-i="k.langBtn">English</button>
+                <button id="setReset" type="button" class="danger" data-i="k.reset">টোকেন মুছুন</button>
+                <button id="setClose" type="button" class="big" data-i="k.close">বন্ধ করুন</button>
             </div>
         </div>
     </div>
 </main>
-<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=1"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=2"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 @page "/attendance/face-enroll"
+@inherits LocaleAwareComponent
 @implements IAsyncDisposable
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
@@ -14,62 +15,61 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
             </span>
             <div>
-                <h1>ফেস নথিভুক্তি</h1>
-                <p>ছাত্রছাত্রী ও শিক্ষকের মুখ ক্যামেরা বা প্রোফাইল ছবি থেকে নথিভুক্ত করুন</p>
+                <h1>@Locale.T("face.enr.title")</h1>
+                <p>@Locale.T("face.enr.sub")</p>
             </div>
         </div>
         @if (model is not null && string.IsNullOrWhiteSpace(model.LoadError))
         {
-            <div class="sms-ui-bal"><small>নথিভুক্ত</small><span><strong>@model.EnrolledPeople</strong> / @model.Total জন</span></div>
+            <div class="sms-ui-bal"><small>@Locale.T("face.enr.enrolled")</small><span><strong>@model.EnrolledPeople</strong> / @model.Total @Locale.T("face.peopleUnit")</span></div>
         }
     </header>
 
     <div class="fc-note">
-        <strong>গোপনীয়তা ও সম্মতি:</strong> মুখের ছবি শুধু হাজিরার প্রমাণ হিসেবে স্কুলের সার্ভারে রাখা হয়, অন্য কোথাও পাঠানো হয় না।
-        ছাত্রছাত্রীর ক্ষেত্রে অভিভাবকের এবং শিক্ষকের ক্ষেত্রে নিজের সম্মতি নিয়ে তবেই নথিভুক্ত করুন। সম্মতি ফেরত নিলে "মুছুন" চাপলে সব ছবি ও সংকেত মুছে যায়।
+        <strong>@Locale.T("face.enr.privacyH")</strong> @Locale.T("face.enr.privacy")
     </div>
 
     <div class="fc-enroll">
         <section class="sms-ui-card">
             <div class="fc-filters">
                 <div class="fc-seg">
-                    <button type="button" class="@(kind == FaceKinds.Student ? "is-on" : null)" @onclick="() => SetKindAsync(FaceKinds.Student)">ছাত্রছাত্রী</button>
-                    <button type="button" class="@(kind == FaceKinds.Teacher ? "is-on" : null)" @onclick="() => SetKindAsync(FaceKinds.Teacher)">শিক্ষক/কর্মী</button>
+                    <button type="button" class="@(kind == FaceKinds.Student ? "is-on" : null)" @onclick="() => SetKindAsync(FaceKinds.Student)">@Locale.T("face.enr.students")</button>
+                    <button type="button" class="@(kind == FaceKinds.Teacher ? "is-on" : null)" @onclick="() => SetKindAsync(FaceKinds.Teacher)">@Locale.T("face.enr.staff")</button>
                 </div>
                 @if (kind == FaceKinds.Student && model is not null)
                 {
-                    <label class="fc-field"><span>ক্লাস</span>
+                    <label class="fc-field"><span>@Locale.T("face.enr.class")</span>
                         <select @bind="classId" @bind:after="LoadAsync">
-                            <option value="0">সব ক্লাস</option>
+                            <option value="0">@Locale.T("face.enr.allClasses")</option>
                             @foreach (var c in model.Classes) { <option value="@c.ClassID">@c.Name</option> }
                         </select></label>
                 }
-                <label class="fc-field"><span>খুঁজুন (নাম/আইডি)</span>
+                <label class="fc-field"><span>@Locale.T("face.enr.search")</span>
                     <input type="text" @bind="query" @bind:event="oninput" @onkeydown="OnSearchKey" /></label>
-                <label class="fc-check"><input type="checkbox" @bind="onlyMissing" @bind:after="LoadAsync" /><span><b>যাদের হয়নি শুধু তারা</b></span></label>
-                <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">খুঁজুন</button>
+                <label class="fc-check"><input type="checkbox" @bind="onlyMissing" @bind:after="LoadAsync" /><span><b>@Locale.T("face.enr.onlyMissing")</b></span></label>
+                <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">@Locale.T("face.enr.find")</button>
             </div>
 
             @if (loading)
             {
-                <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+                <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
             }
             else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
             {
-                <div class="sms-ui-alert is-warn">@FaceText.ErrorText(model?.LoadError ?? "face.badReply")</div>
+                <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
             }
             else if (model.People.Count == 0)
             {
-                <p class="fc-muted">কাউকে পাওয়া যায়নি।</p>
+                <p class="fc-muted">@Locale.T("face.enr.none")</p>
             }
             else
             {
                 @if (model.Capped)
                 {
-                    <p class="fc-muted">প্রথম @model.People.Count জন দেখানো হচ্ছে (মোট @model.Total) — ক্লাস বা নাম দিয়ে ছোট করুন।</p>
+                    <p class="fc-muted">@Locale.T("face.enr.capped", model.People.Count, model.Total)</p>
                 }
                 <table class="fc-people">
-                    <thead><tr><th>আইডি</th><th>নাম</th><th>@(kind == FaceKinds.Student ? "ক্লাস/রোল" : "পদ")</th><th>ফেস</th><th></th></tr></thead>
+                    <thead><tr><th>@Locale.T("face.enr.thId")</th><th>@Locale.T("face.enr.thName")</th><th>@Locale.T(kind == FaceKinds.Student ? "face.enr.thClass" : "face.enr.thPost")</th><th>@Locale.T("face.enr.thFace")</th><th></th></tr></thead>
                     <tbody>
                     @foreach (var p in model.People)
                     {
@@ -77,10 +77,10 @@
                             <td>@p.Code</td>
                             <td>@p.Name</td>
                             <td>@p.Info</td>
-                            <td>@if (p.Enrolled > 0) { <span class="fc-pill is-ok">@p.Enrolled টি ছবি</span> } else { <span class="fc-pill is-warn">হয়নি</span> }</td>
+                            <td>@if (p.Enrolled > 0) { <span class="fc-pill is-ok">@Locale.T("face.enr.photos", p.Enrolled)</span> } else { <span class="fc-pill is-warn">@Locale.T("face.enr.notYet")</span> }</td>
                             <td>
-                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => SelectAsync(p)">@(p.Enrolled > 0 ? "আবার" : "নথিভুক্তি")</button>
-                                @if (p.Enrolled > 0) { <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DeleteAsync(p)">মুছুন</button> }
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => SelectAsync(p)">@Locale.T(p.Enrolled > 0 ? "face.enr.again" : "face.enr.enrol")</button>
+                                @if (p.Enrolled > 0) { <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DeleteAsync(p)">@Locale.T("face.enr.delete")</button> }
                             </td>
                         </tr>
                     }
@@ -88,24 +88,24 @@
                 </table>
 
                 <div class="fc-bulk">
-                    <b>একসাথে নথিভুক্তি (প্রোফাইল ছবি থেকে)</b>
-                    <p class="fc-muted">তালিকার যাদের প্রোফাইল ছবি আছে কিন্তু ফেস নথিভুক্ত হয়নি, তাদের ছবি থেকে এক ক্লিকে নথিভুক্ত হবে। পরিষ্কার সামনে-তাকানো ছবি না হলে বাদ পড়বে।</p>
+                    <b>@Locale.T("face.enr.bulkH")</b>
+                    <p class="fc-muted">@Locale.T("face.enr.bulkP")</p>
                     <label class="fc-check"><input type="checkbox" @bind="bulkConsent" disabled="@bulkRunning" />
-                        <span><b>সম্মতি নেওয়া হয়েছে</b><small>এদের (বা অভিভাবকের) ফেস হাজিরার সম্মতি নেওয়া আছে।</small></span></label>
+                        <span><b>@Locale.T("face.enr.bulkConsent")</b><small>@Locale.T("face.enr.bulkConsentD")</small></span></label>
                     <div class="fc-actions">
                         @if (!bulkRunning)
                         {
-                            <button type="button" class="sms-ui-btn" disabled="@(busy || !bulkConsent || PendingBulk == 0)" @onclick="BulkAsync">@PendingBulk জনকে নথিভুক্ত করুন</button>
+                            <button type="button" class="sms-ui-btn" disabled="@(busy || !bulkConsent || PendingBulk == 0)" @onclick="BulkAsync">@Locale.T("face.enr.bulkRun", PendingBulk)</button>
                         }
                         else
                         {
-                            <button type="button" class="sms-ui-btn is-ghost" @onclick="StopBulk">থামান</button>
+                            <button type="button" class="sms-ui-btn is-ghost" @onclick="StopBulk">@Locale.T("face.enr.stop")</button>
                         }
                     </div>
                     @if (bulkTotal > 0)
                     {
                         <div class="fc-bar"><i style="width:@(bulkDone * 100 / bulkTotal)%"></i></div>
-                        <span class="fc-muted">@bulkDone / @bulkTotal — সফল @bulkOk, বাদ @bulkSkipped</span>
+                        <span class="fc-muted">@Locale.T("face.enr.bulkProgress", bulkDone, bulkTotal, bulkOk, bulkSkipped)</span>
                     }
                 </div>
             }
@@ -114,8 +114,8 @@
         <aside class="fc-panel">
             @if (selected is null)
             {
-                <h3>ক্যামেরা</h3>
-                <p class="fc-muted">বাঁ দিকের তালিকা থেকে একজনকে বেছে "নথিভুক্তি" চাপুন।</p>
+                <h3>@Locale.T("face.enr.camera")</h3>
+                <p class="fc-muted">@Locale.T("face.enr.pick")</p>
             }
             else
             {
@@ -125,10 +125,10 @@
                     <div class="fc-hint">@hint</div>
                 </div>
                 <div class="fc-actions">
-                    <button type="button" class="sms-ui-btn" disabled="@(!cameraOn || busy || samples.Count >= 5)" @onclick="CaptureAsync">ছবি তুলুন (@samples.Count/৫)</button>
-                    <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !HasProfile)" @onclick="UseProfileAsync">প্রোফাইল ছবি ব্যবহার</button>
+                    <button type="button" class="sms-ui-btn" disabled="@(!cameraOn || busy || samples.Count >= 5)" @onclick="CaptureAsync">@Locale.T("face.enr.take", samples.Count)</button>
+                    <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !HasProfile)" @onclick="UseProfileAsync">@Locale.T("face.enr.useProfile")</button>
                 </div>
-                <p class="fc-muted">৩–৫টি ছবি তুলুন: সামনে, একটু ডানে/বামে, চশমা সহ ও ছাড়া। আলো মুখের সামনে রাখুন।</p>
+                <p class="fc-muted">@Locale.T("face.enr.photoTip")</p>
                 <div class="fc-shots">
                     @for (var i = 0; i < samples.Count; i++)
                     {
@@ -137,10 +137,10 @@
                     }
                 </div>
                 <label class="fc-check"><input type="checkbox" @bind="consent" />
-                    <span><b>সম্মতি নেওয়া হয়েছে</b><small>@(kind == FaceKinds.Student ? "অভিভাবক" : "তিনি") জানেন যে মুখ শুধু হাজিরার প্রমাণ হিসেবে রাখা হবে।</small></span></label>
+                    <span><b>@Locale.T("face.enr.consent")</b><small>@Locale.T(kind == FaceKinds.Student ? "face.enr.consentS" : "face.enr.consentT")</small></span></label>
                 <div class="fc-actions">
-                    <button type="button" class="sms-ui-btn" disabled="@(busy || samples.Count == 0 || !consent)" @onclick="SaveAsync">সংরক্ষণ করুন</button>
-                    <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CloseAsync">বন্ধ করুন</button>
+                    <button type="button" class="sms-ui-btn" disabled="@(busy || samples.Count == 0 || !consent)" @onclick="SaveAsync">@Locale.T("face.save")</button>
+                    <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CloseAsync">@Locale.T("face.close")</button>
                 </div>
                 @if (!string.IsNullOrEmpty(message)) { <p class="@(messageOk ? "fc-ok" : "fc-bad")">@message</p> }
             }
@@ -177,8 +177,12 @@
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
-    private async Task<IJSObjectReference> ModuleAsync() =>
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=1");
+    private async Task<IJSObjectReference> ModuleAsync()
+    {
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=2");
+        await module.InvokeVoidAsync("setLang", Locale.Code);
+        return module;
+    }
 
     private async Task SetKindAsync(string value)
     {
@@ -210,18 +214,18 @@
         samples.Clear();
         consent = false;
         message = null;
-        hint = "ক্যামেরা চালু হচ্ছে…";
+        hint = Locale.T("face.enr.hintCam");
         StateHasChanged();
         await Task.Yield();
         try
         {
             var m = await ModuleAsync();
-            hint = "মডেল লোড হচ্ছে (প্রথমবার একটু সময় লাগে)…";
+            hint = Locale.T("face.enr.hintModel");
             StateHasChanged();
             await m.InvokeVoidAsync("startCamera", video, "user");
             await m.InvokeVoidAsync("loadLib");
             cameraOn = true;
-            hint = "সামনে তাকান, তারপর \"ছবি তুলুন\" চাপুন";
+            hint = Locale.T("face.enr.hintReady");
         }
         catch (JSException ex)
         {
@@ -240,16 +244,16 @@
             if (shot.Ok)
             {
                 samples.Add(shot);
-                hint = "ভালো হয়েছে ✔ — একটু অন্যদিকে ঘুরে আবার তুলুন";
+                hint = Locale.T("face.enr.good");
             }
             else
             {
                 hint = shot.Reason switch
                 {
-                    "noFace" => "মুখ দেখা যাচ্ছে না",
-                    "manyFaces" => "একাধিক মুখ — একজন থাকুন",
-                    "small" => "ক্যামেরার আরও কাছে আসুন",
-                    _ => "ছবি পরিষ্কার নয়, আলো ঠিক করুন"
+                    "noFace" => Locale.T("face.enr.noFace"),
+                    "manyFaces" => Locale.T("face.enr.many"),
+                    "small" => Locale.T("face.enr.small"),
+                    _ => Locale.T("face.enr.weak")
                 };
             }
         }
@@ -269,7 +273,7 @@
         var photo = await FaceApi.GetProfilePhotoAsync(Session.AccessToken, kind, selected.PersonID);
         if (string.IsNullOrEmpty(photo.Jpeg))
         {
-            hint = FaceText.ErrorText(photo.Error ?? "face.noPhoto");
+            hint = FaceText.ErrorText(Locale, photo.Error ?? "face.noPhoto");
         }
         else
         {
@@ -280,11 +284,11 @@
                 if (shot.Ok)
                 {
                     samples.Add(shot);
-                    hint = "প্রোফাইল ছবি যোগ হয়েছে ✔";
+                    hint = Locale.T("face.enr.profileAdded");
                 }
                 else
                 {
-                    hint = "প্রোফাইল ছবিতে পরিষ্কার মুখ পাওয়া যায়নি";
+                    hint = Locale.T("face.enr.profileNoFace");
                 }
             }
             catch (JSException ex)
@@ -309,7 +313,7 @@
             Photos = samples.Select(s => new FaceEnrollPhoto { Jpeg = s.Jpeg ?? "", Thumb = s.Thumb ?? "", Descriptor = s.Descriptor ?? "" }).ToList()
         });
         messageOk = result.Succeeded;
-        message = result.Succeeded ? $"{selected.Name} — নথিভুক্ত হয়েছে ({samples.Count} টি ছবি)" : FaceText.ErrorText(result.Error);
+        message = result.Succeeded ? Locale.T("face.enr.savedMsg", selected.Name, samples.Count) : FaceText.ErrorText(Locale, result.Error);
         if (result.Succeeded)
         {
             samples.Clear();
@@ -323,7 +327,7 @@
     {
         busy = true;
         var result = await FaceApi.DeleteEnrollmentAsync(Session.AccessToken, kind, person.PersonID);
-        message = result.Succeeded ? $"{person.Name} — ফেস মুছে ফেলা হয়েছে" : FaceText.ErrorText(result.Error);
+        message = result.Succeeded ? Locale.T("face.enr.deletedMsg", person.Name) : FaceText.ErrorText(Locale, result.Error);
         messageOk = result.Succeeded;
         await LoadAsync();
         busy = false;
@@ -403,6 +407,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Dispose();
         if (module is not null)
         {
             try

@@ -140,7 +140,7 @@ WHERE PunchID = @Id AND SchoolID = @SchoolID
             {
                 var applied = await ApplyAttendanceAsync(con, tx, session.SchoolID, kind, personId, effective, ct);
                 if (applied.Outcome == OutcomeRejected)
-                    return Fail("face.reviewCannotApply", MessageFor(applied.Reason ?? "BadRequest"));
+                    return Fail("face.reviewCannotApply", applied.Reason ?? "BadRequest");
                 if (applied.Outcome == OutcomeApplied)
                 {
                     await using var upd = new SqlCommand("""
@@ -156,15 +156,15 @@ WHERE PunchID = @Id AND SchoolID = @SchoolID AND ReviewState = N'Pending'
                     upd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
                     await upd.ExecuteNonQueryAsync(ct);
                     await tx.CommitAsync(ct);
-                    return new FaceResult { Succeeded = true, Message = "অনুমোদিত — হাজিরা লেখা হয়েছে।", Id = request.PunchID };
+                    return new FaceResult { Succeeded = true, Message = "face.rv.applied", Id = request.PunchID };
                 }
                 // Duplicate: the person already has attendance for that day - just mark the punch as approved
-                message = "অনুমোদিত (ওই দিন আগেই হাজিরা ছিল, নতুন করে লেখা হয়নি)।";
+                message = "face.rv.dupApproved";
             }
             else if (!request.Approve && outcome == OutcomeApplied)
             {
                 await RevertAttendanceAsync(con, tx, kind, recordId, exitPunch: reason == "Exit", ct);
-                message = "বাতিল — হাজিরা আগের অবস্থায় ফিরেছে।";
+                message = "face.rv.reverted";
             }
 
             await using (var mark = new SqlCommand("""
@@ -181,7 +181,7 @@ WHERE PunchID = @Id AND SchoolID = @SchoolID AND ReviewState = N'Pending'
                     return Fail("face.reviewDone");
             }
             await tx.CommitAsync(ct);
-            return new FaceResult { Succeeded = true, Message = message ?? (request.Approve ? "অনুমোদিত।" : "বাতিল করা হয়েছে।"), Id = request.PunchID };
+            return new FaceResult { Succeeded = true, Message = message ?? (request.Approve ? "face.rv.approved" : "face.rv.rejected"), Id = request.PunchID };
         }
         catch (SqlException ex)
         {

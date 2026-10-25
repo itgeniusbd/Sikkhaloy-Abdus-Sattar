@@ -28,7 +28,7 @@ public interface IFaceApiClient
 public sealed class FaceApiClient : IFaceApiClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-    private const string NetworkError = "ইন্টারনেট বা সার্ভারের সাথে যোগাযোগ করা যাচ্ছে না";
+    private const string NetworkError = "face.networkError";   // an error code: the pages translate it (FaceText.ErrorText)
 
     private readonly IHttpClientFactory _httpFactory;
 

@@ -1,4 +1,5 @@
 @page "/attendance/face-settings"
+@inherits LocaleAwareComponent
 @implements IAsyncDisposable
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
@@ -15,86 +16,84 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3"/><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/></svg>
             </span>
             <div>
-                <h1>ফেস ও জিপিএস হাজিরা — সেটিংস</h1>
-                <p>স্কুলের অবস্থান, গেটের ট্যাব ও শিক্ষকের ফোনের হাজিরা চালু/বন্ধ এবং মুখ মেলানোর নিয়ম</p>
+                <h1>@Locale.T("face.set.title")</h1>
+                <p>@Locale.T("face.set.sub")</p>
             </div>
         </div>
     </header>
 
     @if (loading)
     {
-        <div class="sms-ui-alert is-info">লোড হচ্ছে…</div>
+        <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
     }
     else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
     {
-        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(model?.LoadError ?? "face.badReply")</div>
+        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
     }
     else
     {
         @if (!model.SchemaReady)
         {
-            <div class="sms-ui-alert is-warn">ডাটাবেস প্রস্তুত নয়: Hybrid\Database\Face_Attendance_Migration.sql চালান (@@Apply = 1)।</div>
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dbNotReady")</div>
         }
         <section class="sms-ui-card">
-            <div class="sms-ui-card-head"><h2>প্রতিষ্ঠানের অবস্থান (জিওফেন্স)</h2><span>এই এলাকার বাইরে হাজিরা নেওয়া হবে না</span></div>
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.set.geo")</h2><span>@Locale.T("face.set.geoNote")</span></div>
             <div class="fc-grid">
-                <label class="fc-field"><span>অক্ষাংশ (Latitude)</span>
-                    <input type="text" inputmode="decimal" @bind="latText" @bind:event="oninput" placeholder="যেমন 23.810331" /></label>
-                <label class="fc-field"><span>দ্রাঘিমাংশ (Longitude)</span>
-                    <input type="text" inputmode="decimal" @bind="lonText" @bind:event="oninput" placeholder="যেমন 90.412521" /></label>
-                <label class="fc-field"><span>ব্যাসার্ধ (মিটার)</span>
+                <label class="fc-field"><span>@Locale.T("face.set.lat")</span>
+                    <input type="text" inputmode="decimal" @bind="latText" @bind:event="oninput" placeholder="@Locale.T("face.set.latPh")" /></label>
+                <label class="fc-field"><span>@Locale.T("face.set.lon")</span>
+                    <input type="text" inputmode="decimal" @bind="lonText" @bind:event="oninput" placeholder="@Locale.T("face.set.lonPh")" /></label>
+                <label class="fc-field"><span>@Locale.T("face.set.radius")</span>
                     <input type="number" min="10" max="2000" @bind="radius" />
-                    <small>সাধারণত ৫০ মিটার। জিপিএস ভুল (accuracy) থাকলে সর্বোচ্চ ৩০ মিটার ছাড় দেওয়া হয়।</small></label>
+                    <small>@Locale.T("face.set.radiusHint")</small></label>
             </div>
             <div class="fc-actions">
-                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="UseHereAsync">এই ডিভাইসের বর্তমান অবস্থান নিন</button>
+                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="UseHereAsync">@Locale.T("face.set.here")</button>
                 @if (!string.IsNullOrEmpty(hereNote)) { <span class="fc-muted">@hereNote</span> }
             </div>
-            <p class="fc-muted">টিপ: স্কুলের মাঝখানে দাঁড়িয়ে ফোনে এই পাতা খুলে বোতামটি চাপুন, অথবা গুগল ম্যাপে স্কুলের জায়গায় চেপে ধরে সংখ্যা দুটি কপি করুন।</p>
+            <p class="fc-muted">@Locale.T("face.set.tip")</p>
         </section>
 
         <section class="sms-ui-card">
-            <div class="sms-ui-card-head"><h2>চালু / বন্ধ</h2><span>লোকেশন সেট না করলে কোনোটিই চলবে না</span></div>
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.set.sw")</h2><span>@Locale.T("face.set.swNote")</span></div>
             <div class="fc-grid">
                 <label class="fc-check"><input type="checkbox" @bind="model.KioskEnabled" />
-                    <span><b>গেটের ট্যাবলেট (কিয়স্ক)</b><small>ছাত্রছাত্রী ও শিক্ষক ক্যামেরার সামনে এলে হাজিরা হবে। ট্যাব স্কুলের এলাকার বাইরে গেলে বন্ধ।</small></span></label>
+                    <span><b>@Locale.T("face.set.kiosk")</b><small>@Locale.T("face.set.kioskD")</small></span></label>
                 <label class="fc-check"><input type="checkbox" @bind="model.TeacherPhoneEnabled" />
-                    <span><b>শিক্ষকের নিজের ফোন</b><small>জিপিএস এলাকার ভেতরে এবং মুখ মিললে তবেই হাজিরা। বাইরে বা না মিললে হাজিরা হবে না।</small></span></label>
+                    <span><b>@Locale.T("face.set.phone")</b><small>@Locale.T("face.set.phoneD")</small></span></label>
                 <label class="fc-check"><input type="checkbox" @bind="model.RejectMock" />
-                    <span><b>নকল লোকেশন বাতিল করুন</b><small>নকল লোকেশন (Mock location) ধরা পড়লে হাজিরা না নিয়ে যাচাই তালিকায় পাঠানো হবে।</small></span></label>
+                    <span><b>@Locale.T("face.set.mock")</b><small>@Locale.T("face.set.mockD")</small></span></label>
             </div>
         </section>
 
         <section class="sms-ui-card">
-            <div class="sms-ui-card-head"><h2>মুখ মেলানোর নিয়ম</h2><span>না বুঝলে ডিফল্ট রাখুন</span></div>
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.set.rules")</h2><span>@Locale.T("face.set.rulesNote")</span></div>
             <div class="fc-grid">
                 <label class="fc-check"><input type="checkbox" @bind="model.TeacherLiveness" />
-                    <span><b>শিক্ষকের জন্য জীবন্ত মুখ যাচাই</b><small>ছবি দেখিয়ে ফাঁকি ঠেকাতে চোখ পিটপিট বা মাথা ঘোরানো। (ডিফল্ট চালু)</small></span></label>
+                    <span><b>@Locale.T("face.set.tLive")</b><small>@Locale.T("face.set.tLiveD")</small></span></label>
                 <label class="fc-check"><input type="checkbox" @bind="model.StudentLiveness" />
-                    <span><b>ছাত্রছাত্রীর জন্য জীবন্ত মুখ যাচাই</b><small>গেটে লাইন দ্রুত চলার জন্য ডিফল্ট বন্ধ।</small></span></label>
-                <label class="fc-field"><span>যাচাইয়ের ধরন</span>
+                    <span><b>@Locale.T("face.set.sLive")</b><small>@Locale.T("face.set.sLiveD")</small></span></label>
+                <label class="fc-field"><span>@Locale.T("face.set.mode")</span>
                     <select @bind="model.LivenessMode">
-                        <option value="Blink">চোখ পিটপিট</option>
-                        <option value="Turn">মাথা ঘোরানো</option>
+                        <option value="Blink">@Locale.T("face.set.blink")</option>
+                        <option value="Turn">@Locale.T("face.set.turn")</option>
                     </select></label>
-                <label class="fc-field"><span>মুখ মেলানোর সীমা (কম = কড়া)</span>
+                <label class="fc-field"><span>@Locale.T("face.set.max")</span>
                     <input type="text" inputmode="decimal" @bind="maxText" @bind:event="oninput" />
-                    <small>০.৩০ – ০.৭০। ডিফল্ট ০.৫০। সংখ্যা যত কম, ভুল মানুষ ঢোকার ঝুঁকি তত কম কিন্তু ঠিক মানুষও আটকাতে পারে।</small></label>
-                <label class="fc-field"><span>সন্দেহজনক ধরার ব্যবধান</span>
+                    <small>@Locale.T("face.set.maxHint")</small></label>
+                <label class="fc-field"><span>@Locale.T("face.set.margin")</span>
                     <input type="text" inputmode="decimal" @bind="marginText" @bind:event="oninput" />
-                    <small>সীমার এত কাছাকাছি মিললে হাজিরা হবে কিন্তু যাচাই তালিকায় যাবে। ডিফল্ট ০.০৮।</small></label>
+                    <small>@Locale.T("face.set.marginHint")</small></label>
             </div>
         </section>
 
         <div class="fc-actions">
-            <button type="button" class="sms-ui-btn" disabled="@(busy || !model.SchemaReady)" @onclick="SaveAsync">সংরক্ষণ করুন</button>
-            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">রিফ্রেশ</button>
+            <button type="button" class="sms-ui-btn" disabled="@(busy || !model.SchemaReady)" @onclick="SaveAsync">@Locale.T("face.save")</button>
+            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">@Locale.T("face.refresh")</button>
             @if (!string.IsNullOrEmpty(message)) { <span class="@(saved ? "fc-ok" : "fc-bad")">@message</span> }
         </div>
         <div class="fc-note">
-            <strong>গোপনীয়তা:</strong> মুখের ছবি ও সংখ্যা-সংকেত শুধু স্কুলের নিজস্ব সার্ভারে থাকে, কোনো ক্লাউড/তৃতীয় পক্ষে যায় না।
-            মুখ মেলানো ডিভাইসের ব্রাউজারেই হয়; সার্ভার প্রতিটি হাজিরায় নিজে আবার দূরত্ব ও সময় যাচাই করে।
-            নথিভুক্তির আগে ব্যক্তি (বা অভিভাবক) এর সম্মতি নিন।
+            <strong>@Locale.T("face.set.privacyH")</strong> @Locale.T("face.set.privacy")
         </div>
     }
 </div>
@@ -137,14 +136,15 @@
     private async Task UseHereAsync()
     {
         busy = true;
-        hereNote = "লোকেশন নেওয়া হচ্ছে…";
+        hereNote = Locale.T("face.set.hereGetting");
         try
         {
-            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=1");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=2");
+            await module.InvokeVoidAsync("setLang", Locale.Code);
             var fix = await module.InvokeAsync<Fix>("getPosition", 20000);
             latText = fix.Latitude.ToString("0.######", CultureInfo.InvariantCulture);
             lonText = fix.Longitude.ToString("0.######", CultureInfo.InvariantCulture);
-            hereNote = $"নেওয়া হয়েছে (ভুলের সম্ভাবনা ±{fix.Accuracy:0} মিটার)। সংরক্ষণ করতে ভুলবেন না।";
+            hereNote = Locale.T("face.set.hereDone", fix.Accuracy.ToString("0", CultureInfo.InvariantCulture));
         }
         catch (JSException ex)
         {
@@ -163,7 +163,7 @@
         {
             if (!TryNumber(latText, out var lat) || !TryNumber(lonText, out var lon))
             {
-                message = FaceText.ErrorText("face.badLocation");
+                message = FaceText.ErrorText(Locale, "face.badLocation");
                 return;
             }
             model.Latitude = lat;
@@ -176,7 +176,7 @@
         }
         if (!TryNumber(maxText, out var max) || !TryNumber(marginText, out var margin))
         {
-            message = FaceText.ErrorText("face.badThreshold");
+            message = FaceText.ErrorText(Locale, "face.badThreshold");
             return;
         }
         model.MaxDistance = max;
@@ -186,11 +186,12 @@
         var result = await FaceApi.SaveSettingsAsync(Session.AccessToken, model);
         busy = false;
         saved = result.Succeeded;
-        message = result.Succeeded ? "সংরক্ষণ হয়েছে" : FaceText.ErrorText(result.Error);
+        message = result.Succeeded ? Locale.T("face.saved") : FaceText.ErrorText(Locale, result.Error);
     }
 
     public async ValueTask DisposeAsync()
     {
+        Dispose();
         if (module is not null)
         {
             try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
