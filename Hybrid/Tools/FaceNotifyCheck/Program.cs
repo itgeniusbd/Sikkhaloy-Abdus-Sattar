@@ -279,6 +279,7 @@ async Task Matrix(string v, bool oldTriggers)
             second.Outcome == "Duplicate" && second.Notice is null && push.Calls.Count == 1 && (await Sms(true, id)).Count == 1, $"{second.Outcome} calls={push.Calls.Count} {JS(await Sms(true, id))}");
         var x1 = await Apply("S", id, "14:05:10", "14:05:20"); await Tell(x1.Notice, "14:05:20");
         var x2 = await Apply("S", id, "14:06:10", "14:06:20"); await Tell(x2.Notice, "14:06:20");
+        Check(P + "duplicate entry / exit results still carry the schedule id", second.ScheduleId == schA && x2.ScheduleId == schA && first.ScheduleId == schA, $"{first.ScheduleId}/{second.ScheduleId}/{x2.ScheduleId} want {schA}");
         var rows = await Sms(true, id);
         Check(P + "second exit punch: Duplicate, exit message only once", x2.Outcome == "Duplicate" && x2.Notice is null && Count(rows, "Exit") == 1 && Count(rows, "Pre") == 1, $"{x2.Outcome} {JS(rows)}");
     }
@@ -375,6 +376,7 @@ async Task Matrix(string v, bool oldTriggers)
         Check(P + "two schedules: entry + exit message for the morning AND for the afternoon shift (4 SMS)",
             e1.Reason == "OK" && e2.Reason == "Exit" && e3.Reason == "OK" && e4.Reason == "Exit" && Count(rows, "Pre") == 2 && Count(rows, "Exit") == 2 && rows.Count == 4,
             $"{e1.Reason}/{e2.Reason}/{e3.Reason}/{e4.Reason} {JS(rows)}");
+        Check(P + "two schedules: every result carries its own schedule id (morning C: entry+exit, afternoon D: entry+exit)", e1.ScheduleId == schC && e2.ScheduleId == schC && e3.ScheduleId == schD && e4.ScheduleId == schD, $"{e1.ScheduleId}/{e2.ScheduleId}/{e3.ScheduleId}/{e4.ScheduleId} want {schC}/{schC}/{schD}/{schD}");
         Check(P + "two schedules: push asked once per event with its own schedule", push.Calls.Count == 4 && push.Calls.Select(c => c.Schedule).Distinct().Count() == 2, string.Join(" ", push.Calls.Select(c => c.Type + "/" + c.Schedule)));
         var idp = await NextS(); await Unassign(); await Assign(true, idp, schC); await Assign(true, idp, schD); push.Reset(); push.Subscribers.Add(idp);
         await Tell((await Apply("S", idp, "07:55:10", "07:55:20")).Notice, "07:55:20");

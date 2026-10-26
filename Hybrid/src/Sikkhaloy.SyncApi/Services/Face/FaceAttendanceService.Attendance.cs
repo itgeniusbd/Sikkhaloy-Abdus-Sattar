@@ -13,7 +13,8 @@ internal sealed record AttendanceOutcome(
     int RecordId,
     string Name,
     string Code,
-    FaceEvent? Notice = null);   // what to tell the family once the transaction is committed (Applied only)
+    FaceEvent? Notice = null,   // what to tell the family once the transaction is committed (Applied only)
+    int ScheduleId = 0);        // the schedule of the row / decision (0 = none), so the screen can name it
 
 public sealed partial class FaceAttendanceService
 {
@@ -217,10 +218,10 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
         switch (decision.Action)
         {
             case ScheduleAction.Reject:
-                return new AttendanceOutcome(OutcomeRejected, decision.Reason, row?.Status, row?.Entry, row?.Id ?? 0, name, code);
+                return new AttendanceOutcome(OutcomeRejected, decision.Reason, row?.Status, row?.Entry, row?.Id ?? 0, name, code, ScheduleId: row?.ScheduleId ?? 0);
 
             case ScheduleAction.Duplicate:
-                return new AttendanceOutcome(OutcomeDuplicate, "OK", row!.Status, row.Exit ?? row.Entry, row.Id, name, code);
+                return new AttendanceOutcome(OutcomeDuplicate, "OK", row!.Status, row.Exit ?? row.Entry, row.Id, name, code, ScheduleId: row.ScheduleId ?? 0);
 
             case ScheduleAction.Exit:
             {
@@ -232,8 +233,8 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
                 update.Parameters.Add("@Rec", SqlDbType.Int).Value = row!.Id;
                 if (await update.ExecuteNonQueryAsync(ct) > 0)
                     return new AttendanceOutcome(OutcomeApplied, "Exit", row.Status, at, row.Id, name, code,
-                        new FaceEvent(student, schoolId, personId, FaceEventTypes.Exit, effective.Date, row.ScheduleId ?? 0, at, row.Entry, at, name, code));
-                return new AttendanceOutcome(OutcomeDuplicate, "OK", row.Status, row.Exit ?? row.Entry, row.Id, name, code);
+                        new FaceEvent(student, schoolId, personId, FaceEventTypes.Exit, effective.Date, row.ScheduleId ?? 0, at, row.Entry, at, name, code), row.ScheduleId ?? 0);
+                return new AttendanceOutcome(OutcomeDuplicate, "OK", row.Status, row.Exit ?? row.Entry, row.Id, name, code, ScheduleId: row.ScheduleId ?? 0);
             }
         }
 
@@ -307,7 +308,7 @@ ORDER BY Employee_Attendance_RecordID DESC
             recordId = id is null or DBNull ? 0 : Convert.ToInt32(id);
         }
         return new AttendanceOutcome(OutcomeApplied, "OK", newStatus, at, recordId, name, code,
-            new FaceEvent(student, schoolId, personId, newStatus, effective.Date, slot.ScheduleId, at, at, null, name, code));
+            new FaceEvent(student, schoolId, personId, newStatus, effective.Date, slot.ScheduleId, at, at, null, name, code), slot.ScheduleId);
     }
 
 

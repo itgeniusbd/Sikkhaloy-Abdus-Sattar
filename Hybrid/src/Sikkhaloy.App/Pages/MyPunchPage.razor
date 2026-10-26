@@ -12,7 +12,7 @@
 @* Teacher's own phone attendance, made for one tap: the big button asks for camera + location, finds the GPS fix, checks the face
    (and blink/turn when the school wants it), sends it and shows one big answer. The face must match AND the phone must be inside the
    school area - the server re-checks both, nothing here decides attendance. *@
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=2" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=3" />
 <div class="mp" data-screen="@screen">
     @if (loading)
     {
@@ -31,17 +31,21 @@
         {
             <section class="mp-card mp-today">
                 <h1 class="mp-hello"><small>@T("face.go.hello", status!.Name)</small>@T("face.go.today")</h1>
-                <div class="mp-times">
-                    <div class="mp-time @(TodayIn is null ? "" : "is-set") @(TodayIn is not null && TodayAtt.StartsWith("Late") ? "is-late" : "")">
-                        <span>@T("face.go.in")</span>
-                        <b>@(TodayIn ?? "--:--")</b>
-                        @if (TodayIn is not null) { <small>@AttText(TodayAtt)</small> }
-                    </div>
-                    <div class="mp-time @(TodayOut is null ? "" : "is-set")">
-                        <span>@T("face.go.out")</span>
-                        <b>@(TodayOut ?? "--:--")</b>
-                    </div>
-                </div>
+                @if (status!.TodaySchedules.Count > 0)
+                {
+                    @* one block per schedule of today (name, entry, exit) *@
+                    @foreach (var s in status.TodaySchedules)
+                    {
+                        <div class="mp-sched">
+                            @if (!string.IsNullOrWhiteSpace(s.Name)) { <p class="mp-sch-name">@s.Name</p> }
+                            @TimesBlock(ClockText.Format(s.In), s.Out is null ? null : ClockText.Format(s.Out), s.Status)
+                        </div>
+                    }
+                }
+                else
+                {
+                    @TimesBlock(TodayIn, TodayOut, TodayAtt)
+                }
             </section>
         }
 
@@ -52,8 +56,8 @@
                 <span>@T("face.go.btn")</span>
                 <small>@T("face.go.btn.sub")</small>
             </button>
-            @if (TodayIn is not null && TodayOut is null) { <p class="mp-tip">@T("face.go.tip.exit")</p> }
-            else if (TodayOut is not null) { <p class="mp-tip">@T("face.go.tip.done")</p> }
+            @if (TodayIn is not null && TodayOut is null) { <p class="mp-tip">@(OpenScheduleName is { } openName ? T("face.go.tip.exitSch", openName) : T("face.go.tip.exit"))</p> }
+            else if (TodayOut is not null) { <p class="mp-tip">@(DoneScheduleName is { } doneName ? T("face.go.tip.doneSch", doneName) : T("face.go.tip.done"))</p> }
 
             @if (ShowInstall)
             {
@@ -87,13 +91,23 @@
         }
 
         @* the camera view stays in the page (hidden) so the script can attach to it before the screen changes *@
-        <section class="mp-card @(screen == Screen.Working ? "" : "mp-off")">
+        <section class="mp-card mp-camcard @(screen == Screen.Working ? "" : "mp-off")">
+            <div class="mp-cam @CamMode" aria-hidden="true">
+                <div class="mp-disc">
+                    <video @ref="video" playsinline muted></video>
+                    <div class="mp-guide"><b></b><b></b><b></b><b></b><i></i></div>
+                </div>
+                <svg class="mp-ring" viewBox="0 0 100 100">
+                    <circle class="halo" cx="50" cy="50" r="48.2" />
+                    <circle class="track" cx="50" cy="50" r="46" />
+                    <g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g>
+                </svg>
+            </div>
             <div class="mp-steps">
                 <span class="mp-step @StepClass(1)">@T("face.go.step.gps")</span>
                 <span class="mp-step @StepClass(2)">@T("face.go.step.face")</span>
                 <span class="mp-step @StepClass(3)">@T("face.go.step.send")</span>
             </div>
-            <div class="mp-video"><video @ref="video" playsinline muted></video></div>
             <p class="mp-say" aria-live="polite">@hint</p>
             <button type="button" class="mp-b2" @onclick="CancelAsync">@T("face.go.cancel")</button>
         </section>
@@ -101,7 +115,10 @@
         @if (screen == Screen.Result && outcome is not null)
         {
             <section class="mp-card mp-res @outcome.Css" role="status">
-                <div class="mp-res-ico">@(outcome.Css == "is-bad" ? BadIco : outcome.Css == "is-dup" ? InfoIco : OkIco)</div>
+                <div class="mp-cam mp-cam-res @(outcome.Css == "is-bad" ? "m-bad" : outcome.Css == "is-dup" ? "m-info" : "m-ok")" aria-hidden="true">
+                    <div class="mp-disc">@(outcome.Css == "is-bad" ? BadIco : outcome.Css == "is-dup" ? InfoIco : OkIco)</div>
+                    <svg class="mp-ring" viewBox="0 0 100 100"><circle class="halo" cx="50" cy="50" r="48.2" /><circle class="track" cx="50" cy="50" r="46" /><g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g></svg>
+                </div>
                 <h2>@outcome.Title</h2>
                 @if (!string.IsNullOrEmpty(outcome.Kind)) { <p class="mp-kind">@outcome.Kind</p> }
                 @if (!string.IsNullOrEmpty(outcome.Time)) { <p class="mp-big">@outcome.Time</p> }
@@ -144,7 +161,7 @@
 @code {
     private enum Screen { Idle, Explain, Working, Result, Help }
 
-    private sealed record Outcome(string Css, string Title, string? Kind, string? Time, string? Detail, bool Flagged);
+    private sealed record Outcome(string Css, string Title, string? Kind, string? Time, string? Detail, bool Flagged, string? Schedule = null);
 
     private const string ExplainKey = "mp.explained";
     private const string VoiceKey = "mp.voice";
@@ -161,6 +178,7 @@
     private ElementReference video;
     private string hint = "";
     private int step = 1;
+    private string hintReason = "";   // why the script is asking for something else (dark, many, close, nomatch, liveness, hold ...), from OnHint
     private Outcome? outcome;
     private string helpKind = "";
     private int countdown;
@@ -191,8 +209,20 @@
     private string? TodayIn => ParseToday().In;
     private string? TodayOut => ParseToday().Out;
 
+    // the schedule that still waits for its exit (the first one without an exit), and the name to show once everything is done
+    private string? OpenScheduleName => status?.TodaySchedules.FirstOrDefault(x => x.Out is null) is { } s && !string.IsNullOrWhiteSpace(s.Name) ? s.Name : null;
+    private string? DoneScheduleName => status?.TodaySchedules.Count == 1 && !string.IsNullOrWhiteSpace(status.TodaySchedules[0].Name) ? status.TodaySchedules[0].Name : null;
+
     private (string Att, string? In, string? Out) ParseToday()
     {
+        if (status is { TodaySchedules.Count: > 0 })
+        {
+            // several schedules a day: the card shows every one; "in" is the first entry, "out" only when every schedule has its exit
+            var all = status.TodaySchedules;
+            var firstRow = all[0];
+            var closed = all.All(x => x.Out is not null);
+            return (firstRow.Status, ClockText.Format(firstRow.In), closed ? ClockText.Format(all[^1].Out) : null);
+        }
         var today = status?.Today ?? "";
         if (today.Length == 0)
             return ("", null, null);
@@ -204,6 +234,25 @@
         var exit = parts.Length == 2 && parts[1].Trim().Length > 0 ? parts[1].Trim() : null;
         return (att, time.Length > 0 ? ClockText.Format(time) : null, exit is null ? null : ClockText.Format(exit));
     }
+
+    private RenderFragment TimesBlock(string? tin, string? tout, string att) => @<div class="mp-times">
+        <div class="mp-time @(tin is null ? "" : "is-set") @(tin is not null && att.StartsWith("Late") ? "is-late" : "")">
+            <span>@T("face.go.in")</span>
+            <b>@(tin ?? "--:--")</b>
+            @if (tin is not null) { <small>@AttText(att)</small> }
+        </div>
+        <div class="mp-time @(tout is null ? "" : "is-set")">
+            <span>@T("face.go.out")</span>
+            <b>@(tout ?? "--:--")</b>
+        </div>
+    </div>;
+
+    // the ring around the camera: scanning while it prepares / looks, amber when the face cannot be read yet, blue while it is sent
+    private string CamMode =>
+        step >= 3 ? "m-progress"
+        : step == 2 && hintReason is "dark" or "many" or "close" or "nomatch" ? "m-warn is-face"
+        : step == 2 ? "m-scan is-face"
+        : "m-scan";
 
     private string AttText(string att) => att switch
     {
@@ -279,7 +328,7 @@
     private DotNetObjectReference<MyPunchPage> SelfRef() => self ??= DotNetObjectReference.Create(this);
 
     private async Task<IJSObjectReference> ModuleAsync() =>
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=5");
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=6");
 
     // ------------------------------------------------------------------ the one-tap flow
 
@@ -311,6 +360,7 @@
         outcome = null;
         screen = Screen.Working;
         step = 1;
+        hintReason = "";
         hint = T("face.go.h.opening");
         StateHasChanged();
         await Task.Yield();
@@ -413,15 +463,18 @@
     private Outcome FromResult(FacePunchResult r)
     {
         if (r.Outcome == "Duplicate")
-            return new Outcome("is-dup", T("face.go.dup"), r.Reason == "Exit" ? T("face.go.out") : T("face.go.in"), ClockText.Format(r.Time) is { Length: > 0 } dupTime ? dupTime : null, null, false);
+            return new Outcome("is-dup", T("face.go.dup"), KindText(r, r.Reason == "Exit" ? T("face.go.out") : T("face.go.in")), ClockText.Format(r.Time) is { Length: > 0 } dupTime ? dupTime : null, null, false, r.ScheduleName);
         if (r.Outcome == "Applied")
         {
             var exit = r.Reason == "Exit";
             var title = exit ? T("face.go.ok.out") : r.Attendance switch { "Pre" => T("face.go.ok.in"), "Late" => T("face.go.ok.late"), _ => T("face.go.ok.lateAbs") };
-            return new Outcome("is-ok", title, exit ? T("face.go.out") : T("face.go.in"), ClockText.Format(r.Time) is { Length: > 0 } okTime ? okTime : null, null, r.Flagged);
+            return new Outcome("is-ok", title, KindText(r, exit ? T("face.go.out") : T("face.go.in")), ClockText.Format(r.Time) is { Length: > 0 } okTime ? okTime : null, null, r.Flagged, r.ScheduleName);
         }
         return Fail(r.Reason, r);
     }
+
+    // "Night teacher · Entry" (the time follows on the next line); the schedule name is left out when the server did not send one
+    private static string KindText(FacePunchResult r, string kind) => string.IsNullOrWhiteSpace(r.ScheduleName) ? kind : r.ScheduleName.Trim() + " · " + kind;
 
     private Outcome Fail(string? reason, FacePunchResult? r)
     {
@@ -448,7 +501,7 @@
         {
             await m.InvokeVoidAsync("buzz", o.Css != "is-bad");
             if (voice)
-                await m.InvokeVoidAsync("speak", o.Title + ". " + (o.Time ?? o.Detail ?? ""), Locale.Code);
+                await m.InvokeVoidAsync("speak", o.Title + ". " + (string.IsNullOrWhiteSpace(o.Schedule) ? "" : o.Schedule + ". ") + (o.Time ?? o.Detail ?? ""), Locale.Code);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
         StartCountdown(o.Css == "is-bad" ? 25 : 8);
@@ -556,9 +609,10 @@
     // ------------------------------------------------------------------ called by the script
 
     [JSInvokable]
-    public Task OnHint(string text)
+    public Task OnHint(string text, string reason)
     {
         hint = text;
+        hintReason = reason ?? "";
         return InvokeAsync(StateHasChanged);
     }
 
@@ -566,6 +620,7 @@
     public Task OnStep(string name)
     {
         step = name == "face" ? 2 : 1;
+        hintReason = "";
         if (name == "face")
             hint = "";
         return InvokeAsync(StateHasChanged);

@@ -231,6 +231,9 @@ public sealed class FacePunchResult
     public double? DistanceM { get; set; }
     public bool Flagged { get; set; }
     public bool LateArrived { get; set; }
+    /// <summary>The schedule the punch belongs to (0 / empty when none is known, e.g. a retried offline punch). Older clients ignore it.</summary>
+    public int ScheduleId { get; set; }
+    public string? ScheduleName { get; set; }
 }
 
 /// <summary>What the gate tablet needs to start (X-Face-Device token).</summary>
@@ -301,6 +304,18 @@ public sealed class FaceMyStatusDto
     public double ProofSkipScore { get; set; }
     /// <summary>Same as FaceKioskConfigDto.ProofSamplePercent, for the phone.</summary>
     public double ProofSamplePercent { get; set; }
+    /// <summary>Every attendance row of today with an entry time, one per schedule (Today above stays the first of them, for older clients).</summary>
+    public List<FaceMyScheduleDto> TodaySchedules { get; set; } = [];
+}
+
+/// <summary>One schedule of today on the teacher's punch screen: name, status and the HH:mm entry / exit.</summary>
+public sealed class FaceMyScheduleDto
+{
+    public int ScheduleId { get; set; }
+    public string Name { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string In { get; set; } = "";
+    public string? Out { get; set; }
 }
 
 public sealed class FaceReviewRowDto

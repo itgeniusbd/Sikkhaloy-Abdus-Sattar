@@ -159,7 +159,7 @@ public sealed partial class FaceAttendanceService
                     if (outcome.Outcome == OutcomeDuplicate)
                     {
                         await tx.RollbackAsync(ct);
-                        return DuplicateResult(outcome, p);
+                        return await WithScheduleAsync(con, ctx.SchoolID, DuplicateResult(outcome, p), outcome.ScheduleId, ct);
                     }
                     if (outcome.Outcome == OutcomeApplied)
                     {
@@ -199,11 +199,12 @@ public sealed partial class FaceAttendanceService
             }
 
             if (outcome.Outcome != OutcomeApplied)
-                return await RejectAsync(con, ctx, req, p, outcome.Reason ?? "BadRequest", review: false, ct, outcome);
+                return await WithScheduleAsync(con, ctx.SchoolID,
+                    await RejectAsync(con, ctx, req, p, outcome.Reason ?? "BadRequest", review: false, ct, outcome), outcome.ScheduleId, ct);
 
             // after the commit, in the background: push to the guardians, SMS only when no push arrived (never delays or fails the punch)
             Notifier.Enqueue(outcome.Notice);
-            return AppliedResult(outcome, p);
+            return await WithScheduleAsync(con, ctx.SchoolID, AppliedResult(outcome, p), outcome.ScheduleId, ct);
         }
         catch (SqlException ex)
         {
@@ -434,6 +435,27 @@ WHERE SchoolID = @SchoolID AND ClientPunchId = @Id
     }
 
     // ------------------------------------------------------------------ results
+
+    /// <summary>Adds the schedule (id and name) the punch belongs to; the name is shown next to the time on the phone. Never fails a punch.</summary>
+    private static async Task<FacePunchResult> WithScheduleAsync(SqlConnection con, int schoolId, FacePunchResult result, int scheduleId, CancellationToken ct)
+    {
+        if (scheduleId <= 0)
+            return result;
+        result.ScheduleId = scheduleId;
+        try
+        {
+            await using var cmd = new SqlCommand("SELECT TOP (1) LTRIM(RTRIM(ISNULL(ScheduleName, N''))) FROM dbo.Attendance_Schedule WHERE SchoolID = @SchoolID AND ScheduleID = @Id", con);
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = scheduleId;
+            var name = (await cmd.ExecuteScalarAsync(ct)) as string;
+            result.ScheduleName = string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+        catch (SqlException)
+        {
+            // the punch itself is done; the screen just shows no schedule name
+        }
+        return result;
+    }
 
     private static FacePunchResult Failed(string reason) =>
         new() { Succeeded = false, Outcome = OutcomeRejected, Reason = reason, Message = MessageFor(reason) };

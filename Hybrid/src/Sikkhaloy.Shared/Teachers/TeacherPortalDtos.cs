@@ -18,12 +18,24 @@ public sealed class TeacherPortalDashboardDto
     public string? TodayEntry { get; set; }
     public string? TodayExit { get; set; }
     public string? TodayHoliday { get; set; }
+    /// <summary>Schedule of the TodayStatus / TodayEntry / TodayExit above (empty when unknown).</summary>
+    public string? TodayScheduleName { get; set; }
+    /// <summary>One block per schedule the teacher has attendance for today (name, status, entry, exit).</summary>
+    public List<TeacherPortalTodayDto> TodaySchedules { get; set; } = [];
     public int MonthPresent { get; set; }
     public int MonthAbsent { get; set; }
     public int MonthLate { get; set; }
     public int MonthLeave { get; set; }
     public int MonthTotal { get; set; }
     public decimal MonthPct { get; set; }
+}
+
+public sealed class TeacherPortalTodayDto
+{
+    public string ScheduleName { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? EntryTime { get; set; }
+    public string? ExitTime { get; set; }
 }
 
 public sealed class TeacherPortalDetailsDto

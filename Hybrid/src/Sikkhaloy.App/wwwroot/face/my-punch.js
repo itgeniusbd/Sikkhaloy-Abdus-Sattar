@@ -30,8 +30,8 @@ function gpsState(fix) {
 // Texts come from the page (cfg.t) so they follow the app language.
 function T(key) { return (S.cfg && S.cfg.t && S.cfg.t[key]) || ''; }
 
-function say(kind, value) {
-    if (S.ref) S.ref.invokeMethodAsync(kind, value).catch(() => { });
+function say(kind, ...args) {
+    if (S.ref) S.ref.invokeMethodAsync(kind, ...args).catch(() => { });
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -90,7 +90,7 @@ export async function prepare(video, cfg, ref) {
     if (cam.error) { close(); return { ok: false, error: cam.error }; }
     if (gps.error) { close(); return { ok: false, error: gps.error }; }
 
-    say('OnHint', T('model'));
+    say('OnHint', T('model'), '');
     const lib = await libP;
     if (lib.error) { close(); return { ok: false, error: lib.error }; }
     if (S.cancelled) return { ok: false, error: 'closed' };
@@ -141,9 +141,10 @@ export async function capture() {
     const liveness = cfg.liveness ? core.createLiveness(cfg.mode === 'Turn' ? 'Turn' : 'Blink') : null;
     const started = Date.now();
     let stable = 0, lastHint = '', noFace = 0, why = 'noface';
-    const hint = (text, reason) => {
+    // tone: what the ring on the page shows (the reason of a problem, or 'hold' while the picture is being taken)
+    const hint = (text, reason, tone) => {
         if (reason) why = reason;
-        if (text !== lastHint) { lastHint = text; say('OnHint', text); }
+        if (text !== lastHint) { lastHint = text; say('OnHint', text, reason || tone || ''); }
     };
 
     while (!S.cancelled && Date.now() - started < 30000) {
@@ -169,7 +170,7 @@ export async function capture() {
         }
 
         stable++;
-        hint(T('hold'));
+        hint(T('hold'), undefined, 'hold');
         if (stable < 2) { await sleep(150); continue; }
 
         const fix = S.fix;

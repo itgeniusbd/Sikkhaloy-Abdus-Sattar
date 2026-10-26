@@ -8,7 +8,7 @@
 @inject TeacherFeedbackInbox FeedbackInbox
 @inject IFaceApiClient FaceApi
 
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=2" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=3" />
 <div class="sp-dash">
     @if (dash is null && loading)
     {
@@ -51,11 +51,30 @@
 
         <article class="sp-card tch-att-split">            <div class="tch-att-today">
                 <h3>@Locale.T("tch.todayAtt")</h3>
-                <span class="tch-att-st @TodayCss">@TodayLabel</span>
-                <div class="tch-att-times">
-                    <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(dash.TodayEntry, "—")</b></div>
-                    <div><span>@Locale.T("stu.exitTime")</span><b>@ClockText.Format(dash.TodayExit, "—")</b></div>
-                </div>
+                @if (dash.TodaySchedules.Count > 1)
+                {
+                    @* a teacher with several schedules today: one compact block per schedule (name, status, entry, exit) *@
+                    @foreach (var s in dash.TodaySchedules)
+                    {
+                        <div class="tch-att-sch">
+                            @if (!string.IsNullOrWhiteSpace(s.ScheduleName)) { <b class="tch-att-sch-name">@s.ScheduleName</b> }
+                            <span class="tch-att-st @StatusCss(s.Status)">@StatusLabel(s.Status)</span>
+                            <div class="tch-att-times">
+                                <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(s.EntryTime, "—")</b></div>
+                                <div><span>@Locale.T("stu.exitTime")</span><b>@ClockText.Format(s.ExitTime, "—")</b></div>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    @if (!string.IsNullOrWhiteSpace(dash.TodayScheduleName)) { <b class="tch-att-sch-name">@dash.TodayScheduleName</b> }
+                    <span class="tch-att-st @TodayCss">@TodayLabel</span>
+                    <div class="tch-att-times">
+                        <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(dash.TodayEntry, "—")</b></div>
+                        <div><span>@Locale.T("stu.exitTime")</span><b>@ClockText.Format(dash.TodayExit, "—")</b></div>
+                    </div>
+                }
                 <a class="sp-card-go" href="teacher/attendance">@Locale.T("stu.viewAll") →</a>
             </div>
             <div class="tch-att-month">
@@ -176,49 +195,45 @@
 
     private int MonthAttended => dash is null ? 0 : dash.MonthPresent + dash.MonthLate;
 
-    private string TodayLabel
+    private string TodayLabel => dash is null ? Locale.T("tch.attNone")
+        : !string.IsNullOrWhiteSpace(dash.TodayHoliday) && string.IsNullOrWhiteSpace(dash.TodayStatus) ? dash.TodayHoliday!
+        : StatusLabel(dash.TodayStatus);
+
+    private string TodayCss => dash is null ? "is-none"
+        : !string.IsNullOrWhiteSpace(dash.TodayHoliday) && string.IsNullOrWhiteSpace(dash.TodayStatus) ? "is-hol"
+        : StatusCss(dash.TodayStatus);
+
+    private string StatusLabel(string? status)
     {
-        get
-        {
-            if (dash is null) return Locale.T("tch.attNone");
-            if (!string.IsNullOrWhiteSpace(dash.TodayHoliday) && string.IsNullOrWhiteSpace(dash.TodayStatus))
-                return string.IsNullOrWhiteSpace(dash.TodayHoliday) ? Locale.T("stu.holidays") : dash.TodayHoliday;
-            var key = (dash.TodayStatus ?? "").Trim();
-            if (key.Length == 0) return Locale.T("tch.attNone");
-            if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
-                return Locale.T("stu.present");
-            if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
-                return Locale.T("stu.absent");
-            if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
-                return Locale.T("stu.late");
-            if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
-                return Locale.T("stu.leave");
-            if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
-                return Locale.T("stu.lateAbs");
-            return key;
-        }
+        var key = (status ?? "").Trim();
+        if (key.Length == 0) return Locale.T("tch.attNone");
+        if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.present");
+        if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.absent");
+        if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.late");
+        if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.leave");
+        if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.lateAbs");
+        return key;
     }
 
-    private string TodayCss
+    private static string StatusCss(string? status)
     {
-        get
-        {
-            if (dash is null) return "is-none";
-            if (!string.IsNullOrWhiteSpace(dash.TodayHoliday) && string.IsNullOrWhiteSpace(dash.TodayStatus))
-                return "is-hol";
-            var key = (dash.TodayStatus ?? "").Trim();
-            if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
-                return "is-pre";
-            if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
-                return "is-abs";
-            if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
-                return "is-late";
-            if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
-                return "is-leave";
-            if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
-                return "is-lateabs";
-            return "is-none";
-        }
+        var key = (status ?? "").Trim();
+        if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return "is-pre";
+        if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
+            return "is-abs";
+        if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return "is-late";
+        if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return "is-leave";
+        if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
+            return "is-lateabs";
+        return "is-none";
     }
 
     private static string FirstName(string name)
