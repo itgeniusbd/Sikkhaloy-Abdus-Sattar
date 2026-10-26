@@ -1,0 +1,516 @@
+using System.Net;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Sikkhaloy.Shared.Auth;
+using Sikkhaloy.Shared.DevicePush;
+using Sikkhaloy.SyncApi.Controllers;
+using Sikkhaloy.SyncApi.Services;
+using Sikkhaloy.SyncApi.Services.DevicePush;
+using Sikkhaloy.SyncApi.Services.Face;
+
+const int School = 1012;
+var today = DateTime.Today;
+DateTime At(string t, int daysAgo = 0) => today.AddDays(-daysAgo) + TimeSpan.Parse(t);
+var passed = 0; var failed = 0;
+void Check(string name, bool ok, string detail = "")
+{
+    if (ok) passed++; else failed++;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {name}{(ok || detail == "" ? "" : "   -> " + detail)}");
+}
+
+const string ConnString = "Data Source=.; Initial Catalog=EduHybrid; Integrated Security=True; Encrypt=false; TrustServerCertificate=true; Connection Timeout=30;";
+IConfiguration Cfg(params (string, string)[] extra)
+{
+    var d = new Dictionary<string, string?> { ["ConnectionStrings:EduHybrid"] = ConnString };
+    foreach (var (k, v) in extra) d[k] = v;
+    return new ConfigurationBuilder().AddInMemoryCollection(d).Build();
+}
+var factory = new EduConnectionFactory(Cfg());
+var face = new FaceAttendanceService(factory, null!, null!, NullLogger<FaceAttendanceService>.Instance);
+var fakePush = new FakePush();
+var notifier = new FaceAttendanceNotifier(factory, fakePush, NullLogger.Instance);
+var ct = CancellationToken.None;
+var session = new SessionSnapshot { SchoolID = School, UserName = "check", Role = "Admin" };
+var setup = new DevicePushSetupDto { Host = "sync.example.test", Port = 443, UseHttps = true, BaseUrl = "https://sync.example.test" };
+
+await using var con = new SqlConnection(ConnString);
+await con.OpenAsync();
+await using var tx = (SqlTransaction)await con.BeginTransactionAsync();
+
+async Task<int> Exec(string sql, params (string, object)[] p)
+{
+    await using var c = new SqlCommand(sql, con, tx);
+    foreach (var (n, v) in p) c.Parameters.AddWithValue(n, v);
+    return await c.ExecuteNonQueryAsync();
+}
+async Task<object?> Scalar(string sql, params (string, object)[] p)
+{
+    await using var c = new SqlCommand(sql, con, tx);
+    foreach (var (n, v) in p) c.Parameters.AddWithValue(n, v);
+    var r = await c.ExecuteScalarAsync();
+    return r is DBNull ? null : r;
+}
+async Task<List<int>> Ids(string sql, params (string, object)[] p)
+{
+    await using var c = new SqlCommand(sql, con, tx);
+    foreach (var (n, v) in p) c.Parameters.AddWithValue(n, v);
+    var l = new List<int>();
+    await using var r = await c.ExecuteReaderAsync();
+    while (await r.ReadAsync()) l.Add(r.GetInt32(0));
+    return l;
+}
+
+// ---- the two device push tables are created INSIDE the test transaction from the real migration script (@Apply = 1) and vanish with the rollback
+static string? FindScript()
+{
+    var fromEnv = Environment.GetEnvironmentVariable("DEVICE_PUSH_SQL");
+    if (!string.IsNullOrEmpty(fromEnv) && File.Exists(fromEnv)) return fromEnv;
+    foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        {
+            var hit = Path.Combine(dir.FullName, "Database", "Device_Push_Migration.sql");
+            if (File.Exists(hit)) return hit;
+            hit = Path.Combine(dir.FullName, "Hybrid", "Database", "Device_Push_Migration.sql");
+            if (File.Exists(hit)) return hit;
+        }
+    return null;
+}
+var script = await File.ReadAllTextAsync(FindScript() ?? throw new FileNotFoundException("Device_Push_Migration.sql (set DEVICE_PUSH_SQL or run from inside the repo)"));
+script = script.Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;");
+await Exec(script);
+Check("schema: both tables exist after the migration script", (int)(await Scalar("SELECT COUNT(*) FROM sys.tables WHERE name IN (N'Hybrid_DevicePush_Device', N'Hybrid_DevicePush_Log')"))! == 2);
+await Exec(script);
+await Exec("SET XACT_ABORT OFF; SET NOCOUNT OFF");      // the script turns XACT_ABORT and NOCOUNT on: a refused duplicate must not abort the test transaction, and the code counts affected rows
+Check("schema: running the script again is harmless", (int)(await Scalar("SELECT COUNT(*) FROM sys.tables WHERE name IN (N'Hybrid_DevicePush_Device', N'Hybrid_DevicePush_Log')"))! == 2);
+Check("schema: log table holds no names (privacy)", (int)(await Scalar("SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Hybrid_DevicePush_Log') AND (name LIKE N'%Name%' OR name LIKE N'%Photo%' OR name LIKE N'%Image%' OR name LIKE N'%Finger%')"))! == 0);
+
+// ---- pure protocol
+{
+    var ok = DevicePushProtocol.ParseAttLog("1001\t2025-12-10 17:10:56\t0\t1\t0\t0\t0\r\n1002\t2025-12-10 17:11:04\t1\t15\r\n", 100);
+    Check("parse: two ADMS lines", ok.Lines.Count == 2 && ok.Bad == 0 && ok.Lines[0].Pin == 1001 && ok.Lines[0].DeviceTime == new DateTime(2025, 12, 10, 17, 10, 56) && ok.Lines[1].Verify == 15 && ok.Lines[1].InOut == 1);
+    var bad = DevicePushProtocol.ParseAttLog("abc\t2025-12-10 17:10:56\t0\t1\n1001\t13-12-24 11:10 AM\t0\t1\n0\t2025-12-10 17:10:56\n1001\t2025-12-10 17:10:56\t0\t1\n", 100);
+    Check("parse: bad PIN, unreadable time (no 'now' guess), PIN 0 are counted bad, one good line stays", bad.Lines.Count == 1 && bad.Bad == 3);
+    Check("parse: space separated firmware", DevicePushProtocol.ParseAttLog("1001 2025-12-10 17:10:56 0 1", 10).Lines.Count == 1);
+    Check("parse: too many lines flagged", DevicePushProtocol.ParseAttLog(string.Join('\n', Enumerable.Range(1, 11).Select(i => $"{i}\t2025-12-10 17:10:56\t0\t1")), 10).TooManyLines);
+    Check("parse: absurd year refused", !DevicePushProtocol.TryParseTime("1999-01-01 00:00:00", out _));
+    Check("serial: rules", DevicePushProtocol.IsValidSerial("CKLT123456") && !DevicePushProtocol.IsValidSerial("ab") && !DevicePushProtocol.IsValidSerial("x'; DROP--") && !DevicePushProtocol.IsValidSerial(null));
+    var hs = DevicePushProtocol.HandshakeText("SN1234", "555");
+    Check("handshake text: option list for attendance logs only", hs.StartsWith("GET OPTION FROM:SN1234\n") && hs.Contains("ATTLOGStamp=555") && hs.Contains("TransFlag=TransData AttLog\n") && hs.Contains("OPERLOGStamp=9999") && !hs.Contains("EnrollUser"));
+    Check("ip allow list", DevicePushProtocol.IpAllowed(null, IPAddress.Parse("1.2.3.4")) && DevicePushProtocol.IpAllowed("10.0.0.5, 10.0.0.6", IPAddress.Parse("10.0.0.6")) && !DevicePushProtocol.IpAllowed("10.0.0.5", IPAddress.Parse("10.0.0.9")) && DevicePushProtocol.IpAllowed("10.0.0.5", IPAddress.Parse("10.0.0.5").MapToIPv6()));
+    var clock = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+    var lim = new DevicePushLimiter(() => clock);
+    var allowed = Enumerable.Range(0, 5).Select(_ => lim.Hit("k", 3)).ToArray();
+    Check("limiter: 3 allowed then refused", allowed.SequenceEqual([true, true, true, false, false]));
+    clock = clock.AddSeconds(61);
+    Check("limiter: a new minute starts clean", lim.Hit("k", 3) && lim.Peek("k") == 1);
+}
+
+// ---- fixtures (school 1012): settings, a schedule 08:00 / late 09:00 / end 14:00 on every weekday, people with device ids
+var year = (int)(await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND (Status = N'True' OR IsActive = 1) ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC", ("@s", School)))!;
+await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_All_SMS_On = 1, Is_Student_All_SMS_Active = 1, Is_Student_Entry_SMS_ON = 1, Is_Student_Abs_SMS_ON = 1, Is_Student_Late_SMS_ON = 1, Is_Student_Exit_SMS_ON = 1, Is_Employee_SMS_Active = 1, Is_Employee_Abs_SMS_ON = 1, Is_Employee_Late_SMS_ON = 1, Is_Employee_SMS_OwnNumber = 0, Employee_SMS_Number = N'01700000000', Is_English_SMS = 1, SMS_TimeOut_Minute = 30, Is_Device_Attendance_Enable = 1, Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+await Exec("DELETE FROM dbo.Attendance_Schedule_AssignStudent WHERE SchoolID = @s", ("@s", School));
+await Exec("DELETE FROM dbo.Employee_Attendance_Schedule_Assign WHERE SchoolID = @s", ("@s", School));
+await Exec("DELETE FROM dbo.Attendance_SMS WHERE SchoolID = @s", ("@s", School));
+await Exec("DELETE FROM dbo.Employee_Leave WHERE SchoolID = @s AND @d BETWEEN LeaveStartDate AND LeaveEndDate", ("@s", School), ("@d", today));
+await Exec("DELETE FROM dbo.Attendance_Leave WHERE SchoolID = @s AND @d BETWEEN StartDate AND EndDate", ("@s", School), ("@d", today));
+await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= @d", ("@s", School), ("@d", today.AddDays(-20)));
+await Exec("DELETE FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= @d", ("@s", School), ("@d", today.AddDays(-20)));
+
+var students = await Ids("""
+SELECT TOP 14 s.StudentID FROM dbo.Student AS s
+INNER JOIN dbo.StudentsClass AS sc ON sc.StudentID = s.StudentID AND sc.SchoolID = s.SchoolID AND sc.EducationYearID = @y
+WHERE s.SchoolID = @s AND s.Status = N'Active' AND s.StudentsName IS NOT NULL
+ORDER BY s.StudentID
+""", ("@y", year), ("@s", School));
+var employees = await Ids("""
+SELECT TOP 4 e.EmployeeID FROM dbo.VW_Emp_Info AS e
+WHERE e.SchoolID = @s AND e.Job_Status = N'Active' AND e.FirstName IS NOT NULL AND e.LastName IS NOT NULL
+ORDER BY e.EmployeeID
+""", ("@s", School));
+if (students.Count < 14 || employees.Count < 4) { Console.WriteLine($"not enough fixtures: {students.Count} students, {employees.Count} employees"); return 2; }
+var pins = new Dictionary<int, int>();       // person id -> device id (PIN) used by the tests (rolled back)
+for (var i = 0; i < students.Count; i++)
+{
+    pins[students[i]] = 980001 + i;
+    await Exec("UPDATE dbo.Student SET DeviceID = @p, SMSPhoneNo = @m WHERE StudentID = @i", ("@p", 980001 + i), ("@m", $"0171000{i:0000}"), ("@i", students[i]));
+}
+for (var i = 0; i < employees.Count; i++)
+{
+    pins[employees[i]] = 985001 + i;
+    await Exec("UPDATE dbo.Employee_Info SET DeviceID = @p WHERE EmployeeID = @i AND SchoolID = @s", ("@p", 985001 + i), ("@i", employees[i]), ("@s", School));
+}
+int StuPin(int n) => 980001 + n;
+int EmpPin(int n) => 985001 + n;
+
+async Task<int> NewSchedule(string name, string start, string late, string end)
+{
+    await Exec("INSERT INTO dbo.Attendance_Schedule (SchoolID, RegistrationID, ScheduleName, LateEntryTime, Date, StartTime, EndTime) VALUES (@s, 0, @n, @late, @d, @start, @end)", ("@s", School), ("@n", name), ("@late", late), ("@d", today), ("@start", start), ("@end", end));
+    var id = (int)(await Scalar("SELECT MAX(ScheduleID) FROM dbo.Attendance_Schedule WHERE SchoolID = @s AND ScheduleName = @n", ("@s", School), ("@n", name)))!;
+    foreach (var day in Enum.GetNames<DayOfWeek>())
+        await Exec("INSERT INTO dbo.Attendance_Schedule_Day (ScheduleID, SchoolID, RegistrationID, Day, LateEntryTime, StartTime, EndTime, Is_OnDay) VALUES (@sch, @s, 0, @day, @late, @start, @end, 1)", ("@sch", id), ("@s", School), ("@day", day), ("@late", late), ("@start", start), ("@end", end));
+    return id;
+}
+async Task Assign(int schedule, bool student, int id)
+{
+    if (student)
+        await Exec("INSERT INTO dbo.Attendance_Schedule_AssignStudent (SchoolID, RegistrationID, ScheduleID, StudentID, Entry_Confirmation, Exit_Confirmation, Date, Is_Abs_SMS, Is_Late_SMS) VALUES (@s, 0, @sch, @i, 1, 1, @d, 1, 1)", ("@s", School), ("@sch", schedule), ("@i", id), ("@d", today));
+    else
+        await Exec("INSERT INTO dbo.Employee_Attendance_Schedule_Assign (SchoolID, RegistrationID, EmployeeID, ScheduleID, Is_Abs_SMS, Is_Late_SMS) VALUES (@s, 0, @i, @sch, 1, 1)", ("@s", School), ("@sch", schedule), ("@i", id));
+}
+var morning = await NewSchedule("kb-dp-morning", "08:00", "09:00", "14:00");
+var evening = await NewSchedule("kb-dp-evening", "15:00", "15:30", "18:00");
+foreach (var s in students.Take(12)) await Assign(morning, true, s);
+foreach (var e in employees.Take(3)) await Assign(morning, false, e);
+await Assign(evening, true, students[10]);                 // student 10 has two schedules (multi schedule)
+await Assign(evening, false, employees[0]);
+
+async Task<(string? Status, TimeSpan? Entry, TimeSpan? Exit, int Sched)[]> StuRows(int id, DateTime date)
+{
+    await using var c = new SqlCommand("SELECT Attendance, EntryTime, ExitTime, Attendance_ScheduleID FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d ORDER BY Attendance_ScheduleID", con, tx);
+    c.Parameters.AddWithValue("@s", School); c.Parameters.AddWithValue("@i", id); c.Parameters.AddWithValue("@d", date.Date);
+    var list = new List<(string?, TimeSpan?, TimeSpan?, int)>();
+    await using var r = await c.ExecuteReaderAsync();
+    while (await r.ReadAsync()) list.Add((r.IsDBNull(0) ? null : r.GetString(0), r.IsDBNull(1) ? null : r.GetTimeSpan(1), r.IsDBNull(2) ? null : r.GetTimeSpan(2), r.GetInt32(3)));
+    return [.. list];
+}
+async Task<(string? Status, TimeSpan? Entry, TimeSpan? Exit, int Sched)[]> EmpRows(int id, DateTime date)
+{
+    await using var c = new SqlCommand("SELECT AttendanceStatus, EntryTime, ExitTime, Attendance_ScheduleID FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND EmployeeID = @i AND AttendanceDate = @d ORDER BY Attendance_ScheduleID", con, tx);
+    c.Parameters.AddWithValue("@s", School); c.Parameters.AddWithValue("@i", id); c.Parameters.AddWithValue("@d", date.Date);
+    var list = new List<(string?, TimeSpan?, TimeSpan?, int)>();
+    await using var r = await c.ExecuteReaderAsync();
+    while (await r.ReadAsync()) list.Add((r.IsDBNull(0) ? null : r.GetString(0), r.IsDBNull(1) ? null : r.GetTimeSpan(1), r.IsDBNull(2) ? null : r.GetTimeSpan(2), r.GetInt32(3)));
+    return [.. list];
+}
+async Task<int> LogCount(int deviceId, string? result = null) =>
+    (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND (@r IS NULL OR Result = @r)", ("@d", deviceId), ("@r", (object?)result ?? DBNull.Value)))!;
+
+// ---- the simulated device: speaks the iclock protocol to the real controller
+var logs = new CapLogger<IclockController>();
+DevicePushService NewService(params string[] kv)
+{
+    var pairs = new List<(string, string)>();
+    for (var i = 0; i + 1 < kv.Length; i += 2) pairs.Add(("DevicePush:" + kv[i], kv[i + 1]));
+    var s = new DevicePushService(factory, face, new CapLogger<DevicePushService>(), Cfg(pairs.ToArray()));
+    s.TestConnection = con;
+    s.TestTransaction = tx;
+    return s;
+}
+var events = new List<FaceEvent>();
+var svc = NewService("AllowHttp", "false");
+svc.NoticeSink = e => { if (e is not null) events.Add(e); };
+
+IclockController Controller(DevicePushService s, string ip = "10.0.0.5", bool https = true, string? header = null, string body = "", string? forwardedProto = null, long? length = null)
+{
+    var ctx = new DefaultHttpContext();
+    ctx.Request.Scheme = https ? "https" : "http";
+    ctx.Connection.RemoteIpAddress = IPAddress.Parse(ip);
+    var bytes = Encoding.UTF8.GetBytes(body);
+    ctx.Request.Body = new MemoryStream(bytes);
+    ctx.Request.ContentLength = length ?? bytes.Length;
+    if (header is not null) ctx.Request.Headers[IclockController.TokenHeader] = header;
+    if (forwardedProto is not null) ctx.Request.Headers["X-Forwarded-Proto"] = forwardedProto;
+    return new IclockController(s, logs) { ControllerContext = new ControllerContext { HttpContext = ctx } };
+}
+static (int Status, string Text) Reply(IActionResult r) => r is ContentResult c ? (c.StatusCode ?? 200, c.Content ?? "") : (-1, r.GetType().Name);
+
+string Attlog(params (int Pin, DateTime Time)[] punches) =>
+    string.Concat(punches.Select(p => $"{p.Pin}\t{p.Time:yyyy-MM-dd HH:mm:ss}\t0\t1\t0\t0\t0\n"));
+
+// register the devices through the office service (what the management page calls)
+var reg = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900001", Name = "Gate A", Location = "Main gate" }, setup, ct);
+Check("register: succeeds and returns the secret once", reg.Succeeded && reg.DeviceID > 0 && (reg.Token?.Length ?? 0) >= 40 && reg.TokenUrl == $"https://sync.example.test/dp/{reg.Token}");
+var token = reg.Token!;
+var devA = reg.DeviceID;
+{
+    var hash = (byte[])(await Scalar("SELECT TokenHash FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", devA)))!;
+    Check("register: only the SHA-256 is stored (not the secret)", hash.Length == 32 && !Encoding.UTF8.GetString(hash).Contains(token) && hash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token))));
+}
+var dup = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900001", Name = "again" }, setup, ct);
+Check("register: the same serial number twice is refused", !dup.Succeeded && dup.Error == "dp.err.snTaken");
+Check("register: bad serial / name / ip list refused",
+    (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "x y", Name = "n" }, setup, ct)).Error == "dp.err.badSerial"
+    && (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900002", Name = " " }, setup, ct)).Error == "dp.err.badName"
+    && (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900002", Name = "n", AllowedIps = "not-an-ip" }, setup, ct)).Error == "dp.err.badIp");
+
+// ---- authentication
+Check("auth: unregistered serial is refused (403)", Reply(await Controller(svc).Handshake("NOSUCHSN01", token, ct)).Status == 403);
+Check("auth: malformed serial is refused (403)", Reply(await Controller(svc).Handshake("x'; --", token, ct)).Status == 403);
+Check("auth: registered serial without the secret is refused (token mode)", Reply(await Controller(svc).Handshake("CKLT900001", null, ct)).Status == 403);
+Check("auth: wrong secret is refused", Reply(await Controller(svc).Handshake("CKLT900001", token + "x", ct)).Status == 403);
+var okReply = Reply(await Controller(svc).Handshake("CKLT900001", token, ct));
+Check("auth: secret as path prefix works and the handshake answers the option list", okReply.Status == 200 && okReply.Text.StartsWith("GET OPTION FROM:CKLT900001") && okReply.Text.Contains("ATTLOGStamp=None"));
+Check("auth: secret as header works", Reply(await Controller(svc, header: token).Handshake("CKLT900001", null, ct)).Status == 200);
+Check("handshake marks the device as seen", await Scalar("SELECT LastSeenAt FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", devA)) is DateTime);
+Check("http is refused unless allowed (explicit config)", Reply(await Controller(svc, https: false).Handshake("CKLT900001", token, ct)).Status == 403);
+{
+    var httpOk = NewService("AllowHttp", "true");
+    Check("http allowed with DevicePush:AllowHttp = true", Reply(await Controller(httpOk, https: false).Handshake("CKLT900001", token, ct)).Status == 200);
+    var fwd = NewService("TrustForwardedProto", "true");
+    Check("proxy header X-Forwarded-Proto: https counts only when trusted", Reply(await Controller(fwd, https: false, forwardedProto: "https").Handshake("CKLT900001", token, ct)).Status == 200
+        && Reply(await Controller(svc, https: false, forwardedProto: "https").Handshake("CKLT900001", token, ct)).Status == 403);
+}
+Check("poll / command result / ping answer OK", Reply(await Controller(svc).GetRequest("CKLT900001", token, ct)) == (200, "OK") && Reply(await Controller(svc).DeviceCmd("CKLT900001", token, ct)) == (200, "OK") && Reply(Controller(svc).Ping()) == (200, "OK"));
+
+// serial-only device, disabled device, allow list
+var regSerial = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900002", Name = "Gate B", AuthMode = DevicePushAuth.SerialOnly }, setup, ct);
+Check("auth: serial-only device needs no secret (explicit opt-in)", Reply(await Controller(svc).Handshake("CKLT900002", null, ct)).Status == 200);
+var upd = await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = regSerial.DeviceID, Name = "Gate B", IsActive = false, AuthMode = DevicePushAuth.SerialOnly }, ct);
+var offReply = Reply(await Controller(svc).Handshake("CKLT900002", null, ct));
+Check("auth: a switched-off device is refused", upd.Succeeded && offReply.Status == 403, $"{upd.Succeeded} {upd.Error} {offReply}");
+await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = regSerial.DeviceID, Name = "Gate B", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, AllowedIps = "10.9.9.9" }, ct);
+Check("auth: address not on the allow list is refused, listed address works", Reply(await Controller(svc, ip: "10.0.0.5").Handshake("CKLT900002", null, ct)).Status == 403 && Reply(await Controller(svc, ip: "10.9.9.9").Handshake("CKLT900002", null, ct)).Status == 200);
+{
+    var other = new SessionSnapshot { SchoolID = 1013, UserName = "x", Role = "Admin" };
+    var edit = await svc.UpdateAsync(other, new DevicePushUpdateRequest { DeviceID = devA, Name = "hijack", IsActive = false }, ct);
+    Check("office: another school cannot edit or list the device", !edit.Succeeded && (await svc.ListAsync(other, setup, ct)).Devices.Count == 0 && (await svc.ListAsync(session, setup, ct)).Devices.Count == 2);
+}
+
+// ---- punches through the protocol (real clock; the decision itself is checked below with fixed clocks)
+{
+    var live = DateTime.Now.AddMinutes(-1);
+    var r = Reply(await Controller(svc, body: Attlog((StuPin(11), live))).Push("CKLT900001", "ATTLOG", "777", token, ct));
+    Check("push over the protocol: OK and the line is in the raw log once", r == (200, "OK") && await LogCount(devA) == 1);
+    var replay = Reply(await Controller(svc, body: Attlog((StuPin(11), live))).Push("CKLT900001", "ATTLOG", "777", token, ct));
+    Check("push: the same device / PIN / time again is a replay (no second log row)", replay == (200, "OK") && await LogCount(devA) == 1);
+    var hs2 = Reply(await Controller(svc).Handshake("CKLT900001", token, ct));
+    Check("push: the stamp is remembered and echoed in the next handshake", hs2.Text.Contains("ATTLOGStamp=777"));
+    var row = (await ListAsync())[0];
+    Check("push: device statistics (last count of new punches, total, today)", row.LastPushCount == 1 && row.TotalPushed == 1 && row.TodayPushed == 1 && row.LastPushAt is not null, $"{row.LastPushCount} {row.TotalPushed} {row.TodayPushed} {row.LastPushAt}");
+    var op = Reply(await Controller(svc, body: "USER PIN=1001\tName=Secret Name\tPri=0").Push("CKLT900001", "OPERLOG", null, token, ct));
+    Check("push: other tables (OPERLOG / USERINFO) are acknowledged and dropped, nothing stored", op == (200, "OK") && await LogCount(devA) == 1);
+    Check("push: oversized body refused (413)", Reply(await Controller(svc, body: "x", length: 10_000_000).Push("CKLT900001", "ATTLOG", null, token, ct)).Status == 413);
+    var small = NewService("MaxLinesPerPush", "10");
+    var many = string.Concat(Enumerable.Range(1, 11).Select(i => $"{StuPin(0)}\t{DateTime.Now.AddHours(-3).AddSeconds(i):yyyy-MM-dd HH:mm:ss}\t0\t1\n"));
+    var tooMany = Reply(await Controller(small, body: many).Push("CKLT900001", "ATTLOG", null, token, ct));
+    Check("push: too many lines refused (413), nothing logged for them", tooMany.Status == 413 && await LogCount(devA) == 1);
+    Check("push: refused for an unregistered serial / without the secret, nothing stored", Reply(await Controller(svc, body: Attlog((StuPin(0), live))).Push("NOSUCHSN01", "ATTLOG", null, token, ct)).Status == 403
+        && Reply(await Controller(svc, body: Attlog((StuPin(0), live))).Push("CKLT900001", "ATTLOG", null, null, ct)).Status == 403 && await LogCount(devA) == 1);
+    var logText = string.Join("\n", logs.Messages);
+    Check("logs: no PIN, time, secret or serial in any log line", !logText.Contains(token) && !logText.Contains(StuPin(11).ToString()) && !logText.Contains("CKLT9000") && !logText.Contains(live.ToString("yyyy-MM-dd")), logText.Length > 300 ? logText[..300] : logText);
+}
+async Task<List<DevicePushDeviceDto>> ListAsync() => (await svc.ListAsync(session, setup, ct)).Devices.Where(d => d.DeviceID == devA).ToList();
+
+// rate limits
+{
+    var tight = NewService("IpPerMinute", "10");
+    var codes = new List<int>();
+    for (var i = 0; i < 12; i++) codes.Add(Reply(await Controller(tight, ip: "10.7.7.7").GetRequest("CKLT900001", token, ct)).Status);
+    Check("rate limit: per address, the 11th call in a minute is 429", codes.Count(c => c == 200) == 10 && codes.Count(c => c == 429) == 2, string.Join(",", codes));
+    var fail = NewService("FailedPerMinutePerIp", "3");
+    var f = new List<int>();
+    for (var i = 0; i < 4; i++) f.Add(Reply(await Controller(fail, ip: "10.8.8.8").Handshake("GUESS" + i + "ABC", token, ct)).Status);
+    f.Add(Reply(await Controller(fail, ip: "10.8.8.8").Handshake("CKLT900001", token, ct)).Status);
+    Check("rate limit: guessing serial numbers is throttled (even a good one is slowed down afterwards)", f.SequenceEqual([403, 403, 403, 429, 429]), string.Join(",", f));
+    var devLimit = NewService("DevicePerMinute", "10");
+    var dl = new List<int>();
+    for (var i = 0; i < 12; i++) dl.Add(Reply(await Controller(devLimit, ip: "10.6.6." + i).GetRequest("CKLT900001", token, ct)).Status);
+    Check("rate limit: per device", dl.Count(c => c == 200) == 10 && dl.Count(c => c == 429) == 2, string.Join(",", dl));
+}
+
+// ---- the decision: fixed clocks through IngestAsync (the same call the controller makes)
+async Task<DevicePushDeviceDto> Dev(string sn, string name)
+{
+    var r = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = sn, Name = name }, setup, ct);
+    return new DevicePushDeviceDto { DeviceID = r.DeviceID, SerialNumber = sn };
+}
+async Task<PushDevice> Auth(string sn) => (await svc.AuthenticateAsync(sn, null, IPAddress.Loopback, ct, con, tx)).Device!;
+var sn1 = await Dev("CKLT910001", "Test device 1");
+await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET AuthMode = 1 WHERE DeviceID = @d", ("@d", sn1.DeviceID));
+var dev = await Auth("CKLT910001");
+async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTime Time)[] punches)
+{
+    events.Clear();
+    return await svc.IngestAsync(await Auth(sn), Attlog(punches), null, "10.0.0.5", At(now), ct);
+}
+
+{
+    var r = await Push("CKLT910001", "08:05", (StuPin(0), At("07:55")));
+    var rows = await StuRows(students[0], today);
+    Check("entry before the start time: Pre, schedule row written", r.Applied == 1 && rows.Length == 1 && rows[0].Status == "Pre" && rows[0].Entry == TimeSpan.Parse("07:55:00") && rows[0].Sched == morning);
+    Check("entry: the notice for the family is handed to the notifier (type Pre)", events.Count == 1 && events[0].Type == "Pre" && events[0].PersonId == students[0] && events[0].Student);
+    Check("entry: raw log row has person, record, result Applied", await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p AND Result = N'Applied' AND PersonID = @i AND UserType = 'S' AND RecordID IS NOT NULL", ("@d", dev.DeviceID), ("@p", StuPin(0)), ("@i", students[0])) is 1);
+
+    r = await Push("CKLT910001", "08:40", (StuPin(1), At("08:30")));
+    var late = await StuRows(students[1], today);
+    Check("late entry (after the start, before the late time): Late", late.Length == 1 && late[0].Status == "Late" && events.Single().Type == "Late");
+
+    r = await Push("CKLT910001", "09:40", (StuPin(2), At("09:30")));
+    var lateAbs = await StuRows(students[2], today);
+    Check("very late entry (after the late-entry time): Late Abs", lateAbs.Length == 1 && lateAbs[0].Status == "Late Abs" && events.Single().Type == "Late Abs");
+
+    r = await Push("CKLT910001", "08:05", (StuPin(0), At("07:55")));
+    Check("duplicate push of the same punch: replay, still one row, no notice", r.Replays == 1 && r.New == 0 && (await StuRows(students[0], today)).Length == 1 && events.Count == 0 && await LogCount(dev.DeviceID, "Applied") == 3);
+
+    r = await Push("CKLT910001", "08:20", (StuPin(0), At("08:15")));
+    Check("second tap of the same person later in the window: Duplicate (logged, row unchanged, no notice)", r.New == 1 && r.Applied == 0 && (await StuRows(students[0], today))[0].Entry == TimeSpan.Parse("07:55:00") && events.Count == 0 && await LogCount(dev.DeviceID, "Duplicate") == 1);
+
+    r = await Push("CKLT910001", "14:35", (StuPin(0), At("14:30")));
+    var exit = await StuRows(students[0], today);
+    Check("exit after the schedule end: exit time written, Exit notice", r.Applied == 1 && exit[0].Exit == TimeSpan.Parse("14:30:00") && exit[0].Status == "Pre" && events.Single().Type == "Exit", $"applied {r.Applied} new {r.New} exit {exit[0].Exit} status {exit[0].Status} events {events.Count}");
+
+    // staff
+    r = await Push("CKLT910001", "09:35", (EmpPin(1), At("09:30")));
+    var emp = await EmpRows(employees[1], today);
+    Check("staff PIN: Late Abs entry row in Employee_Attendance_Record", r.Applied == 1 && emp.Length == 1 && emp[0].Status == "Late Abs" && events.Single().Student == false);
+}
+
+// multi schedule
+{
+    var r = await Push("CKLT910001", "08:10", (StuPin(10), At("07:50")));
+    r = await Push("CKLT910001", "15:35", (StuPin(10), At("15:20")));
+    var rows = await StuRows(students[10], today);
+    Check("two schedules on one day: morning row Pre + evening row Late, exit logic per schedule", rows.Length == 2 && rows[0].Sched == morning && rows[0].Status == "Pre" && rows[1].Sched == evening && rows[1].Status == "Late", string.Join(" | ", rows.Select(x => $"{x.Sched}:{x.Status}")));
+    var e0 = await Push("CKLT910001", "15:11", (EmpPin(0), At("15:05")));
+    Check("staff with a second (evening) schedule: the evening punch lands on the evening schedule", (await EmpRows(employees[0], today)).Any(x => x.Sched == evening));
+}
+
+// unknown PIN, then mapped, then reprocess
+{
+    var unknownPin = 989999;
+    var r = await Push("CKLT910001", "08:30", (unknownPin, At("08:20")));
+    var list = await svc.UnmappedAsync(session, ct);
+    Check("unknown PIN: logged as Unmapped, not applied, listed for the office", r.Unmapped == 1 && r.Applied == 0 && list.Items.Any(i => i.Pin == unknownPin && i.Count == 1 && i.DeviceName == "Test device 1"));
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", unknownPin), ("@i", students[3]));
+    events.Clear();
+    var re = await svc.ReprocessAsync(session, At("08:35"), ct, con, tx);
+    var rows = await StuRows(students[3], today);
+    Check("after the office maps the PIN: reprocess applies the waiting punch (Late at 08:20 -> Late, schedule rules)", re.Succeeded && re.Count == 1 && rows.Length == 1 && rows[0].Status == "Late" && rows[0].Entry == TimeSpan.Parse("08:20:00") && events.Count == 1);
+    Check("reprocess: the Unmapped list is empty again", (await svc.UnmappedAsync(session, ct)).Items.All(i => i.Pin != unknownPin));
+    // a PIN that belongs to a student AND a staff member is never guessed
+    await Exec("UPDATE dbo.Employee_Info SET DeviceID = @p WHERE EmployeeID = @i AND SchoolID = @s", ("@p", StuPin(12)), ("@i", employees[3]), ("@s", School));
+    var amb = await Push("CKLT910001", "08:30", (StuPin(12), At("08:25")));
+    Check("PIN shared by a student and a staff member: Rejected / Ambiguous, nothing written", amb.Applied == 0 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE Pin = @p AND Result = N'Rejected' AND Reason = N'Ambiguous'", ("@p", StuPin(12))) is 1 && (await StuRows(students[12], today)).Length == 0);
+}
+
+// attendance switched off, then on
+{
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    var r = await Push("CKLT910001", "08:30", (StuPin(4), At("08:20")));
+    var off = (await StuRows(students[4], today)).Length == 0 && await LogCount(dev.DeviceID, "Disabled") == 1;
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+    var re = await svc.ReprocessAsync(session, At("08:40"), ct, con, tx);
+    Check("student attendance switched off: Disabled, logged; switched on + reprocess: applied", off && re.Count >= 1 && (await StuRows(students[4], today)).Length == 1);
+}
+
+// off day (schedule not on that weekday)
+{
+    var weekday = today.AddDays(-3).DayOfWeek.ToString();
+    await Exec("UPDATE dbo.Attendance_Schedule_Day SET Is_OnDay = 0 WHERE ScheduleID = @m AND Day = @d", ("@m", morning), ("@d", weekday));
+    var r = await Push("CKLT910001", "10:00", (StuPin(5), At("08:20", 3)));
+    Check("holiday / off day of the schedule: Rejected / OffDay, no row", r.Applied == 0 && (await StuRows(students[5], today.AddDays(-3))).Length == 0 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE Pin = @p AND Result = N'Rejected' AND Reason = N'OffDay'", ("@p", StuPin(5))) is 1);
+    await Exec("UPDATE dbo.Attendance_Schedule_Day SET Is_OnDay = 1 WHERE ScheduleID = @m AND Day = @d", ("@m", morning), ("@d", weekday));
+}
+
+// clock: far future, offset, too old
+{
+    var r = await Push("CKLT910001", "08:00", (StuPin(6), At("10:30")));
+    Check("far-future device time (clock ahead 2.5 h): refused as Future, nothing applied", r.Applied == 0 && await LogCount(dev.DeviceID, "Future") == 1 && (await StuRows(students[6], today)).Length == 0);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = 150 WHERE DeviceID = @d", ("@d", dev.DeviceID));
+    var re = await svc.ReprocessAsync(session, At("08:05"), ct, con, tx);
+    var rows = await StuRows(students[6], today);
+    Check("device clock offset fixed (+150 min): reprocess applies it at the school time 08:00 (Pre)", re.Count == 1 && rows.Length == 1 && rows[0].Entry == TimeSpan.Parse("08:00:00") && rows[0].Status == "Pre");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = -360 WHERE DeviceID = @d", ("@d", dev.DeviceID));
+    r = await Push("CKLT910001", "08:40", (StuPin(7), At("02:20")));
+    var utc = await StuRows(students[7], today);
+    Check("device on UTC (offset -360): 02:20 on the device = 08:20 at school -> Late", r.Applied == 1 && utc.Length == 1 && utc[0].Entry == TimeSpan.Parse("08:20:00") && utc[0].Status == "Late");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = 0 WHERE DeviceID = @d", ("@d", dev.DeviceID));
+    r = await Push("CKLT910001", "10:00", (StuPin(8), At("08:10", 40)));
+    Check("older than the backfill limit: kept in the log as TooOld, not applied", r.Applied == 0 && await LogCount(dev.DeviceID, "TooOld") == 1);
+}
+
+// old punches: attendance yes, SMS / push no
+{
+    var yesterday = At("08:10", 1);
+    var r = await Push("CKLT910001", "10:00", (StuPin(9), yesterday));
+    var rows = await StuRows(students[9], today.AddDays(-1));
+    var noticeGiven = events.Count;
+    Check("yesterday's punch from a device that was offline: attendance row written (Late)", r.Applied == 1 && rows.Length == 1 && rows[0].Status == "Late");
+    Check("yesterday's punch: no family notice at all (outside the SMS window)", noticeGiven == 0);
+
+    // today's punch that waited 90 minutes in the device (window 30 min): saved, but no push and no SMS
+    fakePush.Reset();
+    r = await Push("CKLT910001", "09:40", (StuPin(9), At("08:10")));
+    var waited = events.Count;
+    Check("today's punch that waited longer than the SMS timeout: saved, no notice (no push, no SMS)", r.Applied == 1 && waited == 0 && (await StuRows(students[9], today)).Length == 1);
+}
+
+// push vs SMS through the real notifier for a punch that arrives live
+{
+    await Exec("DELETE FROM dbo.Attendance_SMS WHERE SchoolID = @s", ("@s", School));
+    fakePush.Reset();
+    var live = new[] { students[0], students[1] };
+    // live punch, guardian has the app: push only
+    var r = await Push("CKLT910001", "08:12", (StuPin(8), At("08:10")));
+    fakePush.Subscribers.Add(students[8]);
+    var e1 = events.Single();
+    var n1 = await notifier.NotifyAsync(e1, ct, con, tx, At("08:12"));
+    Check("live punch, guardian's app answers: push delivered, no SMS", n1.PushDelivered && n1.Sms == "SuppressedByPush" && fakePush.Calls.Count == 1 && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_SMS WHERE SchoolID = @s AND StudentID = @i", ("@s", School), ("@i", students[8])))! == 0);
+
+    fakePush.Reset();
+    r = await Push("CKLT910001", "08:12", (StuPin(5), At("08:11")));
+    var e2 = events.Single();
+    var n2 = await notifier.NotifyAsync(e2, ct, con, tx, At("08:12"));
+    Check("live punch, no app: push tried, SMS queued inside the window", n2.PushTried && !n2.PushDelivered && n2.SmsQueued && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_SMS WHERE SchoolID = @s AND StudentID = @i", ("@s", School), ("@i", students[5])))! == 1);
+
+    fakePush.Reset();
+    r = await Push("CKLT910001", "09:30", (StuPin(12 - 0), At("09:29")));   // PIN 12 is ambiguous now: nothing to notify
+    Check("nothing is notified for a punch that was not applied", events.Count == 0);
+}
+async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Length;
+
+// auto absent interaction: device push counts as device activity
+{
+    var from = today.AddDays(-3);
+    var before = await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct);
+    Check("auto absent: the device that pushed today counts as device activity (school is not tablet-only)", before);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET LastPushAt = NULL, TotalPushed = 0 WHERE SchoolID = @s", ("@s", School));
+    Check("auto absent: no push in the window -> no activity from this signal", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET LastPushAt = @t WHERE DeviceID = @d", ("@t", DateTime.Now), ("@d", dev.DeviceID));
+    var desktop = await face.HasDesktopActivityAsync(con, tx, School, today, 3, ct, useCache: false);
+    Check("auto absent: HasDesktopActivityAsync is true while a registered device pushes", desktop);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
+    Check("auto absent: a switched-off device is not an activity signal", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
+}
+
+// clean-up of devices
+{
+    var fresh = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990001", Name = "typo" }, setup, ct);
+    Check("office: a device that never sent anything can be deleted, one with history cannot", (await svc.DeleteAsync(session, fresh.DeviceID, ct)).Succeeded && !(await svc.DeleteAsync(session, dev.DeviceID, ct)).Succeeded);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1 WHERE DeviceID = @d", ("@d", devA));      // the auto absent case above switched all devices off
+    var again = await svc.NewTokenAsync(session, devA, setup, ct);
+    Check("office: a new secret replaces the old one at once", again.Succeeded && again.Token != token && Reply(await Controller(svc).Handshake("CKLT900001", token, ct)).Status == 403 && Reply(await Controller(svc, ip: "10.0.1.1").Handshake("CKLT900001", again.Token, ct)).Status == 200);
+    var recent = await svc.RecentAsync(session, 10, ct);
+    Check("office: recent list shows PIN / result, never names", recent.Items.Count > 0 && recent.Items.All(i => i.Pin > 0 && i.Result.Length > 0));
+}
+
+Console.WriteLine();
+Console.WriteLine($"{passed} passed, {failed} failed (the transaction is rolled back; nothing was written)");
+await tx.RollbackAsync();
+return failed == 0 ? 0 : 1;
+
+sealed class FakePush : IFacePushSender
+{
+    public HashSet<int> Subscribers { get; } = [];
+    public List<(int Person, string Type, int Schedule)> Calls { get; } = [];
+    public void Reset() { Subscribers.Clear(); Calls.Clear(); }
+    public Task<bool> DeliverAsync(FaceEvent e, string schoolName, CancellationToken ct)
+    {
+        Calls.Add((e.PersonId, e.Type, e.ScheduleId));
+        return Task.FromResult(Subscribers.Contains(e.PersonId));
+    }
+}
+
+sealed class CapLogger<T> : ILogger<T>
+{
+    public List<string> Messages { get; } = [];
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Messages.Add(formatter(state, exception) + (exception is null ? "" : " | " + exception.Message));
+}

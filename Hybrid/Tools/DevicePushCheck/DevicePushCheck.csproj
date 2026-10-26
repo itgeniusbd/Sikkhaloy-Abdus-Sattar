@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks of the third attendance path (devices that push punches straight to the server, ZKTeco ADMS / iclock): a simulated device client
+       speaks the same protocol to the real IclockController / DevicePushService: handshake, ATTLOG push, replay, unknown PIN, entry / exit / late /
+       several schedules, old punches (no SMS / push), push-then-SMS through the real notifier, auto absent, unregistered serial, secret token, HTTP rule,
+       rate limit, size limit, far-future time, clock offset.
+       Needs the local EduHybrid database (integrated security). Everything the database sees happens inside ONE TransactionScope that is never
+       completed (so it is rolled back), the two device push tables are created inside it too (and vanish with it). Run: dotnet run in this folder -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sikkhaloy.SyncApi\Sikkhaloy.SyncApi.csproj" />
+  </ItemGroup>
+</Project>
