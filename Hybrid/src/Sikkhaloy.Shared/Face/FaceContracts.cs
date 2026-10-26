@@ -62,6 +62,23 @@ public sealed class FaceSettingsDto
     public double LowScoreMargin { get; set; } = 0.08;
     public bool RejectMock { get; set; } = true;
     public bool GeofenceSet => Latitude is not null && Longitude is not null;
+
+    /// <summary>
+    /// Server-side auto-absent for this school: "auto" (stored NULL: on for a tablet-only school, off when desktop / device attendance activity is seen),
+    /// "on" (1, always) or "off" (0, never). On save: null = leave the stored value as it is (an older client that does not know the field).
+    /// </summary>
+    public string? AutoAbsentMode { get; set; }
+    /// <summary>Read only: false when Hybrid_Face_Setting.AutoAbsent does not exist yet (it is added the first time "on" / "off" is saved).</summary>
+    public bool AutoAbsentColumn { get; set; } = true;
+    /// <summary>Read only: the RESOLVED state right now (what the auto-absent job does for this school).</summary>
+    public bool AutoAbsentActive { get; set; }
+    /// <summary>Read only, why: forced-on | forced-off | auto-tablet | auto-desktop | auto-config-off | face-off.</summary>
+    public string AutoAbsentReason { get; set; } = "";
+    /// <summary>Read only: desktop / device attendance activity seen in the last <see cref="AutoAbsentLookbackDays"/> days.</summary>
+    public bool DesktopActivity { get; set; }
+    public int AutoAbsentLookbackDays { get; set; } = 7;
+    /// <summary>Read only: minutes the job waits after the late time for a school that is switched on and also has desktop activity.</summary>
+    public int AutoAbsentMixedMinutes { get; set; } = 10;
 }
 
 public sealed class FacePersonDto

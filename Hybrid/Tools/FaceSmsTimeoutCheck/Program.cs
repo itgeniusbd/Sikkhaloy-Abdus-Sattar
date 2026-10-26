@@ -406,6 +406,86 @@ Console.WriteLine("--- auto-absent school selection (AUTO / forced on / forced o
     Check("device added later: the cached answer holds for 29 min (still tablet-only), is 'desktop' after 31 min", !before && !within && after, $"before={before} at29={within} at31={after}");
     svc.DesktopClock = () => DateTime.UtcNow;
 }
+// ================= B6 settings page: read / save / resolved state of the auto-absent choice =================
+Console.WriteLine("--- settings page: auto-absent choice (read, save, resolved state)");
+{
+    var policy = new AutoAbsentPolicy();
+    var policyOff = new AutoAbsentPolicy(DefaultForFaceSchools: false);
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= DATEADD(DAY, -8, @d)", ("@s", School), ("@d", today));
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 1, TeacherPhoneEnabled = 1 WHERE SchoolID = @s", ("@s", School));
+    async Task<Sikkhaloy.Shared.Face.FaceSettingsDto> Page(AutoAbsentPolicy p)
+    {
+        var dto = await FaceAttendanceService.LoadSettingsAsync(con, tx, School, ct);
+        await svc.FillAutoAbsentAsync(con, tx, dto, School, p, ct);
+        return dto;
+    }
+    async Task<bool> InJob(AutoAbsentPolicy p) => (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, p)).Any(x => x.SchoolId == School);
+
+    // the pure decision table
+    var T = (bool On, bool Mixed, string Reason) (int? f, bool desk, bool face, AutoAbsentPolicy p) => { var d = FaceAutoAbsentRules.Resolve(f, desk, face, p); return (d.On, d.Mixed, d.Reason); };
+    Check("decision: NULL, tablet-only -> on (auto-tablet)", T(null, false, true, policy) == (true, false, "auto-tablet"));
+    Check("decision: NULL, desktop activity -> off (auto-desktop)", T(null, true, true, policy) == (false, false, "auto-desktop"));
+    Check("decision: NULL, AUTO switched off in config -> off (auto-config-off)", T(null, false, true, policyOff) == (false, false, "auto-config-off"));
+    Check("decision: 1 -> on (forced-on), mixed when desktop activity", T(1, false, true, policy) == (true, false, "forced-on") && T(1, true, true, policy) == (true, true, "forced-on"));
+    Check("decision: 0 -> off (forced-off) whatever else", T(0, false, true, policy) == (false, false, "forced-off") && T(0, true, false, policyOff) == (false, false, "forced-off"));
+    Check("decision: face attendance off for the school -> off (face-off), also for 1 and NULL", T(null, false, false, policy) == (false, false, "face-off") && T(1, false, false, policy) == (false, false, "face-off"));
+    Check("an older client that sends no AutoAbsentMode leaves the stored value alone (null, not 'auto')", new Sikkhaloy.Shared.Face.FaceSettingsDto().AutoAbsentMode is null);
+
+    // a database that has no column yet
+    if (await FaceAttendanceService.AutoAbsentColumnExistsAsync(con, tx, ct))
+        await Exec("ALTER TABLE dbo.Hybrid_Face_Setting DROP COLUMN AutoAbsent");
+    var noCol = await Page(policy);
+    Check("no column: page reads 'auto', column flag false, resolved ON (auto-tablet)", noCol is { AutoAbsentColumn: false, AutoAbsentMode: "auto", AutoAbsentActive: true, AutoAbsentReason: "auto-tablet", DesktopActivity: false }, $"{noCol.AutoAbsentColumn}/{noCol.AutoAbsentMode}/{noCol.AutoAbsentActive}/{noCol.AutoAbsentReason}");
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "auto", ct);
+    Check("no column: saving 'auto' needs nothing and does not fail", !await FaceAttendanceService.AutoAbsentColumnExistsAsync(con, tx, ct));
+    Check("no column: the column is added on demand (same shape as the migration: bit NULL, no default)",
+        await FaceAttendanceService.EnsureAutoAbsentColumnAsync(con, tx, ct)
+        && Convert.ToInt32(await Scalar("SELECT COLUMNPROPERTY(OBJECT_ID(N'dbo.Hybrid_Face_Setting'), N'AutoAbsent', 'AllowsNull')")) == 1
+        && Convert.ToInt32(await Scalar("SELECT COUNT(*) FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.Hybrid_Face_Setting') AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.Hybrid_Face_Setting'), N'AutoAbsent', 'ColumnId')")) == 0);
+    Check("adding it again is harmless", await FaceAttendanceService.EnsureAutoAbsentColumnAsync(con, tx, ct));
+
+    // the three choices, saved and read back, and the job agrees with the page every time
+    var auto = await Page(policy);
+    Check("column present, nothing stored: 'auto', resolved ON; the job serves the school", auto is { AutoAbsentColumn: true, AutoAbsentMode: "auto", AutoAbsentActive: true } && await InJob(policy));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "off", ct);
+    var off = await Page(policy);
+    Check("save 'off' -> reads back 'off', resolved OFF (forced-off); the job skips the school", off is { AutoAbsentMode: "off", AutoAbsentActive: false, AutoAbsentReason: "forced-off" } && !await InJob(policy));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "on", ct);
+    var on = await Page(policy);
+    Check("save 'on' -> reads back 'on', resolved ON (forced-on); the job serves the school", on is { AutoAbsentMode: "on", AutoAbsentActive: true, AutoAbsentReason: "forced-on" } && await InJob(policy));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "auto", ct);
+    var back = await Page(policy);
+    Check("save 'auto' -> stored NULL again", back.AutoAbsentMode == "auto" && await Scalar("SELECT AutoAbsent FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @s", ("@s", School)) is null);
+
+    // desktop activity changes the answer for auto, not for the forced choices
+    await Exec("INSERT INTO dbo.Attendance_Record_Device (ID, EntryDateTime, ServerUp_Status, EntryDate, Stu_Emp_ID, DeviceID, Category, SchoolID, Insert_Date) VALUES (1, GETDATE(), 0, @d, 1, 1, N'S', @s, GETDATE())", ("@s", School), ("@d", today));
+    var autoDesk = await Page(policy);
+    Check("auto + desktop / device activity: resolved OFF with reason auto-desktop and the 7-day window; the job skips the school",
+        autoDesk is { AutoAbsentMode: "auto", AutoAbsentActive: false, AutoAbsentReason: "auto-desktop", DesktopActivity: true, AutoAbsentLookbackDays: 7 } && !await InJob(policy));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "on", ct);
+    var onDesk = await Page(policy);
+    Check("always on + desktop activity: ON (forced-on), the page knows about the activity (for its warning) and the 10-minute wait; the job serves it as mixed",
+        onDesk is { AutoAbsentActive: true, AutoAbsentReason: "forced-on", DesktopActivity: true, AutoAbsentMixedMinutes: 10 } && (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, policy)).Any(x => x.SchoolId == School && x.Mixed));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "off", ct);
+    var offDesk = await Page(policy);
+    Check("always off + desktop activity: OFF (forced-off)", offDesk is { AutoAbsentActive: false, AutoAbsentReason: "forced-off" });
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "auto", ct);
+    var autoCfg = await Page(policyOff);
+    Check("config DefaultForFaceSchools = false: auto shows OFF with reason auto-config-off", autoCfg is { AutoAbsentActive: false, AutoAbsentReason: "auto-config-off" });
+
+    // face attendance switched off for the school
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 0, TeacherPhoneEnabled = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Hybrid_Face_Device SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
+    var faceOff = await Page(policy);
+    Check("face attendance off (no kiosk, no phone punch, no active gate device): resolved OFF with reason face-off", faceOff is { AutoAbsentActive: false, AutoAbsentReason: "face-off" } && !await InJob(policy));
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 0, TeacherPhoneEnabled = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Hybrid_Face_Device SET IsActive = 1 WHERE SchoolID = @s AND DeviceID = (SELECT MIN(DeviceID) FROM dbo.Hybrid_Face_Device WHERE SchoolID = @s)", ("@s", School));
+    var gate = await Page(policy);
+    Check("an active gate device alone counts as face attendance on", gate.AutoAbsentReason != "face-off", gate.AutoAbsentReason);
+}
+
 await tx.RollbackAsync();
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

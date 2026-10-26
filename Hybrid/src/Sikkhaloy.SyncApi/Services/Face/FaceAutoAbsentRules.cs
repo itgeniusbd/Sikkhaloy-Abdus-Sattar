@@ -15,8 +15,30 @@ internal sealed record AbsentPlan(ScheduleSlot Slot, AbsentAction Action);
 /// attendance counts for the day, like in <see cref="FaceScheduleRules"/>), or when the person punched in another
 /// schedule while this one was running (two overlapping schedules are one attendance, not an attendance plus an absence).
 /// </summary>
+/// <summary>The decision for one school: does the auto-absent job serve it, is it a mixed (desktop + face) school, and why.</summary>
+internal readonly record struct AutoAbsentDecision(bool On, bool Mixed, string Reason);
+
 internal static class FaceAutoAbsentRules
 {
+    /// <summary>
+    /// The one place that turns the stored switch into a decision (used by the job and by the settings page, so they never disagree).
+    /// <paramref name="flag"/>: Hybrid_Face_Setting.AutoAbsent (0 = off, 1 = on, null / no column = auto).
+    /// Reasons: forced-off, forced-on, auto-tablet (no desktop / device activity), auto-desktop (activity seen), auto-config-off
+    /// (FaceAutoAbsent:DefaultForFaceSchools = false), face-off (no kiosk, no phone punch, no gate device: the job does not run for the school).
+    /// </summary>
+    internal static AutoAbsentDecision Resolve(int? flag, bool desktopActivity, bool faceOn, AutoAbsentPolicy policy)
+    {
+        if (flag == 0)
+            return new(false, false, "forced-off");
+        if (!faceOn)
+            return new(false, false, "face-off");
+        if (flag == 1)
+            return new(true, desktopActivity, "forced-on");
+        if (!policy.DefaultForFaceSchools)
+            return new(false, false, "auto-config-off");
+        return desktopActivity ? new(false, false, "auto-desktop") : new(true, false, "auto-tablet");
+    }
+
     internal static IReadOnlyList<AbsentPlan> Plan(
         IReadOnlyList<ScheduleSlot> slots, IReadOnlyList<ScheduleRecord> records, bool onLeave, TimeSpan now, TimeSpan grace)
     {

@@ -90,7 +90,7 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NOT NULL
 
     // ------------------------------------------------------------------ settings
 
-    public async Task<FaceSettingsDto> GetSettingsAsync(SessionSnapshot session, CancellationToken ct)
+    public async Task<FaceSettingsDto> GetSettingsAsync(SessionSnapshot session, CancellationToken ct, AutoAbsentPolicy? autoAbsent = null)
     {
         try
         {
@@ -98,7 +98,9 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NOT NULL
             await con.OpenAsync(ct);
             if (!await SchemaReadyAsync(con, ct))
                 return new FaceSettingsDto { SchemaReady = false };
-            return await LoadSettingsAsync(con, null, session.SchoolID, ct);
+            var dto = await LoadSettingsAsync(con, null, session.SchoolID, ct);
+            await FillAutoAbsentAsync(con, null, dto, session.SchoolID, autoAbsent ?? new AutoAbsentPolicy(), ct);
+            return dto;
         }
         catch (SqlException ex)
         {
@@ -151,12 +153,17 @@ FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @SchoolID
         if (request.LowScoreMargin is < 0 or > 0.30 || double.IsNaN(request.LowScoreMargin))
             return Fail("face.badThreshold");
         var mode = request.LivenessMode == "Turn" ? "Turn" : "Blink";
+        var autoAbsent = request.AutoAbsentMode?.Trim().ToLowerInvariant();
+        if (autoAbsent is not null and not ("auto" or "on" or "off"))
+            return Fail("face.badRequest");
         try
         {
             await using var con = _connections.Create();
             await con.OpenAsync(ct);
             if (!await SchemaReadyAsync(con, ct))
                 return Fail("face.noSchema");
+            if (autoAbsent is "on" or "off" && !await EnsureAutoAbsentColumnAsync(con, null, ct))
+                return Fail("face.autoAbsentNoColumn");
             await using var cmd = new SqlCommand("""
 UPDATE dbo.Hybrid_Face_Setting
 SET Latitude = @Lat, Longitude = @Lon, RadiusMeters = @Radius, KioskEnabled = @Kiosk, TeacherPhoneEnabled = @Phone,
@@ -188,6 +195,8 @@ IF @@ROWCOUNT = 0
             cmd.Parameters.Add("@Mock", SqlDbType.Bit).Value = request.RejectMock;
             cmd.Parameters.Add("@User", SqlDbType.NVarChar, 100).Value = Trunc(session.UserName, 100);
             await cmd.ExecuteNonQueryAsync(ct);
+            if (autoAbsent is not null)
+                await SaveAutoAbsentAsync(con, null, session.SchoolID, autoAbsent, ct);
             return new FaceResult { Succeeded = true };
         }
         catch (SqlException ex)

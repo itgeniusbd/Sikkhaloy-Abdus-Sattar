@@ -34,10 +34,7 @@ public sealed class FaceAutoAbsentWorker : BackgroundService
         }
         var interval = TimeSpan.FromSeconds(Math.Max(15, _config.GetValue("FaceAutoAbsent:IntervalSeconds", 60)));
         var grace = TimeSpan.FromSeconds(Math.Clamp(_config.GetValue("FaceAutoAbsent:GraceSeconds", 60), 0, 900));
-        var policy = new AutoAbsentPolicy(
-            _config.GetValue("FaceAutoAbsent:DefaultForFaceSchools", true),
-            TimeSpan.FromSeconds(Math.Clamp(_config.GetValue("FaceAutoAbsent:MixedGraceSeconds", 600), 0, 1800)),
-            Math.Clamp(_config.GetValue("FaceAutoAbsent:DesktopLookbackDays", 7), 1, 60));
+        var policy = AutoAbsentPolicy.FromConfig(_config);
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);

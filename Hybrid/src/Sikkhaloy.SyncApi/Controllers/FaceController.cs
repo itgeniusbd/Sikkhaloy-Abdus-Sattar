@@ -31,8 +31,11 @@ public sealed class FaceController : ControllerBase
     private readonly MasterDataService _masters;
     private readonly ILogger<FaceController> _log;
 
-    public FaceController(FaceAttendanceService face, MasterDataService masters, ILogger<FaceController> log)
+    private readonly AutoAbsentPolicy _autoAbsent;
+
+    public FaceController(FaceAttendanceService face, MasterDataService masters, ILogger<FaceController> log, IConfiguration config)
     {
+        _autoAbsent = AutoAbsentPolicy.FromConfig(config);
         _face = face;
         _masters = masters;
         _log = log;
@@ -69,7 +72,7 @@ public sealed class FaceController : ControllerBase
         var session = JwtTokenService.FromPrincipal(User);
         if (!await HoldsPageAsync(session, SettingsPage, ct))
             return Forbidden(new FaceSettingsDto { LoadError = "auth.forbidden" });
-        return Ok(await _face.GetSettingsAsync(session, ct));
+        return Ok(await _face.GetSettingsAsync(session, ct, _autoAbsent));
     }
 
     [Authorize]

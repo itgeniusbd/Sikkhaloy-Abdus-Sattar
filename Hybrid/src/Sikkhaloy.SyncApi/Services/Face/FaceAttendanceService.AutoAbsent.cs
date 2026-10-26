@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using Microsoft.Data.SqlClient;
+using Sikkhaloy.Shared.Face;
 
 namespace Sikkhaloy.SyncApi.Services.Face;
 
@@ -25,6 +26,12 @@ public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, b
 public sealed record AutoAbsentPolicy(bool DefaultForFaceSchools = true, TimeSpan? MixedGraceOverride = null, int DesktopLookbackDays = 7)
 {
     public TimeSpan MixedGrace => MixedGraceOverride ?? TimeSpan.FromMinutes(10);
+
+    /// <summary>The FaceAutoAbsent:* config, the same for the job and the settings page.</summary>
+    public static AutoAbsentPolicy FromConfig(IConfiguration config) => new(
+        config.GetValue("FaceAutoAbsent:DefaultForFaceSchools", true),
+        TimeSpan.FromSeconds(Math.Clamp(config.GetValue("FaceAutoAbsent:MixedGraceSeconds", 600), 0, 1800)),
+        Math.Clamp(config.GetValue("FaceAutoAbsent:DesktopLookbackDays", 7), 1, 60));
 }
 
 /// <summary>Counts of one auto-absent run (no names, no phone numbers: safe to log). SmsSkipped: absent rows whose SMS was not queued because the SMS send timeout had passed.</summary>
@@ -124,16 +131,83 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
         var list = new List<AutoAbsentSchool>();
         foreach (var (school, flag) in candidates)
         {
-            if (flag == 0)
-                continue;                                   // switched off
-            if (flag is null && !policy.DefaultForFaceSchools)
-                continue;                                   // AUTO mode switched off by config
+            if (flag == 0 || (flag is null && !policy.DefaultForFaceSchools))
+                continue;                                   // forced off / AUTO switched off by config: no need to look for desktop activity
             var desktop = await HasDesktopActivityAsync(con, tx, school.SchoolId, DateTime.Today, policy.DesktopLookbackDays, ct);
-            if (flag is null && desktop)
-                continue;                                   // AUTO: a school that also runs desktop devices is off until it is forced on
-            list.Add(desktop ? school with { Mixed = true } : school);
+            var decision = FaceAutoAbsentRules.Resolve(flag, desktop, faceOn: true, policy);
+            if (decision.On)
+                list.Add(decision.Mixed ? school with { Mixed = true } : school);
         }
         return list;
+    }
+
+    // ------------------------------------------------------------------ the school's own setting (settings page)
+
+    internal static async Task<bool> AutoAbsentColumnExistsAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END", con, tx);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+    }
+
+    /// <summary>
+    /// Adds Hybrid_Face_Setting.AutoAbsent (bit NULL, no default: NULL = auto) when a school picks "always on" / "always off" before
+    /// Face_AutoAbsent_Migration.sql was run. Same column as the migration creates, a metadata-only change, safe to repeat and to race.
+    /// False when the database login may not alter tables (the page then tells the user to run the migration).
+    /// </summary>
+    internal static async Task<bool> EnsureAutoAbsentColumnAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (await AutoAbsentColumnExistsAsync(con, tx, ct))
+            return true;
+        try
+        {
+            await using var alter = new SqlCommand("IF COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL ALTER TABLE dbo.Hybrid_Face_Setting ADD AutoAbsent bit NULL", con, tx);
+            await alter.ExecuteNonQueryAsync(ct);
+        }
+        catch (SqlException)
+        {
+            // no permission, or somebody else added it a moment ago: the check below tells
+        }
+        return await AutoAbsentColumnExistsAsync(con, tx, ct);
+    }
+
+    /// <summary>Fills the auto-absent part of the settings page DTO: the stored choice and the RESOLVED state with its reason.</summary>
+    internal async Task FillAutoAbsentAsync(SqlConnection con, SqlTransaction? tx, FaceSettingsDto dto, int schoolId, AutoAbsentPolicy policy, CancellationToken ct)
+    {
+        int? flag = null;
+        dto.AutoAbsentColumn = await AutoAbsentColumnExistsAsync(con, tx, ct);
+        if (dto.AutoAbsentColumn)
+        {
+            await using var read = new SqlCommand("SELECT CAST(AutoAbsent AS int) FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @SchoolID", con, tx);
+            read.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            var value = await read.ExecuteScalarAsync(ct);
+            flag = value is null or DBNull ? null : Convert.ToInt32(value);
+        }
+        var faceOn = dto.KioskEnabled || dto.TeacherPhoneEnabled;
+        if (!faceOn)
+        {
+            await using var dev = new SqlCommand("SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Device WHERE SchoolID = @SchoolID AND IsActive = 1) THEN 1 ELSE 0 END", con, tx);
+            dev.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            faceOn = Convert.ToInt32(await dev.ExecuteScalarAsync(ct)) == 1;
+        }
+        var desktop = await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, policy.DesktopLookbackDays, ct, useCache: false);
+        var decision = FaceAutoAbsentRules.Resolve(flag, desktop, faceOn, policy);
+        dto.AutoAbsentMode = flag switch { 1 => "on", 0 => "off", _ => "auto" };
+        dto.AutoAbsentActive = decision.On;
+        dto.AutoAbsentReason = decision.Reason;
+        dto.DesktopActivity = desktop;
+        dto.AutoAbsentLookbackDays = policy.DesktopLookbackDays;
+        dto.AutoAbsentMixedMinutes = (int)Math.Round(policy.MixedGrace.TotalMinutes);
+    }
+
+    /// <summary>Stores the choice ("on" = 1, "off" = 0, "auto" = NULL). The row exists (the settings upsert ran first) and so does the column (see <see cref="EnsureAutoAbsentColumnAsync"/>), except for "auto" on a database without the column, which has nothing to store.</summary>
+    internal static async Task SaveAutoAbsentAsync(SqlConnection con, SqlTransaction? tx, int schoolId, string mode, CancellationToken ct)
+    {
+        if (!await AutoAbsentColumnExistsAsync(con, tx, ct))
+            return;
+        await using var cmd = new SqlCommand("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = @V WHERE SchoolID = @SchoolID", con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@V", SqlDbType.Bit).Value = mode switch { "on" => true, "off" => false, _ => DBNull.Value };
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     /// <summary>The wait after the late time: the normal grace, or the longer mixed grace for a school that also runs desktop devices.</summary>
