@@ -1,6 +1,6 @@
 // Spoken announcements of the gate kiosk (browser SpeechSynthesis). Pure module: the page hands in everything it needs,
 // so it can be tested with a stubbed speechSynthesis.
-//   announce(kind, person)  kind: ok | late | dup | bad   -> true when handled (spoken, muted or repeated), false = play the beep instead
+//   announce(kind, person, opts?)  opts: { schedule, exit } = the schedule name to say (older server / offline: none)   kind: ok | late | dup | bad   -> true when handled (spoken, muted or repeated), false = play the beep instead
 // One announcement at a time: a new one cancels the one still running (latest wins), so the voice never lags behind the gate.
 export const VOICE_KEY = 'face.kiosk.voice';
 export const REPEAT_MS = 10000;          // the same sentence for the same person is not repeated within this time
@@ -98,16 +98,27 @@ export function createVoice(env) {
     }
 
     /** the sentence for an outcome and the language / voice it is spoken in */
-    function plan(kind, person, force) {
+    function plan(kind, person, opts) {
         const asked = env.getLang() === 'en' ? 'en' : 'bn';
         let lang = asked, voice = pick(asked);
         if (!voice && asked === 'bn') { voice = pick('en'); lang = 'en'; }     // no Bangla voice: the English one, English words
         if (!voice && voices().length === 0) return null;                       // no voice at all
         let name = cfg.name && person ? speakable(person.name) : '';
         if (name && lang === 'en' && hasBangla(name)) name = translit(name);     // an English voice cannot read Bangla letters
-        const text = kind === 'ok'
-            ? (name ? env.tIn(lang, 'k.say.ok', name) : env.tIn(lang, 'k.say.okNoName'))
-            : env.tIn(lang, 'k.say.' + kind);
+        // the schedule the punch belongs to ("Night teacher"), when the server named one: said instead of the plain sentence
+        let sch = opts && opts.schedule ? String(opts.schedule).trim() : '';
+        if (sch && lang === 'en' && hasBangla(sch)) sch = translit(sch);
+        let text;
+        if (sch && (kind === 'ok' || kind === 'late' || kind === 'dup')) {
+            const key = kind === 'ok' && opts.exit ? 'exit' : kind;
+            text = kind === 'ok'
+                ? (name ? env.tIn(lang, 'k.say.' + key + 'Sch', name, sch) : env.tIn(lang, 'k.say.' + key + 'NoNameSch', sch))
+                : env.tIn(lang, 'k.say.' + key + 'Sch', sch);
+        } else {
+            text = kind === 'ok'
+                ? (name ? env.tIn(lang, 'k.say.ok', name) : env.tIn(lang, 'k.say.okNoName'))
+                : env.tIn(lang, 'k.say.' + kind);
+        }
         return { text, lang, voice };
     }
 
@@ -127,14 +138,14 @@ export function createVoice(env) {
         },
         get unlocked() { return unlocked || (typeof navigator !== 'undefined' && !!navigator.userActivation?.hasBeenActive); },
         /** true = handled (spoken, muted, or a repeat); false = nothing was said, play the beep */
-        announce(kind, person) {
+        announce(kind, person, opts) {
             if (cfg.muted) return true;
             if (!cfg.on || !supported()) return false;
-            const key = (person ? person.t + ':' + person.id : '') + '|' + kind;
+            const key = (person ? person.t + ':' + person.id : '') + '|' + kind + (opts && opts.schedule ? '|' + opts.schedule + (opts.exit ? '|x' : '') : '');
             const t = now();
             for (const [k, at] of recent) if (t - at > REPEAT_MS) recent.delete(k);
             if (recent.has(key)) return true;
-            const p = plan(kind, person);
+            const p = plan(kind, person, opts);
             if (!p) return false;
             recent.set(key, t);
             say(p.text, p.lang, p.voice, kind);

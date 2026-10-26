@@ -2,8 +2,8 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=8';
-import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=9';
+import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
@@ -219,15 +219,15 @@ function clearPending() {
 }
 
 /** Voice for a result (or the beep when no voice is available). kind: ok | dup | warn | bad; warn with a person = saved offline = a success. */
-function announce(kind, tone, person) {
+function announce(kind, tone, person, opts) {
     const say = kind === 'ok' ? (tone === 'warn' ? 'late' : 'ok') : kind === 'dup' ? 'dup' : kind === 'bad' ? 'bad' : person ? 'ok' : '';
-    if (say && voice.announce(say, person)) return;
+    if (say && voice.announce(say, person, opts)) return;
     if (voice.cfg.muted) return;
     if (kind === 'ok') soundOk(); else if (kind === 'dup') soundDup(); else soundBad();
 }
 
 /** title = the headline of the banner; message = the status after the dash (e.g. "present (09:12)"). late: the punch worked but it is not an on-time present (amber tick). */
-function showResult(kind, person, title, sub, message, late) {
+function showResult(kind, person, title, sub, message, late, voiceOpts) {
     clearTimeout(st.resultTimer);
     const tone = kind === 'ok' && late ? 'warn' : TONE[kind] || 'bad';
     st.resultActive = true;
@@ -235,7 +235,7 @@ function showResult(kind, person, title, sub, message, late) {
     el.result.classList.toggle('shake', tone === 'bad');
     ringResult(tone, kind === 'warn' ? 'bang' : tone === 'bad' ? 'cross' : 'tick');
     flash(tone === 'warn' ? 'warn' : kind === 'ok' ? 'ok' : kind);
-    announce(kind, tone, person);
+    announce(kind, tone, person, voiceOpts);
     st.resultTimer = setTimeout(() => {
         st.resultActive = false;
         hideCard();
@@ -415,6 +415,15 @@ function punchText(r, person, statusOnly) {
     }
     if (r.reason && has('face.r.' + r.reason)) return t('face.r.' + r.reason);
     return r.message || '';
+}
+
+/** The schedule of a punch for the card: "Night teacher", or with withKind "Night teacher · Entry 6:36 PM" (same wording as My Punch). Empty when the server sent no name (older server). */
+function scheduleLine(r, withKind) {
+    const sch = (r.scheduleName || '').trim();
+    if (!sch) return '';
+    if (!withKind) return sch;
+    const time = fmt12(r.time || '');
+    return sch + ' · ' + t(r.reason === 'Exit' ? 'k.res.out' : 'k.res.in') + (time ? ' ' + time : '');
 }
 
 // ---------------------------------------------------------------- GPS (UI gate only; the server re-checks the distance)
@@ -659,11 +668,12 @@ async function submitPunch(person, face, livenessPassed, score) {
         const text = punchText(r, person, true);
         if (r.outcome === 'Applied') {
             const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
-            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, text || t('k.r.ok'), !onTime);
-            addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late');
+            const sl = scheduleLine(r, false);
+            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, (sl ? sl + ' · ' : '') + (text || t('k.r.ok')), !onTime, { schedule: sl, exit: r.reason === 'Exit' });
+            addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late', sl);
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
-            showResult('dup', person, t('k.scan.dup'), sub, '');
+            showResult('dup', person, t('k.scan.dup'), sub, scheduleLine(r, true), false, { schedule: scheduleLine(r, false), exit: r.reason === 'Exit' });
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else {
             showResult('bad', person, t('k.scan.bad'), sub, text || t('k.r.fail'));
@@ -858,9 +868,9 @@ function saveRecent() {
 }
 
 /** A successful punch at this gate goes to the front of the slider at once (the server list only refreshes it later). */
-function addRecent(person, state) {
+function addRecent(person, state, scheduleName) {
     const now = serverNow();
-    const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, cat: CAT_OF[state] || 'P', sch: -1, local: true, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
+    const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, cat: CAT_OF[state] || 'P', sch: -1, schName: scheduleName || '', local: true, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
     st.recent = dedupeRecent([item, ...st.recent.filter(x => x.key !== item.key)]);   // one card per person: the latest state replaces the earlier one
     saveRecent();
     renderRecent(true);
@@ -956,6 +966,15 @@ function recentCard(x) {
     nm.className = 'nm';
     nm.textContent = x.name;
     card.append(ph, nm);
+    // the schedule, as small text, only when the school has more than one (a single schedule says nothing)
+    const schName = x.schName || (st.rsched.find(s => s.id === x.sch) || {}).name || '';
+    if (schName && st.rsched.length > 1) {
+        const sc = document.createElement('div');
+        sc.className = 'sc';
+        sc.textContent = schName;
+        card.append(sc);
+        card.title += ' · ' + schName;
+    }
     return card;
 }
 
