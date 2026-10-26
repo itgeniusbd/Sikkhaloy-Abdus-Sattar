@@ -1,25 +1,28 @@
 /* =====================================================================================================================
-   Face attendance: per-school OPT-IN switch for the server-side auto-absent job (FaceAutoAbsentWorker in SyncApi).
+   Face attendance: per-school switch for the server-side auto-absent job (FaceAutoAbsentWorker in SyncApi).
 
-   BEHAVIOUR (changed): auto-absent is OFF for a school unless Hybrid_Face_Setting.AutoAbsent = 1.
-   A missing column or NULL counts as "not set" = OFF (unless SyncApi config FaceAutoAbsent:DefaultForFaceSchools = true, which turns
-   "not set" ON only for face schools WITHOUT desktop / hardware device activity). The earlier version of this file added the
-   column with DEFAULT (1) = on for every face school; this version adds it with DEFAULT (0).
+   Hybrid_Face_Setting.AutoAbsent  (bit, NULLABLE, no default)
+     NULL (or no column) = AUTO  : ON for a tablet-only school (face attendance on, NO desktop / device attendance activity in the last
+                                   @LookbackDays days), OFF as soon as desktop / device activity shows up (re-checked every 30 minutes)
+     1                   = FORCED ON  (a school that also runs desktop devices then waits 10 minutes instead of 60 seconds)
+     0                   = FORCED OFF (always)
+   A brand-new face school with no history is tablet-only, so AUTO = ON for it.
+   The SyncApi config FaceAutoAbsent:DefaultForFaceSchools (default true) is the AUTO switch: false makes AUTO mean OFF.
+   (Earlier drafts of this file added the column NOT NULL with DEFAULT (1) or DEFAULT (0); this version replaces that.)
 
    PREVIEW ONLY by default: @Apply = 0 prints what it would do and changes nothing. Set @Apply = 1 to run it.
-     1) adds dbo.Hybrid_Face_Setting.AutoAbsent bit NOT NULL DEFAULT (0)  (when the column exists with the old DEFAULT (1) it is switched to 0;
-        existing values are not touched unless @ResetAllToOff = 1)
-     2) prints, per face school: the switch, and whether desktop / hardware device attendance was seen in the last @LookbackDays days
-        (the same signals the job uses: a device punch row no face punch points to, Attendance_Record_Device rows, an active device in
-        Device_Institution_Mapping that pushed recently). A school with desktop activity should only be enabled when the school agrees:
-        its absent rows then come from two places (the job waits 10 minutes instead of 60 seconds there).
-     3) enables ONE school when @EnableSchoolID is set (and @Apply = 1): UPDATE ... SET AutoAbsent = 1.
-   Turn a school off again:  UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 0 WHERE SchoolID = <id>;
+     1) adds dbo.Hybrid_Face_Setting.AutoAbsent bit NULL (or, when an earlier draft column exists, drops its default and makes it NULL;
+        existing values stay unless @ResetAllToAuto = 1)
+     2) prints, per face school: the stored value, whether desktop / device attendance was seen (the same signals the job uses: a device punch
+        row no face punch points to, Attendance_Record_Device rows, an active device in Device_Institution_Mapping that pushed recently)
+        and the RESOLVED MODE: forced-on / forced-off / auto-on / auto-off
+     3) sets ONE school when @SchoolID and @Mode are given: 'on' (1), 'off' (0) or 'auto' (NULL); applied only with @Apply = 1.
    ===================================================================================================================== */
 SET NOCOUNT ON;
 DECLARE @Apply bit = 0;                   -- 0 = preview, 1 = apply
-DECLARE @EnableSchoolID int = NULL;       -- set a SchoolID to opt that school in (applied only with @Apply = 1)
-DECLARE @ResetAllToOff bit = 0;           -- 1 = also set every school to 0 (only useful if the old DEFAULT (1) column was already added)
+DECLARE @SchoolID int = NULL;             -- set a SchoolID together with @Mode to change that one school
+DECLARE @Mode nvarchar(10) = NULL;        -- 'on' | 'off' | 'auto'
+DECLARE @ResetAllToAuto bit = 0;          -- 1 = also set every school back to NULL (AUTO)
 DECLARE @LookbackDays int = 7;
 
 IF OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NULL
@@ -34,48 +37,55 @@ DECLARE @HasColumn bit = CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'Auto
 IF @HasColumn = 0
 BEGIN
     IF @Apply = 0
-        PRINT N'PREVIEW: would add dbo.Hybrid_Face_Setting.AutoAbsent bit NOT NULL DEFAULT (0) (every school stays OFF until opted in). Set @Apply = 1 to run.';
+        PRINT N'PREVIEW: would add dbo.Hybrid_Face_Setting.AutoAbsent bit NULL (NULL = AUTO: on for tablet-only schools, off where desktop devices are used). Set @Apply = 1 to run.';
     ELSE
     BEGIN
-        EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting ADD AutoAbsent bit NOT NULL CONSTRAINT DF_Hybrid_Face_Setting_AutoAbsent DEFAULT (0)');
+        EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting ADD AutoAbsent bit NULL');
         SET @HasColumn = 1;
-        PRINT N'Added dbo.Hybrid_Face_Setting.AutoAbsent (default 0 = OFF, opt in per school).';
+        PRINT N'Added dbo.Hybrid_Face_Setting.AutoAbsent (NULL = AUTO).';
     END
 END
 ELSE
 BEGIN
-    DECLARE @DefName sysname, @DefText nvarchar(100);
-    SELECT @DefName = dc.name, @DefText = dc.definition
+    DECLARE @DefName sysname;
+    DECLARE @Nullable bit = COLUMNPROPERTY(OBJECT_ID(N'dbo.Hybrid_Face_Setting'), N'AutoAbsent', 'AllowsNull');
+    SELECT @DefName = dc.name
     FROM sys.default_constraints AS dc
     WHERE dc.parent_object_id = OBJECT_ID(N'dbo.Hybrid_Face_Setting')
       AND dc.parent_column_id = COLUMNPROPERTY(OBJECT_ID(N'dbo.Hybrid_Face_Setting'), N'AutoAbsent', 'ColumnId');
-    IF @DefText IS NOT NULL AND @DefText NOT IN (N'((0))', N'(0)')
-    BEGIN
-        IF @Apply = 0
-            PRINT N'PREVIEW: the column exists with the OLD default ' + @DefText + N'; would change the default to 0 (existing values stay). Set @Apply = 1 to run.';
-        ELSE
-        BEGIN
-            EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting DROP CONSTRAINT ' + @DefName);
-            EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting ADD CONSTRAINT DF_Hybrid_Face_Setting_AutoAbsent DEFAULT (0) FOR AutoAbsent');
-            PRINT N'Changed the default of dbo.Hybrid_Face_Setting.AutoAbsent to 0.';
-        END
-    END
+    IF @DefName IS NULL AND @Nullable = 1
+        PRINT N'Column dbo.Hybrid_Face_Setting.AutoAbsent already exists (nullable, no default): nothing to change.';
+    ELSE IF @Apply = 0
+        PRINT N'PREVIEW: the column exists from an earlier draft (default constraint: ' + ISNULL(@DefName, N'none') + N', nullable: ' + CAST(@Nullable AS nvarchar(1))
+            + N'); would drop the default and make it nullable (existing values stay). Set @Apply = 1 to run.';
     ELSE
-        PRINT N'Column dbo.Hybrid_Face_Setting.AutoAbsent exists with default 0.';
+    BEGIN
+        IF @DefName IS NOT NULL
+            EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting DROP CONSTRAINT ' + @DefName);
+        EXEC (N'ALTER TABLE dbo.Hybrid_Face_Setting ALTER COLUMN AutoAbsent bit NULL');
+        PRINT N'AutoAbsent is now nullable without a default.';
+    END
 
-    IF @ResetAllToOff = 1
+    IF @ResetAllToAuto = 1
     BEGIN
         IF @Apply = 0
-            EXEC (N'PRINT N''PREVIEW: would set AutoAbsent = 0 for '' + CAST((SELECT COUNT(*) FROM dbo.Hybrid_Face_Setting WHERE ISNULL(AutoAbsent, 0) <> 0) AS nvarchar(20)) + N'' school(s).''');
+            EXEC (N'PRINT N''PREVIEW: would set AutoAbsent = NULL (AUTO) for '' + CAST((SELECT COUNT(*) FROM dbo.Hybrid_Face_Setting WHERE AutoAbsent IS NOT NULL) AS nvarchar(20)) + N'' school(s).''');
         ELSE
-            EXEC (N'UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 0 WHERE ISNULL(AutoAbsent, 0) <> 0');
+            EXEC (N'UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = NULL WHERE AutoAbsent IS NOT NULL');
     END
 END
 
--- ---- 2) readiness per face school (read only)
+-- ---- 2) the resolved mode per face school (read only)
 DECLARE @From datetime = DATEADD(DAY, -@LookbackDays, CAST(GETDATE() AS date));
 DECLARE @To datetime = CAST(GETDATE() AS date);
 DECLARE @Report nvarchar(max) = N'
+SELECT x.SchoolID, x.AutoAbsent, x.DesktopOrDeviceActivity,
+       CASE WHEN x.AutoAbsent = 0 THEN N''forced-off''
+            WHEN x.AutoAbsent = 1 THEN N''forced-on''
+            WHEN x.DesktopOrDeviceActivity = 1 THEN N''auto-off (desktop / device activity)''
+            ELSE N''auto-on (tablet-only)'' END AS ResolvedMode,
+       x.KioskEnabled, x.TeacherPhoneEnabled
+FROM (
 SELECT fs.SchoolID,
        ' + CASE WHEN @HasColumn = 1 THEN N'fs.AutoAbsent' ELSE N'CAST(NULL AS bit)' END + N' AS AutoAbsent,
        CAST(CASE
@@ -90,22 +100,27 @@ SELECT fs.SchoolID,
             ELSE 0 END AS bit) AS DesktopOrDeviceActivity,
        fs.KioskEnabled, fs.TeacherPhoneEnabled
 FROM dbo.Hybrid_Face_Setting AS fs
-ORDER BY fs.SchoolID';
+) AS x
+ORDER BY x.SchoolID';
 EXEC sp_executesql @Report, N'@From datetime, @To datetime', @From = @From, @To = @To;
 
--- ---- 3) opt one school in
-IF @EnableSchoolID IS NOT NULL
+-- ---- 3) change one school
+IF @SchoolID IS NOT NULL
 BEGIN
-    IF @HasColumn = 0
-        PRINT N'Cannot enable: the AutoAbsent column does not exist yet (run with @Apply = 1 first, or in the same run).';
-    ELSE IF NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @EnableSchoolID)
-        PRINT N'School ' + CAST(@EnableSchoolID AS nvarchar(20)) + N' has no Hybrid_Face_Setting row.';
+    IF @Mode IS NULL OR @Mode NOT IN (N'on', N'off', N'auto')
+        PRINT N'Set @Mode to ''on'', ''off'' or ''auto''.';
+    ELSE IF @HasColumn = 0
+        PRINT N'Cannot change a school: the AutoAbsent column does not exist yet (run with @Apply = 1 first, or in the same run).';
+    ELSE IF NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @SchoolID)
+        PRINT N'School ' + CAST(@SchoolID AS nvarchar(20)) + N' has no Hybrid_Face_Setting row.';
     ELSE IF @Apply = 0
-        PRINT N'PREVIEW: would set AutoAbsent = 1 for school ' + CAST(@EnableSchoolID AS nvarchar(20)) + N'. Set @Apply = 1 to run.';
+        PRINT N'PREVIEW: would set school ' + CAST(@SchoolID AS nvarchar(20)) + N' to ' + @Mode + N'. Set @Apply = 1 to run.';
     ELSE
     BEGIN
-        DECLARE @Enable nvarchar(200) = N'UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 1 WHERE SchoolID = ' + CAST(@EnableSchoolID AS nvarchar(20));
-        EXEC (@Enable);
-        PRINT N'AutoAbsent = 1 for school ' + CAST(@EnableSchoolID AS nvarchar(20)) + N'.';
+        DECLARE @Set nvarchar(200) = N'UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = '
+            + CASE @Mode WHEN N'on' THEN N'1' WHEN N'off' THEN N'0' ELSE N'NULL' END
+            + N' WHERE SchoolID = ' + CAST(@SchoolID AS nvarchar(20));
+        EXEC (@Set);
+        PRINT N'School ' + CAST(@SchoolID AS nvarchar(20)) + N' set to ' + @Mode + N'.';
     END
 END
