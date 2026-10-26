@@ -72,6 +72,10 @@ export async function startCamera(video, facing = 'user') {
         video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
     });
+    if (!video.isConnected || (video.closest('.fc-modal') && !modalState)) {   // the popup was closed while the browser was asking for the camera: do not keep it on
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error('closed');
+    }
     streams.set(video, stream);
     video.srcObject = stream;
     video.muted = true;
@@ -150,8 +154,44 @@ function canvasToBase64(canvas, quality) {
     return canvas.toDataURL('image/jpeg', quality).split(',')[1];
 }
 
+/** Bytes of a base64 string. */
+function bytesOf(b64) {
+    const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+    return Math.floor(b64.length * 3 / 4) - pad;
+}
+
+/** JPEG of the canvas that fits maxBytes: the quality steps down until it does (the last step is returned if nothing fits). */
+function jpegWithin(canvas, qualities, maxBytes) {
+    let out = '';
+    for (const quality of qualities) {
+        out = canvasToBase64(canvas, quality);
+        if (bytesOf(out) <= maxBytes) break;
+    }
+    return out;
+}
+
 export function cropJpeg(source, box, size = 320, quality = 0.82) {
     return canvasToBase64(cropToCanvas(source, box, size), quality);
+}
+
+// Pictures are shrunk HERE, before they are sent or queued offline: the server only keeps small files.
+//   proof of a punch : face crop 320 px, JPEG q 0.55, at most 20 KB (then 256 px)   ~ 10-15 KB
+//   gate thumbnail   : face crop 128 px, JPEG q 0.6, at most 8 KB                   ~ 3-5 KB
+// The server refuses anything bigger (PROOF_MAX_BYTES / THUMB_MAX_BYTES below mirror FaceAttendanceService).
+export const PROOF_MAX_BYTES = 20 * 1024;
+export const THUMB_MAX_BYTES = 8 * 1024;
+
+/** Compressed proof picture of one punch (base64 JPEG, no data: prefix). */
+export function proofJpeg(source, box) {
+    let out = jpegWithin(cropToCanvas(source, box, 320), [0.55, 0.45, 0.35], PROOF_MAX_BYTES);
+    if (bytesOf(out) > PROOF_MAX_BYTES)
+        out = jpegWithin(cropToCanvas(source, box, 256), [0.45, 0.35], PROOF_MAX_BYTES);
+    return out;
+}
+
+/** Small face thumbnail shown on the gate screen (base64 JPEG). */
+export function thumbJpeg(source, box) {
+    return jpegWithin(cropToCanvas(source, box, 128), [0.6, 0.5, 0.4], THUMB_MAX_BYTES);
 }
 
 /** 256-bit difference hash of the face crop (hex, 64 chars). Two shots of one printed photo give near-identical hashes. */
@@ -186,7 +226,7 @@ function framesWidth(source) {
     return source.videoWidth || source.naturalWidth || source.width;
 }
 
-/** One enrolment sample from the live camera: { ok, reason?, Jpeg, Thumb, Descriptor }. Needs exactly one clear face. */
+/** One enrolment sample from the live camera: { ok, reason?, Thumb, Descriptor } (no full photo: the server keeps the 128 numbers and one small thumbnail). Needs exactly one clear face. */
 export async function captureSample(video) {
     const faces = await detectAll(video);
     return sampleFrom(video, faces);
@@ -209,10 +249,61 @@ function sampleFrom(source, faces) {
     if (face.box.width < framesWidth(source) * 0.2) return { ok: false, reason: 'small' };
     return {
         ok: true,
-        Jpeg: cropJpeg(source, face.box, 320, 0.85),
-        Thumb: cropJpeg(source, face.box, 96, 0.7),
+        Thumb: thumbJpeg(source, face.box),
         Descriptor: descriptorToBase64(face.descriptor)
     };
+}
+
+// ---------------------------------------------------------------- popup (modal) helpers for the enrolment page
+
+let modalState = null;
+
+function lockPage(on) {
+    document.documentElement.classList.toggle('fc-noscroll', !!on);
+    document.body.classList.toggle('fc-noscroll', !!on);
+}
+
+function focusables(root) {
+    return [...root.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && el.offsetParent !== null);
+}
+
+/** Opens the popup: page scroll locked, focus moved inside and kept there (Tab), Escape closes through .NET (OnModalEscape). */
+export function openModal(modal, dotnet, firstSelector, video) {
+    closeModal();
+    const previous = document.activeElement;
+    const onKey = event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (dotnet) dotnet.invokeMethodAsync('OnModalEscape').catch(() => { });
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const items = focusables(modal);
+        if (items.length === 0) { event.preventDefault(); modal.focus(); return; }
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!modal.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+        else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    lockPage(true);
+    modalState = { onKey, previous, video };
+    const target = (firstSelector && modal.querySelector(firstSelector)) || modal;
+    target.focus({ preventScroll: true });
+}
+
+/** Closes the popup: camera stopped, page scroll back, focus back on the button that opened it. Safe to call when nothing is open. */
+export function closeModal() {
+    if (!modalState) return;
+    document.removeEventListener('keydown', modalState.onKey, true);
+    lockPage(false);
+    const { previous, video } = modalState;
+    modalState = null;
+    if (video) { try { stopCamera(video); } catch { /* element is gone */ } }
+    try { if (previous && previous.isConnected) previous.focus({ preventScroll: true }); } catch { /* element is gone */ }
 }
 
 // ---------------------------------------------------------------- liveness-lite (blink or head turn, from the 68 landmarks)

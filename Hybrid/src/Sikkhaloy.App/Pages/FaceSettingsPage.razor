@@ -139,7 +139,7 @@
         hereNote = Locale.T("face.set.hereGetting");
         try
         {
-            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=2");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=3");
             await module.InvokeVoidAsync("setLang", Locale.Code);
             var fix = await module.InvokeAsync<Fix>("getPosition", 20000);
             latText = fix.Latitude.ToString("0.######", CultureInfo.InvariantCulture);

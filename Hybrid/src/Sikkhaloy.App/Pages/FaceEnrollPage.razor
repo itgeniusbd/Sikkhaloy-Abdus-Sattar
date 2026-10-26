@@ -1,13 +1,14 @@
 @page "/attendance/face-enroll"
 @inherits LocaleAwareComponent
 @implements IAsyncDisposable
+@using Microsoft.JSInterop
 @inject AppSession Session
 @inject IFaceApiClient FaceApi
 @inject IJSRuntime Js
 @using Sikkhaloy.Shared.Face
 
 @* Face enrolment for students and teachers: several photos from the camera (or the stored profile photo), consent, bulk run. *@
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=3" />
 <div class="sms-ui-page fc-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -28,6 +29,11 @@
     <div class="fc-note">
         <strong>@Locale.T("face.enr.privacyH")</strong> @Locale.T("face.enr.privacy")
     </div>
+
+    @if (!string.IsNullOrEmpty(message) && selected is null)
+    {
+        <p class="@(messageOk ? "fc-ok" : "fc-bad") fc-flash" role="status">@message</p>
+    }
 
     <div class="fc-enroll">
         <section class="sms-ui-card">
@@ -110,42 +116,47 @@
                 </div>
             }
         </section>
+    </div>
 
-        <aside class="fc-panel">
-            @if (selected is null)
-            {
-                <h3>@Locale.T("face.enr.camera")</h3>
-                <p class="fc-muted">@Locale.T("face.enr.pick")</p>
-            }
-            else
-            {
-                <h3>@selected.Name <span class="fc-muted">(@selected.Code)</span></h3>
-                <div class="fc-video">
-                    <video @ref="video" playsinline muted></video>
-                    <div class="fc-hint">@hint</div>
+    @if (selected is not null)
+    {
+        @* The camera opens in a popup (a full-screen sheet on a phone), not far down the page. *@
+        <div class="fc-modal" @ref="modalEl" role="dialog" aria-modal="true" aria-labelledby="fc-dlg-title" tabindex="-1">
+            <div class="fc-sheet">
+                <div class="fc-sheet-head">
+                    <h3 id="fc-dlg-title">@selected.Name <span class="fc-muted">(@selected.Code)</span></h3>
+                    <button type="button" class="fc-x" data-fc-first aria-label="@Locale.T("face.enr.closeDlg")" title="@Locale.T("face.enr.closeDlg")" disabled="@busy" @onclick="CloseAsync">&times;</button>
                 </div>
-                <div class="fc-actions">
-                    <button type="button" class="sms-ui-btn" disabled="@(!cameraOn || busy || samples.Count >= 5)" @onclick="CaptureAsync">@Locale.T("face.enr.take", samples.Count)</button>
-                    <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !HasProfile)" @onclick="UseProfileAsync">@Locale.T("face.enr.useProfile")</button>
+                <div class="fc-sheet-body">
+                    <div class="fc-video">
+                        <video @ref="video" playsinline muted></video>
+                        <div class="fc-hint" aria-live="polite">@hint</div>
+                    </div>
+                    <div class="fc-sheet-side">
+                        <div class="fc-actions">
+                            <button type="button" class="sms-ui-btn" disabled="@(!cameraOn || busy || samples.Count >= 5)" @onclick="CaptureAsync">@Locale.T("face.enr.take", samples.Count)</button>
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !HasProfile)" @onclick="UseProfileAsync">@Locale.T("face.enr.useProfile")</button>
+                        </div>
+                        <p class="fc-muted">@Locale.T("face.enr.photoTip")</p>
+                        <div class="fc-shots">
+                            @for (var i = 0; i < samples.Count; i++)
+                            {
+                                var index = i;
+                                <div class="fc-shot"><img alt="" src="data:image/jpeg;base64,@samples[index].Thumb" /><button type="button" aria-label="@Locale.T("face.enr.delete")" @onclick="() => samples.RemoveAt(index)">&times;</button></div>
+                            }
+                        </div>
+                        <label class="fc-check"><input type="checkbox" @bind="consent" />
+                            <span><b>@Locale.T("face.enr.consent")</b><small>@Locale.T(kind == FaceKinds.Student ? "face.enr.consentS" : "face.enr.consentT")</small></span></label>
+                        @if (!string.IsNullOrEmpty(message)) { <p class="@(messageOk ? "fc-ok" : "fc-bad")" role="status">@message</p> }
+                    </div>
                 </div>
-                <p class="fc-muted">@Locale.T("face.enr.photoTip")</p>
-                <div class="fc-shots">
-                    @for (var i = 0; i < samples.Count; i++)
-                    {
-                        var index = i;
-                        <div class="fc-shot"><img alt="" src="data:image/jpeg;base64,@samples[index].Thumb" /><button type="button" @onclick="() => samples.RemoveAt(index)">×</button></div>
-                    }
-                </div>
-                <label class="fc-check"><input type="checkbox" @bind="consent" />
-                    <span><b>@Locale.T("face.enr.consent")</b><small>@Locale.T(kind == FaceKinds.Student ? "face.enr.consentS" : "face.enr.consentT")</small></span></label>
-                <div class="fc-actions">
+                <div class="fc-sheet-foot">
                     <button type="button" class="sms-ui-btn" disabled="@(busy || samples.Count == 0 || !consent)" @onclick="SaveAsync">@Locale.T("face.save")</button>
                     <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CloseAsync">@Locale.T("face.close")</button>
                 </div>
-                @if (!string.IsNullOrEmpty(message)) { <p class="@(messageOk ? "fc-ok" : "fc-bad")">@message</p> }
-            }
-        </aside>
-    </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
@@ -159,6 +170,9 @@
 
     private FacePersonDto? selected;
     private ElementReference video;
+    private ElementReference modalEl;
+    private DotNetObjectReference<FaceEnrollPage>? self;
+    private bool pendingOpen;
     private bool cameraOn;
     private bool consent;
     private string hint = "";
@@ -179,7 +193,7 @@
 
     private async Task<IJSObjectReference> ModuleAsync()
     {
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=2");
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=3");
         await module.InvokeVoidAsync("setLang", Locale.Code);
         return module;
     }
@@ -207,6 +221,7 @@
         loading = false;
     }
 
+    /// <summary>Enrol / Again: open the popup. The camera starts once the popup is on screen (OnAfterRenderAsync).</summary>
     private async Task SelectAsync(FacePersonDto person)
     {
         await CloseAsync();
@@ -214,23 +229,48 @@
         samples.Clear();
         consent = false;
         message = null;
+        cameraOn = false;
         hint = Locale.T("face.enr.hintCam");
-        StateHasChanged();
-        await Task.Yield();
+        pendingOpen = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!pendingOpen || selected is null)
+            return;
+        pendingOpen = false;
+        var person = selected;
         try
         {
             var m = await ModuleAsync();
+            self ??= DotNetObjectReference.Create(this);
+            await m.InvokeVoidAsync("openModal", modalEl, self, "[data-fc-first]", video);
             hint = Locale.T("face.enr.hintModel");
             StateHasChanged();
             await m.InvokeVoidAsync("startCamera", video, "user");
             await m.InvokeVoidAsync("loadLib");
+            if (!ReferenceEquals(selected, person))
+                return;                       // closed while the camera / models were loading: CloseAsync already cleaned up
             cameraOn = true;
             hint = Locale.T("face.enr.hintReady");
         }
         catch (JSException ex)
         {
+            if (!ReferenceEquals(selected, person))
+                return;
             hint = ex.Message.Replace("Error: ", "").Split('\n')[0];
         }
+        StateHasChanged();
+    }
+
+    /// <summary>Escape inside the popup (called from face-core.js openModal).</summary>
+    [JSInvokable]
+    public async Task OnModalEscape()
+    {
+        if (busy)
+            return;
+        await CloseAsync();
+        StateHasChanged();
     }
 
     private async Task CaptureAsync()
@@ -310,7 +350,9 @@
             PersonID = selected.PersonID,
             Consent = consent,
             Replace = true,
-            Photos = samples.Select(s => new FaceEnrollPhoto { Jpeg = s.Jpeg ?? "", Thumb = s.Thumb ?? "", Descriptor = s.Descriptor ?? "" }).ToList()
+            // Jpeg: the server no longer keeps a full photo (descriptor + one small thumbnail only); it is filled with the thumbnail
+            // so that a SyncApi that is not updated yet still accepts the request.
+            Photos = samples.Select(s => new FaceEnrollPhoto { Jpeg = s.Thumb ?? "", Thumb = s.Thumb ?? "", Descriptor = s.Descriptor ?? "" }).ToList()
         });
         messageOk = result.Succeeded;
         message = result.Succeeded ? Locale.T("face.enr.savedMsg", selected.Name, samples.Count) : FaceText.ErrorText(Locale, result.Error);
@@ -318,7 +360,9 @@
         {
             samples.Clear();
             await LoadAsync();
-            selected = model?.People.FirstOrDefault(p => p.PersonID == selected.PersonID) ?? selected;
+            StateHasChanged();
+            await Task.Delay(1000);           // the person sees "enrolled" for a moment, then the popup closes by itself
+            await CloseAsync();
         }
         busy = false;
     }
@@ -333,12 +377,20 @@
         busy = false;
     }
 
+    /// <summary>Close the popup: camera stream stopped, page scroll and focus restored, state cleared.</summary>
     private async Task CloseAsync()
     {
         cameraOn = false;
-        if (module is not null && selected is not null)
+        pendingOpen = false;
+        if (module is not null)
         {
-            try { await module.InvokeVoidAsync("stopCamera", video); } catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+            try
+            {
+                if (selected is not null)
+                    await module.InvokeVoidAsync("stopCamera", video);
+                await module.InvokeVoidAsync("closeModal");
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
         }
         selected = null;
         samples.Clear();
@@ -379,7 +431,7 @@
                             PersonID = person.PersonID,
                             Consent = true,
                             Replace = true,
-                            Photos = [new FaceEnrollPhoto { Jpeg = shot.Jpeg ?? "", Thumb = shot.Thumb ?? "", Descriptor = shot.Descriptor ?? "" }]
+                            Photos = [new FaceEnrollPhoto { Jpeg = shot.Thumb ?? "", Thumb = shot.Thumb ?? "", Descriptor = shot.Descriptor ?? "" }]
                         });
                         if (result.Succeeded)
                         {
@@ -414,17 +466,18 @@
             {
                 if (cameraOn)
                     await module.InvokeVoidAsync("stopCamera", video);
+                await module.InvokeVoidAsync("closeModal");
                 await module.DisposeAsync();
             }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
         }
+        self?.Dispose();
     }
 
     private sealed class Sample
     {
         public bool Ok { get; set; }
         public string? Reason { get; set; }
-        public string? Jpeg { get; set; }
         public string? Thumb { get; set; }
         public string? Descriptor { get; set; }
     }
