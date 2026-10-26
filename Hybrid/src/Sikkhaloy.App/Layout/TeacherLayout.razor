@@ -65,7 +65,9 @@ else
         {
             <div class="sp-back" @onclick="CloseMenu"></div>
         }
+        <link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=2" />
         <aside class="sp-side">
+            <NavLink href="attendance/my-punch" @onclick="CloseMenu" class="sp-side-go">@CalIco @Locale.T("face.go.title")</NavLink>
             <label class="sp-year-side">
                 <span>@Locale.T("stu.session")</span>
                 <select @bind="selectedYearId" @bind:after="OnYearChanged" disabled="@yearBusy">
@@ -82,7 +84,6 @@ else
             <NavLink href="teacher" Match="NavLinkMatch.All" @onclick="CloseMenu">@DashIco @Locale.T("stu.navDash")</NavLink>
             <NavLink href="teacher/profile" @onclick="CloseMenu">@UserIco @Locale.T("tch.profile")</NavLink>
             <NavLink href="teacher/attendance" @onclick="CloseMenu">@CalIco @Locale.T("tch.myAttendance")</NavLink>
-            <NavLink href="teacher/my-punch" @onclick="CloseMenu">@CalIco @Locale.T("tch.facePunch")</NavLink>
             <NavLink href="teacher/routine" @onclick="CloseMenu">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
             <NavLink href="teacher/subjects" @onclick="CloseMenu">@BookIco @Locale.T("tch.classSubjects")</NavLink>
             <NavLink href="teacher/student-attendance" @onclick="CloseMenu">@GroupIco @Locale.T("tch.studentAtt")</NavLink>
