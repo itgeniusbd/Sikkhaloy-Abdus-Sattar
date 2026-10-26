@@ -34,20 +34,28 @@ internal static class FaceSmsWindow
     /// otherwise send that text on top, and before anybody knows whether the push arrived. So right after the attendance insert, inside the
     /// same transaction, the unsent rows queued for this person and date after <paramref name="mark"/> are removed (the sender never sees
     /// them). With the fixed triggers (Attendance_MultiSchedule_Trigger_Fix.sql: the row only, no SMS) there is nothing to remove.
+    /// Only the row of the attendance row just inserted is removed: the same status (<paramref name="status"/>, what the trigger copies from the
+    /// inserted row) and the same ScheduleTime minute the old trigger writes (<paramref name="triggerTime"/>: the entry time for Pre / Late, the
+    /// schedule's late-entry time for Abs and Late Abs; minutes, as <see cref="CancelAbsentAsync"/> compares), so an SMS another writer (the
+    /// desktop attendance software, an operator) queued for the same person and date in the same moment is not touched.
+    /// <paramref name="scheduleTime"/> is the time of the SMS window (<see cref="IsWithin"/>).
     /// Returns how many of the removed rows were already outside the SMS window (kept for the auto-absent "SMS skipped" count).
     /// </summary>
     internal static async Task<int> DropTriggerQueuedAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, DateTime date, int mark,
-        TimeSpan scheduleTime, DateTime now, CancellationToken ct)
+        string status, TimeSpan triggerTime, TimeSpan scheduleTime, DateTime now, CancellationToken ct)
     {
         var queued = new List<(int Id, int Timeout)>();
         await using (var cmd = new SqlCommand($"""
 SELECT Attendance_SMSID, ISNULL(SMS_TimeOut, 0)
 FROM dbo.Attendance_SMS
 WHERE Attendance_SMSID > @Mark AND SchoolID = @SchoolID AND {(student ? "StudentID" : "EmployeeID")} = @Id AND AttendanceDate = @Date
-  AND ISNULL(Is_Send, 0) = 0
+  AND ISNULL(Is_Send, 0) = 0 AND AttendanceStatus = @Status
+  AND DATEPART(HOUR, ScheduleTime) * 60 + DATEPART(MINUTE, ScheduleTime) = @Min
 """, con, tx))
         {
+            cmd.Parameters.Add("@Status", SqlDbType.NVarChar, 128).Value = status;
+            cmd.Parameters.Add("@Min", SqlDbType.Int).Value = (int)triggerTime.TotalMinutes;
             cmd.Parameters.Add("@Mark", SqlDbType.Int).Value = mark;
             cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
             cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;

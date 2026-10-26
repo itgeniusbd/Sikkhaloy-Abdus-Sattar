@@ -85,12 +85,35 @@ WHERE a.SchoolID = @SchoolID AND a.EmployeeID = @Id
         return [.. slots.Values];
     }
 
-    /// <summary>The rows the person already has on the date, whatever schedule or source they came from (locked until commit).</summary>
+    /// <summary>
+    /// The rows the person already has on the date, whatever schedule or source they came from (locked until commit).
+    /// A student's rows are found by two key seeks, never by an OR over the school's day: (1) rows with a schedule by
+    /// (SchoolID, StudentID, AttendanceDate) on the filtered unique index UQ_Attendance_Record_Student_Date_Schedule (the
+    /// "Attendance_ScheduleID IS NOT NULL" in the query is what lets the optimizer use it), (2) the older rows without a schedule by
+    /// (SchoolID, ClassID, StudentClassID). With the previous "StudentID = @Id OR StudentClassID = @Scid" shape the optimizer scanned
+    /// the school's rows of the day under UPDLOCK + HOLDLOCK, which locked thousands of rows and escalated to a table lock
+    /// on a big school (every other writer of Attendance_Record waited). Now only this person's rows and key ranges are locked.
+    /// With no class (<paramref name="classId"/> 0) the old single query is kept.
+    /// </summary>
     private static async Task<List<ScheduleRecord>> LoadRecordsAsync(
-        SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int studentClassId, DateTime date, CancellationToken ct)
+        SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int classId, int studentClassId, DateTime date, CancellationToken ct)
     {
         await using var cmd = new SqlCommand(student
-            ? """
+            ? classId > 0
+                ? """
+SELECT r.AttendanceRecordID, r.Attendance_ScheduleID, r.Attendance, r.EntryTime, r.ExitTime, r.Reason
+FROM (
+    SELECT AttendanceRecordID, Attendance_ScheduleID, Attendance, EntryTime, ExitTime, Reason
+    FROM dbo.Attendance_Record WITH (UPDLOCK, HOLDLOCK)
+    WHERE SchoolID = @SchoolID AND StudentID = @Id AND AttendanceDate = @Date AND Attendance_ScheduleID IS NOT NULL
+    UNION ALL
+    SELECT AttendanceRecordID, Attendance_ScheduleID, Attendance, EntryTime, ExitTime, Reason
+    FROM dbo.Attendance_Record WITH (UPDLOCK, HOLDLOCK)
+    WHERE SchoolID = @SchoolID AND ClassID = @ClassID AND StudentClassID = @Scid AND AttendanceDate = @Date AND Attendance_ScheduleID IS NULL
+) AS r
+ORDER BY r.AttendanceRecordID
+"""
+                : """
 SELECT AttendanceRecordID, Attendance_ScheduleID, Attendance, EntryTime, ExitTime, Reason
 FROM dbo.Attendance_Record WITH (UPDLOCK, HOLDLOCK)
 WHERE SchoolID = @SchoolID AND AttendanceDate = @Date AND (StudentID = @Id OR StudentClassID = @Scid)
@@ -106,7 +129,11 @@ ORDER BY Employee_Attendance_RecordID
         cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date.Date;
         cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
         if (student)
+        {
             cmd.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
+            if (classId > 0)
+                cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+        }
         var rows = new List<ScheduleRecord>();
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -182,7 +209,7 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
         string name, string code, DateTime effective, DateTime? now, CancellationToken ct)
     {
         var slots = await LoadSchedulesAsync(con, tx, student, schoolId, personId, effective, ct);
-        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, studentClassId, effective, ct);
+        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, classId, studentClassId, effective, ct);
         var at = Whole(effective.TimeOfDay);
         var decision = FaceScheduleRules.Decide(slots, records, at);
         var row = decision.Record;
@@ -255,7 +282,7 @@ VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, @Entry, 0, 1)
             }
             await insert.ExecuteNonQueryAsync(ct);
         }
-        await FaceSmsWindow.DropTriggerQueuedAsync(con, tx, student, schoolId, personId, effective, smsMark, at, now ?? DateTime.Now, ct);
+        await FaceSmsWindow.DropTriggerQueuedAsync(con, tx, student, schoolId, personId, effective, smsMark, newStatus, newStatus is "Late Abs" or "Abs" ? slot.Late : at, at, now ?? DateTime.Now, ct);
         int recordId;
         await using (var find = new SqlCommand(student
             ? """

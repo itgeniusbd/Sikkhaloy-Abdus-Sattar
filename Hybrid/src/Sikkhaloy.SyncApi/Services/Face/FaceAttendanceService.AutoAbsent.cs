@@ -267,7 +267,7 @@ ORDER BY sc.StudentClassID DESC
         }
 
         var slots = await LoadSchedulesAsync(con, tx, student, schoolId, personId, date, ct);
-        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, studentClassId, date, ct);
+        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, classId, studentClassId, date, ct);
         var onLeave = await IsOnLeaveAsync(con, tx, student, schoolId, personId, date, ct);
         var plan = FaceAutoAbsentRules.Plan(slots, records, onLeave, Whole(now.TimeOfDay), grace);
 
@@ -305,7 +305,7 @@ VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, NULL, 0, @FromDevice)
             if (isAbsent)
             {
                 // the SMS of an Abs row belongs to the schedule's late-entry time: gone once the SMS send timeout is over (restart / downtime catch-up)
-                smsSkipped += await FaceSmsWindow.DropTriggerQueuedAsync(con, tx, student, schoolId, personId, date, smsMark, item.Slot.Late, now, ct);
+                smsSkipped += await FaceSmsWindow.DropTriggerQueuedAsync(con, tx, student, schoolId, personId, date, smsMark, "Abs", item.Slot.Late, item.Slot.Late, now, ct);
                 pending.Add(new FaceEvent(student, schoolId, personId, FaceEventTypes.Abs, date, item.Slot.ScheduleId, item.Slot.Late, null, null, name, code));
                 absent++;
             }

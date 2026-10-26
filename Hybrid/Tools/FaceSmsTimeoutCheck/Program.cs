@@ -256,6 +256,73 @@ await Absent("09:10:30");
 var q3 = await Apply("E", employees[4], "09:20:10", "10:10:00");
 Check("staff Abs -> Late Abs after the timeout: converted, NO SMS, Abs SMS cancelled", q3.Status == "Late Abs" && J(await Rows(false, employees[4])) == "Late Abs" && (await Sms(false, employees[4])).Count == 0, $"{q3} / {JS(await Sms(false, employees[4]))}");
 
+// ================= B3 DropTriggerQueuedAsync only removes the row of the insert it follows =================
+Console.WriteLine("--- DropTriggerQueuedAsync: status + schedule minute of the row just inserted");
+{
+    var dropM = win.GetMethod("DropTriggerQueuedAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var markM = win.GetMethod("MarkAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+    async Task<int> Drop(int id, int mark, string status, string trig, string sched) =>
+        await (Task<int>)dropM.Invoke(null, [con, tx, true, School, id, today, mark, status, TimeSpan.Parse(trig), TimeSpan.Parse(sched), At("08:31"), ct])!;
+    var who = students[14];
+    await Assign(true, who);
+    var cls = await Ids("SELECT TOP 1 sc.ClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", who), ("@y", year));
+    var scid = await Ids("SELECT TOP 1 sc.StudentClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", who), ("@y", year));
+    async Task Raw(string status, string entry) => await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @y, @i, @c, @sc, @sch, @st, @d, @e, 0, 1)",
+        ("@s", School), ("@y", year), ("@i", who), ("@c", cls[0]), ("@sc", scid[0]), ("@sch", schedule), ("@st", status), ("@d", today), ("@e", TimeSpan.Parse(entry)));
+    var mark0 = (int)await (Task<int>)markM.Invoke(null, [con, tx, ct])!;
+    await Raw("Pre", "07:40");                                                     // old trigger queues Pre@07:40
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", who), ("@d", today));
+    await Raw("Late", "08:30");                                                    // old trigger queues Late@08:30
+    var before = await Sms(true, who);
+    Check("setup: the old trigger queued two SMS (Pre@07:40, Late@08:30) for the person", before.Count == 2 && before[0].Status == "Pre" && before[1].Status == "Late", JS(before));
+    var d1 = await Drop(who, mark0, "Late", "08:31", "08:31");
+    Check("other minute: nothing removed", d1 == 0 && (await Sms(true, who)).Count == 2, JS(await Sms(true, who)));
+    await Drop(who, mark0, "Abs", "08:30", "08:30");
+    Check("other status: nothing removed", (await Sms(true, who)).Count == 2, JS(await Sms(true, who)));
+    await Drop(who, mark0, "Late", "08:30", "08:30");
+    var left = await Sms(true, who);
+    Check("same status + minute: only that row removed, the other writer's SMS stays", left.Count == 1 && left[0].Status == "Pre", JS(left));
+    await Drop(who, mark0, "Pre", "07:40", "07:40");
+    Check("its own row is removed with its own status/minute", (await Sms(true, who)).Count == 0, JS(await Sms(true, who)));
+}
+
+// ================= B4 LoadRecordsAsync: key seeks, no table lock, same rows as the old OR query =================
+Console.WriteLine("--- LoadRecordsAsync on the biggest local school (no lock escalation, same rows as the old query)");
+{
+    var load = typeof(FaceAttendanceService).GetMethod("LoadRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+    const int Big = 1002;
+    var sample = new List<(int Id, int Scid, int Cls, DateTime D)>();
+    await using (var c = new SqlCommand("SELECT TOP 40 StudentID, StudentClassID, ClassID, AttendanceDate FROM dbo.Attendance_Record TABLESAMPLE (1 PERCENT) WHERE SchoolID = @s AND AttendanceDate >= '20260101' AND StudentClassID IS NOT NULL AND ClassID IS NOT NULL", con, tx))
+    {
+        c.Parameters.AddWithValue("@s", Big);
+        await using var r = await c.ExecuteReaderAsync();
+        while (await r.ReadAsync()) sample.Add((r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetDateTime(3)));
+    }
+    Check("sample of persons of the biggest school found", sample.Count >= 10, sample.Count.ToString());
+    int differ = 0, tableLocks = 0, maxKeys = 0; double ms = 0;
+    foreach (var s in sample)
+    {
+        await using (var sp = new SqlCommand("SAVE TRANSACTION kbLoad", con, tx)) await sp.ExecuteNonQueryAsync();
+        var baseKeys = Convert.ToInt32(await Scalar("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE request_session_id = @@SPID AND resource_type = 'KEY' AND resource_associated_entity_id IN (SELECT hobt_id FROM sys.partitions WHERE object_id = OBJECT_ID(N'dbo.Attendance_Record'))"));
+        var baseTable = Convert.ToInt32(await Scalar("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE request_session_id = @@SPID AND resource_type = 'OBJECT' AND resource_associated_entity_id = OBJECT_ID(N'dbo.Attendance_Record') AND request_mode IN ('S','U','X','SIX')"));
+        var t0 = DateTime.UtcNow;
+        var rows = await (Task<List<ScheduleRecord>>)load.Invoke(null, [con, tx, true, Big, s.Id, s.Cls, s.Scid, s.D, ct])!;
+        ms += (DateTime.UtcNow - t0).TotalMilliseconds;
+        // only the locks of Attendance_Record, and only the ones this call took (the test's own earlier writes are not counted)
+        const string mine = "request_session_id = @@SPID AND ((resource_type = 'OBJECT' AND resource_associated_entity_id = OBJECT_ID(N'dbo.Attendance_Record')) OR (resource_type IN ('KEY','PAGE') AND resource_associated_entity_id IN (SELECT hobt_id FROM sys.partitions WHERE object_id = OBJECT_ID(N'dbo.Attendance_Record'))))";
+        var keys = Convert.ToInt32(await Scalar($"SELECT COUNT(*) FROM sys.dm_tran_locks WHERE {mine} AND resource_type = 'KEY'")) - baseKeys;
+        tableLocks += Convert.ToInt32(await Scalar($"SELECT COUNT(*) FROM sys.dm_tran_locks WHERE {mine} AND resource_type = 'OBJECT' AND request_mode IN ('S','U','X','SIX')")) - baseTable;
+        maxKeys = Math.Max(maxKeys, keys);
+        var oldIds = await Ids("SELECT AttendanceRecordID FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d AND (StudentID = @i OR StudentClassID = @c) ORDER BY AttendanceRecordID", ("@s", Big), ("@d", s.D), ("@i", s.Id), ("@c", s.Scid));
+        if (!rows.Select(x => x.Id).OrderBy(x => x).SequenceEqual(oldIds)) differ++;
+        await using (var rb = new SqlCommand("ROLLBACK TRANSACTION kbLoad", con, tx)) await rb.ExecuteNonQueryAsync();
+    }
+    Check($"same rows as the old OR query for all {sample.Count} sampled persons", differ == 0, $"{differ} differ");
+    Check("no table-level S/U/X lock (no lock escalation)", tableLocks == 0, $"{tableLocks}");
+    Check("only key locks of the person's own rows are held", maxKeys < 1000, $"max {maxKeys} key locks");
+    Check("about a few ms per call", ms / Math.Max(1, sample.Count) < 50, $"{ms / Math.Max(1, sample.Count):0.0} ms average over {sample.Count} calls (old query: ~57 ms with a table lock)");
+}
+
 await tx.RollbackAsync();
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
