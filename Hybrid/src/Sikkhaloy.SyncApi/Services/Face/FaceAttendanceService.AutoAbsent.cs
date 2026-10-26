@@ -7,11 +7,11 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 /// <summary>A school whose gate / phone attendance is on, with the switches the auto-absent job honours.</summary>
 public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday);
 
-/// <summary>Counts of one auto-absent run (no names, no phone numbers: safe to log).</summary>
-public sealed record AutoAbsentSummary(int Schools, int Absent, int Leave, int Skipped, int Errors)
+/// <summary>Counts of one auto-absent run (no names, no phone numbers: safe to log). SmsSkipped: absent rows whose SMS was not queued because the SMS send timeout had passed.</summary>
+public sealed record AutoAbsentSummary(int Schools, int Absent, int Leave, int Skipped, int Errors, int SmsSkipped = 0)
 {
     public static AutoAbsentSummary operator +(AutoAbsentSummary a, AutoAbsentSummary b) =>
-        new(a.Schools + b.Schools, a.Absent + b.Absent, a.Leave + b.Leave, a.Skipped + b.Skipped, a.Errors + b.Errors);
+        new(a.Schools + b.Schools, a.Absent + b.Absent, a.Leave + b.Leave, a.Skipped + b.Skipped, a.Errors + b.Errors, a.SmsSkipped + b.SmsSkipped);
 }
 
 public sealed partial class FaceAttendanceService
@@ -21,8 +21,10 @@ public sealed partial class FaceAttendanceService
     /// with no row at the late-entry time becomes Abs, Leave when on approved leave) but not tied to a device or a browser being
     /// open. For every school with face attendance on and every schedule of today whose late time (+ <paramref name="grace"/>)
     /// has passed, a person without a row for that schedule gets one: Attendance = 'Abs', IsFromDevice = 1, so the existing
-    /// INSTEAD OF INSERT triggers queue the absent SMS exactly as for any device row (SMS settings, timeout, balance). A later
-    /// punch replaces the Abs row (Late / Late Abs and its SMS) in <see cref="ApplyAttendanceAsync"/>.
+    /// INSTEAD OF INSERT triggers queue the absent SMS exactly as for any device row (SMS settings, balance), limited by the
+    /// school's SMS send timeout like every attendance SMS (<see cref="FaceSmsWindow"/>: the Abs row is always written, but its SMS
+    /// only while now &lt; late-entry time + timeout, so a restart or downtime catch-up never sends a stale SMS; timeout 0 sends none).
+    /// A later punch replaces the Abs row (Late / Late Abs and its SMS) in <see cref="ApplyAttendanceAsync"/>.
     /// Safe to run any number of times, from any number of servers: per-school session lock, the same per-person lock as a punch,
     /// the row is only added when the person still has none for the schedule, and the unique index on
     /// (SchoolID, person, AttendanceDate, Attendance_ScheduleID) is the last guard.
@@ -127,7 +129,8 @@ SELECT @r;
             if (school.Staff)
                 summary += await AbsentForKindAsync(con, outer, false, school.SchoolId, year, date, now, grace, cut, ct);
             if (summary.Absent + summary.Leave > 0)
-                _log.LogInformation("Face auto-absent school {School}: {Absent} absent, {Leave} leave rows added", school.SchoolId, summary.Absent, summary.Leave);
+                _log.LogInformation("Face auto-absent school {School}: {Absent} absent, {Leave} leave rows added, {SmsSkipped} absent SMS skipped (SMS timeout)",
+                    school.SchoolId, summary.Absent, summary.Leave, summary.SmsSkipped);
             return summary;
         }
         finally
@@ -188,10 +191,10 @@ WHERE a.SchoolID = @SchoolID AND {lateOf} < @Cut
             var tx = outer ?? (SqlTransaction)await con.BeginTransactionAsync(ct);
             try
             {
-                var (absent, leave, skipped) = await AbsentForPersonAsync(con, tx, student, schoolId, id, year, date, now, grace, ct);
+                var (absent, leave, skipped, smsSkipped) = await AbsentForPersonAsync(con, tx, student, schoolId, id, year, date, now, grace, ct);
                 if (outer is null)
                     await tx.CommitAsync(ct);
-                summary += new AutoAbsentSummary(0, absent, leave, skipped, 0);
+                summary += new AutoAbsentSummary(0, absent, leave, skipped, 0, smsSkipped);
             }
             catch (SqlException ex) when (ex.Number is 2601 or 2627)
             {
@@ -215,7 +218,7 @@ WHERE a.SchoolID = @SchoolID AND {lateOf} < @Cut
         return summary;
     }
 
-    private async Task<(int Absent, int Leave, int Skipped)> AbsentForPersonAsync(
+    private async Task<(int Absent, int Leave, int Skipped, int SmsSkipped)> AbsentForPersonAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int year, DateTime date, DateTime now, TimeSpan grace, CancellationToken ct)
     {
         // same lock as a punch: a punch arriving right now and this job cannot both decide on the same person and day
@@ -227,7 +230,7 @@ SELECT @r;
         {
             lockCmd.Parameters.Add("@Res", SqlDbType.NVarChar, 200).Value = $"face:{(student ? "S" : "E")}:{schoolId}:{personId}:{date:yyyyMMdd}";
             if (Convert.ToInt32(await lockCmd.ExecuteScalarAsync(ct)) < 0)
-                return (0, 0, 1);
+                return (0, 0, 1, 0);
         }
 
         int classId = 0, studentClassId = 0;
@@ -245,7 +248,7 @@ ORDER BY sc.StudentClassID DESC
             find.Parameters.Add("@Year", SqlDbType.Int).Value = year;
             await using var reader = await find.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct))
-                return (0, 0, 1);
+                return (0, 0, 1, 0);
             classId = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);
             studentClassId = reader.GetInt32(1);
         }
@@ -255,10 +258,11 @@ ORDER BY sc.StudentClassID DESC
         var onLeave = await IsOnLeaveAsync(con, tx, student, schoolId, personId, date, ct);
         var plan = FaceAutoAbsentRules.Plan(slots, records, onLeave, Whole(now.TimeOfDay), grace);
 
-        int absent = 0, leave = 0;
+        int absent = 0, leave = 0, smsSkipped = 0;
         foreach (var item in plan)
         {
             var isAbsent = item.Action == AbsentAction.Absent;
+            var smsMark = isAbsent ? await FaceSmsWindow.MarkAsync(con, tx, ct) : 0;
             await using var insert = new SqlCommand(student
                 ? """
 INSERT INTO dbo.Attendance_Record
@@ -285,9 +289,16 @@ VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, NULL, 0, @FromDevice)
                 insert.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
             }
             await insert.ExecuteNonQueryAsync(ct);
-            if (isAbsent) absent++; else leave++;
+            if (isAbsent)
+            {
+                // the SMS of an Abs row belongs to the schedule's late-entry time: gone once the SMS send timeout is over (restart / downtime catch-up)
+                smsSkipped += await FaceSmsWindow.EnforceAsync(con, tx, student, schoolId, personId, date, smsMark, item.Slot.Late, now, ct);
+                absent++;
+            }
+            else
+                leave++;
         }
-        return (absent, leave, 0);
+        return (absent, leave, 0, smsSkipped);
     }
 
     private static async Task<bool> IsOnLeaveAsync(SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, DateTime date, CancellationToken ct)
