@@ -76,13 +76,15 @@
 .mp-foot { display: flex; justify-content: center; }
 
 /* teacher home + sidebar shortcut */
-.mp-go { display: flex; align-items: center; gap: 0.9rem; width: 100%; margin: 0 0 0.85rem; padding: 1rem 1.1rem; border-radius: 22px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff !important; text-decoration: none !important; box-shadow: 0 8px 22px rgba(15, 118, 110, 0.32); }
-.mp-go-ico { flex: 0 0 3.4rem; height: 3.4rem; border-radius: 50%; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; }
-.mp-go-ico svg { width: 2rem; height: 2rem; }
-.mp-go-txt { flex: 1; min-width: 0; }
-.mp-go-txt b { display: block; font-size: 1.5rem; line-height: 1.25; font-weight: 800; }
-.mp-go-txt small { display: block; font-size: 0.95rem; font-weight: 600; opacity: 0.95; }
-.mp-go-arrow { font-size: 1.8rem; font-weight: 800; }
+/* the "give attendance" banner on the teacher dashboard: compact, always inside the card (border-box + min-width 0; the dashboard is outside .mp, so box-sizing is set here) */
+a.mp-go { box-sizing: border-box; display: flex; align-items: center; gap: 0.6rem; width: 100%; max-width: 100%; min-width: 0; margin: 0 0 0.7rem; padding: 0.5rem 0.75rem; border-radius: 16px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff !important; text-decoration: none !important; box-shadow: 0 5px 14px rgba(15, 118, 110, 0.28); overflow: hidden; }
+a.mp-go *, a.mp-go *::before, a.mp-go *::after { box-sizing: border-box; }
+a.mp-go .mp-go-ico { flex: 0 0 2.3rem; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; }
+a.mp-go .mp-go-ico svg { width: 1.35rem; height: 1.35rem; }
+a.mp-go .mp-go-txt { flex: 1 1 auto; min-width: 0; }
+a.mp-go .mp-go-txt b { display: block; font-size: 1.05rem; line-height: 1.25; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.mp-go .mp-go-txt small { display: block; font-size: 0.8rem; line-height: 1.25; font-weight: 600; opacity: 0.95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.mp-go .mp-go-arrow { flex: none; font-size: 1.4rem; line-height: 1; font-weight: 800; }
 .sp-side a.sp-side-go, .sp-side .sp-side-go { background: #0f766e; color: #fff !important; font-weight: 800; border-radius: 12px; margin-bottom: 0.4rem; }
 .sp-side a.sp-side-go svg { stroke: currentColor; }
 
