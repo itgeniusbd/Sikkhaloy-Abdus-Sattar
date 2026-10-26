@@ -31,6 +31,20 @@ public static class DevicePushOnline
         lastSeen is { } seen && serverNow - seen <= TimeSpan.FromSeconds(WindowSeconds) && seen - serverNow <= TimeSpan.FromMinutes(5);
 }
 
+/// <summary>The clock-difference value the office should enter. The page shows the measured rest (ClockSkewSeconds = newest punch minus server time
+/// AFTER the current offset); the value to store is the current offset plus that rest. Device ahead by 2 hours = 120: the school time is device time minus the offset.</summary>
+public static class DevicePushClock
+{
+    public static int SuggestedOffset(int currentOffsetMinutes, int skewSeconds)
+    {
+        var total = currentOffsetMinutes + (int)Math.Round(skewSeconds / 60.0);
+        var nearest15 = (int)Math.Round(total / 15.0) * 15;
+        if (Math.Abs(total - nearest15) <= 4)      // a time zone or a whole quarter hour is wrong, not a few minutes of drift
+            total = nearest15;
+        return Math.Clamp(total, -840, 840);
+    }
+}
+
 /// <summary>Plain generic answer of the device-push admin calls.</summary>
 public sealed class DevicePushResult
 {
@@ -145,6 +159,8 @@ public sealed class DevicePushRecentDto
     public string Result { get; set; } = "";
     public string? Reason { get; set; }
     public string DeviceName { get; set; } = "";
+    /// <summary>Why no message went to the family, when that can be told from the punch and the school settings: ClockWrong | TimeoutZero | TooLate | NoNumber | SmsOff. Null = nothing to report.</summary>
+    public string? NoMessage { get; set; }
 }
 
 public sealed class DevicePushRecentPageDto

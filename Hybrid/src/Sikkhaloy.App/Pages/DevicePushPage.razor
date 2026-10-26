@@ -142,7 +142,12 @@
                     </div>
                     @if (d.ClockSkewSeconds is int skew && Math.Abs(skew) > 120)
                     {
-                        <div class="sms-ui-alert is-warn">@Locale.T("dp.skew", (skew / 60).ToString("+#;-#;0"))</div>
+                        <div class="sms-ui-alert is-warn">@Locale.T("dp.skew", (skew / 60).ToString("+#;-#;0"), DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skew))
+                            @if (editId != d.DeviceID)
+                            {
+                                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => UseSuggestedOffset(d, skew)">@Locale.T("dp.useOffset", DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skew))</button>
+                            }
+                        </div>
                     }
 
                     @if (editId == d.DeviceID)
@@ -215,10 +220,17 @@
                 {
                     <div class="dp-row">@Locale.T("dp.unm.row", u.Pin, u.Count, When(u.LastAt), u.DeviceName)</div>
                 }
+            }
+            @if ((unmapped is { Items.Count: > 0 }) || (recent is not null && recent.Items.Any(x => x.Result == DevicePushResults.Future)))
+            {
                 <div class="fc-actions">
                     <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="ReprocessAsync">@Locale.T("dp.reprocess")</button>
                     @if (!string.IsNullOrEmpty(reprocessMsg)) { <span class="fc-ok">@reprocessMsg</span> }
                 </div>
+            }
+            else if (!string.IsNullOrEmpty(reprocessMsg))
+            {
+                <div class="fc-actions"><span class="fc-ok">@reprocessMsg</span></div>
             }
         </section>
 
@@ -237,6 +249,7 @@
                         <span>@Locale.T("dp.recent.row", r.Pin)</span>
                         <span class="fc-pill @(r.Result == DevicePushResults.Applied ? "is-ok" : r.Result == DevicePushResults.Duplicate ? "" : "is-warn")">@ResultText(r.Result)</span>
                         @if (!string.IsNullOrEmpty(r.Reason) && r.Reason != "OK") { <span class="fc-muted">@FaceText.ReasonText(Locale, r.Reason, r.Reason)</span> }
+                        @if (!string.IsNullOrEmpty(r.NoMessage)) { <span class="fc-pill is-warn">@Locale.T("dp.nomsg." + r.NoMessage)</span> }
                         <span class="fc-muted">@r.DeviceName</span>
                     </div>
                 }
@@ -416,6 +429,12 @@
 
     private void CancelEdit() => editId = 0;
 
+    private void UseSuggestedOffset(DevicePushDeviceDto d, int skewSeconds)
+    {
+        BeginEdit(d);
+        editOffset = DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skewSeconds);
+    }
+
     private void AskToken(DevicePushDeviceDto d) { error = null; editId = askDeleteId = 0; askTokenId = d.DeviceID; }
 
     private void AskDelete(DevicePushDeviceDto d) { error = null; editId = askTokenId = 0; askDeleteId = d.DeviceID; }
@@ -437,6 +456,7 @@
         if (result.Succeeded)
         {
             editId = 0;
+            reprocessMsg = result.Count > 0 ? Locale.T("dp.offsetSaved", result.Count) : null;
             await LoadAsync();
         }
         else

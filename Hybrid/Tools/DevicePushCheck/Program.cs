@@ -524,6 +524,35 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     Check("auto absent: a switched-off device is not an activity signal", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
 }
 
+// clock offset saved on the page: refused (Future) punches are applied at once; why a message did not go
+{
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1, ClockOffsetMin = 0 WHERE DeviceID = @d", ("@d", dev.DeviceID));      // the auto absent cases above switched the devices off
+    var r = await Push("CKLT910001", "08:30", (StuPin(11), At("10:28")));
+    var before = await svc.RecentAsync(session, 5, ct);
+    Check("device 2 h ahead, offset not set yet: the punch is Future, nothing applied, the page row says the clock is wrong",
+        r.Applied == 0 && (await StuRows(students[11], today)).Length == 0 && before.Items[0].Result == "Future" && before.Items[0].NoMessage == "ClockWrong");
+    events.Clear();
+    var saved = await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = dev.DeviceID, Name = "Test device 1", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, ClockOffsetMinutes = 120 }, ct, At("08:31"));
+    var rows = await StuRows(students[11], today);
+    Check("saving clock offset 120: the waiting punch is evaluated on the corrected time (10:28 - 120 = 08:28, Late) and the family notice is handed over like a live punch",
+        saved.Succeeded && saved.Count >= 1 && rows.Length == 1 && rows[0].Entry == TimeSpan.Parse("08:28:00") && rows[0].Status == "Late" && events.Count == 1 && events[0].Type == "Late" && events[0].PersonId == students[11], $"ok {saved.Succeeded} count {saved.Count} rows {rows.Length} {(rows.Length > 0 ? rows[0].Entry + "/" + rows[0].Status : "")} events {events.Count} {string.Join(",", events.Select(e => e.Type))}");
+    var after = await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = dev.DeviceID, Name = "Test device 1", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, ClockOffsetMinutes = 120 }, ct, At("08:32"));
+    Check("saving the same offset again reprocesses nothing", after.Succeeded && after.Count == 0);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = 0 WHERE DeviceID = @d", ("@d", dev.DeviceID));
+
+    Check("page hint: device 2 h ahead measured as +119 min, offset 0 -> enter 120", DevicePushClock.SuggestedOffset(0, 119 * 60) == 120 && DevicePushClock.SuggestedOffset(0, 121 * 60) == 120);
+    Check("page hint: offset 120 stored, device fixed (now -119 min) -> enter 0; UTC device -> -360; small drift stays as measured",
+        DevicePushClock.SuggestedOffset(120, -119 * 60) == 0 && DevicePushClock.SuggestedOffset(0, -359 * 60) == -360 && DevicePushClock.SuggestedOffset(0, 7 * 60) == 7 && DevicePushClock.SuggestedOffset(0, 99999999) == 840);
+    var t8 = At("08:00");
+    Check("no-message reasons: Future = clock wrong; staff and other results nothing",
+        DevicePushService.NoMessageReason("Future", "S", t8, t8, true, 30, true) == "ClockWrong" && DevicePushService.NoMessageReason("Applied", "E", t8, t8, true, 30, null) == null
+        && DevicePushService.NoMessageReason("Duplicate", "S", t8, t8, true, 30, true) == null && DevicePushService.NoMessageReason("Unmapped", null, t8, t8, true, 30, null) == null);
+    Check("no-message reasons: student punch with SMS off / no number / timeout 0 / window over / all fine",
+        DevicePushService.NoMessageReason("Applied", "S", t8, t8, false, 30, true) == "SmsOff" && DevicePushService.NoMessageReason("Applied", "S", t8, t8, true, 30, false) == "NoNumber"
+        && DevicePushService.NoMessageReason("Applied", "S", t8, t8, true, 0, true) == "TimeoutZero" && DevicePushService.NoMessageReason("Applied", "S", t8, t8.AddMinutes(45), true, 30, true) == "TooLate"
+        && DevicePushService.NoMessageReason("Applied", "S", t8, t8.AddSeconds(20), true, 30, true) == null);
+}
+
 // clean-up of devices
 {
     var fresh = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990001", Name = "typo" }, setup, ct);

@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Sikkhaloy.Shared.Auth;
 using Sikkhaloy.Shared.DevicePush;
+using Sikkhaloy.SyncApi.Services.Face;
 
 namespace Sikkhaloy.SyncApi.Services.DevicePush;
 
@@ -120,7 +121,7 @@ VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User)
 
     internal static string TokenUrl(DevicePushSetupDto setup, string token) => setup.BaseUrl.TrimEnd('/') + "/dp/" + token;
 
-    public async Task<DevicePushResult> UpdateAsync(SessionSnapshot session, DevicePushUpdateRequest? request, CancellationToken ct)
+    public async Task<DevicePushResult> UpdateAsync(SessionSnapshot session, DevicePushUpdateRequest? request, CancellationToken ct, DateTime? now = null)
     {
         if (request is null || request.DeviceID <= 0)
             return Fail("dp.err.badRequest");
@@ -134,6 +135,14 @@ VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User)
             await using var lease = await LeaseAsync(ct);
             var con = lease.Con;
             var tx = lease.Tx;
+            int? offsetBefore = null;
+            await using (var old = new SqlCommand("SELECT ClockOffsetMin FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @Id AND SchoolID = @School", con, tx))
+            {
+                old.Parameters.Add("@Id", SqlDbType.Int).Value = request.DeviceID;
+                old.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
+                if (await old.ExecuteScalarAsync(ct) is short before)
+                    offsetBefore = before;
+            }
             await using var cmd = new SqlCommand("""
 UPDATE dbo.Hybrid_DevicePush_Device
 SET Name = @Name, Location = @Loc, IsActive = @Active, AuthMode = @Mode, AllowedIps = @Ips, ClockOffsetMin = @Offset
@@ -147,7 +156,25 @@ WHERE DeviceID = @Id AND SchoolID = @School
             cmd.Parameters.Add("@Offset", SqlDbType.SmallInt).Value = (short)Math.Clamp(request.ClockOffsetMinutes, -840, 840);
             cmd.Parameters.Add("@Id", SqlDbType.Int).Value = request.DeviceID;
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
-            return await cmd.ExecuteNonQueryAsync(ct) > 0 ? new DevicePushResult { Succeeded = true } : Fail("dp.err.notFound");
+            if (await cmd.ExecuteNonQueryAsync(ct) == 0)
+                return Fail("dp.err.notFound");
+            var saved = new DevicePushResult { Succeeded = true };
+            // A new clock offset: the punches that were refused for a wrong clock (Future) are tried again at once with the corrected time,
+            // so nothing waits for somebody to press a button. Old ones only become attendance (the SMS window rule still applies).
+            if (offsetBefore is int b && b != Math.Clamp(request.ClockOffsetMinutes, -840, 840))
+            {
+                try
+                {
+                    var again = await ReprocessAsync(session, now ?? DateTime.Now, ct);
+                    if (again.Succeeded)
+                        saved.Count = again.Count;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _log.LogWarning(ex, "Device push: reprocess after a clock offset change failed for device {Device}.", request.DeviceID);
+                }
+            }
+            return saved;
         }
         catch (SqlException ex)
         {
@@ -251,20 +278,34 @@ ORDER BY MAX(l.SchoolTime) DESC
             if (!await SchemaReadyAsync(con, tx, ct))
                 return page;
             await using var cmd = new SqlCommand("""
-SELECT TOP (@Take) l.SchoolTime, l.Pin, l.Result, l.Reason, d.Name
+SELECT TOP (@Take) l.SchoolTime, l.Pin, l.Result, l.Reason, d.Name, l.ReceivedAt, l.UserType, l.PersonID
 FROM dbo.Hybrid_DevicePush_Log AS l
 INNER JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID
 WHERE l.SchoolID = @School ORDER BY l.LogID DESC
 """, con, tx);
             cmd.Parameters.Add("@Take", SqlDbType.Int).Value = Math.Clamp(take, 1, 200);
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-                page.Items.Add(new DevicePushRecentDto
+            var facts = new List<(DateTime Received, string? UserType, int PersonId)>();
+            await using (var reader = await cmd.ExecuteReaderAsync(ct))
+            {
+                while (await reader.ReadAsync(ct))
                 {
-                    SchoolTime = reader.GetDateTime(0), Pin = reader.GetInt32(1), Result = reader.GetString(2),
-                    Reason = reader.IsDBNull(3) ? null : reader.GetString(3), DeviceName = reader.GetString(4)
-                });
+                    page.Items.Add(new DevicePushRecentDto
+                    {
+                        SchoolTime = reader.GetDateTime(0), Pin = reader.GetInt32(1), Result = reader.GetString(2),
+                        Reason = reader.IsDBNull(3) ? null : reader.GetString(3), DeviceName = reader.GetString(4)
+                    });
+                    facts.Add((reader.GetDateTime(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? 0 : reader.GetInt32(7)));
+                }
+            }
+            try
+            {
+                await FillNoMessageAsync(con, tx, session.SchoolID, page.Items, facts, ct);
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Device push: could not work out the no-message reasons for school {School}.", session.SchoolID);   // the list itself is still fine
+            }
         }
         catch (SqlException ex)
         {
@@ -272,6 +313,71 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             page.LoadError = "dp.err.dbError";
         }
         return page;
+    }
+
+    /// <summary>
+    /// What the recent list tells about a missing message (SMS settings and mobile numbers of the school, nothing else is read). Only reasons that are certain
+    /// are reported: a punch refused for a wrong clock, SMS off, SMS timeout 0 / window over, a student without a mobile number. A guardian push is not
+    /// known here, so the SMS wording is used. Staff on-time entry / exit get no SMS by design, so no reason is shown for them.
+    /// </summary>
+    private async Task FillNoMessageAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, List<DevicePushRecentDto> items,
+        List<(DateTime Received, string? UserType, int PersonId)> facts, CancellationToken ct)
+    {
+        bool allOn = false, studentOn = false, employeeOn = false;
+        var timeout = 0;
+        await using (var cmd = new SqlCommand("""
+SELECT TOP (1) ISNULL(Is_All_SMS_On, 0), ISNULL(Is_Student_All_SMS_Active, 0), ISNULL(Is_Employee_SMS_Active, 0), ISNULL(SMS_TimeOut_Minute, 0)
+FROM dbo.Attendance_Device_Setting WHERE SchoolID = @School ORDER BY AttendanceSettingID
+""", con, tx))
+        {
+            cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            if (await r.ReadAsync(ct))
+            {
+                allOn = r.GetBoolean(0);
+                studentOn = r.GetBoolean(1);
+                employeeOn = r.GetBoolean(2);
+                timeout = r.GetInt32(3);
+            }
+        }
+        var students = facts.Where((f, i) => items[i].Result == DevicePushResults.Applied && f.UserType == "S" && f.PersonId > 0).Select(f => f.PersonId).Distinct().ToList();
+        var withNumber = new HashSet<int>();
+        if (students.Count > 0)
+        {
+            await using var cmd = new SqlCommand($"""
+SELECT s.StudentID
+FROM dbo.Student AS s
+LEFT JOIN dbo.VW_Attendance_Stu_Setting AS v ON v.StudentID = s.StudentID AND v.SchoolID = s.SchoolID
+WHERE s.SchoolID = @School AND s.StudentID IN ({string.Join(",", students)})
+  AND (NULLIF(LTRIM(RTRIM(v.SMSPhoneNo)), N') IS NOT NULL OR NULLIF(LTRIM(RTRIM(s.SMSPhoneNo)), N') IS NOT NULL)
+""", con, tx);
+            cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                withNumber.Add(r.GetInt32(0));
+        }
+        for (var i = 0; i < items.Count; i++)
+        {
+            var f = facts[i];
+            var smsOn = allOn && (f.UserType == "S" ? studentOn : employeeOn);
+            items[i].NoMessage = NoMessageReason(items[i].Result, f.UserType, items[i].SchoolTime, f.Received, smsOn, timeout, f.UserType == "S" ? withNumber.Contains(f.PersonId) : null);
+        }
+    }
+
+    internal static string? NoMessageReason(string result, string? userType, DateTime schoolTime, DateTime received, bool smsOn, int timeoutMinutes, bool? hasNumber)
+    {
+        if (result == DevicePushResults.Future)
+            return "ClockWrong";
+        if (result != DevicePushResults.Applied || userType != "S")
+            return null;
+        if (!smsOn)
+            return "SmsOff";
+        if (hasNumber == false)
+            return "NoNumber";
+        if (timeoutMinutes <= 0)
+            return "TimeoutZero";
+        return FaceSmsWindow.IsWithin(schoolTime.Date, schoolTime.TimeOfDay, timeoutMinutes, received) ? null : "TooLate";
     }
 
     /// <summary>
