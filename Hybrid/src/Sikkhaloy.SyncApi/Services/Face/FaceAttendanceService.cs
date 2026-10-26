@@ -8,8 +8,8 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 
 /// <summary>
 /// Face + GPS attendance for the gate tablet and the teacher's phone. The punch is written into the EXISTING attendance
-/// tables (Attendance_Record / Employee_Attendance_Record, IsFromDevice = 1) so the INSTEAD OF INSERT triggers keep sending
-/// the late / absent / entry SMS, fines and reports keep working. The Hybrid_Face_* tables only hold settings, enrolled
+/// tables (Attendance_Record / Employee_Attendance_Record, IsFromDevice = 1) so fines and reports keep working. The family is told by
+/// <see cref="FaceAttendanceNotifier"/> (entry, late, late absent, absent, exit: push first, SMS only when no push arrived), not by the DB triggers. The Hybrid_Face_* tables only hold settings, enrolled
 /// faces, registered devices and the proof / score / GPS side record (Face_Attendance_Migration.sql).
 /// Files: this one = settings + schema check; .People = enrolment; .Devices = device tokens + gate roster;
 /// .Punch = verification (geofence, face, liveness, repeat image); .Attendance = mapping into the attendance rows;
@@ -34,6 +34,9 @@ public sealed partial class FaceAttendanceService
     private readonly Push.PushNotifier _push;
     private readonly ILogger<FaceAttendanceService> _log;
 
+    /// <summary>Tells families about an entry / late / absent / exit (push first, SMS when no push arrived); used by every path that writes attendance.</summary>
+    internal FaceAttendanceNotifier Notifier { get; }
+
     public FaceAttendanceService(
         EduConnectionFactory connections,
         IWebHostEnvironment env,
@@ -44,6 +47,7 @@ public sealed partial class FaceAttendanceService
         _env = env;
         _push = push;
         _log = log;
+        Notifier = new FaceAttendanceNotifier(connections, new FacePushSender(push), log);
     }
 
     /// <summary>Folder of the proof images: SyncApi\App_Data\face-proof (never under wwwroot, only served through the admin API).</summary>

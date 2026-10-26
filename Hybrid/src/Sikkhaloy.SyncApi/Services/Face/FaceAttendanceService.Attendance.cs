@@ -12,7 +12,8 @@ internal sealed record AttendanceOutcome(
     TimeSpan? Time,        // time shown to the person (entry time of the row, or exit time)
     int RecordId,
     string Name,
-    string Code);
+    string Code,
+    FaceEvent? Notice = null);   // what to tell the family once the transaction is committed (Applied only)
 
 public sealed partial class FaceAttendanceService
 {
@@ -173,8 +174,8 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
     /// <summary>
     /// One decision for staff and students alike: the schedule is chosen by the punch time among all of the person's schedules
     /// of the day (<see cref="FaceScheduleRules"/>), the row is per person, date and schedule like the device flow writes it,
-    /// and the INSTEAD OF INSERT triggers queue the per-schedule late / absent SMS, which <see cref="FaceSmsWindow"/> then limits to
-    /// the school's SMS send timeout (a punch that arrives after ScheduleTime + SMS_TimeOut keeps its attendance row but sends no SMS).
+    /// and the message for the row (entry / late / late absent / exit, push first and SMS when no push arrived, limited by the school's SMS
+    /// send timeout) is described in the outcome's <see cref="AttendanceOutcome.Notice"/> for <see cref="FaceAttendanceNotifier"/> to send after the commit.
     /// </summary>
     private static async Task<AttendanceOutcome> ApplyScheduledAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int year, int classId, int studentClassId,
@@ -203,7 +204,8 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
                 update.Parameters.Add("@At", SqlDbType.Time).Value = at;
                 update.Parameters.Add("@Rec", SqlDbType.Int).Value = row!.Id;
                 if (await update.ExecuteNonQueryAsync(ct) > 0)
-                    return new AttendanceOutcome(OutcomeApplied, "Exit", row.Status, at, row.Id, name, code);
+                    return new AttendanceOutcome(OutcomeApplied, "Exit", row.Status, at, row.Id, name, code,
+                        new FaceEvent(student, schoolId, personId, FaceEventTypes.Exit, effective.Date, row.ScheduleId ?? 0, at, row.Entry, at, name, code));
                 return new AttendanceOutcome(OutcomeDuplicate, "OK", row.Status, row.Exit ?? row.Entry, row.Id, name, code);
             }
         }
@@ -221,9 +223,9 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
                 await FaceSmsWindow.CancelAbsentAsync(con, tx, student, schoolId, personId, effective, slot.Late, ct);
         }
 
-        // INSTEAD OF INSERT triggers Tr_Attendance_Record_SMS / Tr_Employee_Attendance_Record_SMS write the row and queue the
-        // entry / late / late-absent SMS for IsFromDevice = 1 according to the school's Attendance_Device_Setting.
-        // The SMS send timeout is applied right after (see FaceSmsWindow): the punch time is the SMS ScheduleTime.
+        // The INSTEAD OF INSERT triggers Tr_Attendance_Record_SMS / Tr_Employee_Attendance_Record_SMS write the row, and the old version also queues a
+        // hard-coded SMS for IsFromDevice = 1. The face flow does not depend on that: the queued rows are removed right after the insert and the message
+        // (push first, SMS when no push arrived) is sent by FaceAttendanceNotifier after the commit, for either trigger version.
         var smsMark = await FaceSmsWindow.MarkAsync(con, tx, ct);
         await using (var insert = new SqlCommand(student
             ? """
@@ -253,7 +255,7 @@ VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, @Entry, 0, 1)
             }
             await insert.ExecuteNonQueryAsync(ct);
         }
-        await FaceSmsWindow.EnforceAsync(con, tx, student, schoolId, personId, effective, smsMark, at, now ?? DateTime.Now, ct);
+        await FaceSmsWindow.DropTriggerQueuedAsync(con, tx, student, schoolId, personId, effective, smsMark, at, now ?? DateTime.Now, ct);
         int recordId;
         await using (var find = new SqlCommand(student
             ? """
@@ -277,7 +279,8 @@ ORDER BY Employee_Attendance_RecordID DESC
             var id = await find.ExecuteScalarAsync(ct);
             recordId = id is null or DBNull ? 0 : Convert.ToInt32(id);
         }
-        return new AttendanceOutcome(OutcomeApplied, "OK", newStatus, at, recordId, name, code);
+        return new AttendanceOutcome(OutcomeApplied, "OK", newStatus, at, recordId, name, code,
+            new FaceEvent(student, schoolId, personId, newStatus, effective.Date, slot.ScheduleId, at, at, null, name, code));
     }
 
 

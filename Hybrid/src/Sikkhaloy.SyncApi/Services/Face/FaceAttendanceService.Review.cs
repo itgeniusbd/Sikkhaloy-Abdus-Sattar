@@ -156,6 +156,7 @@ WHERE PunchID = @Id AND SchoolID = @SchoolID AND ReviewState = N'Pending'
                     upd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
                     await upd.ExecuteNonQueryAsync(ct);
                     await tx.CommitAsync(ct);
+                    Notifier.Enqueue(applied.Notice);   // an approved punch is told to the family like a live one (the SMS window still applies)
                     return new FaceResult { Succeeded = true, Message = "face.rv.applied", Id = request.PunchID };
                 }
                 // Duplicate: the person already has attendance for that day - just mark the punch as approved

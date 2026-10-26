@@ -11,8 +11,8 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 /// arrives after that (offline punch that waited, server down or restarted, backfill, review approved later) is still saved as
 /// attendance but gets no SMS; the SMS row is not created at all (the sender would only move it to Attendance_SMS_Failed).
 /// A timeout of 0 means the window is already closed, so such a school gets no attendance SMS until it sets a real value, as on the desktop.
-/// The INSTEAD OF INSERT triggers queue the SMS row on every device row (IsFromDevice = 1); <see cref="EnforceAsync"/> runs right after
-/// the insert, inside the same transaction, so the sender never sees a row that is out of the window.
+/// The rows themselves are written by <see cref="FaceAttendanceNotifier"/> (push first); <see cref="DropTriggerQueuedAsync"/> removes what an old
+/// INSTEAD OF INSERT trigger queued, inside the attendance transaction, so the sender never sees it.
 /// </summary>
 internal static class FaceSmsWindow
 {
@@ -28,20 +28,24 @@ internal static class FaceSmsWindow
     }
 
     /// <summary>
-    /// For the SMS rows queued for this person after <paramref name="mark"/>: rows outside the window are deleted; rows inside get
-    /// <paramref name="scheduleTime"/> as their ScheduleTime so the sender applies the same rule (the trigger takes the late-entry time
-    /// of an arbitrary schedule of the person for an Abs, and the late-entry time instead of the punch time for a Late Abs).
-    /// Returns how many rows were dropped.
+    /// The face code writes its own SMS rows (<see cref="FaceAttendanceNotifier"/>: push first, templates, flags, window, once per
+    /// person / day / status / schedule), so it must not depend on the database triggers. A school that still has the old INSTEAD OF INSERT
+    /// triggers (Tr_Attendance_Record_SMS / Tr_Employee_Attendance_Record_SMS queue a hard-coded SMS for every IsFromDevice = 1 row) would
+    /// otherwise send that text on top, and before anybody knows whether the push arrived. So right after the attendance insert, inside the
+    /// same transaction, the unsent rows queued for this person and date after <paramref name="mark"/> are removed (the sender never sees
+    /// them). With the fixed triggers (Attendance_MultiSchedule_Trigger_Fix.sql: the row only, no SMS) there is nothing to remove.
+    /// Returns how many of the removed rows were already outside the SMS window (kept for the auto-absent "SMS skipped" count).
     /// </summary>
-    internal static async Task<int> EnforceAsync(
+    internal static async Task<int> DropTriggerQueuedAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, DateTime date, int mark,
         TimeSpan scheduleTime, DateTime now, CancellationToken ct)
     {
-        var queued = new List<(int Id, TimeSpan? Schedule, int Timeout)>();
+        var queued = new List<(int Id, int Timeout)>();
         await using (var cmd = new SqlCommand($"""
-SELECT Attendance_SMSID, ScheduleTime, ISNULL(SMS_TimeOut, 0)
+SELECT Attendance_SMSID, ISNULL(SMS_TimeOut, 0)
 FROM dbo.Attendance_SMS
 WHERE Attendance_SMSID > @Mark AND SchoolID = @SchoolID AND {(student ? "StudentID" : "EmployeeID")} = @Id AND AttendanceDate = @Date
+  AND ISNULL(Is_Send, 0) = 0
 """, con, tx))
         {
             cmd.Parameters.Add("@Mark", SqlDbType.Int).Value = mark;
@@ -50,31 +54,20 @@ WHERE Attendance_SMSID > @Mark AND SchoolID = @SchoolID AND {(student ? "Student
             cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date.Date;
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                queued.Add((reader.GetInt32(0), reader.IsDBNull(1) ? null : (TimeSpan)reader.GetValue(1), reader.GetInt32(2)));
+                queued.Add((reader.GetInt32(0), reader.GetInt32(1)));
         }
 
-        var dropped = 0;
+        var outside = 0;
         foreach (var row in queued)
         {
-            string sql;
             if (!IsWithin(date, scheduleTime, row.Timeout, now))
-            {
-                sql = "DELETE FROM dbo.Attendance_SMS WHERE Attendance_SMSID = @Id";
-                dropped++;
-            }
-            else if (row.Schedule is null || (int)row.Schedule.Value.TotalMinutes != (int)scheduleTime.TotalMinutes)
-                sql = "UPDATE dbo.Attendance_SMS SET ScheduleTime = @At WHERE Attendance_SMSID = @Id";
-            else
-                continue;
-            await using var write = new SqlCommand(sql, con, tx);
-            write.Parameters.Add("@Id", SqlDbType.Int).Value = row.Id;
-            if (sql[0] == 'U')
-                write.Parameters.Add("@At", SqlDbType.Time).Value = scheduleTime;
-            await write.ExecuteNonQueryAsync(ct);
+                outside++;
+            await using var delete = new SqlCommand("DELETE FROM dbo.Attendance_SMS WHERE Attendance_SMSID = @Id", con, tx);
+            delete.Parameters.Add("@Id", SqlDbType.Int).Value = row.Id;
+            await delete.ExecuteNonQueryAsync(ct);
         }
-        return dropped;
+        return outside;
     }
-
     /// <summary>
     /// An Abs row was replaced by a punch: its not-yet-sent absent SMS must not go out any more (Attendance_API Fix 4). When the person is
     /// still Abs in another schedule that day only the absent SMS of this schedule (ScheduleTime minute = its late-entry time) is removed.

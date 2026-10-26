@@ -198,8 +198,8 @@ public sealed partial class FaceAttendanceService
             if (outcome.Outcome != OutcomeApplied)
                 return await RejectAsync(con, ctx, req, p, outcome.Reason ?? "BadRequest", review: false, ct, outcome);
 
-            if (kind == FaceKinds.Student && outcome.Reason != "Exit")
-                NotifyStudentPush(ctx, personId, outcome, effective);
+            // after the commit, in the background: push to the guardians, SMS only when no push arrived (never delays or fails the punch)
+            Notifier.Enqueue(outcome.Notice);
             return AppliedResult(outcome, p);
         }
         catch (SqlException ex)
@@ -428,25 +428,6 @@ WHERE SchoolID = @SchoolID AND ClientPunchId = @Id
             DistanceM = reader.IsDBNull(5) ? null : reader.GetDouble(5),
             Flagged = !reader.IsDBNull(6) && reader.GetString(6).Length > 0
         };
-    }
-
-    private void NotifyStudentPush(PunchContext ctx, int studentId, AttendanceOutcome outcome, DateTime effective)
-    {
-        var status = outcome.Status ?? "";
-        if (!Push.PushNotifier.IsPushAttendance(status))
-            return;
-        var session = new SessionSnapshot { SchoolID = ctx.SchoolID, SchoolName = ctx.SchoolName };
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await _push.NotifyAttendanceAsync(session, studentId, outcome.Code, outcome.Name, status, effective.Date, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex, "Face attendance push failed for student {Student}.", studentId);
-            }
-        });
     }
 
     // ------------------------------------------------------------------ results
