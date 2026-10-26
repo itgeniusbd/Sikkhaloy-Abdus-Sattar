@@ -243,15 +243,15 @@ public sealed class FaceController : ControllerBase
         return Ok(await _face.GetRosterAsync(device, ct));
     }
 
-    /// <summary>Today's latest successful punches of this institution for the tablet's "recent attendance" slider.</summary>
+    /// <summary>Today's attendance states (present / late / late-absent / absent, per schedule) of this institution for the tablet's "recent attendance" slider and its filters.</summary>
     [HttpGet("kiosk/recent")]
-    public async Task<IActionResult> KioskRecent([FromQuery] int take = 20, CancellationToken ct = default)
+    public async Task<IActionResult> KioskRecent([FromQuery] int take = 30, [FromQuery] int schedule = 0, [FromQuery] string? states = null, CancellationToken ct = default)
     {
         var device = await DeviceAsync(ct);
         if (device is null)
             return Unauthorized(new FaceRecentDto { Error = "face.deviceInvalid" });
         Response.Headers.CacheControl = "no-store";
-        return Ok(await _face.GetKioskRecentAsync(device, take, ct));
+        return Ok(await _face.GetKioskRecentAsync(device, take, schedule, states, ct));
     }
 
     [HttpPost("kiosk/punch")]
