@@ -69,20 +69,7 @@ namespace AttendanceDevice
 
         private void WebView_NavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            _webViewIsNavigating = false;
-            _webViewNavigationReady = e.IsSuccess;
-
-            if (!e.IsSuccess)
-            {
-                DeviceError.Text = $"Display load failed ({e.WebErrorStatus})";
-                return;
-            }
-
-            if (DeviceError.Text.StartsWith("Display load failed", StringComparison.Ordinal))
-                DeviceError.Text = "";
-
-            _ = SyncScheduleFilterPanelAsync();
-            StartSyncTimerIfNeeded();
+            OnNavigationFinished(e.IsSuccess, e.WebErrorStatus.ToString());
         }
 
         private void StartSyncTimerIfNeeded()
@@ -90,6 +77,7 @@ namespace AttendanceDevice
             if (_syncTimerStarted) return;
 
             _syncTimerStarted = true;
+            ArmAbsentTimer();
             _tmr.Interval = PerformanceSettings.DisplaySyncInterval;
             RemoveClickEvent(_tmr);
             _tmr.Tick += Timer_Tick;
@@ -142,7 +130,7 @@ namespace AttendanceDevice
             FitInstitutionName();
             var schoolId = LocalData.Instance.institution.SchoolID;
 
-            await InitializeAsync();
+            await TryInitializeWebViewAsync();
 
             BuildScheduleFilterPanelFromLocal(null);
 
@@ -152,7 +140,7 @@ namespace AttendanceDevice
             var url =
                 $"{ApiUrl.WebUrl}/Attendances/Online_Display/DeviceDisplay.aspx?SchoolID={schoolId}&embed=1{lowPower}{marqueePerf}";
             _webViewIsNavigating = true;
-            webView.CoreWebView2.Navigate(url);
+            NavigateDisplay(url);
 
             countDevice.Badge = await _deviceDisplay.Total_DevicesAsync();
             foreach (var device in _deviceDisplay.Devices)
@@ -261,6 +249,7 @@ namespace AttendanceDevice
                 webView.CoreWebView2.NavigationCompleted -= WebView_NavigationCompleted;
 
             //Clean up.
+            StopAbsentTimer();
             _tmr.Stop();
             _tmr = null;
         }
@@ -437,6 +426,7 @@ namespace AttendanceDevice
                             if (schScheduleIDs.Any())
                             {
                                 LocalData.Instance.Abs_Insert(schScheduleIDs, currentDate, ins);
+                                _absentLastInsertAt = DateTime.Now;
                                 attendanceChanged = true;
                             }
                         }
@@ -489,6 +479,7 @@ namespace AttendanceDevice
             finally
             {
                 _timerBusy = false;
+                ArmAbsentTimer();
                 await RefreshWebViewDisplayIfNeededAsync();
             }
         }
@@ -508,6 +499,7 @@ namespace AttendanceDevice
 
             var firstCycle = _cycleDay == DateTime.MinValue;
             _cycleDay = today;
+            ArmAbsentTimer();
             if (firstCycle)
                 return;
 

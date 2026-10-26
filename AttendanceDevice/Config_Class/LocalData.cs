@@ -1,4 +1,4 @@
-﻿using AttendanceDevice.APIClass;
+using AttendanceDevice.APIClass;
 using AttendanceDevice.Model;
 using AttendanceDevice.ViewModel;
 using RestSharp;
@@ -969,19 +969,17 @@ namespace AttendanceDevice.Config_Class
         public List<int> GetCurrentOndaySchduleIds()
         {
             RefreshUserSchedulesFromDb();
-            var now = DateTime.Now;
 
-            return FilterScheduleDaysForPunch(Schedules_Get(), now)
-                .GroupBy(s => s.ScheduleID)
-                .Select(g => g.First())
-                .Where(s => ScheduleTimeHelper.TryParse(s.LateEntryTime, out var late)
-                            && late < now.TimeOfDay
-                            && !s.Is_Abs_Count)
-                .Where(s => User_Schedules.Any(us => us.ScheduleID == s.ScheduleID))
-                .OrderBy(s => ScheduleTimeHelper.TryParse(s.StartTime, out var start) ? start : TimeSpan.MaxValue)
-                .Select(s => s.ScheduleID)
-                .Distinct()
-                .ToList();
+            // Absent only for schedules that are ON today (an off-day row never counts: FilterScheduleDaysForPunch falls back to
+            // off-day rows for punch routing) and that have a user on this PC.
+            return AbsentRules.DueScheduleIds(Schedules_Get(), User_Schedules, Users.Select(u => u.DeviceID), AbsentRules.Clock());
+        }
+
+        /// <summary>The next late-entry time (+ grace) today at which a schedule becomes due for absent generation; null when none is left.</summary>
+        public DateTime? GetNextAbsentDueAt()
+        {
+            RefreshUserSchedulesFromDb();
+            return AbsentRules.NextDueAt(Schedules_Get(), User_Schedules, Users.Select(u => u.DeviceID), AbsentRules.Clock());
         }
 
         public async Task<List<Device>> DeviceListAsync()
@@ -1712,11 +1710,29 @@ namespace AttendanceDevice.Config_Class
                 var attRecords = new List<Attendance_Record>();
                 var completedScheduleIds = new List<int>();
 
-                foreach (var scheduleId in scheduleIDs.Distinct())
+                // People on leave today get no Abs (LeaveDataHandling writes Leave rows with ScheduleID 0, so the per-schedule
+                // "has a row" check below never saw them). A schedule whose users are all on leave counts as complete.
+                var leaveIds = AbsentRules.LeaveDeviceIds(db.user_Leave_Records.ToList(), logs, date);
+                var leaveOnlySchedules = new HashSet<int>();
+                if (leaveIds.Count > 0)
+                {
+                    leaveOnlySchedules = new HashSet<int>(scheduleUsers
+                        .GroupBy(u => u.ScheduleID)
+                        .Where(g => g.All(u => leaveIds.Contains(u.DeviceID)))
+                        .Select(g => g.Key));
+                    scheduleUsers = scheduleUsers.Where(u => !leaveIds.Contains(u.DeviceID)).ToList();
+                }
+
+                // Only schedules that are on-day for this date (an off-day row never creates Abs).
+                foreach (var scheduleId in AbsentRules.OnDayOnly(scheduleIDs, db.attendance_Schedule_Days.ToList(), date))
                 {
                     var usersForSchedule = scheduleUsers.Where(u => u.ScheduleID == scheduleId).ToList();
                     if (!usersForSchedule.Any())
+                    {
+                        if (leaveOnlySchedules.Contains(scheduleId))
+                            completedScheduleIds.Add(scheduleId);
                         continue;
+                    }
 
                     var missing = usersForSchedule
                         .Where(us => !logs.Any(a =>
@@ -1757,6 +1773,9 @@ namespace AttendanceDevice.Config_Class
                     db.attendance_Records.AddRange(attRecords);
 
                 db.SaveChanges();
+
+                if (completedScheduleIds.Any())
+                    InvalidateScheduleCache(); // the Is_Abs_Count flags just written must be seen by the next due-schedule check
             }
         }
 
