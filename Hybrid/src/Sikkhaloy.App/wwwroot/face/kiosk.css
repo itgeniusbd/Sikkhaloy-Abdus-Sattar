@@ -21,11 +21,12 @@ button { font: inherit; }
 #app.flash-warn #frame { border: 12px solid #f59e0b; }
 
 /* ---------------------------------------------------------------- header card: institution, clock, date, chips */
-#top { grid-area: top; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .2rem; padding: .6rem 3.2rem .7rem; border-radius: 22px; background: radial-gradient(120% 150% at 50% -30%, #1d7077 0%, #11494d 46%, #0b373b 100%); border: 1px solid #2a7f83aa; box-shadow: 0 8px 26px #0007, inset 0 1px 0 #ffffff22; min-width: 0; }
-#brand { display: flex; align-items: center; justify-content: center; gap: .6rem; min-width: 0; max-width: 100%; }
-#logo { flex: none; width: clamp(2.6rem, 10vmin, 3.8rem); height: clamp(2.6rem, 10vmin, 3.8rem); border-radius: 50%; object-fit: contain; background: #fff; padding: .2rem; border: 2px solid #ffffffcc; box-shadow: 0 3px 12px #0006, 0 0 0 3px #2dd4bf44; }
+#top { grid-area: top; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .15rem; padding: .5rem .6rem .55rem; border-radius: 22px; background: radial-gradient(120% 150% at 50% -30%, #1d7077 0%, #11494d 46%, #0b373b 100%); border: 1px solid #2a7f83aa; box-shadow: 0 8px 26px #0007, inset 0 1px 0 #ffffff22; min-width: 0; }
+/* the three header rows each stay on ONE line and scale with the screen: name + logo, time + date, badges (width and height both limit the size) */
+#brand { display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: clamp(.3rem, 1.8vw, .7rem); min-width: 0; width: 100%; padding-inline: 2.1rem; }   /* the round buttons sit in the corners of this row only */
+#logo { flex: none; width: clamp(1.8rem, min(9vw, 13vh), 3.8rem); height: clamp(1.8rem, min(9vw, 13vh), 3.8rem); border-radius: 50%; object-fit: contain; background: #fff; padding: .15rem; border: 2px solid #ffffffcc; box-shadow: 0 3px 12px #0006, 0 0 0 3px #2dd4bf44; }
 #logo[hidden] { display: none; }
-#school { min-width: 0; font-size: clamp(1.3rem, 5.6vmin, 2.2rem); line-height: 1.15; font-weight: 800; letter-spacing: .01em; color: #fff; text-shadow: 0 2px 10px #0007; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#school { flex: 0 1 auto; min-width: 0; font-size: clamp(.8rem, min(4.5vw, 6.5vh), 2.2rem); line-height: 1.2; font-weight: 800; letter-spacing: .01em; color: #fff; text-shadow: 0 2px 10px #0007; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the small round buttons sit in the corners, so the name, clock and badges stay centred */
 #tools { display: contents; }
 #tools button { position: absolute; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%; display: grid; place-items: center; background: #ffffff14; border: 1.5px solid #ffffff33; color: #e2f5f3; }
@@ -34,13 +35,14 @@ button { font: inherit; }
 #muteBtn { top: .55rem; left: .55rem; }
 #fsBtn { top: 3.05rem; left: .55rem; }
 #gear { top: .55rem; right: .55rem; }
-#timebox { display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; }
-#clock { font-size: clamp(2.3rem, 10.5vmin, 4rem); line-height: 1.08; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; text-shadow: 0 3px 14px #0006; }
+#timebox { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: baseline; justify-content: center; gap: 0 .65em; min-width: 0; max-width: 100%; white-space: nowrap; font-size: clamp(1.35rem, min(8vw, 11vh), 3.6rem); }
+#clock { flex: none; font-size: 1em; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff; text-shadow: 0 3px 14px #0006; }
 #clockSec { font-size: .55em; color: #5eead4; }
-#clockAp { font-size: max(.4em, 1rem); margin-left: .3em; color: #cbe9e6; font-weight: 800; }
-#date { font-size: clamp(1rem, 3.6vmin, 1.5rem); font-weight: 700; color: #d6efec; white-space: nowrap; }
-#chips { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; margin: .3rem -2.7rem 0; max-width: calc(100% + 5.4rem); }
-.chip, #chipLive { display: inline-flex; align-items: center; gap: .5em; padding: .26em .95em .26em .3em; border-radius: 999px; font-size: clamp(.97rem, 3.3vmin, 1.25rem); font-weight: 800; line-height: 1.1; background: linear-gradient(180deg, #ffffff22, #ffffff0e); color: #eafaf8; border: 1.5px solid #ffffff44; white-space: nowrap; box-shadow: 0 2px 8px #0004, inset 0 1px 0 #ffffff26; }
+#clockAp { font-size: .4em; margin-left: .3em; color: #cbe9e6; font-weight: 800; }
+#date { min-width: 0; font-size: clamp(.62rem, min(3.3vw, 5vh), 1.25rem); font-weight: 700; color: #d6efec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chips { display: flex; flex-wrap: nowrap; justify-content: center; gap: clamp(.2rem, 1.2vw, .45rem); margin: .2rem 0 0; max-width: 100%; min-width: 0; }
+.chip, #chipLive { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: .35em; padding: .18em .7em .18em .25em; border-radius: 999px; font-size: clamp(.6rem, min(3.1vw, 4.6vh), 1.1rem); font-weight: 800; line-height: 1.1; background: linear-gradient(180deg, #ffffff22, #ffffff0e); color: #eafaf8; border: 1.5px solid #ffffff44; white-space: nowrap; box-shadow: 0 2px 8px #0004, inset 0 1px 0 #ffffff26; }
+.chip .t, #chipLive .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip[hidden] { display: none; }
 .chip .ic { box-sizing: content-box; width: 1.05em; height: 1.05em; padding: .27em; border-radius: 50%; flex: none; background: #ffffff2e; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
 .chip.ok { background: linear-gradient(180deg, #0c6a3b, #064a29); color: #d1fae5; border-color: #34d399; }
@@ -51,7 +53,7 @@ button { font: inherit; }
 .chip.bad .ic { background: #f87171; stroke: #450a0a; }
 .chip.info { background: linear-gradient(180deg, #0c5a86, #08405f); color: #e0f2fe; border-color: #38bdf8; }
 .chip.info .ic { background: #38bdf8; stroke: #082f49; }
-#chipLive { padding-left: .8em; color: #d1fae5; background: linear-gradient(180deg, #0c6a3b, #064a29); border-color: #34d399; }
+#chipLive { padding-left: .6em; color: #d1fae5; background: linear-gradient(180deg, #0c6a3b, #064a29); border-color: #34d399; }
 #chipLive i { width: .62em; height: .62em; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 0 #4ade80aa; animation: live 1.6s ease-out infinite; }
 #chipQueue { order: 9; }
 #tools button[hidden] { display: none; }
@@ -154,12 +156,13 @@ button.off { background: #475569; }
 #recentTitle { font-size: clamp(1.05rem, 3.9vmin, 1.5rem); font-weight: 800; line-height: 1.2; color: #0b3d3f; }
 #recentSub { font-size: clamp(.97rem, 3.2vmin, 1.2rem); font-weight: 600; line-height: 1.2; color: #3f6b6d; }
 /* schedule drop-down + state filters with count badges */
-#recentFilters { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .45rem; min-width: 0; }
-#recSchedule { flex: 1 1 10rem; min-width: 0; max-width: 100%; min-height: 2.5rem; padding: .15rem .6rem; border-radius: 12px; border: 2px solid #9bd5cd; background: #fff; color: #0b3d3f; font-weight: 800; font-size: clamp(.97rem, 3.1vmin, 1.2rem); line-height: 1.2; font-family: inherit; }
-#recChecks { display: flex; flex-wrap: wrap; gap: .35rem .4rem; min-width: 0; }
-.fchip { --c: #16a34a; display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; padding: .1rem .35rem .1rem .6rem; border-radius: 999px; border: 2px solid var(--c); background: #fff; color: #0b3d3f; font-weight: 800; font-size: clamp(.97rem, 3.1vmin, 1.2rem); line-height: 1.2; cursor: pointer; user-select: none; }
-.fchip input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--c); flex: none; }
-.fchip .fn { min-width: 1.9rem; padding: .05em .45em; border-radius: 999px; background: var(--c); color: #fff; text-align: center; font-weight: 800; }
+#recentFilters { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .4rem; min-width: 0; }
+#recSchedule { flex: 1 1 100%; min-width: 0; max-width: 100%; min-height: 0; height: clamp(1.7rem, 9cqw, 2.3rem); padding: 0 .5rem; border-radius: 10px; border: 1.5px solid #9bd5cd; background: #fff; color: #0b3d3f; font-weight: 800; font-size: clamp(.65rem, 3.4cqw, 1.05rem); line-height: 1.2; font-family: inherit; }
+#recChecks { display: flex; flex: 1 1 auto; flex-wrap: nowrap; justify-content: center; gap: clamp(.15rem, .9cqw, .4rem); min-width: 0; }
+.fchip { --c: #16a34a; display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; gap: .2em; min-height: 0; padding: .1em .2em .1em .3em; border-radius: 999px; border: 1.5px solid var(--c); background: #fff; color: #0b3d3f; font-weight: 800; font-size: clamp(.55rem, 2.9cqw, 1.05rem); line-height: 1.2; white-space: nowrap; cursor: pointer; user-select: none; }
+.fchip input { width: .85em; height: .85em; margin: 0; accent-color: var(--c); flex: none; }
+.fchip .fl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fchip .fn { flex: none; min-width: 1.3em; padding: 0 .3em; border-radius: 999px; background: var(--c); color: #fff; text-align: center; font-weight: 800; }
 .fchip:has(input:not(:checked)) { opacity: .62; background: #f1f5f4; }
 .fchip.fa { --c: #dc2626; }
 .fchip.fl2 { --c: #d97706; }
@@ -174,7 +177,7 @@ button.off { background: #475569; }
 .rc .ph { position: relative; width: 100%; aspect-ratio: 1; border-radius: 16px; overflow: hidden; background: linear-gradient(145deg, #bfe9e2, #8fd0c7); border: 2px solid #fff; box-shadow: 0 3px 10px #0a3b3d44; }
 .rc .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .rc .ph .ini { position: absolute; inset: 0; display: grid; place-items: center; font-size: clamp(1.6rem, 9cqw, 3rem); font-weight: 800; color: #0f766e; }
-.rc .tag { position: absolute; left: .3rem; top: .3rem; max-width: calc(100% - .6rem); padding: .08em .45em; border-radius: .85em; font-size: clamp(.97rem, 2.9cqw, 1.1rem); line-height: 1.3; font-weight: 800; color: #fff; background: #16a34a; white-space: normal; overflow-wrap: normal; line-height: 1.15; text-align: center; box-shadow: 0 1px 4px #0006; }
+.rc .tag { position: absolute; left: .25rem; top: .25rem; max-width: calc(100% - .5rem); padding: .05em .38em; border-radius: .8em; font-size: clamp(.55rem, 2.3cqw, .85rem); line-height: 1.15; font-weight: 800; color: #fff; background: #16a34a; white-space: normal; overflow-wrap: normal; text-align: center; box-shadow: 0 1px 4px #0006; }
 .rc.late .tag { background: #f59e0b; color: #3b2203; }
 .rc.exit .tag { background: #0284c7; }
 .rc.lateabs .tag { background: #ea580c; }
@@ -182,7 +185,7 @@ button.off { background: #475569; }
 .rc.abs .ph, .rc.lateabs .ph { border-color: #fecaca; box-shadow: 0 0 0 2px #dc262688, 0 3px 10px #0a3b3d44; }
 .rc.abs .ph img { filter: grayscale(.55); }
 .rc.queued .tag { background: #64748b; }
-.rc .tm { position: absolute; left: 50%; bottom: .3rem; transform: translateX(-50%); max-width: calc(100% - .6rem); padding: .05em .6em; border-radius: 999px; font-size: clamp(.97rem, 2.9cqw, 1.1rem); line-height: 1.3; font-weight: 800; color: #fff; background: #e11d48; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px #0006; }
+.rc .tm { position: absolute; left: 50%; bottom: .25rem; transform: translateX(-50%); max-width: calc(100% - .5rem); padding: .03em .5em; border-radius: 999px; font-size: clamp(.58rem, 2.4cqw, .88rem); line-height: 1.25; font-weight: 800; color: #fff; background: #e11d48; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px #0006; }
 .rc .nm { font-size: clamp(.97rem, 3.2cqw, 1.25rem); line-height: 1.2; font-weight: 800; color: #0d3b3d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .rc.fresh .ph { animation: fresh 1.6s ease-out; }
 .recEmpty { flex: 1; align-self: center; text-align: center; padding: 1rem .5rem; font-size: clamp(1rem, 3.4vmin, 1.3rem); font-weight: 700; color: #4f7c7e; }
@@ -190,9 +193,7 @@ button.off { background: #475569; }
 /* tablet / landscape: camera on the left, status banner and the recent slider stacked on the right */
 @media (orientation: landscape) and (min-width: 760px) {
     #app { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "stage status" "stage recent"; gap: .6rem .8rem; padding: .7rem; }
-    #top { padding: .5rem 3.2rem .55rem; gap: .1rem; }
-    #school { font-size: clamp(1.3rem, 4.2vmin, 2rem); }
-    #clock { font-size: clamp(2.1rem, 6.6vmin, 3.3rem); }
+    #top { padding: .5rem .6rem .55rem; gap: .1rem; }
     #status { align-self: start; }
     #recent { align-self: stretch; min-height: 0; padding: .8rem .9rem .6rem; }
     #slider { flex: 1; min-height: 0; }
@@ -201,13 +202,9 @@ button.off { background: #475569; }
 /* short landscape screens (a phone on its side) */
 @media (orientation: landscape) and (max-height: 560px) {
     #app { gap: .35rem .6rem; padding: .4rem; }
-    #top { padding: .3rem 2.9rem .35rem; gap: 0; }
+    #top { padding: .3rem .6rem .35rem; gap: 0; }
     #tools button { width: 1.9rem; height: 1.9rem; }
     #fsBtn { top: 2.7rem; }
-    #logo { width: 2.3rem; height: 2.3rem; }
-    #school { font-size: 1.2rem; }
-    #clock { font-size: 1.9rem; }
-    #date { font-size: 1rem; }
     #chips { margin-top: .15rem; gap: .35rem; }
     #recentSub { display: none; }
     #track { --cw: clamp(98px, 18cqw, 130px); }
@@ -248,3 +245,8 @@ button:disabled { opacity: .5; }
 #tokenBox { display: flex; gap: .5rem; margin-bottom: 1rem; }
 #tokenInput { flex: 1; padding: .7rem; border-radius: 12px; border: 1px solid #475569; background: #0b1220; color: #fff; font-size: 1rem; -webkit-user-select: text; user-select: text; }
 
+
+/* the full-screen button has no room beside the one-line header on a phone (it only matters on tablets / desktops) */
+@media (max-width: 599px) { #fsBtn { display: none !important; } }
+/* the schedule drop-down shares the row with the four filters when the card is wide enough (still one line each) */
+@container (min-width: 560px) { #recSchedule { flex: 1 1 8rem; } #recChecks { flex: 0 1 auto; } }

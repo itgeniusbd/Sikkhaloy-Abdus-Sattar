@@ -374,6 +374,7 @@ function applyStatic() {
     document.querySelectorAll('[data-i-aria]').forEach(node => { node.setAttribute('aria-label', t(node.dataset.iAria)); });
     if (st.startKey) el.startText.textContent = t(st.startKey, ...st.startArgs);
     el.school.textContent = st.cfg?.schoolName || t('k.title');
+    fitSchool();
     updateNet();
     updateGps();
     updateQueueChip();
@@ -755,6 +756,15 @@ function updateQueueChip() {
 
 // ---------------------------------------------------------------- institution logo (header)
 
+/** The institution name stays on ONE line: it shrinks (down to 62% of its CSS size) before it would be cut with an ellipsis. */
+function fitSchool() {
+    const s = el.school;
+    s.style.fontSize = '';
+    let px = parseFloat(getComputedStyle(s).fontSize) || 16;
+    const min = px * 0.62;
+    while (s.scrollWidth > s.clientWidth + 1 && px > min) { px -= 0.5; s.style.fontSize = px + 'px'; }
+}
+
 function applyLogo() {
     let url = '';
     try { url = (JSON.parse(localStorage.getItem(LOGO_KEY) || 'null') || {}).url || ''; } catch { /* corrupt: no logo */ }
@@ -1098,6 +1108,7 @@ async function pollConfig() {
     if (!st.wake || st.wake.released) keepAwake();
     if (ok) {
         el.school.textContent = st.cfg.schoolName || t('k.title');
+        fitSchool();
         if (st.cfg.rosterVersion && st.cfg.rosterVersion !== previous) await loadRoster(true);
         updateGps();
         loadRecent();
@@ -1140,6 +1151,7 @@ async function begin() {
             return;
         }
         el.school.textContent = st.cfg.schoolName || t('k.title');
+        fitSchool();
         setStartText('k.s.camStart');
         try {
             await core.startCamera(el.video, st.facing);
@@ -1402,7 +1414,10 @@ async function openSettings() {
     el.recSchedule.addEventListener('change', onFilterChange);
     el.recChecks.addEventListener('change', onFilterChange);
     applyLogo();
-    el.logo.addEventListener('error', () => { el.logo.hidden = true; });
+    el.logo.addEventListener('error', () => { el.logo.hidden = true; fitSchool(); });
+    el.logo.addEventListener('load', fitSchool);
+    window.addEventListener('resize', fitSchool);
+    if (document.fonts?.ready) document.fonts.ready.then(fitSchool).catch(() => { });
     wireUi();
     wireSlider();
     applyStatic();
