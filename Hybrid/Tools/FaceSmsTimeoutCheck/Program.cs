@@ -106,19 +106,21 @@ Task Timeout(int minutes) => Exec("UPDATE dbo.Attendance_Device_Setting SET SMS_
 async Task<AutoAbsentSummary> Absent(string now)
 {
     var school = new AutoAbsentSchool(School, true, true, false);
-    return await svc.RunAutoAbsentSchoolAsync(con, tx, school, At(now), TimeSpan.FromSeconds(60), ct);
+    var events = new List<FaceEvent>();
+    var summary = await svc.RunAutoAbsentSchoolAsync(con, tx, school, At(now), TimeSpan.FromSeconds(60), ct, events);
+    // the worker hands the events to the notifier after its commit; here the same call runs inside the test transaction (no push configured)
+    foreach (var e in events)
+        await svc.Notifier.NotifyAsync(e, ct, con, tx, At(now));
+    return summary;
 }
 
-var applyM = typeof(FaceAttendanceService).GetMethod("ApplyAttendanceAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
 async Task<(string Outcome, string? Reason, string? Status)> Apply(string kind, int id, string effective, string now)
 {
-    var task = (Task)applyM.Invoke(svc, [con, tx, School, kind, id, At(effective), ct, (DateTime?)At(now)])!;
-    await task;
-    var res = task.GetType().GetProperty("Result")!.GetValue(task)!;
-    string? P(string n) => (string?)res.GetType().GetProperty(n)!.GetValue(res);
-    return (P("Outcome")!, P("Reason"), P("Status"));
+    var o = await svc.ApplyAttendanceAsync(con, tx, School, kind, id, At(effective), ct, At(now));
+    if (o.Notice is { } notice)
+        await svc.Notifier.NotifyAsync(notice, ct, con, tx, At(now));   // after the commit in production
+    return (o.Outcome, o.Reason, o.Status);
 }
-
 async Task<List<(string Status, TimeSpan Sched, int Timeout)>> Sms(bool student, int id)
 {
     await using var c = new SqlCommand($"SELECT AttendanceStatus, ScheduleTime, ISNULL(SMS_TimeOut, -1) FROM dbo.Attendance_SMS WHERE SchoolID = @s AND {(student ? "StudentID" : "EmployeeID")} = @i AND AttendanceDate = @d ORDER BY Attendance_SMSID", con, tx);
@@ -196,7 +198,8 @@ Check("Pre punch within timeout: row + entry SMS, ScheduleTime = punch time", r1
 var r1d = await Apply("S", students[P], "07:56:10", "07:56:20");
 Check("second punch is a Duplicate, no second SMS", r1d.Outcome == "Duplicate" && (await Sms(true, students[P])).Count == 1, r1d.ToString());
 var r1x = await Apply("S", students[P], "14:05:10", "14:05:20");
-Check("exit punch changes the row only (no SMS path for exit in the face flow)", r1x.Reason == "Exit" && (await Sms(true, students[P])).Count == 1, $"{r1x} / {JS(await Sms(true, students[P]))}");
+var m1x = await Sms(true, students[P]);
+Check("exit punch within timeout: exit SMS queued (ScheduleTime = exit time), once", r1x.Reason == "Exit" && m1x.Count == 2 && m1x[1].Status == "Exit" && m1x[1].Sched == TimeSpan.Parse("14:05"), $"{r1x} / {JS(m1x)}");
 
 await Assign(true, students[P + 1]);
 var r2 = await Apply("S", students[P + 1], "07:55:10", "08:40:00");
