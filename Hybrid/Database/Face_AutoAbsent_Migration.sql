@@ -10,6 +10,9 @@
    The SyncApi config FaceAutoAbsent:DefaultForFaceSchools (default true) is the AUTO switch: false makes AUTO mean OFF.
    (Earlier drafts of this file added the column NOT NULL with DEFAULT (1) or DEFAULT (0); this version replaces that.)
 
+   The same choice is on the face settings page (Attendance > Face settings > Auto absent: Auto / Always on / Always off). The page adds this
+   column by itself the first time somebody saves Always on / Always off, so running this file is optional (it is still the way to see all schools at once).
+
    PREVIEW ONLY by default: @Apply = 0 prints what it would do and changes nothing. Set @Apply = 1 to run it.
      1) adds dbo.Hybrid_Face_Setting.AutoAbsent bit NULL (or, when an earlier draft column exists, drops its default and makes it NULL;
         existing values stay unless @ResetAllToAuto = 1)
