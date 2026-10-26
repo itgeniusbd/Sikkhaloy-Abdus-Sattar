@@ -1,0 +1,304 @@
+using System.Data;
+using System.Globalization;
+using Microsoft.Data.SqlClient;
+
+namespace Sikkhaloy.SyncApi.Services.Face;
+
+/// <summary>A school whose gate / phone attendance is on, with the switches the auto-absent job honours.</summary>
+public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday);
+
+/// <summary>Counts of one auto-absent run (no names, no phone numbers: safe to log).</summary>
+public sealed record AutoAbsentSummary(int Schools, int Absent, int Leave, int Skipped, int Errors)
+{
+    public static AutoAbsentSummary operator +(AutoAbsentSummary a, AutoAbsentSummary b) =>
+        new(a.Schools + b.Schools, a.Absent + b.Absent, a.Leave + b.Leave, a.Skipped + b.Skipped, a.Errors + b.Errors);
+}
+
+public sealed partial class FaceAttendanceService
+{
+    /// <summary>
+    /// Server-side "absent after the late time", the same outcome as the desktop attendance software (everybody of a schedule
+    /// with no row at the late-entry time becomes Abs, Leave when on approved leave) but not tied to a device or a browser being
+    /// open. For every school with face attendance on and every schedule of today whose late time (+ <paramref name="grace"/>)
+    /// has passed, a person without a row for that schedule gets one: Attendance = 'Abs', IsFromDevice = 1, so the existing
+    /// INSTEAD OF INSERT triggers queue the absent SMS exactly as for any device row (SMS settings, timeout, balance). A later
+    /// punch replaces the Abs row (Late / Late Abs and its SMS) in <see cref="ApplyAttendanceAsync"/>.
+    /// Safe to run any number of times, from any number of servers: per-school session lock, the same per-person lock as a punch,
+    /// the row is only added when the person still has none for the schedule, and the unique index on
+    /// (SchoolID, person, AttendanceDate, Attendance_ScheduleID) is the last guard.
+    /// </summary>
+    public async Task<AutoAbsentSummary> RunAutoAbsentAsync(DateTime now, TimeSpan grace, CancellationToken ct)
+    {
+        var total = new AutoAbsentSummary(0, 0, 0, 0, 0);
+        if (!await SchemaReadyAsync(ct))
+            return total;
+        List<AutoAbsentSchool> schools;
+        await using (var con = _connections.Create())
+        {
+            await con.OpenAsync(ct);
+            schools = await LoadAutoAbsentSchoolsAsync(con, ct);
+        }
+        foreach (var school in schools)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await using var con = _connections.Create();
+                await con.OpenAsync(ct);
+                total += await RunAutoAbsentSchoolAsync(con, null, school, now, grace, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning("Face auto-absent failed for school {School}: {Type}", school.SchoolId, ex.GetType().Name);
+                total += new AutoAbsentSummary(0, 0, 0, 0, 1);
+            }
+        }
+        return total;
+    }
+
+    /// <summary>Schools that use face attendance: kiosk switched on, phone punch switched on, or a live gate device; and not switched off.</summary>
+    public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null)
+    {
+        bool hasSwitch;
+        await using (var probe = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END", con, tx))
+            hasSwitch = Convert.ToInt32(await probe.ExecuteScalarAsync(ct)) == 1;
+        await using var cmd = new SqlCommand($"""
+SELECT x.SchoolID,
+       CAST(CASE WHEN ISNULL(ds.Is_Device_Attendance_Enable, 1) = 1 AND ISNULL(ds.Is_Student_Attendance_Enable, 1) = 1
+                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Students,
+       CAST(CASE WHEN ISNULL(ds.Is_Device_Attendance_Enable, 1) = 1 AND ISNULL(ds.Is_Employee_Attendance_Enable, 1) = 1
+                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Staff,
+       CAST(ISNULL(ds.Is_Holiday_As_Offday, 1) AS bit) AS HolidayAsOff
+FROM (SELECT SchoolID FROM dbo.Hybrid_Face_Setting UNION SELECT SchoolID FROM dbo.Hybrid_Face_Device WHERE IsActive = 1) AS x
+LEFT JOIN dbo.Hybrid_Face_Setting AS fs ON fs.SchoolID = x.SchoolID
+OUTER APPLY (SELECT COUNT(*) AS N FROM dbo.Hybrid_Face_Device AS d WHERE d.SchoolID = x.SchoolID AND d.IsActive = 1) AS dev
+OUTER APPLY (SELECT TOP (1) Is_Device_Attendance_Enable, Is_Student_Attendance_Enable, Is_Employee_Attendance_Enable, Is_Holiday_As_Offday
+             FROM dbo.Attendance_Device_Setting WHERE SchoolID = x.SchoolID ORDER BY AttendanceSettingID) AS ds
+WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0)
+{(hasSwitch ? "  AND ISNULL(fs.AutoAbsent, 1) = 1" : "")}
+""", con, tx);
+        var list = new List<AutoAbsentSchool>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var school = new AutoAbsentSchool(reader.GetInt32(0), reader.GetBoolean(1), reader.GetBoolean(2), reader.GetBoolean(3));
+            if (school.Students || school.Staff)
+                list.Add(school);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// One school, today. <paramref name="outer"/> is only for tests: with it every step runs inside that (rolled back) transaction,
+    /// without it each person is its own short transaction.
+    /// </summary>
+    public async Task<AutoAbsentSummary> RunAutoAbsentSchoolAsync(
+        SqlConnection con, SqlTransaction? outer, AutoAbsentSchool school, DateTime now, TimeSpan grace, CancellationToken ct)
+    {
+        var date = now.Date;
+        var cut = Whole(now.TimeOfDay) - grace;
+        if (cut <= TimeSpan.Zero)
+            return new AutoAbsentSummary(0, 0, 0, 0, 0);
+
+        // one runner per school at a time (a second SyncApi instance, or a slow cycle overlapping the next one, just skips)
+        await using (var lockCmd = new SqlCommand("""
+DECLARE @r int;
+EXEC @r = sp_getapplock @Resource = @Res, @LockMode = N'Exclusive', @LockOwner = N'Session', @LockTimeout = 0;
+SELECT @r;
+""", con, outer))
+        {
+            lockCmd.Parameters.Add("@Res", SqlDbType.NVarChar, 200).Value = $"face-absent:{school.SchoolId}";
+            if (Convert.ToInt32(await lockCmd.ExecuteScalarAsync(ct)) < 0)
+                return new AutoAbsentSummary(1, 0, 0, 1, 0);
+        }
+        try
+        {
+            if (school.HolidayAsOffday && await IsHolidayAsync(con, outer, school.SchoolId, date, ct))
+                return new AutoAbsentSummary(1, 0, 0, 0, 0);
+
+            var summary = new AutoAbsentSummary(1, 0, 0, 0, 0);
+            var year = await CurrentYearAsync(con, outer, school.SchoolId, ct);
+            if (school.Students)
+                summary += await AbsentForKindAsync(con, outer, true, school.SchoolId, year, date, now, grace, cut, ct);
+            if (school.Staff)
+                summary += await AbsentForKindAsync(con, outer, false, school.SchoolId, year, date, now, grace, cut, ct);
+            if (summary.Absent + summary.Leave > 0)
+                _log.LogInformation("Face auto-absent school {School}: {Absent} absent, {Leave} leave rows added", school.SchoolId, summary.Absent, summary.Leave);
+            return summary;
+        }
+        finally
+        {
+            await using var release = new SqlCommand("EXEC sp_releaseapplock @Resource = @Res, @LockOwner = N'Session'", con, outer);
+            release.Parameters.Add("@Res", SqlDbType.NVarChar, 200).Value = $"face-absent:{school.SchoolId}";
+            try { await release.ExecuteNonQueryAsync(CancellationToken.None); } catch (SqlException) { /* the lock dies with the connection */ }
+        }
+    }
+
+    private static async Task<bool> IsHolidayAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime date, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand("SELECT TOP (1) 1 FROM dbo.Employee_Holiday WHERE SchoolID = @SchoolID AND HolidayDate = @Date", con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date;
+        return await cmd.ExecuteScalarAsync(ct) is not null;
+    }
+
+    private async Task<AutoAbsentSummary> AbsentForKindAsync(
+        SqlConnection con, SqlTransaction? outer, bool student, int schoolId, int year, DateTime date, DateTime now, TimeSpan grace, TimeSpan cut, CancellationToken ct)
+    {
+        // cheap set-based pre-filter: people with a schedule whose late time has passed and no row that covers it
+        const string lateOf = "CASE WHEN d.LateEntryTime IS NULL OR d.LateEntryTime < ISNULL(d.StartTime, '00:00') THEN ISNULL(d.StartTime, '00:00') ELSE d.LateEntryTime END";
+        await using var cmd = new SqlCommand(student
+            ? $"""
+SELECT DISTINCT a.StudentID
+FROM dbo.Attendance_Schedule_AssignStudent AS a
+INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = @Day AND ISNULL(d.Is_OnDay, 0) = 1
+INNER JOIN dbo.Student AS s ON s.StudentID = a.StudentID AND s.SchoolID = a.SchoolID AND s.Status = N'Active'
+WHERE a.SchoolID = @SchoolID AND {lateOf} < @Cut
+  AND NOT EXISTS (SELECT 1 FROM dbo.Attendance_Record AS r
+                  WHERE r.SchoolID = a.SchoolID AND r.StudentID = a.StudentID AND r.AttendanceDate = @Date
+                    AND (r.Attendance_ScheduleID IS NULL OR r.Attendance_ScheduleID IN (0, a.ScheduleID)))
+"""
+            : $"""
+SELECT DISTINCT a.EmployeeID
+FROM dbo.Employee_Attendance_Schedule_Assign AS a
+INNER JOIN dbo.Attendance_Schedule_Day AS d ON d.ScheduleID = a.ScheduleID AND d.SchoolID = a.SchoolID AND d.Day = @Day AND ISNULL(d.Is_OnDay, 0) = 1
+INNER JOIN dbo.Employee_Info AS e ON e.EmployeeID = a.EmployeeID AND e.SchoolID = a.SchoolID AND e.Job_Status = N'Active'
+WHERE a.SchoolID = @SchoolID AND {lateOf} < @Cut
+  AND NOT EXISTS (SELECT 1 FROM dbo.Employee_Attendance_Record AS r
+                  WHERE r.SchoolID = a.SchoolID AND r.EmployeeID = a.EmployeeID AND r.AttendanceDate = @Date
+                    AND (r.Attendance_ScheduleID IS NULL OR r.Attendance_ScheduleID IN (0, a.ScheduleID)))
+""", con, outer);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date;
+        cmd.Parameters.Add("@Day", SqlDbType.NVarChar, 50).Value = date.ToString("dddd", CultureInfo.InvariantCulture);
+        cmd.Parameters.Add("@Cut", SqlDbType.Time).Value = cut;
+        var ids = new List<int>();
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+                ids.Add(reader.GetInt32(0));
+
+        var summary = new AutoAbsentSummary(0, 0, 0, 0, 0);
+        foreach (var id in ids)
+        {
+            ct.ThrowIfCancellationRequested();
+            var tx = outer ?? (SqlTransaction)await con.BeginTransactionAsync(ct);
+            try
+            {
+                var (absent, leave, skipped) = await AbsentForPersonAsync(con, tx, student, schoolId, id, year, date, now, grace, ct);
+                if (outer is null)
+                    await tx.CommitAsync(ct);
+                summary += new AutoAbsentSummary(0, absent, leave, skipped, 0);
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // somebody (a punch, the desktop software, another run) added the row first: exactly the outcome we want
+                if (outer is null)
+                    await tx.RollbackAsync(CancellationToken.None);
+                summary += new AutoAbsentSummary(0, 0, 0, 1, 0);
+            }
+            catch
+            {
+                if (outer is null)
+                    await tx.RollbackAsync(CancellationToken.None);
+                throw;
+            }
+            finally
+            {
+                if (outer is null)
+                    await tx.DisposeAsync();
+            }
+        }
+        return summary;
+    }
+
+    private async Task<(int Absent, int Leave, int Skipped)> AbsentForPersonAsync(
+        SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int year, DateTime date, DateTime now, TimeSpan grace, CancellationToken ct)
+    {
+        // same lock as a punch: a punch arriving right now and this job cannot both decide on the same person and day
+        await using (var lockCmd = new SqlCommand("""
+DECLARE @r int;
+EXEC @r = sp_getapplock @Resource = @Res, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 5000;
+SELECT @r;
+""", con, tx))
+        {
+            lockCmd.Parameters.Add("@Res", SqlDbType.NVarChar, 200).Value = $"face:{(student ? "S" : "E")}:{schoolId}:{personId}:{date:yyyyMMdd}";
+            if (Convert.ToInt32(await lockCmd.ExecuteScalarAsync(ct)) < 0)
+                return (0, 0, 1);
+        }
+
+        int classId = 0, studentClassId = 0;
+        if (student)
+        {
+            await using var find = new SqlCommand("""
+SELECT TOP (1) sc.ClassID, sc.StudentClassID
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS s ON s.StudentID = sc.StudentID AND s.SchoolID = sc.SchoolID AND s.Status = N'Active'
+WHERE sc.StudentID = @Id AND sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
+ORDER BY sc.StudentClassID DESC
+""", con, tx);
+            find.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+            find.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            find.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+            await using var reader = await find.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                return (0, 0, 1);
+            classId = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);
+            studentClassId = reader.GetInt32(1);
+        }
+
+        var slots = await LoadSchedulesAsync(con, tx, student, schoolId, personId, date, ct);
+        var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, studentClassId, date, ct);
+        var onLeave = await IsOnLeaveAsync(con, tx, student, schoolId, personId, date, ct);
+        var plan = FaceAutoAbsentRules.Plan(slots, records, onLeave, Whole(now.TimeOfDay), grace);
+
+        int absent = 0, leave = 0;
+        foreach (var item in plan)
+        {
+            var isAbsent = item.Action == AbsentAction.Absent;
+            await using var insert = new SqlCommand(student
+                ? """
+INSERT INTO dbo.Attendance_Record
+    (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance,
+     AttendanceDate, Reason, EntryTime, Is_OUT, IsFromDevice)
+VALUES (@SchoolID, 0, @Year, @Id, @ClassID, @Scid, @Sch, @Status, @Date, NULL, NULL, 0, @FromDevice)
+"""
+                : """
+INSERT INTO dbo.Employee_Attendance_Record
+    (SchoolID, RegistrationID, EmployeeID, Attendance_ScheduleID, AttendanceStatus, AttendanceDate, EntryTime, Is_OUT, IsFromDevice)
+VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, NULL, 0, @FromDevice)
+""", con, tx);
+            insert.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            insert.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+            insert.Parameters.Add("@Sch", SqlDbType.Int).Value = item.Slot.ScheduleId;
+            insert.Parameters.Add("@Status", SqlDbType.NVarChar, 50).Value = isAbsent ? "Abs" : "Leave";
+            insert.Parameters.Add("@Date", SqlDbType.Date).Value = date;
+            // an absent row is a device row (IsFromDevice = 1) so the INSTEAD OF INSERT trigger queues the absent SMS; a Leave row sends nothing
+            insert.Parameters.Add("@FromDevice", SqlDbType.Bit).Value = isAbsent;
+            if (student)
+            {
+                insert.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+                insert.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+                insert.Parameters.Add("@Scid", SqlDbType.Int).Value = studentClassId;
+            }
+            await insert.ExecuteNonQueryAsync(ct);
+            if (isAbsent) absent++; else leave++;
+        }
+        return (absent, leave, 0);
+    }
+
+    private static async Task<bool> IsOnLeaveAsync(SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, DateTime date, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(student
+            ? "SELECT TOP (1) 1 FROM dbo.Attendance_Leave WHERE SchoolID = @SchoolID AND StudentID = @Id AND @Date BETWEEN StartDate AND EndDate"
+            : "SELECT TOP (1) 1 FROM dbo.Employee_Leave WHERE SchoolID = @SchoolID AND EmployeeID = @Id AND @Date BETWEEN LeaveStartDate AND LeaveEndDate AND ISNULL(ApproveStatus, N'Approved') = N'Approved'",
+            con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = date;
+        return await cmd.ExecuteScalarAsync(ct) is not null;
+    }
+}
