@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=10';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=11';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
 
 const API = '/face-api/kiosk';
@@ -34,7 +34,7 @@ const el = {
     chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'),
     result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rLine: $('resultLine'), rIcon: $('resultIcon'),
     cam: $('cam'), disc: $('disc'), face: $('face'), facePct: $('facePct'), prog: document.querySelector('#ring .prog'),
-    recent: $('recent'), slider: $('slider'), track: $('track'), belt: $('belt'),
+    recent: $('recent'), slider: $('slider'), track: $('track'), belt: $('belt'), recPrev: $('recPrev'), recNext: $('recNext'), recDots: $('recDots'),
     installBox: $('installBox'), installBtn: $('installBtn'), fsBtn: $('fsBtn'), tapStart: $('tapStart'), revoked: $('revoked'), revNote: $('revNote'),
     start: $('start'), startTitle: $('startTitle'), startText: $('startText'), startBtn: $('startBtn'), startNote: $('startNote'),
     tokenBox: $('tokenBox'), tokenInput: $('tokenInput'), tokenSave: $('tokenSave'),
@@ -1009,7 +1009,8 @@ function recentCard(x) {
 const MARQUEE_PX_PER_S = 38;      // slow enough to read a name, fast enough to feel alive
 const MARQUEE_RESUME_MS = 2500;   // after a touch / hold the belt waits a moment, then moves on
 const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() { } };
-const mq = { off: 0, period: 0, sign: -1, held: false, resumeAt: 0, last: 0, raf: 0 };
+const mq = { off: 0, period: 0, count: 0, dot: -1, sign: -1, held: false, resumeAt: 0, last: 0, raf: 0 };
+const DOTS_MAX = 8;
 
 /** The ticked states and the selected schedule (a card of this gate that the server has not confirmed yet only belongs to "all schedules"). */
 function visibleRecent(x) {
@@ -1072,9 +1073,11 @@ function renderRecent(toStart) {
 function layoutMarquee() {
     el.belt.querySelectorAll('.rc.copy').forEach(node => node.remove());
     const cards = Array.from(el.belt.querySelectorAll('.rc'));
+    mq.count = cards.length;
     mq.sign = getComputedStyle(document.documentElement).direction === 'rtl' ? 1 : -1;   // against the reading direction
     el.belt.style.transform = '';
     mq.period = 0;
+    mq.count = 0;
     el.track.classList.toggle('still', !cards.length);
     if (!cards.length) return;
     const gap = parseFloat(getComputedStyle(el.belt).columnGap) || 8;
@@ -1095,6 +1098,33 @@ function layoutMarquee() {
     mq.period = Math.abs(el.belt.querySelector('.rc.copy').getBoundingClientRect().left - cards[0].getBoundingClientRect().left);
     mq.off = mq.off % mq.period;
     applyMarquee();
+    updateDots();
+}
+
+/** Big-screen (TV) layout only, the buttons are hidden elsewhere: one card forward / back, then the belt runs on again. */
+function nudgeMarquee(dir) {
+    if (!mq.period || !mq.count) return;
+    const step = mq.period / mq.count;
+    mq.off = (((mq.off + dir * step) % mq.period) + mq.period) % mq.period;
+    mq.resumeAt = performance.now() + MARQUEE_RESUME_MS;
+    applyMarquee();
+    updateDots();
+}
+
+/** The dots show where the belt is (at most 8 dots; with more cards each dot stands for a group). */
+function updateDots() {
+    const n = mq.period ? Math.min(mq.count, DOTS_MAX) : 0;
+    const box = el.recDots;
+    if (!box) return;
+    if (box.childElementCount !== n) {
+        box.replaceChildren(...Array.from({ length: n }, () => document.createElement('i')));
+        mq.dot = -1;
+    }
+    if (!n) return;
+    const idx = Math.min(n - 1, Math.floor((mq.off / mq.period) * n));
+    if (idx === mq.dot) return;
+    mq.dot = idx;
+    Array.from(box.children).forEach((d, i) => d.classList.toggle('on', i === idx));
 }
 
 function applyMarquee() { el.belt.style.transform = 'translate3d(' + (mq.sign * mq.off).toFixed(2) + 'px,0,0)'; }
@@ -1106,6 +1136,7 @@ function marqueeFrame(ts) {
     if (!mq.period || mq.held || document.hidden || ts < mq.resumeAt) return;
     mq.off = (mq.off + (reduceMotion.matches ? MARQUEE_PX_PER_S * 0.6 : MARQUEE_PX_PER_S) * dt) % mq.period;
     applyMarquee();
+    updateDots();
 }
 
 function wireSlider() {
@@ -1115,6 +1146,8 @@ function wireSlider() {
     el.track.addEventListener('touchstart', hold, { passive: true });
     el.track.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hold(); });
     ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(name => el.track.addEventListener(name, release));
+    el.recPrev.addEventListener('click', () => nudgeMarquee(-1));
+    el.recNext.addEventListener('click', () => nudgeMarquee(1));
     if ('ResizeObserver' in window) new ResizeObserver(layoutMarquee).observe(el.track);
     window.addEventListener('resize', layoutMarquee);
     if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', layoutMarquee);
