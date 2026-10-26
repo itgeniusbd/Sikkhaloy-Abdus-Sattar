@@ -1,0 +1,169 @@
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+using Sikkhaloy.SyncApi.Services.DevicePush;
+
+namespace Sikkhaloy.SyncApi.Controllers;
+
+/// <summary>
+/// What a ZKTeco PUSH / ADMS ("iclock") attendance device calls. No login: the device is known by its registered serial number (?SN=) and, in token
+/// mode, by its secret, which comes as a path prefix (the device's server address can be https://host/dp/SECRET, then it calls /dp/SECRET/iclock/cdata)
+/// or as the header X-Device-Token (a reverse proxy can add it). Replies are the plain text the device expects ("OK", the option list).
+///   GET  iclock/cdata?SN=..        handshake: what the device should send
+///   POST iclock/cdata?SN=..&amp;table=ATTLOG&amp;Stamp=..   the punches (other tables are acknowledged and dropped: they hold personal data)
+///   GET  iclock/getrequest?SN=..   command poll: this server has no commands for devices ("OK")
+///   POST iclock/devicecmd?SN=..    command result: acknowledged
+///   GET  iclock/ping               "OK"
+/// Refusals (unknown / switched off / wrong secret / address not allowed / HTTP when HTTPS is required) are all 403 with the same text.
+/// </summary>
+[ApiController]
+[AllowAnonymous]
+public sealed class IclockController : ControllerBase
+{
+    public const string TokenHeader = "X-Device-Token";
+
+    private readonly DevicePushService _push;
+    private readonly ILogger<IclockController> _log;
+
+    public IclockController(DevicePushService push, ILogger<IclockController> log)
+    {
+        _push = push;
+        _log = log;
+    }
+
+    private ContentResult Text(string text, int status = 200) =>
+        new() { Content = text, ContentType = "text/plain; charset=utf-8", StatusCode = status };
+
+    private ContentResult Refused() => Text("ERROR: not allowed", StatusCodes.Status403Forbidden);
+
+    private bool SecureEnough()
+    {
+        var o = _push.Options;
+        if (o.AllowHttp || Request.IsHttps)
+            return true;
+        return o.TrustForwardedProto
+            && string.Equals(Request.Headers["X-Forwarded-Proto"].ToString(), "https", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The common gate of every device call. Null result = go on (the device is in <paramref name="device"/>).</summary>
+    private async Task<ContentResult?> GateAsync(string? sn, string? routeToken, bool touch, CancellationToken ct, Action<PushDevice> found)
+    {
+        var o = _push.Options;
+        var ip = HttpContext.Connection.RemoteIpAddress;
+        var ipText = ip?.ToString() ?? "?";
+        if (!SecureEnough())
+            return Text("ERROR: https required", StatusCodes.Status403Forbidden);
+        if (!_push.Limiter.Hit("ip:" + ipText, o.IpPerMinute) || _push.Limiter.Peek("fail:" + ipText) >= o.FailedPerMinutePerIp)
+            return Text("ERROR: slow down", StatusCodes.Status429TooManyRequests);
+
+        var token = routeToken;
+        if (string.IsNullOrEmpty(token))
+            token = Request.Headers[TokenHeader].ToString();
+        var (device, error) = await _push.AuthenticateAsync(sn, token, ip, ct);
+        if (device is null)
+        {
+            _push.Limiter.Hit("fail:" + ipText, int.MaxValue);
+            if (error == DevicePushService.AuthError.NoSchema)
+                return Text("ERROR: not ready", StatusCodes.Status503ServiceUnavailable);
+            return Refused();
+        }
+        if (!_push.Limiter.Hit("dev:" + device.DeviceID, o.DevicePerMinute))
+            return Text("ERROR: slow down", StatusCodes.Status429TooManyRequests);
+        if (touch)
+            await _push.TouchAsync(device, ipText, DateTime.Now, ct);
+        found(device);
+        return null;
+    }
+
+    [HttpGet("iclock/cdata")]
+    [HttpGet("dp/{token}/iclock/cdata")]
+    public async Task<IActionResult> Handshake([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp));
+    }
+
+    [HttpPost("iclock/cdata")]
+    [HttpPost("dp/{token}/iclock/cdata")]
+    public async Task<IActionResult> Push(
+        [FromQuery(Name = "SN")] string? sn, [FromQuery(Name = "table")] string? table, [FromQuery(Name = "Stamp")] string? stamp,
+        string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, false, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+
+        if (!string.Equals(table, "ATTLOG", StringComparison.OrdinalIgnoreCase))
+        {
+            await _push.TouchAsync(device!, HttpContext.Connection.RemoteIpAddress?.ToString(), DateTime.Now, ct);
+            return Text("OK");                         // OPERLOG, USERINFO, ...: acknowledged, never read or stored
+        }
+
+        var max = _push.Options.MaxBodyBytes;
+        if (Request.ContentLength > max)
+            return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+        var sizeLimit = HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (sizeLimit is { IsReadOnly: false })
+            sizeLimit.MaxRequestBodySize = max;
+
+        string body;
+        try
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[16 * 1024];
+            int read;
+            while ((read = await Request.Body.ReadAsync(chunk, ct)) > 0)
+            {
+                if (buffer.Length + read > max)
+                    return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+                buffer.Write(chunk, 0, read);
+            }
+            body = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (BadHttpRequestException)
+        {
+            return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+        }
+
+        try
+        {
+            var result = await _push.IngestAsync(device!, body, stamp, HttpContext.Connection.RemoteIpAddress?.ToString(), DateTime.Now, ct);
+            if (result.TooManyLines)
+                return Text("ERROR: too many lines", StatusCodes.Status413PayloadTooLarge);
+            // counts only: no PIN, name or time in the log
+            _log.LogInformation("Device push: device {Device} received {Received}, new {New}, replays {Replays}, unreadable {Bad}, applied {Applied}, unmapped {Unmapped}.",
+                device!.DeviceID, result.Received, result.New, result.Replays, result.Bad, result.Applied, result.Unmapped);
+            return Text("OK");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogError(ex, "Device push: ingest failed for device {Device}.", device!.DeviceID);
+            return Text("ERROR: try again", StatusCodes.Status500InternalServerError);   // the device keeps the logs and sends them again
+        }
+    }
+
+    [HttpGet("iclock/getrequest")]
+    [HttpGet("dp/{token}/iclock/getrequest")]
+    public async Task<IActionResult> GetRequest([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        var refused = await GateAsync(sn, token, true, ct, _ => { });
+        return refused ?? Text("OK");
+    }
+
+    [HttpPost("iclock/devicecmd")]
+    [HttpPost("dp/{token}/iclock/devicecmd")]
+    public async Task<IActionResult> DeviceCmd([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        var refused = await GateAsync(sn, token, true, ct, _ => { });
+        return refused ?? Text("OK");
+    }
+
+    [HttpGet("iclock/ping")]
+    [HttpGet("dp/{token}/iclock/ping")]
+    public IActionResult Ping() => Text("OK");
+}

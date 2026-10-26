@@ -224,7 +224,7 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
     /// Does the school also run desktop (AttendanceDevice software) or hardware device attendance? Signals, all from existing tables, looked at
     /// over the last <paramref name="lookbackDays"/> days: (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
     /// Employee_Attendance_Record that no Hybrid_Face_Punch points to (the desktop upload writes the same kind of row, the face flow always leaves its punch with RecordID),
-    /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently.
+    /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently, (4) an active device of the Device push page (Hybrid_DevicePush_Device, <see cref="HasDevicePushActivityAsync"/>) that pushed punches in the window.
     /// The answer is cached per school for <see cref="DesktopCacheTtl"/> (30 minutes; not when a test transaction is passed unless asked).
     /// </summary>
     internal async Task<bool> HasDesktopActivityAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, int lookbackDays, CancellationToken ct, bool? useCache = null)
@@ -232,6 +232,13 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
         var cache = useCache ?? tx is null;
         if (cache && _desktopSeen.TryGetValue(schoolId, out var seen) && DesktopClock() - seen.At < DesktopCacheTtl)
             return seen.Active;
+        if (await HasDevicePushActivityAsync(con, tx, schoolId, today.Date.AddDays(-Math.Max(1, lookbackDays)), ct))
+        {
+            // devices registered on the Device push page send punches straight to the server (third attendance path)
+            if (cache)
+                _desktopSeen[schoolId] = (DesktopClock(), true);
+            return true;
+        }
         var year = await CurrentYearAsync(con, tx, schoolId, ct);
         await using var cmd = new SqlCommand("""
 SELECT CASE

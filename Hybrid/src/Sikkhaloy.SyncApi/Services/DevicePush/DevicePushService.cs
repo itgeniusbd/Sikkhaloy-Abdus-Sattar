@@ -1,0 +1,458 @@
+using System.Collections.Concurrent;
+using System.Data;
+using System.Net;
+using System.Transactions;
+using Microsoft.Data.SqlClient;
+using Sikkhaloy.Shared.DevicePush;
+using Sikkhaloy.Shared.Face;
+using Sikkhaloy.SyncApi.Services.Face;
+
+namespace Sikkhaloy.SyncApi.Services.DevicePush;
+
+/// <summary>Config section "DevicePush": limits and the explicit HTTP switch. Nothing here is a secret.</summary>
+public sealed class DevicePushOptions
+{
+    /// <summary>Plain HTTP from devices. Off by default: older devices that cannot do HTTPS need this switched on on purpose.</summary>
+    public bool AllowHttp { get; init; }
+    /// <summary>Believe X-Forwarded-Proto: https (only when a trusted reverse proxy sets it).</summary>
+    public bool TrustForwardedProto { get; init; }
+    public int MaxBodyBytes { get; init; } = 512 * 1024;
+    public int MaxLinesPerPush { get; init; } = 5000;
+    /// <summary>Punches older than this many days are kept in the log but not applied (the attendance year / SMS rules are about recent days).</summary>
+    public int BackfillDays { get; init; } = 14;
+    /// <summary>A punch this far ahead of the server clock (after the clock offset) is refused: a wrong device clock, not a real punch.</summary>
+    public int FutureToleranceMinutes { get; init; } = 5;
+    public int IpPerMinute { get; init; } = 600;
+    public int FailedPerMinutePerIp { get; init; } = 30;
+    public int DevicePerMinute { get; init; } = 180;
+    /// <summary>Shown on the setup card, e.g. https://sync.example.com. Empty = the address the office page was opened through.</summary>
+    public string PublicUrl { get; init; } = "";
+
+    public static DevicePushOptions FromConfig(IConfiguration? config)
+    {
+        var s = config?.GetSection("DevicePush");
+        int Int(string key, int fallback, int min, int max) =>
+            int.TryParse(s?[key], out var n) ? Math.Clamp(n, min, max) : fallback;
+        bool Bool(string key) => bool.TryParse(s?[key], out var b) && b;
+        return new DevicePushOptions
+        {
+            AllowHttp = Bool("AllowHttp"),
+            TrustForwardedProto = Bool("TrustForwardedProto"),
+            MaxBodyBytes = Int("MaxBodyBytes", 512 * 1024, 4096, 8 * 1024 * 1024),
+            MaxLinesPerPush = Int("MaxLinesPerPush", 5000, 10, 50000),
+            BackfillDays = Int("BackfillDays", 14, 1, 60),
+            FutureToleranceMinutes = Int("FutureToleranceMinutes", 5, 0, 120),
+            IpPerMinute = Int("IpPerMinute", 600, 10, 100000),
+            FailedPerMinutePerIp = Int("FailedPerMinutePerIp", 30, 3, 10000),
+            DevicePerMinute = Int("DevicePerMinute", 180, 10, 100000),
+            PublicUrl = (s?["PublicUrl"] ?? "").Trim().TrimEnd('/')
+        };
+    }
+}
+
+/// <summary>A registered device as the push endpoints need it (resolved from its serial number).</summary>
+internal sealed record PushDevice(
+    int DeviceID, int SchoolID, string Serial, string Name, bool IsActive, bool TokenRequired, byte[]? TokenHash,
+    string? AllowedIps, int ClockOffsetMinutes, string? AttStamp);
+
+/// <summary>What happened to one pushed punch.</summary>
+internal sealed record LineOutcome(string Result, string? Reason, string? UserType, int PersonId, int RecordId, FaceEvent? Notice);
+
+internal sealed record PushBatchResult(int Received, int New, int Replays, int Bad, int Applied, int Unmapped, bool TooManyLines);
+
+/// <summary>
+/// The third way into the attendance tables: a device (ZKTeco ADMS push) sends its punches straight to this server.
+/// It does only what is different about this path (who the device is, which person a PIN is, device clock to school clock, the raw log, replays) and
+/// then hands the punch to the SAME decision / attendance rows / notification code the face kiosk and the teacher phone use
+/// (<see cref="FaceAttendanceService.ApplyAttendanceAsync"/> with <see cref="FaceScheduleRules"/>, then <see cref="FaceAttendanceNotifier"/>:
+/// push first, SMS only when no push arrived, only inside the school's SMS timeout window, once per person / day / status / schedule).
+/// Files: this one = authentication + ingestion; .Admin = the office page (register, edit, unmapped list, reprocess).
+/// </summary>
+public sealed partial class DevicePushService
+{
+    private static volatile bool _schemaOk;
+
+    private readonly EduConnectionFactory _connections;
+    private readonly FaceAttendanceService _face;
+    private readonly ILogger<DevicePushService> _log;
+    private readonly ConcurrentDictionary<int, DateTime> _lastTouch = new();
+
+    public DevicePushOptions Options { get; }
+    internal DevicePushLimiter Limiter { get; } = new();
+
+    /// <summary>Where the family notice of an applied punch goes after the commit. Tests replace it; production: the face notifier.</summary>
+    internal Action<FaceEvent?> NoticeSink { get; set; }
+
+    /// <summary>Tests only: every database call of this service (device calls and office page) runs on this connection / transaction (rolled back).</summary>
+    internal SqlConnection? TestConnection { get; set; }
+    internal SqlTransaction? TestTransaction { get; set; }
+
+    public DevicePushService(EduConnectionFactory connections, FaceAttendanceService face, ILogger<DevicePushService> log, IConfiguration? config = null)
+    {
+        _connections = connections;
+        _face = face;
+        _log = log;
+        Options = DevicePushOptions.FromConfig(config);
+        NoticeSink = e => _face.Notifier.Enqueue(e);
+    }
+
+    private sealed class Lease(SqlConnection con, SqlTransaction? tx, bool owned) : IAsyncDisposable
+    {
+        public SqlConnection Con => con;
+        public SqlTransaction? Tx => tx;
+        public ValueTask DisposeAsync() => owned ? con.DisposeAsync() : ValueTask.CompletedTask;
+    }
+
+    private async Task<Lease> LeaseAsync(CancellationToken ct)
+    {
+        if (TestConnection is not null)
+            return new Lease(TestConnection, TestTransaction, false);
+        var con = _connections.Create();
+        await con.OpenAsync(ct);
+        return new Lease(con, null, true);
+    }
+    // ------------------------------------------------------------------ schema
+
+    public async Task<bool> SchemaReadyAsync(CancellationToken ct)
+    {
+        if (TestConnection is not null)
+            return await SchemaReadyAsync(TestConnection, TestTransaction, ct);
+        if (_schemaOk)
+            return true;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            return await SchemaReadyAsync(con, null, ct);
+        }
+        catch (SqlException)
+        {
+            return false;
+        }
+    }
+
+    internal static async Task<bool> SchemaReadyAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_schemaOk)
+            return true;
+        await using var cmd = new SqlCommand("""
+SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.Hybrid_DevicePush_Log', N'U') IS NOT NULL THEN 1 ELSE 0 END
+""", con, tx);
+        var ok = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        // cached only for a plain connection: a test creates the tables inside a transaction that is rolled back
+        if (ok && tx is null && Transaction.Current is null)
+            _schemaOk = true;
+        return ok;
+    }
+
+    // ------------------------------------------------------------------ who is calling
+
+    internal enum AuthError { None, NoSchema, BadSerial, Unknown, Disabled, TokenRequired, IpNotAllowed }
+
+    /// <summary>
+    /// The registered, active device of <paramref name="serial"/>, when the caller may speak for it: the secret token matches (devices in token mode)
+    /// and the address is on the device's allow list (when it has one). Every refusal looks the same to the caller (the endpoint answers 403).
+    /// </summary>
+    internal async Task<(PushDevice? Device, AuthError Error)> AuthenticateAsync(
+        string? serial, string? token, IPAddress? remote, CancellationToken ct, SqlConnection? shared = null, SqlTransaction? tx = null)
+    {
+        shared ??= TestConnection;
+        tx ??= TestTransaction;
+        if (!DevicePushProtocol.IsValidSerial(serial))
+            return (null, AuthError.BadSerial);
+        SqlConnection? own = null;
+        try
+        {
+            var con = shared;
+            if (con is null)
+            {
+                own = _connections.Create();
+                await own.OpenAsync(ct);
+                con = own;
+            }
+            if (!await SchemaReadyAsync(con, tx, ct))
+                return (null, AuthError.NoSchema);
+            await using var cmd = new SqlCommand("""
+SELECT DeviceID, SchoolID, SerialNumber, Name, IsActive, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, AttStamp
+FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = @Sn
+""", con, tx);
+            cmd.Parameters.Add("@Sn", SqlDbType.NVarChar, 50).Value = serial!;
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                return (null, AuthError.Unknown);
+            var device = new PushDevice(
+                reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4),
+                TokenRequired: reader.GetByte(5) == 0,
+                TokenHash: reader.IsDBNull(6) ? null : (byte[])reader[6],
+                AllowedIps: reader.IsDBNull(7) ? null : reader.GetString(7),
+                ClockOffsetMinutes: reader.GetInt16(8),
+                AttStamp: reader.IsDBNull(9) ? null : reader.GetString(9));
+            if (!device.IsActive)
+                return (null, AuthError.Disabled);
+            if (device.TokenRequired && !DevicePushProtocol.TokenMatches(device.TokenHash, token))
+                return (null, string.IsNullOrEmpty(token) ? AuthError.TokenRequired : AuthError.Unknown);
+            if (!DevicePushProtocol.IpAllowed(device.AllowedIps, remote))
+                return (null, AuthError.IpNotAllowed);
+            return (device, AuthError.None);
+        }
+        finally
+        {
+            if (own is not null)
+                await own.DisposeAsync();
+        }
+    }
+
+    /// <summary>Marks the device as seen (handshake / poll). At most one write per device per 30 seconds.</summary>
+    internal async Task TouchAsync(PushDevice device, string? ip, DateTime now, CancellationToken ct, SqlConnection? shared = null, SqlTransaction? tx = null)
+    {
+        shared ??= TestConnection;
+        tx ??= TestTransaction;
+        if (shared is null && _lastTouch.TryGetValue(device.DeviceID, out var last) && now - last < TimeSpan.FromSeconds(30))
+            return;
+        _lastTouch[device.DeviceID] = now;
+        SqlConnection? own = null;
+        try
+        {
+            var con = shared;
+            if (con is null)
+            {
+                own = _connections.Create();
+                await own.OpenAsync(ct);
+                con = own;
+            }
+            await using var cmd = new SqlCommand("UPDATE dbo.Hybrid_DevicePush_Device SET LastSeenAt = @Now, LastSeenIp = @Ip WHERE DeviceID = @Id", con, tx);
+            cmd.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
+            cmd.Parameters.Add("@Ip", SqlDbType.NVarChar, 45).Value = (object?)Truncate(ip, 45) ?? DBNull.Value;
+            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = device.DeviceID;
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Device push: could not mark device {Device} as seen.", device.DeviceID);
+        }
+        finally
+        {
+            if (own is not null)
+                await own.DisposeAsync();
+        }
+    }
+
+    private static string? Truncate(string? text, int max) =>
+        string.IsNullOrEmpty(text) ? null : text.Length <= max ? text : text[..max];
+
+    // ------------------------------------------------------------------ the punches
+
+    /// <summary>
+    /// Takes the body of one ATTLOG push. Every readable line lands in the raw log exactly once (the same device, PIN and time again is a replay and
+    /// changes nothing), in time order, each in its own transaction: a failure part way leaves the earlier lines done and the device sends the batch again.
+    /// <paramref name="shared"/> / <paramref name="tx"/> are for tests (everything inside one rolled-back transaction).
+    /// </summary>
+    internal async Task<PushBatchResult> IngestAsync(
+        PushDevice device, string body, string? stamp, string? ip, DateTime now, CancellationToken ct,
+        SqlConnection? shared = null, SqlTransaction? tx = null)
+    {
+        shared ??= TestConnection;
+        tx ??= TestTransaction;
+        var batch = DevicePushProtocol.ParseAttLog(body, Options.MaxLinesPerPush);
+        if (batch.TooManyLines)
+            return new PushBatchResult(batch.Lines.Count, 0, 0, batch.Bad, 0, 0, true);
+
+        SqlConnection? own = null;
+        try
+        {
+            var con = shared;
+            if (con is null)
+            {
+                own = _connections.Create();
+                await own.OpenAsync(ct);
+                con = own;
+            }
+            int fresh = 0, replays = 0, applied = 0, unmapped = 0;
+            DateTime? newestSchool = null;
+            foreach (var line in batch.Lines.OrderBy(l => l.DeviceTime).ThenBy(l => l.Pin))
+            {
+                var schoolTime = line.DeviceTime.AddMinutes(-device.ClockOffsetMinutes);
+                var outcome = await IngestLineAsync(con, tx, device, line, schoolTime, now, ct);
+                if (outcome is null)
+                {
+                    replays++;
+                    continue;
+                }
+                fresh++;
+                if (outcome.Result == DevicePushResults.Applied)
+                    applied++;
+                else if (outcome.Result == DevicePushResults.Unmapped)
+                    unmapped++;
+                if (newestSchool is null || schoolTime > newestSchool)
+                    newestSchool = schoolTime;
+                if (outcome.Notice is not null)
+                    NoticeSink(outcome.Notice);
+            }
+
+            await using var upd = new SqlCommand("""
+UPDATE dbo.Hybrid_DevicePush_Device
+SET LastSeenAt = @Now, LastSeenIp = @Ip,
+    LastPushAt = @Now, LastPushCount = CASE WHEN @Fresh > 0 THEN @Fresh ELSE LastPushCount END, TotalPushed = TotalPushed + @Fresh,
+    ClockSkewSec = ISNULL(@Skew, ClockSkewSec), AttStamp = ISNULL(@Stamp, AttStamp)
+WHERE DeviceID = @Id
+""", con, tx);
+            upd.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
+            upd.Parameters.Add("@Ip", SqlDbType.NVarChar, 45).Value = (object?)Truncate(ip, 45) ?? DBNull.Value;
+            upd.Parameters.Add("@Fresh", SqlDbType.Int).Value = fresh;
+            upd.Parameters.Add("@Skew", SqlDbType.Int).Value = newestSchool is null ? DBNull.Value : (int)Math.Clamp((newestSchool.Value - now).TotalSeconds, int.MinValue, int.MaxValue);
+            upd.Parameters.Add("@Stamp", SqlDbType.NVarChar, 40).Value = (object?)DevicePushProtocol.CleanStamp(stamp) ?? DBNull.Value;
+            upd.Parameters.Add("@Id", SqlDbType.Int).Value = device.DeviceID;
+            await upd.ExecuteNonQueryAsync(ct);
+            _lastTouch[device.DeviceID] = now;
+            return new PushBatchResult(batch.Lines.Count, fresh, replays, batch.Bad, applied, unmapped, false);
+        }
+        finally
+        {
+            if (own is not null)
+                await own.DisposeAsync();
+        }
+    }
+
+    /// <summary>One line: null = already in the log (replay); otherwise the outcome that was written.</summary>
+    private async Task<LineOutcome?> IngestLineAsync(
+        SqlConnection con, SqlTransaction? outer, PushDevice device, PushLine line, DateTime schoolTime, DateTime now, CancellationToken ct)
+    {
+        var tx = outer ?? (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var exists = new SqlCommand(
+                "SELECT 1 FROM dbo.Hybrid_DevicePush_Log WITH (UPDLOCK, HOLDLOCK) WHERE DeviceID = @D AND Pin = @P AND DeviceTime = @T", con, tx))
+            {
+                exists.Parameters.Add("@D", SqlDbType.Int).Value = device.DeviceID;
+                exists.Parameters.Add("@P", SqlDbType.Int).Value = line.Pin;
+                exists.Parameters.Add("@T", SqlDbType.DateTime).Value = line.DeviceTime;
+                if (await exists.ExecuteScalarAsync(ct) is not null)
+                {
+                    if (outer is null)
+                        await tx.RollbackAsync(ct);
+                    return null;
+                }
+            }
+
+            var outcome = await EvaluateAsync(con, tx, device.SchoolID, line.Pin, schoolTime, now, ct);
+            await using (var insert = new SqlCommand("""
+INSERT INTO dbo.Hybrid_DevicePush_Log
+    (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, VerifyType, InOut, ReceivedAt, Result, Reason, UserType, PersonID, RecordID)
+VALUES (@School, @D, @P, @T, @ST, @Verify, @InOut, @Now, @Result, @Reason, @UserType, @Person, @Record)
+""", con, tx))
+            {
+                insert.Parameters.Add("@School", SqlDbType.Int).Value = device.SchoolID;
+                insert.Parameters.Add("@D", SqlDbType.Int).Value = device.DeviceID;
+                insert.Parameters.Add("@P", SqlDbType.Int).Value = line.Pin;
+                insert.Parameters.Add("@T", SqlDbType.DateTime).Value = line.DeviceTime;
+                insert.Parameters.Add("@ST", SqlDbType.DateTime).Value = schoolTime;
+                insert.Parameters.Add("@Verify", SqlDbType.TinyInt).Value = line.Verify is null ? DBNull.Value : (byte)line.Verify.Value;
+                insert.Parameters.Add("@InOut", SqlDbType.TinyInt).Value = line.InOut is null ? DBNull.Value : (byte)line.InOut.Value;
+                insert.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
+                insert.Parameters.Add("@Result", SqlDbType.VarChar, 16).Value = outcome.Result;
+                insert.Parameters.Add("@Reason", SqlDbType.VarChar, 24).Value = (object?)Truncate(outcome.Reason, 24) ?? DBNull.Value;
+                insert.Parameters.Add("@UserType", SqlDbType.Char, 1).Value = (object?)outcome.UserType ?? DBNull.Value;
+                insert.Parameters.Add("@Person", SqlDbType.Int).Value = outcome.PersonId > 0 ? outcome.PersonId : DBNull.Value;
+                insert.Parameters.Add("@Record", SqlDbType.Int).Value = outcome.RecordId > 0 ? outcome.RecordId : DBNull.Value;
+                await insert.ExecuteNonQueryAsync(ct);
+            }
+            if (outer is null)
+                await tx.CommitAsync(ct);
+            return outcome;
+        }
+        catch (SqlException ex) when (outer is null && ex.Number is 2601 or 2627)
+        {
+            await tx.RollbackAsync(ct);      // another request of the same device wrote this very punch a moment ago: a replay
+            return null;
+        }
+        catch
+        {
+            if (outer is null)
+                await tx.RollbackAsync(ct);
+            throw;
+        }
+        finally
+        {
+            if (outer is null)
+                await tx.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// What a punch of <paramref name="pin"/> at <paramref name="schoolTime"/> (school clock) does. Runs inside <paramref name="tx"/>; the caller writes the log
+    /// row and commits. Used for a new push and for reprocessing rows that could not be applied before (PIN not mapped yet, clock offset fixed, ...).
+    /// </summary>
+    internal async Task<LineOutcome> EvaluateAsync(
+        SqlConnection con, SqlTransaction tx, int schoolId, int pin, DateTime schoolTime, DateTime now, CancellationToken ct)
+    {
+        if (schoolTime > now.AddMinutes(Options.FutureToleranceMinutes))
+            return new LineOutcome(DevicePushResults.Future, "Future", null, 0, 0, null);
+        if (schoolTime.Date < now.Date.AddDays(-Options.BackfillDays))
+            return new LineOutcome(DevicePushResults.TooOld, "TooOld", null, 0, 0, null);
+
+        bool deviceOn = true, studentOn = true, employeeOn = true;
+        var timeoutMinutes = 0;
+        await using (var cmd = new SqlCommand("""
+SELECT TOP (1) ISNULL(Is_Device_Attendance_Enable, 1), ISNULL(Is_Student_Attendance_Enable, 1), ISNULL(Is_Employee_Attendance_Enable, 1), ISNULL(SMS_TimeOut_Minute, 0)
+FROM dbo.Attendance_Device_Setting WHERE SchoolID = @School ORDER BY AttendanceSettingID DESC
+""", con, tx))
+        {
+            cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                deviceOn = reader.GetBoolean(0);
+                studentOn = reader.GetBoolean(1);
+                employeeOn = reader.GetBoolean(2);
+                timeoutMinutes = reader.GetInt32(3);
+            }
+        }
+        if (!deviceOn)
+            return new LineOutcome(DevicePushResults.Disabled, "DeviceOff", null, 0, 0, null);
+
+        // the device user number is the person's "Device ID" (Student.DeviceID / Employee_Info.DeviceID), the same number the desktop software uses
+        var students = new List<int>();
+        var staff = new List<int>();
+        await using (var cmd = new SqlCommand("""
+SELECT TOP (2) StudentID FROM dbo.Student WHERE SchoolID = @School AND DeviceID = @Pin;
+SELECT TOP (2) EmployeeID FROM dbo.Employee_Info WHERE SchoolID = @School AND DeviceID = @Pin;
+""", con, tx))
+        {
+            cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            cmd.Parameters.Add("@Pin", SqlDbType.Int).Value = pin;
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                students.Add(reader.GetInt32(0));
+            await reader.NextResultAsync(ct);
+            while (await reader.ReadAsync(ct))
+                staff.Add(reader.GetInt32(0));
+        }
+        if (students.Count + staff.Count == 0)
+            return new LineOutcome(DevicePushResults.Unmapped, "PinUnknown", null, 0, 0, null);
+        if (students.Count + staff.Count > 1)
+            return new LineOutcome(DevicePushResults.Rejected, "Ambiguous", null, 0, 0, null);
+
+        var student = students.Count == 1;
+        var personId = student ? students[0] : staff[0];
+        if (student ? !studentOn : !employeeOn)
+            return new LineOutcome(DevicePushResults.Disabled, student ? "StudentOff" : "EmployeeOff", student ? "S" : "E", personId, 0, null);
+
+        var outcome = await _face.ApplyAttendanceAsync(con, tx, schoolId, student ? FaceKinds.Student : FaceKinds.Teacher, personId, schoolTime, ct, now);
+        var kind = student ? "S" : "E";
+        if (outcome.Reason == "Busy")
+            throw new InvalidOperationException("attendance busy");   // the device sends the batch again
+        // A punch that waited in the device (offline, backlog) is only announced while the school's SMS timeout window is still open (push AND SMS, the same
+        // FaceSmsWindow rule the SMS uses); a punch that arrives within moments behaves exactly like a face punch (push first, SMS by the window).
+        var notice = outcome.Notice;
+        if (notice is not null && now - schoolTime > FaceAttendanceService.LateArrivedAfter
+            && !FaceSmsWindow.IsWithin(schoolTime.Date, schoolTime.TimeOfDay, timeoutMinutes, now))
+            notice = null;
+
+        return outcome.Outcome switch
+        {
+            "Applied" => new LineOutcome(DevicePushResults.Applied, outcome.Reason, kind, personId, outcome.RecordId, notice),
+            "Duplicate" => new LineOutcome(DevicePushResults.Duplicate, outcome.Reason, kind, personId, outcome.RecordId, null),
+            _ => new LineOutcome(DevicePushResults.Rejected, outcome.Reason, kind, personId, outcome.RecordId, null)
+        };
+    }
+}

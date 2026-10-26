@@ -1,0 +1,150 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Sikkhaloy.Shared.Auth;
+using Sikkhaloy.Shared.DevicePush;
+using Sikkhaloy.SyncApi.Services;
+using Sikkhaloy.SyncApi.Services.DevicePush;
+
+namespace Sikkhaloy.SyncApi.Controllers;
+
+/// <summary>
+/// Office page of the third attendance path (devices that push straight to the server): api/devicepush/admin/...
+/// Admin, or a Sub-Admin holding the page "/attendance/device-push" (menu access). The device calls are in <see cref="IclockController"/>.
+/// </summary>
+[ApiController]
+[Route("api/devicepush/admin")]
+public sealed class DevicePushController : ControllerBase
+{
+    public const string Page = "/attendance/device-push";
+
+    private readonly DevicePushService _push;
+    private readonly MasterDataService _masters;
+    private readonly ILogger<DevicePushController> _log;
+
+    public DevicePushController(DevicePushService push, MasterDataService masters, ILogger<DevicePushController> log)
+    {
+        _push = push;
+        _masters = masters;
+        _log = log;
+    }
+
+    private static ObjectResult Forbidden(object body) => new(body) { StatusCode = StatusCodes.Status403Forbidden };
+
+    private async Task<bool> HoldsPageAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0)
+            return false;
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase) || session.RegistrationID <= 0)
+            return false;
+        try
+        {
+            var menu = await _masters.GetMenuAsync(session, ct);
+            return menu.ContainsRoute(Page);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Device push: menu lookup failed for {User}.", session.UserName);
+            return false;
+        }
+    }
+
+    /// <summary>What to type into the device: the configured public address, or the address this request came through.</summary>
+    private DevicePushSetupDto Setup()
+    {
+        var o = _push.Options;
+        var https = Request.IsHttps;
+        var host = Request.Host.Host;
+        var port = Request.Host.Port ?? (https ? 443 : 80);
+        var baseUrl = $"{(https ? "https" : "http")}://{Request.Host}";
+        if (o.PublicUrl.Length > 0 && Uri.TryCreate(o.PublicUrl, UriKind.Absolute, out var uri))
+        {
+            https = uri.Scheme == Uri.UriSchemeHttps;
+            host = uri.Host;
+            port = uri.Port;
+            baseUrl = o.PublicUrl;
+        }
+        return new DevicePushSetupDto { Host = host, Port = port, UseHttps = https, BaseUrl = baseUrl, HttpAllowed = o.AllowHttp };
+    }
+
+    [Authorize]
+    [HttpGet("devices")]
+    public async Task<IActionResult> Devices(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.ListAsync(session, Setup(), ct));
+    }
+
+    [Authorize]
+    [HttpPost("devices")]
+    public async Task<IActionResult> Create([FromBody] DevicePushCreateRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushCreateResult { Error = "auth.forbidden" });
+        return Ok(await _push.CreateAsync(session, request, Setup(), ct));
+    }
+
+    [Authorize]
+    [HttpPost("devices/update")]
+    public async Task<IActionResult> Update([FromBody] DevicePushUpdateRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.UpdateAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("devices/{id:int}/token")]
+    public async Task<IActionResult> NewToken(int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushCreateResult { Error = "auth.forbidden" });
+        return Ok(await _push.NewTokenAsync(session, id, Setup(), ct));
+    }
+
+    [Authorize]
+    [HttpPost("devices/{id:int}/delete")]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.DeleteAsync(session, id, ct));
+    }
+
+    [Authorize]
+    [HttpGet("unmapped")]
+    public async Task<IActionResult> Unmapped(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushUnmappedPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.UnmappedAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpGet("recent")]
+    public async Task<IActionResult> Recent([FromQuery] int take, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushRecentPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.RecentAsync(session, take <= 0 ? 50 : take, ct));
+    }
+
+    [Authorize]
+    [HttpPost("reprocess")]
+    public async Task<IActionResult> Reprocess(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.ReprocessAsync(session, DateTime.Now, ct));
+    }
+}

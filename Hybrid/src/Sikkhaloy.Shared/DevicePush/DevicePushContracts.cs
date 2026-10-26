@@ -1,0 +1,140 @@
+namespace Sikkhaloy.Shared.DevicePush;
+
+/// <summary>How a pushing device proves who it is (Hybrid_DevicePush_Device.AuthMode).</summary>
+public static class DevicePushAuth
+{
+    /// <summary>A per-device secret token must come with every request (path prefix, query or header).</summary>
+    public const string Token = "Token";
+    /// <summary>Only the registered serial number is checked (devices that cannot carry a token). Explicit opt-in per device.</summary>
+    public const string SerialOnly = "SerialOnly";
+}
+
+/// <summary>Outcome of one pushed punch (Hybrid_DevicePush_Log.Result).</summary>
+public static class DevicePushResults
+{
+    public const string Applied = "Applied";
+    public const string Duplicate = "Duplicate";
+    public const string Rejected = "Rejected";
+    public const string Unmapped = "Unmapped";
+    public const string Disabled = "Disabled";
+    public const string TooOld = "TooOld";
+    public const string Future = "Future";
+}
+
+/// <summary>Plain generic answer of the device-push admin calls.</summary>
+public sealed class DevicePushResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    /// <summary>How many punches a reprocess applied.</summary>
+    public int Count { get; set; }
+}
+
+public sealed class DevicePushDeviceDto
+{
+    public int DeviceID { get; set; }
+    public string SerialNumber { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Location { get; set; }
+    public bool IsActive { get; set; }
+    /// <summary><see cref="DevicePushAuth"/></summary>
+    public string AuthMode { get; set; } = DevicePushAuth.Token;
+    public string? AllowedIps { get; set; }
+    /// <summary>Device clock minus school clock in minutes (a device set to UTC is -360 in Bangladesh).</summary>
+    public int ClockOffsetMinutes { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+    public DateTime? LastPushAt { get; set; }
+    public int LastPushCount { get; set; }
+    public long TotalPushed { get; set; }
+    public int TodayPushed { get; set; }
+    /// <summary>Punches of PINs nobody has (Student / Employee device id missing), not yet applied.</summary>
+    public int UnmappedCount { get; set; }
+    /// <summary>Newest punch of the last push minus the server clock, seconds; far from 0 = the device clock is wrong.</summary>
+    public int? ClockSkewSeconds { get; set; }
+}
+
+/// <summary>What to type into the device's cloud-server / ADMS settings.</summary>
+public sealed class DevicePushSetupDto
+{
+    public string Host { get; set; } = "";
+    public int Port { get; set; }
+    public bool UseHttps { get; set; }
+    /// <summary>The URL up to (not including) /iclock/cdata, e.g. https://sync.example.com</summary>
+    public string BaseUrl { get; set; } = "";
+    /// <summary>True when the server accepts plain HTTP from devices (DevicePush:AllowHttp).</summary>
+    public bool HttpAllowed { get; set; }
+}
+
+public sealed class DevicePushPageDto
+{
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public int BackfillDays { get; set; }
+    public DevicePushSetupDto Setup { get; set; } = new();
+    public List<DevicePushDeviceDto> Devices { get; set; } = [];
+}
+
+public sealed class DevicePushCreateRequest
+{
+    public string SerialNumber { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Location { get; set; }
+    public int ClockOffsetMinutes { get; set; }
+    public string AuthMode { get; set; } = DevicePushAuth.Token;
+    public string? AllowedIps { get; set; }
+}
+
+public sealed class DevicePushCreateResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public int DeviceID { get; set; }
+    /// <summary>The device secret. Shown once (create / new secret); only its SHA-256 is stored.</summary>
+    public string? Token { get; set; }
+    /// <summary>The server address with the secret as path prefix, for devices whose server field accepts a path. Shown once.</summary>
+    public string? TokenUrl { get; set; }
+}
+
+public sealed class DevicePushUpdateRequest
+{
+    public int DeviceID { get; set; }
+    public string Name { get; set; } = "";
+    public string? Location { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int ClockOffsetMinutes { get; set; }
+    public string AuthMode { get; set; } = DevicePushAuth.Token;
+    public string? AllowedIps { get; set; }
+}
+
+/// <summary>A device user number nobody has yet: give the student / teacher this number as "Device ID" (or register the number on the device).</summary>
+public sealed class DevicePushUnmappedDto
+{
+    public int Pin { get; set; }
+    public int Count { get; set; }
+    public DateTime FirstAt { get; set; }
+    public DateTime LastAt { get; set; }
+    public string DeviceName { get; set; } = "";
+}
+
+public sealed class DevicePushUnmappedPageDto
+{
+    public string? LoadError { get; set; }
+    public List<DevicePushUnmappedDto> Items { get; set; } = [];
+}
+
+/// <summary>One line of the recent punches list. Only the device user number, never a name.</summary>
+public sealed class DevicePushRecentDto
+{
+    public DateTime SchoolTime { get; set; }
+    public int Pin { get; set; }
+    public string Result { get; set; } = "";
+    public string? Reason { get; set; }
+    public string DeviceName { get; set; } = "";
+}
+
+public sealed class DevicePushRecentPageDto
+{
+    public string? LoadError { get; set; }
+    public List<DevicePushRecentDto> Items { get; set; } = [];
+}

@@ -12,6 +12,7 @@ builder.Configuration.AddJsonFile("appsettings.Secrets.json", optional: true, re
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddHttpLogging();
+builder.Services.AddHttpLoggingInterceptor<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushHttpLogGuard>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<EduConnectionFactory>();
@@ -88,6 +89,8 @@ builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceAutoAbsent
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceProofCleanupWorker>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
+// Third attendance path: devices (ZKTeco ADMS push) send punches straight to /iclock/cdata; same decision and notification code as the face path
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushService>();
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");
 var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "sikkhaloy-hybrid";
 
