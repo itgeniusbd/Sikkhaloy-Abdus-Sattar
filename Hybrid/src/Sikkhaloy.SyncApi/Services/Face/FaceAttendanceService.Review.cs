@@ -205,11 +205,20 @@ WHERE PunchID = @Id AND SchoolID = @SchoolID AND ReviewState = N'Pending'
             if (await cmd.ExecuteScalarAsync(ct) is not string relative || relative.Length == 0)
                 return new FaceProofDto { Error = "face.noPhoto" };
 
-            var root = Path.GetFullPath(ProofRoot) + Path.DirectorySeparatorChar;
-            var full = Path.GetFullPath(Path.Combine(ProofRoot, relative));
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            var full = FaceStorage.ResolveProof(ProofRoot, relative);
+            if (full is null)
                 return new FaceProofDto { Error = "face.noPhoto" };
-            return new FaceProofDto { Jpeg = Convert.ToBase64String(await File.ReadAllBytesAsync(full, ct)) };
+            try
+            {
+                if (!File.Exists(full))
+                    return new FaceProofDto { Error = "face.proofGone" };      // deleted by the retention clean-up (or by hand)
+                return new FaceProofDto { Jpeg = Convert.ToBase64String(await File.ReadAllBytesAsync(full, ct)) };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.LogWarning(ex, "Face proof file could not be read.");
+                return new FaceProofDto { Error = "face.proofGone" };
+            }
         }
         catch (SqlException ex)
         {

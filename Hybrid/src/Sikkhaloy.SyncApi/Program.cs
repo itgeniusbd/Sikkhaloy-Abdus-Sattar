@@ -85,6 +85,7 @@ builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Face.FaceAttendanceService>();
 // Server-side absent after the late-entry time for schools with face attendance (no kiosk page needs to be open)
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceAutoAbsentWorker>();
+builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceProofCleanupWorker>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
              ?? throw new InvalidOperationException("Jwt:Key is missing. Set it in user secrets or environment.");

@@ -293,6 +293,10 @@ WHERE e.SchoolID = @SchoolID AND e.IsActive = 1 AND e.UserType = 'T'
                 if (person.Thumb.Length == 0 && !reader.IsDBNull(4))
                     person.Thumb = Convert.ToBase64String((byte[])reader.GetValue(4));
             }
+            // the thumbnail is a small file per person (FaceStorage); people enrolled before that still have it in the database (read above)
+            foreach (var person in people.Values)
+                if (FaceStorage.TryReadThumb(ThumbRoot, device.SchoolID, person.T, person.Id) is { Length: > 0 } thumb)
+                    person.Thumb = Convert.ToBase64String(thumb);
             return new FaceRosterDto { Version = version, People = people.Values.ToList() };
         }
         catch (SqlException ex)

@@ -140,7 +140,7 @@ public sealed partial class FaceAttendanceService
 
             // 5) the same picture again on another day (a photo held in front of the camera, a replayed frame)
             byte[]? image = null;
-            if (TryDecode(req.Image, MaxJpegBytes, out var decoded))
+            if (TryDecode(req.Image, MaxProofBytes, out var decoded))
                 image = decoded;
             var faceHash = FaceMath.ParseHash(req.FaceHash);
             var imageSha = image is null ? null : SHA256.HashData(image);
@@ -251,7 +251,7 @@ public sealed partial class FaceAttendanceService
             p.Outcome = OutcomeRejected;
             p.Reason = reason;
             p.ReviewState = review ? FaceReviewStates.Pending : FaceReviewStates.None;
-            if (review && TryDecode(req.Image, MaxJpegBytes, out var image))
+            if (review && TryDecode(req.Image, MaxProofBytes, out var image))
             {
                 p.ImageSha256 = SHA256.HashData(image);
                 p.ImagePath = TrySaveProof(ctx.SchoolID, image, p.EffectiveTime);

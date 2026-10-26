@@ -1,7 +1,7 @@
 // Gate tablet kiosk: always-on camera, on-device face matching (face-api.js), server records the punch.
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
-import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
+import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=3';
 import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=8';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
@@ -636,7 +636,7 @@ async function submitPunch(person, face, livenessPassed) {
     const rec = {
         id: core.newGuid(), t: person.t, pid: person.id, name: person.name,
         descriptor: core.descriptorToBase64(face.descriptor),
-        image: core.cropJpeg(el.video, face.box, 320, 0.8),
+        image: core.proofJpeg(el.video, face.box),
         hash: core.faceHash(el.video, face.box),
         capturedAt: new Date().toISOString(),
         lat: st.fix.latitude, lon: st.fix.longitude, acc: st.fix.accuracy,

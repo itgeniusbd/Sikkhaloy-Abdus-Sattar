@@ -97,9 +97,9 @@ public sealed class FacePeopleDto
 
 public sealed class FaceEnrollPhoto
 {
-    /// <summary>Base64 JPEG (no data: prefix) of the captured face.</summary>
+    /// <summary>Obsolete: ignored by the server (the full photo was never read, so it is no longer stored). Older clients still send it.</summary>
     public string Jpeg { get; set; } = "";
-    /// <summary>Base64 JPEG ~96 px shown on the gate screen.</summary>
+    /// <summary>Base64 JPEG ~128 px, at most 8 KB (the server accepts 24 KB): the face shown on the gate screen. Kept as one file per person, not in the database.</summary>
     public string Thumb { get; set; } = "";
     /// <summary>Base64 of 128 float32 (512 bytes), computed in the browser.</summary>
     public string Descriptor { get; set; } = "";
@@ -169,7 +169,7 @@ public sealed class FacePunchRequest
     public int PersonID { get; set; }
     /// <summary>Base64 of the live face descriptor (128 float32). The server recomputes the distance to the enrolled faces.</summary>
     public string Descriptor { get; set; } = "";
-    /// <summary>Base64 JPEG proof of the face at punch time.</summary>
+    /// <summary>Base64 JPEG proof of the face at punch time: 320 px, compressed to about 20 KB by the browser (server limit 48 KB; a bigger one is dropped, the punch still counts).</summary>
     public string? Image { get; set; }
     /// <summary>256-bit gradient hash (hex, 64 chars) of the face crop, for the repeated-image check.</summary>
     public string? FaceHash { get; set; }

@@ -1,7 +1,7 @@
 // Teacher's own phone punch: camera + GPS + (optional) blink/turn check. Needs BOTH a face match and a GPS fix inside the school area.
 // The server repeats every check (distance, face distance, clock), so this file only guides the person and gathers proof.
 
-import * as core from './face-core.js?v=2';
+import * as core from './face-core.js?v=3';
 
 const S = { video: null, cfg: null, fix: null, stopGps: null, cancelled: false, ref: null };
 
@@ -96,7 +96,7 @@ export async function capture() {
         return {
             ok: true,
             Descriptor: core.descriptorToBase64(face.descriptor),
-            Image: core.cropJpeg(video, face.box, 320, 0.82),
+            Image: core.proofJpeg(video, face.box),
             FaceHash: core.faceHash(video, face.box),
             Latitude: fix.latitude,
             Longitude: fix.longitude,

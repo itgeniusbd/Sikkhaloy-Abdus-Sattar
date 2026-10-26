@@ -8,8 +8,8 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 public sealed partial class FaceAttendanceService
 {
     private const int PeopleCap = 400;
-    private const int MaxJpegBytes = 300 * 1024;
-    private const int MaxThumbBytes = 40 * 1024;
+    private const int MaxProofBytes = FaceStorage.ProofMaxBytes;
+    private const int MaxThumbBytes = FaceStorage.ThumbMaxBytes;
     private const int MaxProfilePhotoBytes = 4 * 1024 * 1024;
 
     /// <summary>Students (current class list) or teachers / staff with their enrolment count, for the enrolment page.</summary>
@@ -215,7 +215,11 @@ WHERE s.StudentID = @Id AND s.SchoolID = @SchoolID
         }
     }
 
-    /// <summary>Save the enrolled faces of one person (consent required). Replaces the earlier photos unless Replace = false.</summary>
+    /// <summary>
+    /// Save the enrolled faces of one person (consent required). Replaces the earlier photos unless Replace = false.
+    /// The database keeps only the descriptors; the one small thumbnail per person goes to App_Data\face-thumb (FaceStorage). The full photo
+    /// the old client also sent (FaceEnrollPhoto.Jpeg) is ignored: nothing ever read it.
+    /// </summary>
     public async Task<FaceResult> EnrollAsync(SessionSnapshot session, FaceEnrollRequest? request, CancellationToken ct)
     {
         if (request is null || !FaceKinds.IsValid(request.UserType) || request.PersonID <= 0)
@@ -225,15 +229,15 @@ WHERE s.StudentID = @Id AND s.SchoolID = @SchoolID
         if (request.Photos.Count is 0 or > MaxPhotosPerPerson)
             return Fail("face.photoCount");
 
-        var rows = new List<(byte[] Descriptor, byte[] Jpeg, byte[] Thumb)>();
+        var rows = new List<(byte[] Descriptor, byte[] Thumb)>();
         foreach (var photo in request.Photos)
         {
             var descriptor = FaceMath.ParseDescriptor(photo.Descriptor);
             if (descriptor is null)
                 return Fail("face.badDescriptor");
-            if (!TryDecode(photo.Jpeg, MaxJpegBytes, out var jpeg) || !TryDecode(photo.Thumb, MaxThumbBytes, out var thumb))
+            if (!TryDecode(photo.Thumb, MaxThumbBytes, out var thumb))
                 return Fail("face.badImage");
-            rows.Add((FaceMath.ToBytes(descriptor), jpeg, thumb));
+            rows.Add((FaceMath.ToBytes(descriptor), thumb));
         }
 
         try
@@ -270,16 +274,18 @@ WHERE s.StudentID = @Id AND s.SchoolID = @SchoolID
                     return Fail("face.photoCount");
             }
 
-            foreach (var row in rows)
+            // the thumbnail of the first photo goes to disk; only when the disk is not writable it stays in the database (the old way)
+            var thumbOnDisk = FaceStorage.TryWriteThumb(ThumbRoot, session.SchoolID, request.UserType, request.PersonID, rows[0].Thumb, _log);
+            for (var index = 0; index < rows.Count; index++)
             {
+                var row = rows[index];
                 await using var insert = new SqlCommand("""
 INSERT INTO dbo.Hybrid_Face_Enroll (SchoolID, UserType, PersonID, Descriptor, Photo, Thumb, ConsentAt, ConsentBy)
-VALUES (@SchoolID, @Type, @Id, @Descriptor, @Photo, @Thumb, GETDATE(), @User)
+VALUES (@SchoolID, @Type, @Id, @Descriptor, NULL, @Thumb, GETDATE(), @User)
 """, con, tx);
                 AddPerson(insert, session.SchoolID, request.UserType, request.PersonID);
                 insert.Parameters.Add("@Descriptor", SqlDbType.VarBinary, FaceMath.DescriptorBytes).Value = row.Descriptor;
-                insert.Parameters.Add("@Photo", SqlDbType.VarBinary, -1).Value = row.Jpeg;
-                insert.Parameters.Add("@Thumb", SqlDbType.VarBinary, -1).Value = row.Thumb;
+                insert.Parameters.Add("@Thumb", SqlDbType.VarBinary, -1).Value = index == 0 && !thumbOnDisk ? row.Thumb : DBNull.Value;
                 insert.Parameters.Add("@User", SqlDbType.NVarChar, 100).Value = Trunc(session.UserName, 100);
                 await insert.ExecuteNonQueryAsync(ct);
             }
@@ -309,6 +315,7 @@ VALUES (@SchoolID, @Type, @Id, @Descriptor, @Photo, @Thumb, GETDATE(), @User)
                 "DELETE FROM dbo.Hybrid_Face_Enroll WHERE SchoolID = @SchoolID AND UserType = @Type AND PersonID = @Id", con);
             AddPerson(delete, session.SchoolID, kind!, personId);
             var removed = await delete.ExecuteNonQueryAsync(ct);
+            FaceStorage.DeleteThumb(ThumbRoot, session.SchoolID, kind!, personId, _log);
             return new FaceResult { Succeeded = true, Id = removed };
         }
         catch (SqlException ex)
