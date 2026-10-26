@@ -31,6 +31,8 @@ public static class FaceReviewStates
     public const string Pending = "Pending";
     public const string Approved = "Approved";
     public const string Rejected = "Rejected";
+    /// <summary>List filter only (never stored): clean applied punches, for audit.</summary>
+    public const string Clean = "Clean";
 }
 
 public sealed class FaceResult
@@ -79,6 +81,12 @@ public sealed class FaceSettingsDto
     public int AutoAbsentLookbackDays { get; set; } = 7;
     /// <summary>Read only: minutes the job waits after the late time for a school that is switched on and also has desktop activity.</summary>
     public int AutoAbsentMixedMinutes { get; set; } = 10;
+    /// <summary>Read only: days a punch proof picture is kept (config FaceProof:RetentionDays; a punch waiting for review keeps it 3 times longer).</summary>
+    public int ProofRetentionDays { get; set; } = 14;
+    /// <summary>Read only: share (percent) of clean confident punches that keep a picture for audit (config FaceProof:SamplePercent).</summary>
+    public double ProofSamplePercent { get; set; } = 1;
+    /// <summary>Read only: a face score at or under this is a confident match (no picture kept unless sampled).</summary>
+    public double ProofConfidentScore { get; set; }
 }
 
 public sealed class FacePersonDto
@@ -186,7 +194,7 @@ public sealed class FacePunchRequest
     public int PersonID { get; set; }
     /// <summary>Base64 of the live face descriptor (128 float32). The server recomputes the distance to the enrolled faces.</summary>
     public string Descriptor { get; set; } = "";
-    /// <summary>Base64 JPEG proof of the face at punch time: 320 px, compressed to about 20 KB by the browser (server limit 48 KB; a bigger one is dropped, the punch still counts).</summary>
+    /// <summary>Base64 JPEG proof of the face at punch time: 160 px, about 3-5 KB (the browser skips it for a clearly confident punch). The server decides whether to keep it (FaceProofPolicy) and accepts up to 48 KB from older clients; a bigger one is dropped, the punch still counts.</summary>
     public string? Image { get; set; }
     /// <summary>256-bit gradient hash (hex, 64 chars) of the face crop, for the repeated-image check.</summary>
     public string? FaceHash { get; set; }
@@ -245,6 +253,10 @@ public sealed class FaceKioskConfigDto
     public string RosterVersion { get; set; } = "";
     /// <summary>Empty when the institution has no logo; otherwise changes whenever the logo changes (the tablet then fetches kiosk/logo once and keeps it).</summary>
     public string LogoVersion { get; set; } = "";
+    /// <summary>The tablet may skip uploading the proof picture when its own face score is at or under this and the punch is not in the audit sample (0 = always upload; an old tablet ignores it).</summary>
+    public double ProofSkipScore { get; set; }
+    /// <summary>Share (percent) of punches that keep a picture for audit; the tablet derives the same sample from the punch id (0 = none).</summary>
+    public double ProofSamplePercent { get; set; }
 }
 
 public sealed class FaceRosterPerson
@@ -285,6 +297,10 @@ public sealed class FaceMyStatusDto
     public List<string> Descriptors { get; set; } = [];
     /// <summary>Today's attendance state: "" (none), or e.g. "Pre 09:12".</summary>
     public string Today { get; set; } = "";
+    /// <summary>Same as FaceKioskConfigDto.ProofSkipScore, for the phone.</summary>
+    public double ProofSkipScore { get; set; }
+    /// <summary>Same as FaceKioskConfigDto.ProofSamplePercent, for the phone.</summary>
+    public double ProofSamplePercent { get; set; }
 }
 
 public sealed class FaceReviewRowDto
@@ -317,6 +333,8 @@ public sealed class FaceReviewPageDto
     public bool SchemaReady { get; set; } = true;
     public string? LoadError { get; set; }
     public int PendingCount { get; set; }
+    /// <summary>Days a proof picture is kept, so the page can tell "no picture kept" from "picture deleted".</summary>
+    public int ProofRetentionDays { get; set; } = 14;
     public List<FaceReviewRowDto> Rows { get; set; } = [];
 }
 

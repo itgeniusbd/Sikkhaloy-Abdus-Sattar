@@ -3,7 +3,7 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 /// <summary>
 /// Hosted loop that keeps the proof pictures (App_Data\face-proof) from growing for ever: every few hours it deletes the pictures older than the
 /// retention and clears their ImagePath (the punch rows, scores and review decisions stay). Pending reviews keep their picture 3 times longer.
-/// Config (all optional): FaceProof:RetentionDays (default 30, 0 = keep for ever), FaceProof:CleanupIntervalHours (default 6, at least 1).
+/// Config (all optional): FaceProof:RetentionDays (default 14, 0 = keep for ever), FaceProof:CleanupIntervalHours (default 6, at least 1).
 /// Restart safe: every run looks at what is on disk and in the database, nothing is remembered in memory.
 /// </summary>
 public sealed class FaceProofCleanupWorker : BackgroundService
@@ -21,7 +21,7 @@ public sealed class FaceProofCleanupWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var days = _config.GetValue("FaceProof:RetentionDays", FaceStorage.DefaultRetentionDays);
+        var days = _face.ProofPolicy.RetentionDays;
         if (days <= 0)
         {
             _log.LogInformation("Face proof pictures are kept for ever (FaceProof:RetentionDays = {Days})", days);

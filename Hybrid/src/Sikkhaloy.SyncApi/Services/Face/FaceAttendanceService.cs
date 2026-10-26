@@ -41,14 +41,19 @@ public sealed partial class FaceAttendanceService
         EduConnectionFactory connections,
         IWebHostEnvironment env,
         Push.PushNotifier push,
-        ILogger<FaceAttendanceService> log)
+        ILogger<FaceAttendanceService> log,
+        IConfiguration? config = null)
     {
+        ProofPolicy = FaceProofPolicy.FromConfig(config);
         _connections = connections;
         _env = env;
         _push = push;
         _log = log;
         Notifier = new FaceAttendanceNotifier(connections, new FacePushSender(push), log);
     }
+
+    /// <summary>Which punches keep a proof picture, the audit sample and the retention (config section FaceProof).</summary>
+    public FaceProofPolicy ProofPolicy { get; }
 
     /// <summary>Folder of the proof images: SyncApi\App_Data\face-proof (never under wwwroot, only served through the admin API).</summary>
     public string ProofRoot => Path.Combine(_env.ContentRootPath, "App_Data", "face-proof");
@@ -100,6 +105,9 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NOT NULL
                 return new FaceSettingsDto { SchemaReady = false };
             var dto = await LoadSettingsAsync(con, null, session.SchoolID, ct);
             await FillAutoAbsentAsync(con, null, dto, session.SchoolID, autoAbsent ?? new AutoAbsentPolicy(), ct);
+            dto.ProofRetentionDays = ProofPolicy.RetentionDays;
+            dto.ProofSamplePercent = ProofPolicy.SamplePercent;
+            dto.ProofConfidentScore = Math.Round(ProofPolicy.ConfidentScore(dto.MaxDistance, dto.LowScoreMargin), 3);
             return dto;
         }
         catch (SqlException ex)

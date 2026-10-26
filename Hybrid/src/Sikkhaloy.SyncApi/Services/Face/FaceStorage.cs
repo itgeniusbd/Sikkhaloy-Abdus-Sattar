@@ -21,12 +21,12 @@ public sealed record FaceEnrolMigration(int RowsWithPhoto, long PhotoBytes, int 
 /// </summary>
 public static class FaceStorage
 {
-    /// <summary>Server limit of a punch proof picture (the browser aims at 20 KB; field kiosks that still send 320 px / quality 0.8 are about 25 KB).</summary>
+    /// <summary>Server limit of a punch proof picture (the browser now makes about 4 KB at 160 px; older kiosks that still send 320 px / quality 0.8 are about 25 KB).</summary>
     public const int ProofMaxBytes = 48 * 1024;
     /// <summary>Server limit of the person thumbnail (the browser aims at 8 KB).</summary>
     public const int ThumbMaxBytes = 24 * 1024;
-    /// <summary>Days a proof picture is kept. 0 (config FaceProof:RetentionDays) keeps them forever.</summary>
-    public const int DefaultRetentionDays = 30;
+    /// <summary>Days a proof picture is kept (14; was 30). 0 (config FaceProof:RetentionDays) keeps them forever.</summary>
+    public const int DefaultRetentionDays = FaceProofPolicy.DefaultRetentionDays;
     /// <summary>A punch still waiting for review keeps its proof this many times longer than the normal retention.</summary>
     public const int PendingRetentionFactor = 3;
 

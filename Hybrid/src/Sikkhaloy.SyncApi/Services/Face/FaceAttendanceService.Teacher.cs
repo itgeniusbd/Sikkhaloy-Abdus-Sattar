@@ -28,7 +28,9 @@ public sealed partial class FaceAttendanceService
                 RadiusMeters = settings.RadiusMeters,
                 Liveness = settings.TeacherLiveness,
                 LivenessMode = settings.LivenessMode,
-                MaxDistance = settings.MaxDistance
+                MaxDistance = settings.MaxDistance,
+                ProofSkipScore = ProofPolicy.ClientSkipScore(settings.MaxDistance, settings.LowScoreMargin),
+                ProofSamplePercent = ProofPolicy.SamplePercent
             };
             if (!settings.TeacherPhoneEnabled)
                 dto.Error = "face.phoneOff";

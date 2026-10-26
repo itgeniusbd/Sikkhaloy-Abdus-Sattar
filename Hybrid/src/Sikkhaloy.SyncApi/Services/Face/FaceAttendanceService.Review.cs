@@ -12,7 +12,7 @@ public sealed partial class FaceAttendanceService
 
     // ------------------------------------------------------------------ admin: suspicious punches
 
-    /// <summary>Punches the office should look at: state = Pending | Approved | Rejected | All (not None), newest first.</summary>
+    /// <summary>Punches the office should look at: state = Pending | Approved | Rejected | All (not None), newest first. state = Clean lists the clean applied punches (audit: most keep no picture).</summary>
     public async Task<FaceReviewPageDto> ListReviewAsync(SessionSnapshot session, string? state, int days, CancellationToken ct)
     {
         try
@@ -22,9 +22,9 @@ public sealed partial class FaceAttendanceService
             if (!await SchemaReadyAsync(con, ct))
                 return new FaceReviewPageDto { SchemaReady = false };
 
-            var wanted = state is FaceReviewStates.Pending or FaceReviewStates.Approved or FaceReviewStates.Rejected ? state : "All";
+            var wanted = state is FaceReviewStates.Pending or FaceReviewStates.Approved or FaceReviewStates.Rejected or FaceReviewStates.Clean ? state : "All";
             days = Math.Clamp(days, 1, 365);
-            var dto = new FaceReviewPageDto();
+            var dto = new FaceReviewPageDto { ProofRetentionDays = ProofPolicy.RetentionDays };
 
             await using (var count = new SqlCommand(
                 "SELECT COUNT(*) FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @SchoolID AND ReviewState = N'Pending'", con))
@@ -46,8 +46,8 @@ LEFT JOIN dbo.Student AS s ON p.UserType = 'S' AND s.StudentID = p.PersonID AND 
 OUTER APPLY (SELECT TOP (1) LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) AS Name, ISNULL(v.ID, N'') AS Code
              FROM dbo.VW_Emp_Info AS v WHERE p.UserType = 'T' AND v.EmployeeID = p.PersonID AND v.SchoolID = p.SchoolID) AS e
 WHERE p.SchoolID = @SchoolID
-  AND p.ReviewState <> N'None'
-  AND (@State = N'All' OR p.ReviewState = @State)
+  AND ((@State = N'Clean' AND p.ReviewState = N'None' AND p.Outcome = N'Applied')
+    OR (@State <> N'Clean' AND p.ReviewState <> N'None' AND (@State = N'All' OR p.ReviewState = @State)))
   AND p.ServerTime >= DATEADD(DAY, -@Days, GETDATE())
 ORDER BY CASE WHEN p.ReviewState = N'Pending' THEN 0 ELSE 1 END, p.ServerTime DESC
 """, con);

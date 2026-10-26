@@ -204,7 +204,9 @@ FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
                 MaxDistance = settings.MaxDistance,
                 ServerTime = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
                 RosterVersion = await RosterVersionAsync(con, device.SchoolID, ct),
-                LogoVersion = logoVersion
+                LogoVersion = logoVersion,
+                ProofSkipScore = ProofPolicy.ClientSkipScore(settings.MaxDistance, settings.LowScoreMargin),
+                ProofSamplePercent = ProofPolicy.SamplePercent
             };
         }
         catch (SqlException ex)

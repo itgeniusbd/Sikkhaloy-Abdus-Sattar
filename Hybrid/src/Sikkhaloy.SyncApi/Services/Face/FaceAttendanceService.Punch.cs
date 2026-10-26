@@ -168,7 +168,10 @@ public sealed partial class FaceAttendanceService
                         p.Attendance = outcome.Status;
                         p.RecordID = outcome.RecordId;
                         p.ReviewState = NeedsReview(p.Flags) ? FaceReviewStates.Pending : FaceReviewStates.None;
-                        p.ImagePath = image is null ? null : TrySaveProof(ctx.SchoolID, image, effective);
+                        p.ImagePath = StoreProof(ctx.SchoolID, effective, image, new FaceProofFacts(
+                            Rejected: false, ReviewPending: p.ReviewState == FaceReviewStates.Pending, p.Flags, p.Score, settings.MaxDistance, settings.LowScoreMargin,
+                            Phone: ctx.Source == FaceSources.Phone, p.DistanceM, settings.RadiusMeters, p.AccuracyM, liveRequired, req.LivenessPassed,
+                            req.ClientPunchId, imageSha)).Path;
                         await InsertPunchAsync(con, tx, p, ct);
                         await tx.CommitAsync(ct);
                     }
