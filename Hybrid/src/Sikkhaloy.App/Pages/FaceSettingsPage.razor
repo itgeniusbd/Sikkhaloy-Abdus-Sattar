@@ -8,7 +8,7 @@
 @using Sikkhaloy.Shared.Face
 
 @* Face + GPS attendance: school location (geofence), enable switches and the face-match rules. *@
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
 <div class="sms-ui-page fc-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -66,6 +66,37 @@
             </div>
         </section>
 
+        <section class="sms-ui-card fc-aa">
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.set.aa")</h2><span>@Locale.T("face.set.aaNote")</span></div>
+            <p class="fc-muted">@Locale.T("face.set.aaHelp", model.AutoAbsentLookbackDays.ToString(CultureInfo.InvariantCulture))</p>
+            <div class="fc-grid" role="radiogroup" aria-label="@Locale.T("face.set.aa")">
+                <label class="fc-check"><input type="radio" name="fc-aa" checked="@(AaMode == "auto")" @onchange="@(() => SetAa("auto"))" />
+                    <span><b>@Locale.T("face.set.aaAuto")</b><small>@Locale.T("face.set.aaAutoD")</small></span></label>
+                <label class="fc-check"><input type="radio" name="fc-aa" checked="@(AaMode == "on")" @onchange="@(() => SetAa("on"))" />
+                    <span><b>@Locale.T("face.set.aaOn")</b><small>@Locale.T("face.set.aaOnD")</small></span></label>
+                <label class="fc-check"><input type="radio" name="fc-aa" checked="@(AaMode == "off")" @onchange="@(() => SetAa("off"))" />
+                    <span><b>@Locale.T("face.set.aaOff")</b><small>@Locale.T("face.set.aaOffD")</small></span></label>
+            </div>
+            <div class="fc-aa-state @(model.AutoAbsentActive ? "is-on" : "is-off")">
+                <b>@Locale.T("face.set.aaNow"):</b>
+                <span class="fc-pill @(model.AutoAbsentActive ? "is-ok" : "is-warn")">@Locale.T(model.AutoAbsentActive ? "face.set.aaIsOn" : "face.set.aaIsOff")</span>
+                <span>@Locale.T("face.set.aaR." + model.AutoAbsentReason, model.AutoAbsentLookbackDays.ToString(CultureInfo.InvariantCulture))</span>
+                @if (AaMode != savedAaMode) { <em class="fc-muted"> - @Locale.T("face.set.aaUnsaved")</em> }
+            </div>
+            @if (AaMode == "on" && model.DesktopActivity)
+            {
+                <div class="sms-ui-alert is-warn">@Locale.T("face.set.aaWarnOn", model.AutoAbsentMixedMinutes.ToString(CultureInfo.InvariantCulture))</div>
+            }
+            else if (AaMode == "auto" && model.DesktopActivity)
+            {
+                <div class="sms-ui-alert is-info">@Locale.T("face.set.aaInfoAuto")</div>
+            }
+            @if (!model.AutoAbsentColumn)
+            {
+                <p class="fc-muted">@Locale.T("face.set.aaNoCol")</p>
+            }
+        </section>
+
         <section class="sms-ui-card">
             <div class="sms-ui-card-head"><h2>@Locale.T("face.set.rules")</h2><span>@Locale.T("face.set.rulesNote")</span></div>
             <div class="fc-grid">
@@ -114,6 +145,15 @@
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
+    // the auto-absent choice: auto | on | off (the server resolves it; the stored NULL / 1 / 0 never shows here)
+    private string AaMode => model?.AutoAbsentMode ?? "auto";
+    private string savedAaMode = "auto";   // what the server has now (the radios may differ until Save)
+    private void SetAa(string mode)
+    {
+        if (model is not null)
+            model.AutoAbsentMode = mode;
+    }
+
     private async Task LoadAsync()
     {
         loading = true;
@@ -121,6 +161,7 @@
         model = await FaceApi.GetSettingsAsync(Session.AccessToken);
         if (string.IsNullOrWhiteSpace(model.LoadError))
         {
+            savedAaMode = model.AutoAbsentMode ?? "auto";
             latText = model.Latitude?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
             lonText = model.Longitude?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
             radius = model.RadiusMeters;
@@ -186,7 +227,10 @@
         var result = await FaceApi.SaveSettingsAsync(Session.AccessToken, model);
         busy = false;
         saved = result.Succeeded;
-        message = result.Succeeded ? Locale.T("face.saved") : FaceText.ErrorText(Locale, result.Error);
+        var text = result.Succeeded ? Locale.T("face.saved") : FaceText.ErrorText(Locale, result.Error);
+        if (result.Succeeded)
+            await LoadAsync();   // the resolved auto-absent state after the save
+        message = text;
     }
 
     public async ValueTask DisposeAsync()
