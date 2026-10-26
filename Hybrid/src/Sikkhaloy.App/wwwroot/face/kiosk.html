@@ -10,7 +10,7 @@
     <link rel="manifest" href="/_content/Sikkhaloy.App/face/kiosk.webmanifest?v=2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Gate attendance</title>
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=5" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=6" />
 </head>
 <body>
 <main id="app" class="state-boot">
@@ -87,6 +87,15 @@
                 <div id="recentSub" data-i="k.recent.sub"></div>
             </div>
         </div>
+        <div id="recentFilters">
+            <select id="recSchedule" aria-label="Schedule"><option value="0">সব শিডিউল</option></select>
+            <div id="recChecks" role="group" data-i-aria="k.rf.group">
+                <label class="fchip fp"><input type="checkbox" data-cat="P" checked><span class="fl" data-i="k.rf.p">উপস্থিত</span><b class="fn">০</b></label>
+                <label class="fchip fa"><input type="checkbox" data-cat="A" checked><span class="fl" data-i="k.rf.a">অনুপস্থিত</span><b class="fn">০</b></label>
+                <label class="fchip fl2"><input type="checkbox" data-cat="L" checked><span class="fl" data-i="k.rf.l">দেরি</span><b class="fn">০</b></label>
+                <label class="fchip fla"><input type="checkbox" data-cat="LA" checked><span class="fl" data-i="k.rf.la">দেরি-অনুপস্থিত</span><b class="fn">০</b></label>
+            </div>
+        </div>
         <div id="slider">
             <div id="track"><div id="belt"></div></div>
         </div>
@@ -152,6 +161,6 @@
         </div>
     </div>
 </main>
-<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=8"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/kiosk.js?v=9"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=2';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=7';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=8';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
 const API = '/face-api/kiosk';
@@ -21,11 +21,14 @@ const MAX_QUEUE_AGE_MS = 36 * 3600 * 1000;
 const CAM_WATCH_MS = 4000;          // camera watchdog: a stream that stops or freezes is restarted
 const RESULT_MS = 4200;           // how long the person's card and the tick / cross stay on the screen
 const RECENT_KEY = 'face.kiosk.recent';   // last list shown in the slider (so a reload while offline is not empty)
-const RECENT_MAX = 20;
-const RECENT_FETCH = 20;
+const RECENT_MAX = 30;
+const RECENT_FETCH = 30;
+const FILTER_KEY = 'face.kiosk.recentFilter';   // schedule + ticked states of the slider, kept per tablet
+const CATS = ['P', 'A', 'L', 'LA'];            // present, absent, late, late-absent (order of the check boxes)
 
 const $ = id => document.getElementById(id);
 const el = {
+    recSchedule: $('recSchedule'), recChecks: $('recChecks'),
     app: $('app'), video: $('video'), school: $('school'), logo: $('logo'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
     banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
     chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'),
@@ -44,7 +47,7 @@ const st = {
     fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
     running: false, busy: false, flushing: false, deviceBad: false, syncFail: null,
     startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
-    recent: []
+    recent: [], rcounts: { P: 0, A: 0, L: 0, LA: 0 }, rall: null, rsched: [], rsel: { schedule: 0, cats: [...CATS] }, rtimer: 0, rseq: 0
 };
 
 // ---------------------------------------------------------------- IndexedDB (roster cache + punch queue)
@@ -787,8 +790,21 @@ async function loadLogo(version) {
 // ---------------------------------------------------------------- recent attendance marquee
 
 const pad2 = n => String(n).padStart(2, '0');
-const stateOf = v => (v === 'Exit' ? 'Exit' : v === 'Late' || v === 'Late Abs' ? 'Late' : v === 'Queued' ? 'Queued' : 'Pre');
-const TAG = { Pre: ['', 'k.tag.present'], Late: ['late', 'k.tag.late'], Exit: ['exit', 'k.tag.exit'], Queued: ['queued', 'k.tag.queued'] };
+const stateOf = v => (v === 'Exit' ? 'Exit' : v === 'Late' ? 'Late' : v === 'Late Abs' || v === 'LateAbs' ? 'LateAbs' : v === 'Abs' ? 'Abs' : v === 'Queued' ? 'Queued' : 'Pre');
+const CAT_OF = { Pre: 'P', Exit: 'P', Queued: 'P', Late: 'L', LateAbs: 'LA', Abs: 'A' };
+const TAG = { Pre: ['', 'k.tag.present'], Late: ['late', 'k.tag.late'], LateAbs: ['lateabs', 'k.tag.lateabs'], Abs: ['abs', 'k.tag.abs'], Exit: ['exit', 'k.tag.exit'], Queued: ['queued', 'k.tag.queued'] };
+
+function loadFilter() {
+    try {
+        const f = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null');
+        if (f && Number.isInteger(f.schedule) && f.schedule >= 0 && Array.isArray(f.cats)) return { schedule: f.schedule, cats: CATS.filter(c => f.cats.includes(c)) };
+    } catch { /* corrupt: defaults */ }
+    return { schedule: 0, cats: [...CATS] };
+}
+function saveFilter() {
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify(st.rsel)); } catch { /* storage full */ }
+}
+const fmtNum = n => Number(n || 0).toLocaleString(getLang() === 'en' ? 'en-US' : 'bn-BD');
 
 function fmtHm(hm) {
     const m = /^(\d{1,2}):(\d{2})/.exec(hm || '');
@@ -803,6 +819,9 @@ function loadRecentCache() {
         const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || 'null');
         if (saved && saved.d === todayKey() && Array.isArray(saved.items)) {
             st.recent = saved.items.slice(0, RECENT_MAX);
+            if (saved.counts && saved.sel && saved.sel.schedule === st.rsel.schedule) st.rcounts = saved.counts;
+            if (Array.isArray(saved.sched)) st.rsched = saved.sched;
+            if (saved.all) st.rall = saved.all;
             return;
         }
     } catch { /* corrupt: start empty */ }
@@ -811,34 +830,65 @@ function loadRecentCache() {
 
 function saveRecent() {
     try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify({ d: todayKey(), items: st.recent.map(({ fresh, ...rest }) => rest) }));
+        localStorage.setItem(RECENT_KEY, JSON.stringify({ d: todayKey(), items: st.recent.map(({ fresh, ...rest }) => rest), counts: st.rcounts, sel: st.rsel, sched: st.rsched, all: st.rall }));
     } catch { /* storage full */ }
 }
 
 /** A successful punch at this gate goes to the front of the slider at once (the server list only refreshes it later). */
 function addRecent(person, state) {
     const now = serverNow();
-    const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
+    const item = { key: keyOf(person), t: person.t, id: person.id, name: person.name, info: person.info || '', state, cat: CAT_OF[state] || 'P', sch: -1, local: true, ts: now.getTime(), hm: pad2(now.getHours()) + ':' + pad2(now.getMinutes()), fresh: true };
     st.recent = dedupeRecent([item, ...st.recent.filter(x => x.key !== item.key)]);   // one card per person: the latest state replaces the earlier one
     saveRecent();
     renderRecent(true);
+    if (state !== 'Queued') scheduleRecentReload();     // the server list and the counts catch up a moment later
 }
 
-/** Today's latest punches of the whole institution (other gates, the teachers' phones) from the server. Names come with it, photos from the roster. */
+function scheduleRecentReload() {
+    clearTimeout(st.rtimer);
+    st.rtimer = setTimeout(loadRecent, 1500);
+}
+
+/** Query of the slider: the selected schedule (0 = all) and the ticked states (nothing ticked = '-'; all four = no filter). */
+function recentQuery() {
+    const sel = st.rsel;
+    return '/recent?take=' + RECENT_FETCH + '&schedule=' + sel.schedule + (sel.cats.length === CATS.length ? '' : '&states=' + (sel.cats.length ? sel.cats.join(',') : '-'));
+}
+
+const normCounts = c => ({ P: +(c && c.p) || +(c && c.P) || 0, A: +(c && c.a) || +(c && c.A) || 0, L: +(c && c.l) || +(c && c.L) || 0, LA: +(c && c.la) || +(c && c.LA) || 0 });
+
+/** Today's attendance of the whole institution by schedule (this gate, other gates, phones, the server's auto-absent) with real counts. Names come with it, photos from the roster. */
 async function loadRecent() {
     if (!st.token || !navigator.onLine) return;
-    const r = await api('/recent?take=' + RECENT_FETCH, { timeout: 12000 });
-    if (r.status !== 200 || !r.json || r.json.error) return;
+    const seq = ++st.rseq;
+    const asked = st.rsel.schedule;
+    const r = await api(recentQuery(), { timeout: 12000 });
+    if (seq !== st.rseq || r.status !== 200 || !r.json || r.json.error) return;   // a newer request is on its way / failed
     const merged = new Map();
     for (const i of r.json.items || []) {
         const key = i.t + ':' + i.id;
-        merged.set(key, { key, t: i.t, id: i.id, name: i.name, info: i.info || '', state: stateOf(i.state), ts: Date.parse(i.time) || 0, hm: ((/T(\d{2}:\d{2})/.exec(i.time || '')) || [])[1] || '' });
+        const state = stateOf(i.state);
+        merged.set(key, { key, t: i.t, id: i.id, name: i.name, info: i.info || '', state, cat: CATS.includes(i.cat) ? i.cat : (CAT_OF[state] || 'P'), sch: i.sch || 0, ts: Date.parse(i.time) || 0, hm: ((/T(\d{2}:\d{2})/.exec(i.time || '')) || [])[1] || '' });
     }
-    for (const x of st.recent) {
-        const y = merged.get(x.key);
-        if (!y || (x.ts > y.ts && x.state !== 'Queued')) merged.set(x.key, x);
+    if (asked === 0) {
+        for (const x of st.recent) {
+            if (!x.local) continue;      // only this gate's own just-added cards outlive a server answer, and only while they are newer
+            const y = merged.get(x.key);
+            if (!y || (x.ts > y.ts + 120000 && x.state !== 'Queued')) merged.set(x.key, x);   // the server row of the same punch is within seconds of it and wins
+        }
     }
     st.recent = dedupeRecent([...merged.values()]);
+    const counts = r.json.counts ? normCounts(r.json.counts) : (() => { const c = { P: 0, A: 0, L: 0, LA: 0 }; for (const x of st.recent) c[x.cat]++; return c; })();
+    st.rcounts = counts;
+    if (asked === 0) st.rall = counts;
+    st.rsched = (r.json.schedules || []).map(x => ({ id: x.id, name: x.name || '', start: x.start || '', counts: normCounts(x.counts) }));
+    if (st.rsel.schedule !== 0 && !st.rsched.some(x => x.id === st.rsel.schedule)) {
+        st.rsel.schedule = 0;            // the schedule is gone (new day, changed): back to all
+        saveFilter();
+        saveRecent();
+        loadRecent();
+        return;
+    }
     saveRecent();
     renderRecent(false);
 }
@@ -891,13 +941,50 @@ const MARQUEE_RESUME_MS = 2500;   // after a touch / hold the belt waits a momen
 const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() { } };
 const mq = { off: 0, period: 0, sign: -1, held: false, resumeAt: 0, last: 0, raf: 0 };
 
+/** The ticked states and the selected schedule (a card of this gate that the server has not confirmed yet only belongs to "all schedules"). */
+function visibleRecent(x) {
+    const sel = st.rsel;
+    return sel.cats.includes(x.cat || CAT_OF[x.state] || 'P') && (sel.schedule === 0 || x.sch === sel.schedule);
+}
+
+function renderRecentFilters() {
+    const options = [{ id: 0, label: t('k.rf.all') }, ...st.rsched.map(x => ({ id: x.id, label: (x.name || ('#' + x.id)) + (x.start ? ' · ' + fmtHm(x.start) : '') }))];
+    const key = getLang() + '|' + options.map(o => o.id + ':' + o.label).join('|');
+    if (el.recSchedule.dataset.key !== key) {
+        el.recSchedule.replaceChildren(...options.map(o => { const op = document.createElement('option'); op.value = String(o.id); op.textContent = o.label; return op; }));
+        el.recSchedule.dataset.key = key;
+    }
+    el.recSchedule.value = String(st.rsel.schedule);
+    el.recSchedule.setAttribute('aria-label', t('k.rf.schedule'));
+    const sch = st.rsched.find(x => x.id === st.rsel.schedule);
+    const counts = st.rsel.schedule === 0 ? (st.rall || st.rcounts) : (sch && sch.counts) || st.rcounts;
+    for (const box of el.recChecks.querySelectorAll('input[data-cat]')) {
+        const cat = box.dataset.cat;
+        box.checked = st.rsel.cats.includes(cat);
+        const badge = box.parentElement.querySelector('.fn');
+        badge.textContent = fmtNum(counts[cat]);
+        box.parentElement.setAttribute('title', t('k.rf.' + cat.toLowerCase()) + ': ' + fmtNum(counts[cat]));
+    }
+}
+
+function onFilterChange() {
+    st.rsel = { schedule: +el.recSchedule.value || 0, cats: CATS.filter(c => el.recChecks.querySelector('input[data-cat="' + c + '"]').checked) };
+    saveFilter();
+    saveRecent();
+    mq.off = 0;
+    renderRecent(true);
+    loadRecent();
+}
+
 function renderRecent(toStart) {
-    const list = st.recent = dedupeRecent(st.recent);
+    const all = st.recent = dedupeRecent(st.recent);
+    const list = all.filter(visibleRecent);
+    renderRecentFilters();
     el.belt.replaceChildren();
     if (!list.length) {
         const empty = document.createElement('div');
         empty.className = 'recEmpty';
-        empty.textContent = t('k.recent.empty');
+        empty.textContent = t(all.length || st.rcounts.P + st.rcounts.A + st.rcounts.L + st.rcounts.LA ? 'k.recent.none' : 'k.recent.empty');
         el.belt.append(empty);
     } else {
         for (const x of list) el.belt.append(recentCard(x));
@@ -1297,7 +1384,10 @@ async function openSettings() {
         st.token = await restoreToken();                      // every later launch (home-screen icon) has no token in the address
     }
     core.setLang(getLang());
+    st.rsel = loadFilter();
     loadRecentCache();
+    el.recSchedule.addEventListener('change', onFilterChange);
+    el.recChecks.addEventListener('change', onFilterChange);
     applyLogo();
     el.logo.addEventListener('error', () => { el.logo.hidden = true; });
     wireUi();
