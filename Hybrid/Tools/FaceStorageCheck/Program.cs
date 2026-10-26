@@ -280,6 +280,174 @@ await using (var c3 = new SqlConnection(connString))
     Check("cleanup: later on, the Pending 40 day old proof goes too", await PathOf(idPend) is null && !File.Exists(Path.Combine(proofRoot, pend)) && r4.FilesDeleted >= 1);
 }
 
+// ---- proof policy: which punches keep a picture (pure decisions, no database)
+{
+    var pol = new FaceProofPolicy();
+    Check("policy: defaults are 14 days, 1 % sample, client skip on", pol.RetentionDays == 14 && pol.SamplePercent == 1 && pol.ClientSkip && FaceStorage.DefaultRetentionDays == 14);
+    Check("policy: confident line = limit - margin (0.50 - 0.08 = 0.42), client skip line 0.39", Math.Abs(pol.ConfidentScore(0.5, 0.08) - 0.42) < 1e-9 && Math.Abs(pol.ClientSkipScore(0.5, 0.08) - 0.39) < 1e-9);
+    Check("policy: ClientSkip off -> skip score 0 (the device always uploads)", new FaceProofPolicy { ClientSkip = false }.ClientSkipScore(0.5, 0.08) == 0);
+    Check("policy: a bigger ConfidentMargin is stricter, a smaller one never loosens the school's margin", Math.Abs(new FaceProofPolicy { ConfidentMargin = 0.15 }.ConfidentScore(0.5, 0.08) - 0.35) < 1e-9
+        && Math.Abs(new FaceProofPolicy { ConfidentMargin = 0.02 }.ConfidentScore(0.5, 0.08) - 0.42) < 1e-9);
+    IConfiguration C(params (string, string)[] kv) => new ConfigurationBuilder().AddInMemoryCollection(kv.ToDictionary(x => x.Item1, x => (string?)x.Item2)).Build();
+    var fromCfg = FaceProofPolicy.FromConfig(C(("FaceProof:RetentionDays", "7"), ("FaceProof:SamplePercent", "5"), ("FaceProof:ClientSkip", "false"), ("FaceProof:ConfidentMargin", "0.1")));
+    Check("policy: config is read; SamplePercent is clamped to 2", fromCfg.RetentionDays == 7 && fromCfg.SamplePercent == 2 && !fromCfg.ClientSkip && fromCfg.ConfidentMargin == 0.1);
+    Check("policy: negative SamplePercent -> 0; empty config -> defaults", FaceProofPolicy.FromConfig(C(("FaceProof:SamplePercent", "-3"))).SamplePercent == 0
+        && FaceProofPolicy.FromConfig(C()).RetentionDays == 14 && FaceProofPolicy.FromConfig(null).SamplePercent == 1);
+
+    // sample: first 8 hex digits of the punch id (face-core.js sampleHit does the same)
+    Check("sample: id 00000000-... is in a 1 % sample", pol.IsSampled(Guid.Parse("00000000-0000-4000-8000-000000000000".Replace("00000000-0000", "00000000-0001")), null));
+    Check("sample: id 02000000-... (0.78 %) is in, 03000000-... (1.17 %) is out", pol.IsSampled(Guid.Parse("02000000-1111-4111-8111-111111111111"), null) && !pol.IsSampled(Guid.Parse("03000000-1111-4111-8111-111111111111"), null));
+    Check("sample: ffffffff-... is out; 0 % never samples; 100 % always", !pol.IsSampled(Guid.Parse("ffffffff-1111-4111-8111-111111111111"), null)
+        && !new FaceProofPolicy { SamplePercent = 0 }.IsSampled(Guid.Parse("00000000-1111-4111-8111-111111111111"), null)
+        && new FaceProofPolicy { SamplePercent = 100 }.IsSampled(Guid.Parse("ffffffff-1111-4111-8111-111111111111"), null));
+    var hits = 0;
+    for (var i = 0; i < 20000; i++) if (pol.IsSampled(Guid.NewGuid(), null)) hits++;
+    Check("sample: 20 000 random ids at 1 % -> about 200 hits", hits is > 120 and < 280, hits.ToString());
+    Check("sample: no id -> the picture hash decides; neither -> no sample", pol.IsSampled(Guid.Empty, [0, 0, 0, 1]) && !pol.IsSampled(Guid.Empty, [0xff, 0, 0, 0]) && !pol.IsSampled(Guid.Empty, null));
+
+    FaceProofFacts F(bool rejected = false, bool review = false, string[]? flags = null, double? score = 0.30, bool phone = false, double? dist = 10, double? acc = 12,
+        bool liveReq = false, bool? live = true, string id = "ffffffff-1111-4111-8111-111111111111") =>
+        new(rejected, review, flags ?? [], score, 0.5, 0.08, phone, dist, 100, acc, liveReq, live, Guid.Parse(id), null);
+    FaceProofDecision D(FaceProofFacts f) => pol.Decide(f);
+    Check("decide: clean confident kiosk punch -> NO picture", D(F()) is { Keep: false, Why: "Confident" });
+    Check("decide: clean confident phone punch well inside with good GPS -> NO picture", D(F(phone: true, dist: 30, acc: 15)) is { Keep: false });
+    Check("decide: refused punch -> picture", D(F(rejected: true)) is { Keep: true, Why: "Rejected" });
+    Check("decide: waiting for review -> picture", D(F(review: true)) is { Keep: true, Why: "Review" });
+    foreach (var flag in new[] { "LowScore", "RepeatImage", "Mock", "ConstantFix" })
+        Check($"decide: flag {flag} -> picture", D(F(flags: [flag])) is { Keep: true, Why: "Flagged" });
+    Check("decide: LateArrived alone is not a reason", D(F(flags: ["LateArrived"])) is { Keep: false });
+    Check("decide: score 0.43 (above the confident line 0.42) -> picture", D(F(score: 0.43)) is { Keep: true, Why: "LowConfidence" });
+    Check("decide: score exactly 0.42 -> no picture; unknown score -> picture", D(F(score: 0.42)) is { Keep: false } && D(F(score: null)) is { Keep: true });
+    Check("decide: liveness required but not proven -> picture", D(F(liveReq: true, live: false)) is { Keep: true, Why: "WeakLiveness" } && D(F(liveReq: true, live: null)) is { Keep: true }
+        && D(F(liveReq: true, live: true)) is { Keep: false });
+    Check("decide: phone at the edge of the area (81 of 100 m) -> picture, 80 m -> none", D(F(phone: true, dist: 81)) is { Keep: true, Why: "GeofenceEdge" } && D(F(phone: true, dist: 80)) is { Keep: false });
+    Check("decide: phone with weak GPS (61 m) -> picture, 60 m -> none; the kiosk ignores GPS", D(F(phone: true, acc: 61)) is { Keep: true, Why: "WeakGps" } && D(F(phone: true, acc: 60)) is { Keep: false }
+        && D(F(phone: false, dist: 99, acc: 140)) is { Keep: false });
+    Check("decide: clean punch inside the audit sample -> picture (Sample)", D(F(id: "00000000-1111-4111-8111-111111111111")) is { Keep: true, Why: "Sample" });
+}
+
+// ---- proof policy through the service: StoreProof writes (or not) the file
+{
+    ConfigurationBuilder Cb(string sample) { var b = new ConfigurationBuilder(); b.AddInMemoryCollection(new Dictionary<string, string?> { ["FaceProof:SamplePercent"] = sample }); return b; }
+    FaceAttendanceService Svc(string root, string sample) => new(new EduConnectionFactory(cfg), new FakeEnv(root), null!, NullLogger<FaceAttendanceService>.Instance, Cb(sample).Build());
+    var sp = Path.Combine(temp, "policy");
+    Directory.CreateDirectory(sp);
+    var sv = Svc(sp, "0");
+    var svSample = Svc(sp, "1");          // SamplePercent is capped at 2, so a sampled punch id is used below
+    var when = new DateTime(2026, 6, 30, 9, 0, 0);
+    var sampledId = Guid.Parse("00000000-2222-4222-8222-222222222222");      // share 0 % -> inside every sample
+    FaceProofFacts Fx(bool rejected = false, bool review = false, double? score = 0.30, Guid? id = null) =>
+        new(rejected, review, [], score, 0.5, 0.08, false, 5, 100, 10, false, true, id ?? Guid.Parse("ffffffff-2222-4222-8222-222222222222"), null);
+    var tiny = Jpeg(4000, 0x21);
+    var (pClean, dClean) = sv.StoreProof(School, when, tiny, Fx());      // sv has SamplePercent 0
+    Check("store: clean confident punch -> no file, no path", pClean is null && dClean is { Keep: false, Why: "Confident" } && !Directory.Exists(Path.Combine(sv.ProofRoot, School.ToString())));
+    var (pNone, dNone) = sv.StoreProof(School, when, null, Fx(rejected: true));
+    Check("store: no image sent -> nothing to keep", pNone is null && dNone.Why == "NoImage");
+    var (pLow, dLow) = sv.StoreProof(School, when, tiny, Fx(score: 0.44));
+    Check("store: low-confidence punch -> file written, byte for byte", pLow is not null && File.ReadAllBytes(Path.Combine(sv.ProofRoot, pLow)).SequenceEqual(tiny) && dLow.Why == "LowConfidence");
+    var (pRej, _) = sv.StoreProof(School, when, tiny, Fx(rejected: true));
+    var (pRev, _) = sv.StoreProof(School, when, tiny, Fx(review: true));
+    Check("store: refused and pending-review punches keep their picture", pRej is not null && pRev is not null && File.Exists(Path.Combine(sv.ProofRoot, pRej)) && File.Exists(Path.Combine(sv.ProofRoot, pRev)));
+    var (pSample, dSample) = svSample.StoreProof(School, when, tiny, Fx(id: sampledId));
+    Check("store: a clean 4 KB punch inside the audit sample is kept (Sample)", pSample is not null && dSample.Why == "Sample");
+    var old20 = Jpeg(20 * 1024, 0x31);
+    var (pBigSample, dBigSample) = svSample.StoreProof(School, when, old20, Fx(id: sampledId));
+    Check("store: old client, 20 KB picture, would only be a sample -> dropped (Oversize)", pBigSample is null && dBigSample is { Keep: false, Why: "Oversize" });
+    var (pBigEvid, dBigEvid) = sv.StoreProof(School, when, Jpeg(40 * 1024, 0x32), Fx(score: 0.47));
+    Check("store: old client, 40 KB picture of a low-confidence punch -> kept as evidence (no resizer on the server)", pBigEvid is not null && dBigEvid.Keep && new FileInfo(Path.Combine(sv.ProofRoot, pBigEvid)).Length == 40 * 1024);
+    var (pFail, dFail) = Svc(brokenRoot, "0").StoreProof(School, when, tiny, Fx(rejected: true));
+    Check("store: unwritable folder -> no path, punch still fine (WriteFailed)", pFail is null && dFail.Why == "WriteFailed");
+}
+
+// ---- whole punches through the service (refused ones only: nothing is notified): the server decides, old clients still work
+{
+    await Exec("""
+IF EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @S)
+    UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 1, Latitude = 23.8103, Longitude = 90.4125, RadiusMeters = 100, StudentLiveness = 0, TeacherLiveness = 0, MaxDistance = 0.5, LowScoreMargin = 0.08, RejectMock = 1 WHERE SchoolID = @S
+ELSE
+    INSERT INTO dbo.Hybrid_Face_Setting (SchoolID, KioskEnabled, TeacherPhoneEnabled) VALUES (@S, 1, 0);
+UPDATE dbo.Hybrid_Face_Setting SET Latitude = 23.8103, Longitude = 90.4125, RadiusMeters = 100, MaxDistance = 0.5, LowScoreMargin = 0.08, RejectMock = 1, StudentLiveness = 0 WHERE SchoolID = @S;
+""", ("@S", School));
+    await Exec("DELETE FROM dbo.Hybrid_Face_Enroll WHERE SchoolID = @S AND PersonID = @P AND UserType = 'S'", ("@S", School), ("@P", s1));
+    var en = await svc.EnrollAsync(session, new FaceEnrollRequest { UserType = "S", PersonID = s1, Consent = true, Replace = true, Photos = [Photo(1, 3000)] }, ct);
+    Check("punch: test student enrolled", en.Succeeded, en.Error ?? "");
+    string Live(float seed, double dist)
+    {
+        var f = new float[128];
+        for (var i = 0; i < f.Length; i++) f[i] = (float)Math.Sin(seed + i) + (float)(dist / Math.Sqrt(128));
+        var bytes = new byte[512];
+        Buffer.BlockCopy(f, 0, bytes, 0, 512);
+        return B64(bytes);
+    }
+    FacePunchRequest Rq(double dist, byte[]? image, bool? live = true, bool? mock = null) => new()
+    {
+        ClientPunchId = Guid.NewGuid(), UserType = "S", PersonID = s1, Descriptor = Live(1, dist), Image = image is null ? null : B64(image),
+        Latitude = 23.8103, Longitude = 90.4125, AccuracyM = 10, LivenessPassed = live, MockLocation = mock
+    };
+    async Task<(string? Reason, string? Path, int Rows)> Run(FacePunchRequest r)
+    {
+        var res2 = await svc.PunchFromDeviceAsync(device, r, ct);
+        var path = (string?)await Scalar("SELECT ImagePath FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @S AND ClientPunchId = @C", ("@S", School), ("@C", r.ClientPunchId));
+        var rows = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @S AND ClientPunchId = @C", ("@S", School), ("@C", r.ClientPunchId)))!;
+        return (res2.Reason, path, rows);
+    }
+    var near = await Run(Rq(0.55, Jpeg(4000, 0x41)));
+    Check("punch: a near miss (0.55) is logged for review and keeps its small picture", near.Reason == "NoMatch" && near.Rows == 1 && near.Path is not null && File.ReadAllBytes(Path.Combine(proofRoot, near.Path)).SequenceEqual(Jpeg(4000, 0x41)), $"{near.Reason} rows {near.Rows} path {near.Path}");
+    var farR = await Run(Rq(0.95, Jpeg(4000, 0x42)));
+    Check("punch: a clear stranger (0.95) is not logged and keeps no picture", farR.Reason == "NoMatch" && farR.Rows == 0 && farR.Path is null);
+    var oldClient = await Run(Rq(0.55, Jpeg(30 * 1024, 0x43)));
+    Check("punch: old client, 30 KB picture, near miss -> accepted and kept (server limit is 48 KB)", oldClient.Rows == 1 && oldClient.Path is not null && new FileInfo(Path.Combine(proofRoot, oldClient.Path)).Length == 30 * 1024, $"rows {oldClient.Rows} path {oldClient.Path}");
+    var tooBig = await Run(Rq(0.55, Jpeg(60 * 1024, 0x44)));
+    Check("punch: a picture over 48 KB is dropped, the refused punch is still logged without a picture", tooBig.Rows == 1 && tooBig.Path is null);
+    var noImg = await Run(Rq(0.55, null));
+    Check("punch: a client that skipped the picture -> punch still logged, no picture", noImg.Rows == 1 && noImg.Path is null);
+    var mock = await Run(Rq(0.30, Jpeg(4000, 0x45), mock: true));
+    Check("punch: fake GPS (refused) keeps its picture", mock.Reason == "Mock" && mock.Rows == 1 && mock.Path is not null, $"{mock.Reason} rows {mock.Rows}");
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET StudentLiveness = 1 WHERE SchoolID = @S", ("@S", School));
+    var weak = await Run(Rq(0.30, Jpeg(4000, 0x46), live: false));
+    Check("punch: liveness not proven (refused) keeps its picture", weak.Reason == "Liveness" && weak.Rows == 1 && weak.Path is not null, $"{weak.Reason} rows {weak.Rows}");
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET StudentLiveness = 0 WHERE SchoolID = @S", ("@S", School));
+
+    var cfgDto = await svc.GetKioskConfigAsync(device, ct);
+    Check("kiosk config: carries the skip score (0.39) and the sample (1 %)", Math.Abs(cfgDto.ProofSkipScore - 0.39) < 1e-9 && cfgDto.ProofSamplePercent == 1, $"{cfgDto.ProofSkipScore} {cfgDto.ProofSamplePercent}");
+    var setDto = await svc.GetSettingsAsync(session, ct: ct);
+    Check("settings: read-only policy (14 days, 1 %, confident 0.42)", setDto.ProofRetentionDays == 14 && setDto.ProofSamplePercent == 1 && Math.Abs(setDto.ProofConfidentScore - 0.42) < 1e-9, $"{setDto.ProofRetentionDays} {setDto.ProofSamplePercent} {setDto.ProofConfidentScore}");
+
+    // review list: the near miss is Pending; clean applied punches are listed under "Clean" only
+    await Exec("INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, Source, Outcome, ReviewState, Score, ServerTime) VALUES (@S, 'S', @P, N'Kiosk', N'Applied', N'None', 0.2, GETDATE())", ("@S", School), ("@P", s1));
+    var pendList = await svc.ListReviewAsync(session, FaceReviewStates.Pending, 30, ct);
+    var clean = await svc.ListReviewAsync(session, FaceReviewStates.Clean, 30, ct);
+    var all = await svc.ListReviewAsync(session, "All", 30, ct);
+    Check("review: Pending lists the near miss, not the clean punch", pendList.Rows.Count >= 1 && pendList.Rows.All(x => x.ReviewState == "Pending"));
+    Check("review: Clean lists the clean applied punch with no picture, none of the pending ones", clean.Rows.Any(x => x.PersonID == s1 && x.Outcome == "Applied" && !x.HasImage) && clean.Rows.All(x => x.ReviewState == "None" && x.Outcome == "Applied"));
+    Check("review: All still hides clean punches (it never did list them)", all.Rows.All(x => x.ReviewState != "None"));
+    Check("review: page carries the retention (14 days) for the 'photo deleted' note", pendList.ProofRetentionDays == 14 && clean.ProofRetentionDays == 14);
+}
+
+// ---- retention: the default is 14 days (was 30); a pending review keeps its picture 3 x as long
+{
+    var rnow = new DateTime(2026, 6, 30, 12, 0, 0);
+    string RProof(string name) { var rel = Path.Combine(School.ToString(), "202606", "r14-" + name + ".jpg"); var full = Path.Combine(proofRoot, rel); Directory.CreateDirectory(Path.GetDirectoryName(full)!); File.WriteAllBytes(full, Jpeg(4000, 5)); return rel; }
+    async Task<long> RPunch(string path, int daysAgo, string review = "None") => Convert.ToInt64(await Scalar("""
+INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, Source, Outcome, ReviewState, ImagePath, ServerTime)
+OUTPUT INSERTED.PunchID VALUES (@S, 'S', @P, N'Kiosk', N'Applied', @R, @I, @T)
+""", ("@S", School), ("@P", s1), ("@R", review), ("@I", path), ("@T", rnow.AddDays(-daysAgo))));
+    async Task<string?> RPathOf(long id) => (string?)await Scalar("SELECT ImagePath FROM dbo.Hybrid_Face_Punch WHERE PunchID = @I", ("@I", id));
+    var f10 = RProof("d10"); var f13 = RProof("d13"); var f15 = RProof("d15"); var f20 = RProof("d20"); var p30 = RProof("p30"); var p41 = RProof("p41"); var p43 = RProof("p43");
+    var i10 = await RPunch(f10, 10); var i13 = await RPunch(f13, 13); var i15 = await RPunch(f15, 15); var i20 = await RPunch(f20, 20);
+    var j30 = await RPunch(p30, 30, "Pending"); var j41 = await RPunch(p41, 41, "Pending"); var j43 = await RPunch(p43, 43, "Pending");
+    await using var c5 = new SqlConnection(connString);
+    await c5.OpenAsync();
+    var rr = await FaceStorage.CleanProofsAsync(c5, proofRoot, rnow, FaceStorage.DefaultRetentionDays, ct);
+    Check("retention 14d: pictures of 10 and 13 days stay", File.Exists(Path.Combine(proofRoot, f10)) && File.Exists(Path.Combine(proofRoot, f13)) && await RPathOf(i10) == f10 && await RPathOf(i13) == f13);
+    Check("retention 14d: pictures of 15 and 20 days are deleted, rows stay with ImagePath NULL", !File.Exists(Path.Combine(proofRoot, f15)) && !File.Exists(Path.Combine(proofRoot, f20))
+        && await RPathOf(i15) is null && await RPathOf(i20) is null && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Punch WHERE PunchID IN (@A, @B)", ("@A", i15), ("@B", i20)))! == 2);
+    Check("retention 14d: a Pending review keeps its picture 3 x as long (30 and 41 days stay, 43 goes)", File.Exists(Path.Combine(proofRoot, p30)) && File.Exists(Path.Combine(proofRoot, p41)) && !File.Exists(Path.Combine(proofRoot, p43))
+        && await RPathOf(j30) == p30 && await RPathOf(j41) == p41 && await RPathOf(j43) is null);
+    var rr2 = await FaceStorage.CleanProofsAsync(c5, proofRoot, rnow, FaceStorage.DefaultRetentionDays, ct);
+    Check("retention 14d: running again does nothing (idempotent)", rr2.FilesDeleted == 0 && rr2.RowsCleared == 0 && rr2.Failed == 0);
+    _ = rr;
+}
 // ---- review: proof read of a deleted / missing / valid file
 await Exec("UPDATE dbo.Hybrid_Face_Punch SET ImagePath = NULL WHERE PunchID = @I", ("@I", idRecent));
 var proof = await svc.GetProofAsync(session, idRecent, ct);
