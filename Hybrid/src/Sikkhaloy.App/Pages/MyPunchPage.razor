@@ -37,7 +37,7 @@
                     @foreach (var s in status.TodaySchedules)
                     {
                         <div class="mp-sched">
-                            @if (!string.IsNullOrWhiteSpace(s.Name)) { <p class="mp-sch-name">@s.Name</p> }
+                            @if (!string.IsNullOrWhiteSpace(s.Name)) { <p class="mp-sch-name">@SchLabel(s.Name)</p> }
                             @TimesBlock(ClockText.Format(s.In), s.Out is null ? null : ClockText.Format(s.Out), s.Status)
                         </div>
                     }
@@ -56,8 +56,8 @@
                 <span>@T("face.go.btn")</span>
                 <small>@T("face.go.btn.sub")</small>
             </button>
-            @if (TodayIn is not null && TodayOut is null) { <p class="mp-tip">@(OpenScheduleName is { } openName ? T("face.go.tip.exitSch", openName) : T("face.go.tip.exit"))</p> }
-            else if (TodayOut is not null) { <p class="mp-tip">@(DoneScheduleName is { } doneName ? T("face.go.tip.doneSch", doneName) : T("face.go.tip.done"))</p> }
+            @if (TodayIn is not null && TodayOut is null) { <p class="mp-tip">@(OpenScheduleName is { } openName ? T("face.go.tip.exitSch", SchLabel(openName)) : T("face.go.tip.exit"))</p> }
+            else if (TodayOut is not null) { <p class="mp-tip">@(DoneScheduleName is { } doneName ? T("face.go.tip.doneSch", SchLabel(doneName)) : T("face.go.tip.done"))</p> }
 
             @if (ShowInstall)
             {
@@ -473,8 +473,11 @@
         return Fail(r.Reason, r);
     }
 
-    // "Night teacher · Entry" (the time follows on the next line); the schedule name is left out when the server did not send one
-    private static string KindText(FacePunchResult r, string kind) => string.IsNullOrWhiteSpace(r.ScheduleName) ? kind : r.ScheduleName.Trim() + " · " + kind;
+    // "Schedule: Night teacher" (one shared string for every place the name is shown)
+    private string SchLabel(string name) => T("face.sch.label", name.Trim());
+
+    // "Schedule: Night teacher · Entry" (the time follows on the next line); the schedule is left out when the server did not send a name
+    private string KindText(FacePunchResult r, string kind) => string.IsNullOrWhiteSpace(r.ScheduleName) ? kind : SchLabel(r.ScheduleName) + " · " + kind;
 
     private Outcome Fail(string? reason, FacePunchResult? r)
     {
@@ -501,7 +504,7 @@
         {
             await m.InvokeVoidAsync("buzz", o.Css != "is-bad");
             if (voice)
-                await m.InvokeVoidAsync("speak", o.Title + ". " + (string.IsNullOrWhiteSpace(o.Schedule) ? "" : o.Schedule + ". ") + (o.Time ?? o.Detail ?? ""), Locale.Code);
+                await m.InvokeVoidAsync("speak", o.Title + ". " + (string.IsNullOrWhiteSpace(o.Schedule) ? "" : T("face.sch.say", o.Schedule.Trim()) + ". ") + (o.Time ?? o.Detail ?? ""), Locale.Code);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
         StartCountdown(o.Css == "is-bad" ? 25 : 8);

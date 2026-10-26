@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=9';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=10';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
 
 const API = '/face-api/kiosk';
@@ -417,13 +417,17 @@ function punchText(r, person, statusOnly) {
     return r.message || '';
 }
 
-/** The schedule of a punch for the card: "Night teacher", or with withKind "Night teacher · Entry 6:36 PM" (same wording as My Punch). Empty when the server sent no name (older server). */
+/** The schedule name of a punch (what the voice says), or empty when the server sent none (older server / offline queue). */
+const scheduleName = r => (r.scheduleName || '').trim();
+
+/** The schedule of a punch for the card: "Schedule: Night teacher", or with withKind "Schedule: Night teacher · Entry 6:36 PM" (same wording as My Punch). Empty when there is no name. */
 function scheduleLine(r, withKind) {
-    const sch = (r.scheduleName || '').trim();
+    const sch = scheduleName(r);
     if (!sch) return '';
-    if (!withKind) return sch;
+    const label = t('k.sch.label', sch);
+    if (!withKind) return label;
     const time = fmt12(r.time || '');
-    return sch + ' · ' + t(r.reason === 'Exit' ? 'k.res.out' : 'k.res.in') + (time ? ' ' + time : '');
+    return label + ' · ' + t(r.reason === 'Exit' ? 'k.res.out' : 'k.res.in') + (time ? ' ' + time : '');
 }
 
 // ---------------------------------------------------------------- GPS (UI gate only; the server re-checks the distance)
@@ -669,11 +673,11 @@ async function submitPunch(person, face, livenessPassed, score) {
         if (r.outcome === 'Applied') {
             const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
             const sl = scheduleLine(r, false);
-            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, (sl ? sl + ' · ' : '') + (text || t('k.r.ok')), !onTime, { schedule: sl, exit: r.reason === 'Exit' });
-            addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late', sl);
+            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, (sl ? sl + ' · ' : '') + (text || t('k.r.ok')), !onTime, { schedule: scheduleName(r), exit: r.reason === 'Exit' });
+            addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late', scheduleName(r));
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
-            showResult('dup', person, t('k.scan.dup'), sub, scheduleLine(r, true), false, { schedule: scheduleLine(r, false), exit: r.reason === 'Exit' });
+            showResult('dup', person, t('k.scan.dup'), sub, scheduleLine(r, true), false, { schedule: scheduleName(r), exit: r.reason === 'Exit' });
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else {
             showResult('bad', person, t('k.scan.bad'), sub, text || t('k.r.fail'));
@@ -971,9 +975,9 @@ function recentCard(x) {
     if (schName && st.rsched.length > 1) {
         const sc = document.createElement('div');
         sc.className = 'sc';
-        sc.textContent = schName;
+        sc.textContent = t('k.sch.label', schName);
         card.append(sc);
-        card.title += ' · ' + schName;
+        card.title += ' · ' + t('k.sch.label', schName);
     }
     return card;
 }

@@ -57,7 +57,7 @@
                     @foreach (var s in dash.TodaySchedules)
                     {
                         <div class="tch-att-sch">
-                            @if (!string.IsNullOrWhiteSpace(s.ScheduleName)) { <b class="tch-att-sch-name">@s.ScheduleName</b> }
+                            @if (!string.IsNullOrWhiteSpace(s.ScheduleName)) { <b class="tch-att-sch-name">@Locale.T("face.sch.label", s.ScheduleName.Trim())</b> }
                             <span class="tch-att-st @StatusCss(s.Status)">@StatusLabel(s.Status)</span>
                             <div class="tch-att-times">
                                 <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(s.EntryTime, "—")</b></div>
@@ -68,7 +68,7 @@
                 }
                 else
                 {
-                    @if (!string.IsNullOrWhiteSpace(dash.TodayScheduleName)) { <b class="tch-att-sch-name">@dash.TodayScheduleName</b> }
+                    @if (!string.IsNullOrWhiteSpace(dash.TodayScheduleName)) { <b class="tch-att-sch-name">@Locale.T("face.sch.label", dash.TodayScheduleName!.Trim())</b> }
                     <span class="tch-att-st @TodayCss">@TodayLabel</span>
                     <div class="tch-att-times">
                         <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(dash.TodayEntry, "—")</b></div>
