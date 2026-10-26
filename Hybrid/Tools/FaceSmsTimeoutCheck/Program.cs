@@ -323,6 +323,68 @@ Console.WriteLine("--- LoadRecordsAsync on the biggest local school (no lock esc
     Check("about a few ms per call", ms / Math.Max(1, sample.Count) < 50, $"{ms / Math.Max(1, sample.Count):0.0} ms average over {sample.Count} calls (old query: ~57 ms with a table lock)");
 }
 
+// ================= B5 auto-absent is opt-in; desktop / mixed schools =================
+Console.WriteLine("--- auto-absent school selection (opt-in, desktop activity, mixed grace)");
+{
+    async Task<AutoAbsentSchool?> Pick(AutoAbsentPolicy? p) => (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, p)).FirstOrDefault(x => x.SchoolId == School);
+    var off = new AutoAbsentPolicy();
+    var legacy = new AutoAbsentPolicy(DefaultForFaceSchools: true);
+    // the earlier checks of this run wrote punch rows without a Hybrid_Face_Punch: start from a school with no attendance in the lookback window
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= DATEADD(DAY, -8, @d)", ("@s", School), ("@d", today));
+    await Exec("DELETE FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= DATEADD(DAY, -8, @d)", ("@s", School), ("@d", today));
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Device_Institution_Mapping SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
+
+    // the column is not there yet (live today): not set
+    var hadColumn = Convert.ToInt32(await Scalar("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END")) == 1;
+    if (!hadColumn)
+    {
+        Check("no AutoAbsent column: default is OFF (nothing runs)", await Pick(off) is null);
+        Check("no AutoAbsent column + FaceAutoAbsent:DefaultForFaceSchools = true: the old behaviour (on) for a school without desktop activity", await Pick(legacy) is { Mixed: false });
+        await Exec("ALTER TABLE dbo.Hybrid_Face_Setting ADD AutoAbsent bit NOT NULL CONSTRAINT DF_kb_AutoAbsent DEFAULT (0)");
+    }
+    else
+        await Exec("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 0 WHERE SchoolID = @s", ("@s", School));
+    Check("column added with default 0: the school is OFF", await Pick(off) is null);
+    Check("column 0 stays off even with DefaultForFaceSchools = true (explicit off wins)", await Pick(legacy) is null);
+
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 1 WHERE SchoolID = @s", ("@s", School));
+    Check("AutoAbsent = 1: the school is served, not mixed (no desktop activity in the last 7 days)", await Pick(off) is { Mixed: false });
+
+    // a desktop-style punch row (IsFromDevice = 1, nobody in Hybrid_Face_Punch points at it)
+    var who = students[15];
+    var cls = (await Ids("SELECT TOP 1 sc.ClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", who), ("@y", year)))[0];
+    var scid = (await Ids("SELECT TOP 1 sc.StudentClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", who), ("@y", year)))[0];
+    await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @y, @i, @c, @sc, @sch, N'Pre', @d, '07:50', 0, 1)",
+        ("@s", School), ("@y", year), ("@i", who), ("@c", cls), ("@sc", scid), ("@sch", schedule), ("@d", today.AddDays(-1)));
+    var recId = (int)(await Scalar("SELECT MAX(AttendanceRecordID) FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i", ("@s", School), ("@i", who)))!;
+    var desktopSeen = await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct);
+    Check("a desktop-style punch row yesterday = desktop activity", desktopSeen);
+    var mixed = await Pick(off);
+    Check("AutoAbsent = 1 + desktop activity: still served (explicit opt-in), flagged Mixed", mixed is { Mixed: true }, $"{mixed}");
+    Check("mixed school waits the longer grace (10 min), a normal school the normal one",
+        FaceAttendanceService.GraceFor(mixed!, TimeSpan.FromSeconds(60), off) == TimeSpan.FromMinutes(10) && FaceAttendanceService.GraceFor(mixed! with { Mixed = false }, TimeSpan.FromSeconds(60), off) == TimeSpan.FromSeconds(60)
+        && FaceAttendanceService.GraceFor(mixed!, TimeSpan.FromMinutes(12), off) == TimeSpan.FromMinutes(12));
+
+    // the same row, but a face punch points at it: that is the face flow itself, not a desktop
+    await Exec("INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, Source, Outcome, RecordID) VALUES (@s, 'S', @i, N'kiosk', N'Applied', @r)", ("@s", School), ("@i", who), ("@r", recId));
+    Check("the same row pointed at by a Hybrid_Face_Punch is a face row, not desktop activity", !await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct));
+    Check("... so the school is not mixed again", await Pick(off) is { Mixed: false });
+    await Exec("DELETE FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @s AND RecordID = @r", ("@s", School), ("@r", recId));
+
+    // not set (NULL) with the default-on switch
+    await Exec("ALTER TABLE dbo.Hybrid_Face_Setting ALTER COLUMN AutoAbsent bit NULL");
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = NULL WHERE SchoolID = @s", ("@s", School));
+    Check("NULL = not set: OFF by default", await Pick(off) is null);
+    Check("NULL + DefaultForFaceSchools = true + desktop activity: skipped (needs an explicit opt-in)", await Pick(legacy) is null);
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE AttendanceRecordID = @r", ("@r", recId));
+    Check("NULL + DefaultForFaceSchools = true + no desktop activity: served", await Pick(legacy) is { Mixed: false });
+
+    // hardware / raw device log and the device registry also count
+    await Exec("INSERT INTO dbo.Attendance_Record_Device (ID, EntryDateTime, ServerUp_Status, EntryDate, Stu_Emp_ID, DeviceID, Category, SchoolID, Insert_Date) VALUES (1, GETDATE(), 0, @d, 1, 1, N'S', @s, GETDATE())", ("@s", School), ("@d", today));
+    Check("a raw device log row today = desktop / hardware activity", await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct));
+}
+
 await tx.RollbackAsync();
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

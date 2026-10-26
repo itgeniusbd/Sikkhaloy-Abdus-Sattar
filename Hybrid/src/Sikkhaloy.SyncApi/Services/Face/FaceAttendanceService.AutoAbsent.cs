@@ -4,8 +4,25 @@ using Microsoft.Data.SqlClient;
 
 namespace Sikkhaloy.SyncApi.Services.Face;
 
-/// <summary>A school whose gate / phone attendance is on, with the switches the auto-absent job honours.</summary>
-public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday);
+/// <summary>
+/// A school whose gate / phone attendance is on, with the switches the auto-absent job honours.
+/// <paramref name="Mixed"/>: the school also has desktop / hardware device attendance (see <see cref="FaceAttendanceService.HasDesktopActivityAsync"/>),
+/// so the desktop software may create the same absent rows and its late punches arrive with a delay: such a school gets the longer mixed grace.
+/// </summary>
+public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday, bool Mixed = false);
+
+/// <summary>
+/// Which schools the auto-absent job serves. Since the safeguard change it is OFF unless a school opted in with
+/// Hybrid_Face_Setting.AutoAbsent = 1 (a missing column or a NULL value counts as "not set").
+/// <paramref name="DefaultForFaceSchools"/> (config FaceAutoAbsent:DefaultForFaceSchools, default false) is what "not set" means: false = off;
+/// true = on for every face school EXCEPT the ones with desktop / hardware device activity (those still need AutoAbsent = 1).
+/// <paramref name="MixedGrace"/> (FaceAutoAbsent:MixedGraceSeconds, default 600) replaces the normal grace for an opted-in school that also uses desktop devices.
+/// <paramref name="DesktopLookbackDays"/> (FaceAutoAbsent:DesktopLookbackDays, default 7): how far back "desktop activity" looks.
+/// </summary>
+public sealed record AutoAbsentPolicy(bool DefaultForFaceSchools = false, TimeSpan? MixedGraceOverride = null, int DesktopLookbackDays = 7)
+{
+    public TimeSpan MixedGrace => MixedGraceOverride ?? TimeSpan.FromMinutes(10);
+}
 
 /// <summary>Counts of one auto-absent run (no names, no phone numbers: safe to log). SmsSkipped: absent rows whose SMS was not queued because the SMS send timeout had passed.</summary>
 public sealed record AutoAbsentSummary(int Schools, int Absent, int Leave, int Skipped, int Errors, int SmsSkipped = 0)
@@ -29,8 +46,9 @@ public sealed partial class FaceAttendanceService
     /// the row is only added when the person still has none for the schedule, and the unique index on
     /// (SchoolID, person, AttendanceDate, Attendance_ScheduleID) is the last guard.
     /// </summary>
-    public async Task<AutoAbsentSummary> RunAutoAbsentAsync(DateTime now, TimeSpan grace, CancellationToken ct)
+    public async Task<AutoAbsentSummary> RunAutoAbsentAsync(DateTime now, TimeSpan grace, CancellationToken ct, AutoAbsentPolicy? policy = null)
     {
+        policy ??= new AutoAbsentPolicy();
         var total = new AutoAbsentSummary(0, 0, 0, 0, 0);
         if (!await SchemaReadyAsync(ct))
             return total;
@@ -38,7 +56,7 @@ public sealed partial class FaceAttendanceService
         await using (var con = _connections.Create())
         {
             await con.OpenAsync(ct);
-            schools = await LoadAutoAbsentSchoolsAsync(con, ct);
+            schools = await LoadAutoAbsentSchoolsAsync(con, ct, null, policy);
         }
         foreach (var school in schools)
         {
@@ -47,7 +65,7 @@ public sealed partial class FaceAttendanceService
             {
                 await using var con = _connections.Create();
                 await con.OpenAsync(ct);
-                total += await RunAutoAbsentSchoolAsync(con, null, school, now, grace, ct);
+                total += await RunAutoAbsentSchoolAsync(con, null, school, now, GraceFor(school, grace, policy), ct);
             }
             catch (OperationCanceledException)
             {
@@ -62,9 +80,16 @@ public sealed partial class FaceAttendanceService
         return total;
     }
 
-    /// <summary>Schools that use face attendance: kiosk switched on, phone punch switched on, or a live gate device; and not switched off.</summary>
-    public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null)
+    /// <summary>
+    /// Schools that use face attendance (kiosk switched on, phone punch switched on, or a live gate device) AND are switched on for auto-absent:
+    /// Hybrid_Face_Setting.AutoAbsent = 1 (opt-in; 0 = off); a missing column or NULL is "not set" and follows
+    /// <see cref="AutoAbsentPolicy.DefaultForFaceSchools"/> (default off). With that default on, a school with desktop / hardware device activity
+    /// is still skipped unless it opted in with AutoAbsent = 1, because the desktop software generates its own absent rows. An opted-in
+    /// school with desktop activity is flagged <see cref="AutoAbsentSchool.Mixed"/> (longer grace).
+    /// </summary>
+    public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null, AutoAbsentPolicy? policy = null)
     {
+        policy ??= new AutoAbsentPolicy();
         bool hasSwitch;
         await using (var probe = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END", con, tx))
             hasSwitch = Convert.ToInt32(await probe.ExecuteScalarAsync(ct)) == 1;
@@ -74,24 +99,81 @@ SELECT x.SchoolID,
                   AND (ISNULL(fs.KioskEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Students,
        CAST(CASE WHEN ISNULL(ds.Is_Device_Attendance_Enable, 1) = 1 AND ISNULL(ds.Is_Employee_Attendance_Enable, 1) = 1
                   AND (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Staff,
-       CAST(ISNULL(ds.Is_Holiday_As_Offday, 1) AS bit) AS HolidayAsOff
+       CAST(ISNULL(ds.Is_Holiday_As_Offday, 1) AS bit) AS HolidayAsOff,
+       {(hasSwitch ? "CAST(fs.AutoAbsent AS int)" : "CAST(NULL AS int)")} AS AutoAbsentFlag
 FROM (SELECT SchoolID FROM dbo.Hybrid_Face_Setting UNION SELECT SchoolID FROM dbo.Hybrid_Face_Device WHERE IsActive = 1) AS x
 LEFT JOIN dbo.Hybrid_Face_Setting AS fs ON fs.SchoolID = x.SchoolID
 OUTER APPLY (SELECT COUNT(*) AS N FROM dbo.Hybrid_Face_Device AS d WHERE d.SchoolID = x.SchoolID AND d.IsActive = 1) AS dev
 OUTER APPLY (SELECT TOP (1) Is_Device_Attendance_Enable, Is_Student_Attendance_Enable, Is_Employee_Attendance_Enable, Is_Holiday_As_Offday
              FROM dbo.Attendance_Device_Setting WHERE SchoolID = x.SchoolID ORDER BY AttendanceSettingID) AS ds
 WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0)
-{(hasSwitch ? "  AND ISNULL(fs.AutoAbsent, 1) = 1" : "")}
 """, con, tx);
-        var list = new List<AutoAbsentSchool>();
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
+        var candidates = new List<(AutoAbsentSchool School, int? Flag)>();
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
-            var school = new AutoAbsentSchool(reader.GetInt32(0), reader.GetBoolean(1), reader.GetBoolean(2), reader.GetBoolean(3));
-            if (school.Students || school.Staff)
-                list.Add(school);
+            while (await reader.ReadAsync(ct))
+            {
+                var school = new AutoAbsentSchool(reader.GetInt32(0), reader.GetBoolean(1), reader.GetBoolean(2), reader.GetBoolean(3));
+                if (school.Students || school.Staff)
+                    candidates.Add((school, reader.IsDBNull(4) ? null : reader.GetInt32(4)));
+            }
+        }
+
+        var list = new List<AutoAbsentSchool>();
+        foreach (var (school, flag) in candidates)
+        {
+            if (flag == 0)
+                continue;                                   // switched off
+            if (flag is null && !policy.DefaultForFaceSchools)
+                continue;                                   // not opted in (the default since the safeguard change)
+            var desktop = await HasDesktopActivityAsync(con, tx, school.SchoolId, DateTime.Today, policy.DesktopLookbackDays, ct);
+            if (flag is null && desktop)
+                continue;                                   // default-on mode never touches a school that also runs desktop devices
+            list.Add(desktop ? school with { Mixed = true } : school);
         }
         return list;
+    }
+
+    /// <summary>The wait after the late time: the normal grace, or the longer mixed grace for a school that also runs desktop devices.</summary>
+    internal static TimeSpan GraceFor(AutoAbsentSchool school, TimeSpan grace, AutoAbsentPolicy policy) =>
+        school.Mixed && policy.MixedGrace > grace ? policy.MixedGrace : grace;
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime At, bool Active)> _desktopSeen = new();
+
+    /// <summary>
+    /// Does the school also run desktop (AttendanceDevice software) or hardware device attendance? Signals, all from existing tables, looked at
+    /// over the last <paramref name="lookbackDays"/> days: (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
+    /// Employee_Attendance_Record that no Hybrid_Face_Punch points to (the desktop upload writes the same kind of row, the face flow always leaves its punch with RecordID),
+    /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently.
+    /// The answer is cached per school for 30 minutes (not when a test transaction is passed).
+    /// </summary>
+    internal async Task<bool> HasDesktopActivityAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, int lookbackDays, CancellationToken ct)
+    {
+        if (tx is null && _desktopSeen.TryGetValue(schoolId, out var seen) && DateTime.UtcNow - seen.At < TimeSpan.FromMinutes(30))
+            return seen.Active;
+        var year = await CurrentYearAsync(con, tx, schoolId, ct);
+        await using var cmd = new SqlCommand("""
+SELECT CASE
+  WHEN EXISTS (SELECT 1 FROM dbo.Device_Institution_Mapping WHERE SchoolID = @SchoolID AND ISNULL(IsActive, 1) = 1 AND LastPushTime >= @From) THEN 1
+  WHEN EXISTS (SELECT 1 FROM dbo.Attendance_Record_Device WHERE SchoolID = @SchoolID AND Insert_Date >= @From) THEN 1
+  WHEN EXISTS (SELECT 1 FROM dbo.Attendance_Record AS r
+               WHERE r.SchoolID = @SchoolID AND r.EducationYearID = @Year AND r.AttendanceDate >= @From AND r.AttendanceDate <= @To
+                 AND r.IsFromDevice = 1 AND r.Attendance IN (N'Pre', N'Late', N'Late Abs')
+                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'S' AND p.RecordID = r.AttendanceRecordID)) THEN 1
+  WHEN EXISTS (SELECT 1 FROM dbo.Employee_Attendance_Record AS r
+               WHERE r.SchoolID = @SchoolID AND r.AttendanceDate >= @From AND r.AttendanceDate <= @To
+                 AND r.IsFromDevice = 1 AND r.AttendanceStatus IN (N'Pre', N'Late', N'Late Abs')
+                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'E' AND p.RecordID = r.Employee_Attendance_RecordID)) THEN 1
+  ELSE 0 END
+""", con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        cmd.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+        cmd.Parameters.Add("@From", SqlDbType.DateTime).Value = today.Date.AddDays(-Math.Max(1, lookbackDays));
+        cmd.Parameters.Add("@To", SqlDbType.DateTime).Value = today.Date;
+        var active = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        if (tx is null)
+            _desktopSeen[schoolId] = (DateTime.UtcNow, active);
+        return active;
     }
 
     /// <summary>
