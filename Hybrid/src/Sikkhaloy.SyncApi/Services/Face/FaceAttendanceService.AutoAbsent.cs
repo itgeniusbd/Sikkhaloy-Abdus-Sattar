@@ -12,14 +12,17 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday, bool Mixed = false);
 
 /// <summary>
-/// Which schools the auto-absent job serves. Since the safeguard change it is OFF unless a school opted in with
-/// Hybrid_Face_Setting.AutoAbsent = 1 (a missing column or a NULL value counts as "not set").
-/// <paramref name="DefaultForFaceSchools"/> (config FaceAutoAbsent:DefaultForFaceSchools, default false) is what "not set" means: false = off;
-/// true = on for every face school EXCEPT the ones with desktop / hardware device activity (those still need AutoAbsent = 1).
-/// <paramref name="MixedGrace"/> (FaceAutoAbsent:MixedGraceSeconds, default 600) replaces the normal grace for an opted-in school that also uses desktop devices.
+/// Which schools the auto-absent job serves (Hybrid_Face_Setting.AutoAbsent, bit NULL):
+///   0    = forced off, always.
+///   1    = forced on (a school that also runs desktop devices is then "mixed": longer grace).
+///   NULL = AUTO (also when the column does not exist): on for a tablet-only school (face attendance on, NO desktop / device attendance activity
+///          in the last <paramref name="DesktopLookbackDays"/> days), off as soon as desktop / device activity shows up.
+/// <paramref name="DefaultForFaceSchools"/> (config FaceAutoAbsent:DefaultForFaceSchools, default TRUE) is the AUTO switch itself: false turns AUTO into
+/// "off" (only AutoAbsent = 1 schools run), so the whole automatic mode can be switched off without touching the database.
+/// <paramref name="MixedGrace"/> (FaceAutoAbsent:MixedGraceSeconds, default 600) replaces the normal grace for a forced-on school that also uses desktop devices.
 /// <paramref name="DesktopLookbackDays"/> (FaceAutoAbsent:DesktopLookbackDays, default 7): how far back "desktop activity" looks.
 /// </summary>
-public sealed record AutoAbsentPolicy(bool DefaultForFaceSchools = false, TimeSpan? MixedGraceOverride = null, int DesktopLookbackDays = 7)
+public sealed record AutoAbsentPolicy(bool DefaultForFaceSchools = true, TimeSpan? MixedGraceOverride = null, int DesktopLookbackDays = 7)
 {
     public TimeSpan MixedGrace => MixedGraceOverride ?? TimeSpan.FromMinutes(10);
 }
@@ -82,10 +85,9 @@ public sealed partial class FaceAttendanceService
 
     /// <summary>
     /// Schools that use face attendance (kiosk switched on, phone punch switched on, or a live gate device) AND are switched on for auto-absent:
-    /// Hybrid_Face_Setting.AutoAbsent = 1 (opt-in; 0 = off); a missing column or NULL is "not set" and follows
-    /// <see cref="AutoAbsentPolicy.DefaultForFaceSchools"/> (default off). With that default on, a school with desktop / hardware device activity
-    /// is still skipped unless it opted in with AutoAbsent = 1, because the desktop software generates its own absent rows. An opted-in
-    /// school with desktop activity is flagged <see cref="AutoAbsentSchool.Mixed"/> (longer grace).
+    /// Hybrid_Face_Setting.AutoAbsent: 0 = off, 1 = on (forced), NULL / missing column = AUTO: on for a tablet-only school, off while the school has
+    /// desktop / hardware device activity (the desktop software generates its own absent rows), see <see cref="AutoAbsentPolicy"/>.
+    /// A forced-on school with desktop activity is flagged <see cref="AutoAbsentSchool.Mixed"/> (longer grace).
     /// </summary>
     public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null, AutoAbsentPolicy? policy = null)
     {
@@ -125,10 +127,10 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
             if (flag == 0)
                 continue;                                   // switched off
             if (flag is null && !policy.DefaultForFaceSchools)
-                continue;                                   // not opted in (the default since the safeguard change)
+                continue;                                   // AUTO mode switched off by config
             var desktop = await HasDesktopActivityAsync(con, tx, school.SchoolId, DateTime.Today, policy.DesktopLookbackDays, ct);
             if (flag is null && desktop)
-                continue;                                   // default-on mode never touches a school that also runs desktop devices
+                continue;                                   // AUTO: a school that also runs desktop devices is off until it is forced on
             list.Add(desktop ? school with { Mixed = true } : school);
         }
         return list;
@@ -140,16 +142,21 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime At, bool Active)> _desktopSeen = new();
 
+    /// <summary>How long a school's desktop-activity answer is reused: a tablet-only school that gets a desktop device turns auto-off within this time.</summary>
+    internal static readonly TimeSpan DesktopCacheTtl = TimeSpan.FromMinutes(30);
+    internal Func<DateTime> DesktopClock { get; set; } = () => DateTime.UtcNow;
+
     /// <summary>
     /// Does the school also run desktop (AttendanceDevice software) or hardware device attendance? Signals, all from existing tables, looked at
     /// over the last <paramref name="lookbackDays"/> days: (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
     /// Employee_Attendance_Record that no Hybrid_Face_Punch points to (the desktop upload writes the same kind of row, the face flow always leaves its punch with RecordID),
     /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently.
-    /// The answer is cached per school for 30 minutes (not when a test transaction is passed).
+    /// The answer is cached per school for <see cref="DesktopCacheTtl"/> (30 minutes; not when a test transaction is passed unless asked).
     /// </summary>
-    internal async Task<bool> HasDesktopActivityAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, int lookbackDays, CancellationToken ct)
+    internal async Task<bool> HasDesktopActivityAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, int lookbackDays, CancellationToken ct, bool? useCache = null)
     {
-        if (tx is null && _desktopSeen.TryGetValue(schoolId, out var seen) && DateTime.UtcNow - seen.At < TimeSpan.FromMinutes(30))
+        var cache = useCache ?? tx is null;
+        if (cache && _desktopSeen.TryGetValue(schoolId, out var seen) && DesktopClock() - seen.At < DesktopCacheTtl)
             return seen.Active;
         var year = await CurrentYearAsync(con, tx, schoolId, ct);
         await using var cmd = new SqlCommand("""
@@ -171,8 +178,8 @@ SELECT CASE
         cmd.Parameters.Add("@From", SqlDbType.DateTime).Value = today.Date.AddDays(-Math.Max(1, lookbackDays));
         cmd.Parameters.Add("@To", SqlDbType.DateTime).Value = today.Date;
         var active = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
-        if (tx is null)
-            _desktopSeen[schoolId] = (DateTime.UtcNow, active);
+        if (cache)
+            _desktopSeen[schoolId] = (DesktopClock(), active);
         return active;
     }
 

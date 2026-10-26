@@ -6,10 +6,10 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 /// is restart safe (every run looks at what is in the database, nothing is remembered in memory).
 /// Config (all optional): FaceAutoAbsent:Enabled (default true), FaceAutoAbsent:IntervalSeconds (60, at least 15),
 /// FaceAutoAbsent:GraceSeconds (60, wait after the late time so a punch still in transit is not marked absent).
-/// OPT-IN: a school is served only when Hybrid_Face_Setting.AutoAbsent = 1 (Face_AutoAbsent_Migration.sql adds the column, default 0).
-/// A missing column or NULL means "not set" and follows FaceAutoAbsent:DefaultForFaceSchools (default false = off; true = on for every face
-/// school that has no desktop / hardware device activity). A school that also runs desktop devices must opt in with AutoAbsent = 1 and then
-/// waits FaceAutoAbsent:MixedGraceSeconds (600) instead of the normal grace, because the desktop software creates the same absent rows and uploads late punches with a delay.
+/// Per school (Hybrid_Face_Setting.AutoAbsent, Face_AutoAbsent_Migration.sql adds the nullable column): 0 = always off, 1 = always on, NULL or no column = AUTO:
+/// on for a tablet-only school, off while the school has desktop / hardware device activity (checked every 30 minutes). FaceAutoAbsent:DefaultForFaceSchools
+/// (default true) is the AUTO switch: false = AUTO means off (only AutoAbsent = 1 schools run). A forced-on school that also runs desktop devices waits
+/// FaceAutoAbsent:MixedGraceSeconds (600) instead of the normal grace, because the desktop software creates the same absent rows and uploads late punches with a delay.
 /// FaceAutoAbsent:DesktopLookbackDays (7) is how far back desktop activity is looked for.
 /// </summary>
 public sealed class FaceAutoAbsentWorker : BackgroundService
@@ -35,7 +35,7 @@ public sealed class FaceAutoAbsentWorker : BackgroundService
         var interval = TimeSpan.FromSeconds(Math.Max(15, _config.GetValue("FaceAutoAbsent:IntervalSeconds", 60)));
         var grace = TimeSpan.FromSeconds(Math.Clamp(_config.GetValue("FaceAutoAbsent:GraceSeconds", 60), 0, 900));
         var policy = new AutoAbsentPolicy(
-            _config.GetValue("FaceAutoAbsent:DefaultForFaceSchools", false),
+            _config.GetValue("FaceAutoAbsent:DefaultForFaceSchools", true),
             TimeSpan.FromSeconds(Math.Clamp(_config.GetValue("FaceAutoAbsent:MixedGraceSeconds", 600), 0, 1800)),
             Math.Clamp(_config.GetValue("FaceAutoAbsent:DesktopLookbackDays", 7), 1, 60));
         try
