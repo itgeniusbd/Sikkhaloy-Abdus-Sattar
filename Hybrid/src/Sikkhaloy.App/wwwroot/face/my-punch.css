@@ -1,0 +1,101 @@
+/* Teacher phone attendance ("Give attendance"): one big button, big text, no inner scrollbars. Mobile first. */
+.mp { max-width: 520px; margin: 0 auto; padding: 0.75rem 0.75rem 1.5rem; display: flex; flex-direction: column; gap: 0.85rem; font-size: 1rem; color: #0f172a; }
+.mp * { box-sizing: border-box; }
+/* kept in the page but not shown (the camera view before the person taps) */
+.mp-off { display: none !important; }
+.mp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 1rem; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); }
+.mp-center { text-align: center; }
+
+/* today */
+.mp-today { display: flex; flex-direction: column; gap: 0.55rem; }
+.mp-hello { margin: 0; font-size: 1.15rem; font-weight: 800; }
+.mp-hello small { display: block; font-size: 0.85rem; font-weight: 600; color: #64748b; }
+.mp-times { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.mp-time { border-radius: 14px; padding: 0.6rem 0.5rem; text-align: center; background: #f1f5f9; }
+.mp-time span { display: block; font-size: 0.85rem; font-weight: 700; color: #475569; }
+.mp-time b { display: block; font-size: 1.7rem; line-height: 1.2; font-weight: 800; letter-spacing: 0.02em; color: #94a3b8; }
+.mp-time.is-set { background: #d1fae5; }
+.mp-time.is-set b { color: #065f46; }
+.mp-time.is-set.is-late { background: #fef3c7; }
+.mp-time.is-set.is-late b { color: #92400e; }
+.mp-time small { display: block; font-size: 0.8rem; font-weight: 700; color: #065f46; }
+.mp-time.is-late small { color: #92400e; }
+
+/* the one big button */
+.mp-btn { width: 100%; min-height: clamp(150px, 30dvh, 230px); border: 0; border-radius: 28px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff; font-size: clamp(1.8rem, 8vw, 2.4rem); font-weight: 800; line-height: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; cursor: pointer; box-shadow: 0 10px 26px rgba(15, 118, 110, 0.35); -webkit-tap-highlight-color: transparent; }
+.mp-btn:active { transform: scale(0.985); }
+.mp-btn svg { width: 3rem; height: 3rem; }
+.mp-btn small { font-size: 0.95rem; font-weight: 600; opacity: 0.92; }
+.mp-btn.is-quiet { background: linear-gradient(160deg, #64748b, #475569); box-shadow: 0 6px 16px rgba(71, 85, 105, 0.3); min-height: clamp(110px, 20dvh, 150px); }
+.mp-tip { margin: 0; text-align: center; font-size: 1rem; font-weight: 700; color: #334155; }
+
+/* second-level buttons */
+.mp-b2 { width: 100%; padding: 0.95rem 1rem; border-radius: 16px; border: 2px solid #0f766e; background: #fff; color: #0f766e; font-size: 1.15rem; font-weight: 800; cursor: pointer; }
+.mp-b1 { width: 100%; padding: 1rem; border-radius: 16px; border: 0; background: #0f766e; color: #fff; font-size: 1.25rem; font-weight: 800; cursor: pointer; }
+.mp-link { background: none; border: 0; color: #475569; font-size: 1rem; font-weight: 700; text-decoration: underline; padding: 0.6rem; cursor: pointer; }
+.mp-row { display: flex; gap: 0.6rem; }
+.mp-row > * { flex: 1; }
+
+/* working: camera + steps + big guidance */
+.mp-cam { display: none; }
+.mp-cam.is-on { display: block; }
+.mp-video { position: relative; width: min(100%, 360px); margin: 0 auto; aspect-ratio: 3 / 4; max-height: 44dvh; border-radius: 22px; overflow: hidden; background: #0b1220; border: 4px solid #14b8a6; }
+.mp-video video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.mp-steps { display: flex; justify-content: center; gap: 0.5rem; margin: 0 0 0.7rem; }
+.mp-step { flex: 1; text-align: center; padding: 0.4rem 0.2rem; border-radius: 12px; background: #e2e8f0; color: #64748b; font-size: 0.95rem; font-weight: 800; }
+.mp-step.is-now { background: #0f766e; color: #fff; }
+.mp-step.is-done { background: #d1fae5; color: #065f46; }
+.mp-say { margin: 0.8rem 0 0.2rem; text-align: center; font-size: clamp(1.4rem, 6.4vw, 1.8rem); line-height: 1.35; font-weight: 800; color: #0f172a; min-height: 3.6rem; }
+
+/* result */
+.mp-res { text-align: center; padding: 1.4rem 1rem; }
+.mp-res-ico { width: 5.2rem; height: 5.2rem; margin: 0 auto 0.6rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; background: #10b981; }
+.mp-res-ico svg { width: 3rem; height: 3rem; }
+.mp-res h2 { margin: 0 0 0.4rem; font-size: clamp(1.5rem, 7vw, 2rem); line-height: 1.3; font-weight: 800; }
+.mp-res p { margin: 0.3rem 0; font-size: 1.15rem; line-height: 1.5; font-weight: 600; color: #334155; }
+.mp-res .mp-big { font-size: 2.2rem; font-weight: 800; color: #065f46; margin: 0.4rem 0 0; }
+.mp-res .mp-kind { font-size: 1.1rem; font-weight: 800; color: #065f46; margin: 0; }
+.mp-res.is-ok { background: #ecfdf5; border-color: #10b981; }
+.mp-res.is-dup { background: #eff6ff; border-color: #60a5fa; }
+.mp-res.is-dup .mp-res-ico { background: #3b82f6; }
+.mp-res.is-dup .mp-big, .mp-res.is-dup .mp-kind { color: #1d4ed8; }
+.mp-res.is-bad { background: #fef2f2; border-color: #f87171; }
+.mp-res.is-bad .mp-res-ico { background: #ef4444; }
+.mp-count { margin: 0.7rem 0 0; font-size: 0.95rem; font-weight: 700; color: #64748b; }
+.mp-note { margin: 0.5rem 0 0; font-size: 1rem; font-weight: 700; color: #92400e; }
+
+/* help (permission denied etc.) */
+.mp-help h2 { margin: 0 0 0.4rem; font-size: 1.5rem; line-height: 1.3; font-weight: 800; }
+.mp-help > p { margin: 0 0 0.7rem; font-size: 1.1rem; line-height: 1.5; font-weight: 600; color: #334155; }
+.mp-steps-list { margin: 0 0 0.9rem; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 0.55rem; }
+.mp-steps-list li { counter-increment: s; position: relative; padding: 0.7rem 0.8rem 0.7rem 3.1rem; border-radius: 14px; background: #f1f5f9; font-size: 1.1rem; line-height: 1.4; font-weight: 700; }
+.mp-steps-list li::before { content: counter(s); position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #0f766e; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 800; }
+
+/* first-time explanation */
+.mp-why h2 { margin: 0 0 0.6rem; font-size: 1.4rem; font-weight: 800; }
+.mp-why ul { margin: 0 0 1rem; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
+.mp-why li { font-size: 1.15rem; line-height: 1.45; font-weight: 700; padding: 0.6rem 0.8rem; background: #f0fdfa; border-radius: 12px; }
+
+/* blocked (not enrolled, feature off) */
+.mp-blocked { text-align: center; background: #fffbeb; border-color: #fcd34d; }
+.mp-blocked p { margin: 0.3rem 0; font-size: 1.15rem; line-height: 1.5; font-weight: 700; color: #92400e; }
+
+/* install + sound */
+.mp-install { background: #f0f9ff; border-color: #7dd3fc; }
+.mp-install h3 { margin: 0 0 0.3rem; font-size: 1.1rem; font-weight: 800; }
+.mp-install p { margin: 0 0 0.6rem; font-size: 1rem; line-height: 1.45; font-weight: 600; color: #334155; }
+.mp-foot { display: flex; justify-content: center; }
+
+/* teacher home + sidebar shortcut */
+.mp-go { display: flex; align-items: center; gap: 0.9rem; width: 100%; margin: 0 0 0.85rem; padding: 1rem 1.1rem; border-radius: 22px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff !important; text-decoration: none !important; box-shadow: 0 8px 22px rgba(15, 118, 110, 0.32); }
+.mp-go-ico { flex: 0 0 3.4rem; height: 3.4rem; border-radius: 50%; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; }
+.mp-go-ico svg { width: 2rem; height: 2rem; }
+.mp-go-txt { flex: 1; min-width: 0; }
+.mp-go-txt b { display: block; font-size: 1.5rem; line-height: 1.25; font-weight: 800; }
+.mp-go-txt small { display: block; font-size: 0.95rem; font-weight: 600; opacity: 0.95; }
+.mp-go-arrow { font-size: 1.8rem; font-weight: 800; }
+.sp-side a.sp-side-go, .sp-side .sp-side-go { background: #0f766e; color: #fff !important; font-weight: 800; border-radius: 12px; margin-bottom: 0.4rem; }
+.sp-side a.sp-side-go svg { stroke: currentColor; }
+
+@media (max-width: 380px) { .mp { padding: 0.6rem 0.55rem 1.2rem; } .mp-time b { font-size: 1.45rem; } }
+@media (prefers-reduced-motion: no-preference) { .mp-btn { transition: transform 0.08s; } }
