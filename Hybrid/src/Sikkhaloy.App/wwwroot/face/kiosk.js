@@ -1,7 +1,7 @@
 // Gate tablet kiosk: always-on camera, on-device face matching (face-api.js), server records the punch.
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
-import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=3';
+import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
 import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=8';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=1';
 
@@ -611,7 +611,7 @@ async function processFrame() {
     ringMode('progress', 96);
     showPending(person, t('k.p.sending'), 'scan');
     try {
-        await submitPunch(person, face, live ? true : null);
+        await submitPunch(person, face, live ? true : null, found.d);
     } finally {
         st.busy = false;
     }
@@ -632,15 +632,20 @@ async function tick() {
 
 // ---------------------------------------------------------------- punches: queue first, then send
 
-async function submitPunch(person, face, livenessPassed) {
+async function submitPunch(person, face, livenessPassed, score) {
+    const id = core.newGuid();
+    const cfg = st.cfg || {};
+    const mock = core.nativeMockLocation();
+    // a clearly confident punch needs no picture (the server decides again and keeps one for a small audit sample); an old / cached config never skips
+    const needImage = core.proofNeeded(id, score, cfg.proofSkipScore, cfg.proofSamplePercent, st.constantFix === true || mock === true);
     const rec = {
-        id: core.newGuid(), t: person.t, pid: person.id, name: person.name,
+        id, t: person.t, pid: person.id, name: person.name,
         descriptor: core.descriptorToBase64(face.descriptor),
-        image: core.proofJpeg(el.video, face.box),
+        image: needImage ? core.proofJpeg(el.video, face.box) : null,
         hash: core.faceHash(el.video, face.box),
         capturedAt: new Date().toISOString(),
         lat: st.fix.latitude, lon: st.fix.longitude, acc: st.fix.accuracy,
-        live: livenessPassed, mock: core.nativeMockLocation(), constant: st.constantFix
+        live: livenessPassed, mock, constant: st.constantFix
     };
     await qPut(rec);                         // never lose a punch: it stays here until the server answered
     st.queueCount++;

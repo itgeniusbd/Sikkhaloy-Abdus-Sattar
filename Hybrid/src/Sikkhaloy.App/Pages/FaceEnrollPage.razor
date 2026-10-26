@@ -193,7 +193,7 @@
 
     private async Task<IJSObjectReference> ModuleAsync()
     {
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=3");
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=4");
         await module.InvokeVoidAsync("setLang", Locale.Code);
         return module;
     }

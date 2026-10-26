@@ -175,18 +175,42 @@ export function cropJpeg(source, box, size = 320, quality = 0.82) {
 }
 
 // Pictures are shrunk HERE, before they are sent or queued offline: the server only keeps small files.
-//   proof of a punch : face crop 320 px, JPEG q 0.55, at most 20 KB (then 256 px)   ~ 10-15 KB
+//   proof of a punch : face crop 160 px, JPEG q 0.5, at most 8 KB (then 128 px)    ~ 3-5 KB   (was 320 px, 10-15 KB)
 //   gate thumbnail   : face crop 128 px, JPEG q 0.6, at most 8 KB                   ~ 3-5 KB
-// The server refuses anything bigger (PROOF_MAX_BYTES / THUMB_MAX_BYTES below mirror FaceAttendanceService).
-export const PROOF_MAX_BYTES = 20 * 1024;
+// The server still accepts a proof up to 48 KB (older kiosks) and decides by itself whether to keep it (FaceProofPolicy).
+export const PROOF_SIDE = 160;
+export const PROOF_MAX_BYTES = 8 * 1024;
 export const THUMB_MAX_BYTES = 8 * 1024;
 
 /** Compressed proof picture of one punch (base64 JPEG, no data: prefix). */
 export function proofJpeg(source, box) {
-    let out = jpegWithin(cropToCanvas(source, box, 320), [0.55, 0.45, 0.35], PROOF_MAX_BYTES);
+    let out = jpegWithin(cropToCanvas(source, box, PROOF_SIDE), [0.5, 0.42, 0.34, 0.26], PROOF_MAX_BYTES);
     if (bytesOf(out) > PROOF_MAX_BYTES)
-        out = jpegWithin(cropToCanvas(source, box, 256), [0.45, 0.35], PROOF_MAX_BYTES);
+        out = jpegWithin(cropToCanvas(source, box, 128), [0.4, 0.3], PROOF_MAX_BYTES);
     return out;
+}
+
+/**
+ * The audit sample, the same rule as the server (FaceProofPolicy.IsSampled): the first 8 hex digits of the punch id as a share of 100 against
+ * the percentage. A device and the server always agree on which clean punches are in the sample.
+ */
+export function sampleHit(punchId, percent) {
+    if (!(percent > 0)) return false;
+    const hex = String(punchId || '').replace(/-/g, '').slice(0, 8);
+    if (hex.length < 8 || /[^0-9a-f]/i.test(hex)) return false;
+    return parseInt(hex, 16) / 4294967296 * 100 < percent;
+}
+
+/**
+ * Does this punch need a proof picture sent? Only when the device is NOT clearly confident: unknown skip score (old / cached config, 0), a risky
+ * punch (weak GPS, edge of the area, mock location, liveness not proven), a score above the skip score, or the punch is in the audit sample.
+ * The server decides again; sending less just saves bandwidth and storage. score / skipScore are face distances (lower is better).
+ */
+export function proofNeeded(punchId, score, skipScore, samplePercent, risky) {
+    if (!(skipScore > 0)) return true;
+    if (risky) return true;
+    if (typeof score !== 'number' || !(score <= skipScore)) return true;
+    return sampleHit(punchId, samplePercent);
 }
 
 /** Small face thumbnail shown on the gate screen (base64 JPEG). */

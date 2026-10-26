@@ -279,7 +279,7 @@
     private DotNetObjectReference<MyPunchPage> SelfRef() => self ??= DotNetObjectReference.Create(this);
 
     private async Task<IJSObjectReference> ModuleAsync() =>
-        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=4");
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=5");
 
     // ------------------------------------------------------------------ the one-tap flow
 
@@ -326,6 +326,8 @@
                 liveness = status.Liveness,
                 mode = status.LivenessMode,
                 maxDistance = status.MaxDistance,
+                proofSkipScore = status.ProofSkipScore,
+                proofSamplePercent = status.ProofSamplePercent,
                 descriptors = status.Descriptors,
                 lang = Locale.Code,
                 t = JsTexts()
@@ -372,7 +374,7 @@
             {
                 result = await FaceApi.MyPunchAsync(Session.AccessToken, new FacePunchRequest
                 {
-                    ClientPunchId = Guid.NewGuid(),
+                    ClientPunchId = Guid.TryParse(proof.ClientPunchId, out var punchId) ? punchId : Guid.NewGuid(),
                     UserType = FaceKinds.Teacher,
                     Descriptor = proof.Descriptor ?? "",
                     Image = proof.Image,
@@ -637,6 +639,7 @@
         public bool Ok { get; set; }
         public string? Reason { get; set; }
         public string? Why { get; set; }
+        public string? ClientPunchId { get; set; }
         public string? Descriptor { get; set; }
         public string? Image { get; set; }
         public string? FaceHash { get; set; }

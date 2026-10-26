@@ -3,7 +3,7 @@
 //
 // One tap on the page runs: prepare() (permissions, GPS, camera, face model) -> capture() (look, match, liveness) -> the page sends it.
 
-import * as core from './face-core.js?v=3';
+import * as core from './face-core.js?v=4';
 
 const S = { video: null, cfg: null, fix: null, stopGps: null, cancelled: false, ref: null, last: '' };
 
@@ -67,7 +67,7 @@ function firstFix() {
  * Asks for camera and location together, finds the GPS fix, starts the camera and loads the face model.
  * Returns { ok:true, distance, accuracy, inside, poor } or { ok:false, error } where error is
  * camera-denied | camera-none | camera-busy | camera-unsupported | gps-denied | gps-lost | gps-unsupported | lib | closed.
- * cfg = { latitude, longitude, radius, liveness, mode, maxDistance, descriptors[], lang, t{} }.
+ * cfg = { latitude, longitude, radius, liveness, mode, maxDistance, proofSkipScore, proofSamplePercent, descriptors[], lang, t{} }.
  */
 export async function prepare(video, cfg, ref) {
     close();
@@ -174,16 +174,23 @@ export async function capture() {
 
         const fix = S.fix;
         const state = gpsState(fix);
+        const punchId = core.newGuid();
+        const mock = core.nativeMockLocation();
+        const liveOk = !cfg.liveness || !!(liveness && liveness.passed);
+        // risky = anything the office might want to look at: near the edge of the area, weak GPS, mock location, liveness not proven
+        const risky = !liveOk || mock === true || !!fix.constantFix || state.accuracy > 50 || state.distance > cfg.radius * 0.7;
+        const needImage = core.proofNeeded(punchId, best, cfg.proofSkipScore, cfg.proofSamplePercent, risky);
         return {
             ok: true,
+            ClientPunchId: punchId,
             Descriptor: core.descriptorToBase64(face.descriptor),
-            Image: core.proofJpeg(video, face.box),
+            Image: needImage ? core.proofJpeg(video, face.box) : null,
             FaceHash: core.faceHash(video, face.box),
             Latitude: fix.latitude,
             Longitude: fix.longitude,
             AccuracyM: fix.accuracy,
-            LivenessPassed: !cfg.liveness || (liveness && liveness.passed),
-            MockLocation: core.nativeMockLocation(),
+            LivenessPassed: liveOk,
+            MockLocation: mock,
             ConstantFix: !!fix.constantFix,
             CapturedAt: new Date().toISOString(),
             Distance: state.distance
