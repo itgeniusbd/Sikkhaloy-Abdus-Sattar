@@ -271,6 +271,22 @@ Check("auth: address not on the allow list is refused, listed address works", Re
     Check("office: another school cannot edit or list the device", !edit.Succeeded && (await svc.ListAsync(other, setup, ct)).Devices.Count == 0 && (await svc.ListAsync(session, setup, ct)).Devices.Count == 2);
 }
 
+// ---- connection badge: decided on the server clock, 3 minute window (a throw-away device, deleted again)
+{
+    var t0 = new DateTime(2026, 10, 26, 12, 0, 0);
+    var made = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900099", Name = "Badge test" }, setup, ct);
+    DevicePushDeviceDto Find(DevicePushPageDto page) => page.Devices.First(d => d.DeviceID == made.DeviceID);
+    var never = Find(await svc.ListAsync(session, setup, ct, t0));
+    await svc.TouchAsync(new PushDevice(made.DeviceID, session.SchoolID, "CKLT900099", "Badge test", true, true, null, null, 0, null), "10.0.0.1", t0.AddSeconds(-20), ct);
+    var fresh = await svc.ListAsync(session, setup, ct, t0);
+    var edge = Find(await svc.ListAsync(session, setup, ct, t0.AddSeconds(-20 + 179)));
+    var stale = Find(await svc.ListAsync(session, setup, ct, t0.AddSeconds(-20 + 181)));
+    Check("badge: a device that never made contact is disconnected", made.Succeeded && !never.IsOnline && never.LastSeenAt is null);
+    Check("badge: contact 20 s ago = connected, and the page carries the server time", Find(fresh).IsOnline && fresh.ServerNow == t0);
+    Check("badge: still connected at 179 s, disconnected after 181 s", edge.IsOnline && !stale.IsOnline);
+    Check("badge: a last-seen far in the server's future never counts as connected", !DevicePushOnline.IsOnline(t0.AddHours(2), t0) && !DevicePushOnline.IsOnline(null, t0));
+    Check("badge: the throw-away device is removed again", (await svc.DeleteAsync(session, made.DeviceID, ct)).Succeeded);
+}
 // ---- punches through the protocol (real clock; the decision itself is checked below with fixed clocks)
 {
     var live = DateTime.Now.AddMinutes(-1);

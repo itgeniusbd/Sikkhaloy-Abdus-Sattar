@@ -21,6 +21,16 @@ public static class DevicePushResults
     public const string Future = "Future";
 }
 
+/// <summary>When a device counts as connected. The device polls every ~30 s (Delay=30 in the handshake); the server notes a contact at most every 30 s,
+/// so 3 minutes means "missed about four polls".</summary>
+public static class DevicePushOnline
+{
+    public const int WindowSeconds = 180;
+
+    public static bool IsOnline(DateTime? lastSeen, DateTime serverNow) =>
+        lastSeen is { } seen && serverNow - seen <= TimeSpan.FromSeconds(WindowSeconds) && seen - serverNow <= TimeSpan.FromMinutes(5);
+}
+
 /// <summary>Plain generic answer of the device-push admin calls.</summary>
 public sealed class DevicePushResult
 {
@@ -44,6 +54,8 @@ public sealed class DevicePushDeviceDto
     public int ClockOffsetMinutes { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? LastSeenAt { get; set; }
+    /// <summary>Connected: the last contact is within <see cref="DevicePushOnline.WindowSeconds"/> of the server clock (decided on the server, never by the browser clock).</summary>
+    public bool IsOnline { get; set; }
     public DateTime? LastPushAt { get; set; }
     public int LastPushCount { get; set; }
     public long TotalPushed { get; set; }
@@ -71,6 +83,8 @@ public sealed class DevicePushPageDto
     public bool SchemaReady { get; set; } = true;
     public string? LoadError { get; set; }
     public int BackfillDays { get; set; }
+    /// <summary>The server clock when the list was made.</summary>
+    public DateTime ServerNow { get; set; }
     public DevicePushSetupDto Setup { get; set; } = new();
     public List<DevicePushDeviceDto> Devices { get; set; } = [];
 }

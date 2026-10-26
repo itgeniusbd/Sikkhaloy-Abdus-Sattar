@@ -8,7 +8,7 @@
 
 @* Attendance devices that push punches straight to the server (no tablet, no desktop software). Secrets are shown once. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=1" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=2" />
 <div class="sms-ui-page fc-page dp-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -115,6 +115,7 @@
 
         <section class="sms-ui-card">
             <div class="sms-ui-card-head"><h2>@Locale.T("dp.list.title")</h2><span>@Locale.T("dp.list.count", model.Devices.Count(d => d.IsActive))</span></div>
+            <p class="fc-muted">@Locale.T("dp.live", ClockText.Format(model.ServerNow))</p>
             @if (model.Devices.Count == 0)
             {
                 <p class="fc-muted">@Locale.T("dp.none")</p>
@@ -123,12 +124,15 @@
             {
                 <article class="dp-dev @(d.IsActive ? "" : "is-off")">
                     <div class="dp-dev-head">
+                        @if (d.IsOnline) { <span class="fc-pill is-ok dp-conn" role="status">● @Locale.T("dp.conn.on")</span> }
+                        else { <span class="fc-pill is-bad dp-conn" role="status">● @Locale.T("dp.conn.off")</span> }
                         <h3>@d.Name</h3>
                         @if (d.IsActive) { <span class="fc-pill is-ok">@Locale.T("dp.active")</span> } else { <span class="fc-pill">@Locale.T("dp.off")</span> }
                         <span class="fc-pill @(d.AuthMode == DevicePushAuth.Token ? "" : "is-warn")">@(d.AuthMode == DevicePushAuth.Token ? Locale.T("dp.mode.token") : Locale.T("dp.mode.serial"))</span>
                         @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
                     </div>
                     <div class="dp-sn">SN @d.SerialNumber@(string.IsNullOrWhiteSpace(d.Location) ? "" : " · " + d.Location)</div>
+                    @if (!d.IsOnline && d.LastSeenAt is null) { <div class="fc-muted">@Locale.T("dp.conn.never")</div> }
                     <div class="dp-stats">
                         <div class="dp-kv"><span>@Locale.T("dp.s.seen")</span><b>@When(d.LastSeenAt)</b></div>
                         <div class="dp-kv"><span>@Locale.T("dp.s.push")</span><b>@When(d.LastPushAt)</b></div>
@@ -264,7 +268,49 @@
     private int editOffset;
     private bool editActive = true;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private const int AutoRefreshSeconds = 30;   // the device polls about every 30 s; the badge itself is decided by the server clock (DevicePushOnline)
+    private System.Threading.Timer? refreshTimer;
+    private bool refreshing, disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        refreshTimer = new System.Threading.Timer(_ => _ = InvokeAsync(RefreshAsync), null,
+            TimeSpan.FromSeconds(AutoRefreshSeconds), TimeSpan.FromSeconds(AutoRefreshSeconds));
+    }
+
+    /// <summary>Quiet reload while the page is open: keeps what the office is typing, never replaces good data with an error.</summary>
+    private async Task RefreshAsync()
+    {
+        if (disposed || busy || refreshing || loading)
+            return;
+        refreshing = true;
+        try
+        {
+            var next = await DevicePushApi.GetDevicesAsync(Session.AccessToken);
+            if (string.IsNullOrWhiteSpace(next.LoadError))
+            {
+                model = next;
+                if (next.SchemaReady)
+                {
+                    var u = await DevicePushApi.GetUnmappedAsync(Session.AccessToken);
+                    if (string.IsNullOrWhiteSpace(u.LoadError)) unmapped = u;
+                    var r = await DevicePushApi.GetRecentAsync(Session.AccessToken, 30);
+                    if (string.IsNullOrWhiteSpace(r.LoadError)) recent = r;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // the next tick tries again
+        }
+        finally
+        {
+            refreshing = false;
+            if (!disposed)
+                StateHasChanged();
+        }
+    }
 
     private async Task LoadAsync()
     {
@@ -283,7 +329,7 @@
             ? Locale.T(code)
             : FaceText.ErrorText(Locale, code);
 
-    private string When(DateTime? value) => value is null ? Locale.T("dp.never") : value.Value.ToString("dd-MM-yyyy HH:mm");
+    private string When(DateTime? value) => value is null ? Locale.T("dp.never") : ClockText.Stamp(value.Value);
 
     private string ResultText(string result)
     {
@@ -315,6 +361,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
+        refreshTimer?.Dispose();
         if (qrModule is not null)
         {
             try { await qrModule.DisposeAsync(); }

@@ -12,9 +12,10 @@ public sealed partial class DevicePushService
 
     private static bool IsToken(string? mode) => !string.Equals(mode, DevicePushAuth.SerialOnly, StringComparison.OrdinalIgnoreCase);
 
-    public async Task<DevicePushPageDto> ListAsync(SessionSnapshot session, DevicePushSetupDto setup, CancellationToken ct)
+    public async Task<DevicePushPageDto> ListAsync(SessionSnapshot session, DevicePushSetupDto setup, CancellationToken ct, DateTime? now = null)
     {
-        var page = new DevicePushPageDto { BackfillDays = Options.BackfillDays, Setup = setup };
+        var serverNow = now ?? DateTime.Now;
+        var page = new DevicePushPageDto { BackfillDays = Options.BackfillDays, Setup = setup, ServerNow = serverNow };
         try
         {
             await using var lease = await LeaseAsync(ct);
@@ -33,7 +34,7 @@ SELECT d.DeviceID, d.SerialNumber, d.Name, d.Location, d.IsActive, d.AuthMode, d
 FROM dbo.Hybrid_DevicePush_Device AS d WHERE d.SchoolID = @School ORDER BY d.IsActive DESC, d.Name, d.DeviceID
 """, con, tx);
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
-            cmd.Parameters.Add("@Today", SqlDbType.DateTime).Value = DateTime.Today;
+            cmd.Parameters.Add("@Today", SqlDbType.DateTime).Value = serverNow.Date;
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
@@ -49,6 +50,7 @@ FROM dbo.Hybrid_DevicePush_Device AS d WHERE d.SchoolID = @School ORDER BY d.IsA
                     ClockOffsetMinutes = reader.GetInt16(7),
                     CreatedAt = reader.GetDateTime(8),
                     LastSeenAt = reader.IsDBNull(9) ? null : reader.GetDateTime(9),
+                    IsOnline = !reader.IsDBNull(9) && DevicePushOnline.IsOnline(reader.GetDateTime(9), serverNow),
                     LastPushAt = reader.IsDBNull(10) ? null : reader.GetDateTime(10),
                     LastPushCount = reader.GetInt32(11),
                     TotalPushed = reader.GetInt64(12),

@@ -21,6 +21,7 @@
 .dp-edit .fc-grid { margin-bottom: 0.6rem; }
 .dp-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.88rem; }
 .dp-secret { display: block; margin: 0.4rem 0; }
+.dp-conn { font-size: 0.9rem; padding: 0.2rem 0.75rem; white-space: nowrap; }
 @media (max-width: 640px) {
     .dp-setup, .dp-stats { grid-template-columns: 1fr 1fr; }
     .dp-actions .sms-ui-btn { flex: 1 1 140px; }
