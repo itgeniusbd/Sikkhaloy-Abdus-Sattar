@@ -28,6 +28,7 @@ builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
 builder.Services.AddScoped<IPushApiClient, PushApiClient>();
 builder.Services.AddScoped<IFaceApiClient, FaceApiClient>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
+builder.Services.AddScoped<IDevicePushApiClient, DevicePushApiClient>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AuthorityAccess>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AgentPageDriver>();

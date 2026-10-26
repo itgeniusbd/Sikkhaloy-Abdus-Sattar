@@ -1,0 +1,447 @@
+@page "/attendance/device-push"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IDevicePushApiClient DevicePushApi
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+@using Sikkhaloy.Shared.DevicePush
+
+@* Attendance devices that push punches straight to the server (no tablet, no desktop software). Secrets are shown once. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=1" />
+<div class="sms-ui-page fc-page dp-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 14 0"/><path d="M1.7 9.3a15 15 0 0 1 20.6 0"/></svg>
+            </span>
+            <div>
+                <h1>@Locale.T("dp.title")</h1>
+                <p>@Locale.T("dp.sub")</p>
+            </div>
+        </div>
+    </header>
+
+    @if (loading)
+    {
+        <div class="sms-ui-alert is-info">@Locale.T("dp.loading")</div>
+    }
+    else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+    {
+        <div class="sms-ui-alert is-warn">@Err(model?.LoadError ?? "face.badReply")</div>
+    }
+    else
+    {
+        @if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("dp.dbNotReady")</div>
+        }
+        @if (!model.Setup.UseHttps && !model.Setup.HttpAllowed)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("dp.httpWarn")</div>
+        }
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.setup.title")</h2><span>@Locale.T("dp.setup.sub")</span></div>
+            <div class="dp-setup">
+                <div class="dp-kv"><span>@Locale.T("dp.setup.host")</span><b>@model.Setup.Host</b></div>
+                <div class="dp-kv"><span>@Locale.T("dp.setup.port")</span><b>@model.Setup.Port</b></div>
+                <div class="dp-kv"><span>@Locale.T("dp.setup.https")</span><b>@(model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</b></div>
+            </div>
+            <ol class="dp-steps">
+                <li>@Locale.T("dp.setup.step1")</li>
+                <li>@Locale.T("dp.setup.step2")</li>
+                <li>@Locale.T("dp.setup.step3")</li>
+                <li>@Locale.T("dp.setup.step4")</li>
+                <li>@Locale.T("dp.setup.step5")</li>
+            </ol>
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.new.title")</h2></div>
+            <div class="fc-grid">
+                <label class="fc-field"><span>@Locale.T("dp.f.serial")</span>
+                    <input type="text" maxlength="50" autocomplete="off" @bind="newSerial" @bind:event="oninput" placeholder="@Locale.T("dp.f.serialPh")" />
+                    <small>@Locale.T("dp.f.serialHint")</small></label>
+                <label class="fc-field"><span>@Locale.T("dp.f.name")</span>
+                    <input type="text" maxlength="100" @bind="newName" @bind:event="oninput" placeholder="@Locale.T("dp.f.namePh")" /></label>
+                <label class="fc-field"><span>@Locale.T("dp.f.location")</span>
+                    <input type="text" maxlength="100" @bind="newLocation" @bind:event="oninput" /></label>
+                <label class="fc-field"><span>@Locale.T("dp.f.offset")</span>
+                    <input type="number" step="1" min="-840" max="840" @bind="newOffset" />
+                    <small>@Locale.T("dp.f.offsetHint")</small></label>
+                <label class="fc-field"><span>@Locale.T("dp.f.auth")</span>
+                    <select @bind="newAuth">
+                        <option value="@DevicePushAuth.Token">@Locale.T("dp.auth.token")</option>
+                        <option value="@DevicePushAuth.SerialOnly">@Locale.T("dp.auth.serial")</option>
+                    </select></label>
+                <label class="fc-field"><span>@Locale.T("dp.f.ips")</span>
+                    <input type="text" maxlength="200" @bind="newIps" @bind:event="oninput" />
+                    <small>@Locale.T("dp.f.ipsHint")</small></label>
+            </div>
+            @if (newAuth == DevicePushAuth.SerialOnly)
+            {
+                <div class="sms-ui-alert is-warn">@Locale.T("dp.auth.serialWarn")</div>
+            }
+            <div class="fc-actions">
+                <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(newSerial) || string.IsNullOrWhiteSpace(newName))" @onclick="CreateAsync">@Locale.T("dp.register")</button>
+            </div>
+            @if (!string.IsNullOrEmpty(error)) { <p class="fc-bad">@error</p> }
+            @if (reveal is not null && !string.IsNullOrEmpty(reveal.Token))
+            {
+                <div class="fc-note">
+                    <strong>@Locale.T("dp.secret.title")</strong> @revealName
+                    <span class="dp-secret">
+                        <span class="fc-muted">@Locale.T("dp.secret.key")</span>
+                        <span class="fc-token">@reveal.Token</span>
+                    </span>
+                    @if (!string.IsNullOrEmpty(reveal.TokenUrl))
+                    {
+                        <span class="dp-secret">
+                            <span class="fc-muted">@Locale.T("dp.secret.url")</span>
+                            <span class="fc-token">@reveal.TokenUrl</span>
+                        </span>
+                    }
+                    <span class="fc-actions">
+                        <button type="button" class="sms-ui-btn" @onclick="CopyKeyAsync">@(copied == "key" ? Locale.T("dp.copied") : Locale.T("dp.copyKey"))</button>
+                        @if (!string.IsNullOrEmpty(reveal.TokenUrl))
+                        {
+                            <button type="button" class="sms-ui-btn is-ghost" @onclick="CopyUrlAsync">@(copied == "url" ? Locale.T("dp.copied") : Locale.T("dp.copyUrl"))</button>
+                        }
+                    </span>
+                </div>
+            }
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.list.title")</h2><span>@Locale.T("dp.list.count", model.Devices.Count(d => d.IsActive))</span></div>
+            @if (model.Devices.Count == 0)
+            {
+                <p class="fc-muted">@Locale.T("dp.none")</p>
+            }
+            @foreach (var d in model.Devices)
+            {
+                <article class="dp-dev @(d.IsActive ? "" : "is-off")">
+                    <div class="dp-dev-head">
+                        <h3>@d.Name</h3>
+                        @if (d.IsActive) { <span class="fc-pill is-ok">@Locale.T("dp.active")</span> } else { <span class="fc-pill">@Locale.T("dp.off")</span> }
+                        <span class="fc-pill @(d.AuthMode == DevicePushAuth.Token ? "" : "is-warn")">@(d.AuthMode == DevicePushAuth.Token ? Locale.T("dp.mode.token") : Locale.T("dp.mode.serial"))</span>
+                        @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
+                    </div>
+                    <div class="dp-sn">SN @d.SerialNumber@(string.IsNullOrWhiteSpace(d.Location) ? "" : " · " + d.Location)</div>
+                    <div class="dp-stats">
+                        <div class="dp-kv"><span>@Locale.T("dp.s.seen")</span><b>@When(d.LastSeenAt)</b></div>
+                        <div class="dp-kv"><span>@Locale.T("dp.s.push")</span><b>@When(d.LastPushAt)</b></div>
+                        <div class="dp-kv"><span>@Locale.T("dp.s.lastCount")</span><b>@d.LastPushCount</b></div>
+                        <div class="dp-kv"><span>@Locale.T("dp.s.today")</span><b>@d.TodayPushed</b></div>
+                        <div class="dp-kv"><span>@Locale.T("dp.s.total")</span><b>@d.TotalPushed</b></div>
+                    </div>
+                    @if (d.ClockSkewSeconds is int skew && Math.Abs(skew) > 120)
+                    {
+                        <div class="sms-ui-alert is-warn">@Locale.T("dp.skew", (skew / 60).ToString("+#;-#;0"))</div>
+                    }
+
+                    @if (editId == d.DeviceID)
+                    {
+                        <div class="dp-edit">
+                            <div class="fc-grid">
+                                <label class="fc-field"><span>@Locale.T("dp.f.name")</span>
+                                    <input type="text" maxlength="100" @bind="editName" @bind:event="oninput" /></label>
+                                <label class="fc-field"><span>@Locale.T("dp.f.location")</span>
+                                    <input type="text" maxlength="100" @bind="editLocation" @bind:event="oninput" /></label>
+                                <label class="fc-field"><span>@Locale.T("dp.f.offset")</span>
+                                    <input type="number" step="1" min="-840" max="840" @bind="editOffset" />
+                                    <small>@Locale.T("dp.f.offsetHint")</small></label>
+                                <label class="fc-field"><span>@Locale.T("dp.f.auth")</span>
+                                    <select @bind="editAuth">
+                                        <option value="@DevicePushAuth.Token">@Locale.T("dp.auth.token")</option>
+                                        <option value="@DevicePushAuth.SerialOnly">@Locale.T("dp.auth.serial")</option>
+                                    </select></label>
+                                <label class="fc-field"><span>@Locale.T("dp.f.ips")</span>
+                                    <input type="text" maxlength="200" @bind="editIps" @bind:event="oninput" />
+                                    <small>@Locale.T("dp.f.ipsHint")</small></label>
+                            </div>
+                            <label class="fc-check"><input type="checkbox" @bind="editActive" /><span><b>@Locale.T("dp.f.active")</b></span></label>
+                            @if (editAuth == DevicePushAuth.SerialOnly)
+                            {
+                                <div class="sms-ui-alert is-warn">@Locale.T("dp.auth.serialWarn")</div>
+                            }
+                            <div class="fc-actions">
+                                <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(editName))" @onclick="SaveAsync">@Locale.T("dp.save")</button>
+                                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CancelEdit">@Locale.T("dp.cancel")</button>
+                            </div>
+                        </div>
+                    }
+                    else if (askTokenId == d.DeviceID)
+                    {
+                        <div class="dp-ask">@Locale.T("dp.newSecretAsk")
+                            <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="() => NewTokenAsync(d)">@Locale.T("dp.confirm")</button>
+                            <button type="button" class="sms-ui-btn is-ghost" @onclick="() => askTokenId = 0">@Locale.T("dp.cancel")</button>
+                        </div>
+                    }
+                    else if (askDeleteId == d.DeviceID)
+                    {
+                        <div class="dp-ask">@Locale.T("dp.deleteHint")
+                            <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="() => DeleteAsync(d)">@Locale.T("dp.delete")</button>
+                            <button type="button" class="sms-ui-btn is-ghost" @onclick="() => askDeleteId = 0">@Locale.T("dp.cancel")</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="fc-actions dp-actions">
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => BeginEdit(d)">@Locale.T("dp.edit")</button>
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => AskToken(d)">@Locale.T("dp.newSecret")</button>
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => AskDelete(d)">@Locale.T("dp.delete")</button>
+                        </div>
+                    }
+                </article>
+            }
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.unm.title")</h2></div>
+            <p class="fc-muted">@Locale.T("dp.unm.sub")</p>
+            @if (unmapped is null || unmapped.Items.Count == 0)
+            {
+                <p class="fc-muted">@(unmapped?.LoadError is { Length: > 0 } ue ? Err(ue) : Locale.T("dp.unm.none"))</p>
+            }
+            else
+            {
+                @foreach (var u in unmapped.Items)
+                {
+                    <div class="dp-row">@Locale.T("dp.unm.row", u.Pin, u.Count, When(u.LastAt), u.DeviceName)</div>
+                }
+                <div class="fc-actions">
+                    <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="ReprocessAsync">@Locale.T("dp.reprocess")</button>
+                    @if (!string.IsNullOrEmpty(reprocessMsg)) { <span class="fc-ok">@reprocessMsg</span> }
+                </div>
+            }
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.recent.title")</h2></div>
+            @if (recent is null || recent.Items.Count == 0)
+            {
+                <p class="fc-muted">@(recent?.LoadError is { Length: > 0 } re ? Err(re) : Locale.T("dp.recent.none"))</p>
+            }
+            else
+            {
+                @foreach (var r in recent.Items)
+                {
+                    <div class="dp-row">
+                        <span class="dp-time">@When(r.SchoolTime)</span>
+                        <span>@Locale.T("dp.recent.row", r.Pin)</span>
+                        <span class="fc-pill @(r.Result == DevicePushResults.Applied ? "is-ok" : r.Result == DevicePushResults.Duplicate ? "" : "is-warn")">@ResultText(r.Result)</span>
+                        @if (!string.IsNullOrEmpty(r.Reason) && r.Reason != "OK") { <span class="fc-muted">@FaceText.ReasonText(Locale, r.Reason, r.Reason)</span> }
+                        <span class="fc-muted">@r.DeviceName</span>
+                    </div>
+                }
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private DevicePushPageDto? model;
+    private DevicePushUnmappedPageDto? unmapped;
+    private DevicePushRecentPageDto? recent;
+    private bool loading = true;
+    private bool busy;
+    private string? error;
+    private string? reprocessMsg;
+
+    private string newSerial = "", newName = "", newLocation = "", newIps = "";
+    private int newOffset;
+    private string newAuth = DevicePushAuth.Token;
+
+    private DevicePushCreateResult? reveal;
+    private string revealName = "";
+    private string? copied;
+    private IJSObjectReference? qrModule;
+
+    private int editId, askTokenId, askDeleteId;
+    private string editName = "", editLocation = "", editIps = "", editAuth = DevicePushAuth.Token;
+    private int editOffset;
+    private bool editActive = true;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = model is null;
+        model = await DevicePushApi.GetDevicesAsync(Session.AccessToken);
+        if (model.SchemaReady && string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            unmapped = await DevicePushApi.GetUnmappedAsync(Session.AccessToken);
+            recent = await DevicePushApi.GetRecentAsync(Session.AccessToken, 30);
+        }
+        loading = false;
+    }
+
+    private string Err(string? code) =>
+        code is not null && code.StartsWith("dp.err.", StringComparison.Ordinal)
+            ? Locale.T(code)
+            : FaceText.ErrorText(Locale, code);
+
+    private string When(DateTime? value) => value is null ? Locale.T("dp.never") : value.Value.ToString("dd-MM-yyyy HH:mm");
+
+    private string ResultText(string result)
+    {
+        var key = "dp.res." + result;
+        var text = Locale.T(key);
+        return text == key ? result : text;
+    }
+
+    private async Task<IJSObjectReference> JsAsync() =>
+        qrModule ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr.js?v=1");
+
+    private Task CopyKeyAsync() => CopyAsync("key", reveal?.Token);
+
+    private Task CopyUrlAsync() => CopyAsync("url", reveal?.TokenUrl);
+
+    private async Task CopyAsync(string which, string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        try
+        {
+            copied = await (await JsAsync()).InvokeAsync<bool>("copyText", text) ? which : null;
+        }
+        catch (Exception)
+        {
+            copied = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (qrModule is not null)
+        {
+            try { await qrModule.DisposeAsync(); }
+            catch (Exception) { /* the circuit is already gone */ }
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        busy = true;
+        error = null;
+        reveal = null;
+        copied = null;
+        var result = await DevicePushApi.CreateAsync(Session.AccessToken, new DevicePushCreateRequest
+        {
+            SerialNumber = newSerial.Trim(),
+            Name = newName.Trim(),
+            Location = string.IsNullOrWhiteSpace(newLocation) ? null : newLocation.Trim(),
+            ClockOffsetMinutes = newOffset,
+            AuthMode = newAuth,
+            AllowedIps = string.IsNullOrWhiteSpace(newIps) ? null : newIps.Trim()
+        });
+        if (result.Succeeded)
+        {
+            reveal = result;
+            revealName = newName.Trim();
+            newSerial = newName = newLocation = newIps = "";
+            newOffset = 0;
+            newAuth = DevicePushAuth.Token;
+            await LoadAsync();
+        }
+        else
+        {
+            error = Err(result.Error);
+        }
+        busy = false;
+    }
+
+    private void BeginEdit(DevicePushDeviceDto d)
+    {
+        error = null;
+        askTokenId = askDeleteId = 0;
+        editId = d.DeviceID;
+        editName = d.Name;
+        editLocation = d.Location ?? "";
+        editOffset = d.ClockOffsetMinutes;
+        editAuth = d.AuthMode;
+        editIps = d.AllowedIps ?? "";
+        editActive = d.IsActive;
+    }
+
+    private void CancelEdit() => editId = 0;
+
+    private void AskToken(DevicePushDeviceDto d) { error = null; editId = askDeleteId = 0; askTokenId = d.DeviceID; }
+
+    private void AskDelete(DevicePushDeviceDto d) { error = null; editId = askTokenId = 0; askDeleteId = d.DeviceID; }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        error = null;
+        var result = await DevicePushApi.UpdateAsync(Session.AccessToken, new DevicePushUpdateRequest
+        {
+            DeviceID = editId,
+            Name = editName.Trim(),
+            Location = string.IsNullOrWhiteSpace(editLocation) ? null : editLocation.Trim(),
+            IsActive = editActive,
+            ClockOffsetMinutes = editOffset,
+            AuthMode = editAuth,
+            AllowedIps = string.IsNullOrWhiteSpace(editIps) ? null : editIps.Trim()
+        });
+        if (result.Succeeded)
+        {
+            editId = 0;
+            await LoadAsync();
+        }
+        else
+        {
+            error = Err(result.Error);
+        }
+        busy = false;
+    }
+
+    private async Task NewTokenAsync(DevicePushDeviceDto d)
+    {
+        busy = true;
+        error = null;
+        copied = null;
+        var result = await DevicePushApi.NewTokenAsync(Session.AccessToken, d.DeviceID);
+        askTokenId = 0;
+        if (result.Succeeded)
+        {
+            reveal = result;
+            revealName = d.Name;
+            await LoadAsync();
+        }
+        else
+        {
+            error = Err(result.Error);
+        }
+        busy = false;
+    }
+
+    private async Task DeleteAsync(DevicePushDeviceDto d)
+    {
+        busy = true;
+        error = null;
+        var result = await DevicePushApi.DeleteAsync(Session.AccessToken, d.DeviceID);
+        askDeleteId = 0;
+        if (result.Succeeded)
+            await LoadAsync();
+        else
+            error = Err(result.Error);
+        busy = false;
+    }
+
+    private async Task ReprocessAsync()
+    {
+        busy = true;
+        error = null;
+        reprocessMsg = null;
+        var result = await DevicePushApi.ReprocessAsync(Session.AccessToken);
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.reprocessed", result.Count);
+        else
+            error = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+}

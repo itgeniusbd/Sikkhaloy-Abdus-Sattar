@@ -1,0 +1,94 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Sikkhaloy.Shared.DevicePush;
+
+namespace Sikkhaloy.LocalData.Sync;
+
+/// <summary>Online-only client of the device push admin page (api/devicepush/admin). Needs the server, never queued offline.</summary>
+public interface IDevicePushApiClient
+{
+    Task<DevicePushPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushCreateResult> CreateAsync(string accessToken, DevicePushCreateRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> UpdateAsync(string accessToken, DevicePushUpdateRequest request, CancellationToken ct = default);
+    Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<DevicePushResult> DeleteAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default);
+    Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default);
+}
+
+public sealed class DevicePushApiClient : IDevicePushApiClient
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private readonly IHttpClientFactory _httpFactory;
+
+    public DevicePushApiClient(IHttpClientFactory httpFactory) => _httpFactory = httpFactory;
+
+    // Error codes are the ones FaceApiClient uses (auth.expired, face.networkError, face.notAvailable, face.badReply) so one translation serves both.
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, string accessToken, object? body, Func<string, T> onError, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+            return onError("auth.expired");
+        try
+        {
+            using var message = new HttpRequestMessage(method, url);
+            if (body is not null)
+                message.Content = JsonContent.Create(body, body.GetType());
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            var http = _httpFactory.CreateClient(SyncApiClient.HttpClientName);
+            using var response = await http.SendAsync(message, ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized)
+                return onError("auth.expired");
+            if (response.StatusCode is System.Net.HttpStatusCode.NotFound)
+                return onError("face.notAvailable");
+            var parsed = await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct);
+            if (parsed is not null)
+                return parsed;
+            return onError(response.IsSuccessStatusCode ? "face.badReply" : $"HTTP {(int)response.StatusCode}");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return onError("face.networkError");
+        }
+        catch (HttpRequestException)
+        {
+            return onError("face.networkError");
+        }
+        catch (JsonException)
+        {
+            return onError("face.badReply");
+        }
+        catch (NotSupportedException)
+        {
+            return onError("face.badReply");
+        }
+    }
+
+    private static DevicePushResult ResultError(string error) => new() { Error = error };
+    private static DevicePushCreateResult CreateError(string error) => new() { Error = error };
+
+    public Task<DevicePushPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/devicepush/admin/devices", accessToken, null, e => new DevicePushPageDto { LoadError = e }, ct);
+
+    public Task<DevicePushCreateResult> CreateAsync(string accessToken, DevicePushCreateRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/devices", accessToken, request, CreateError, ct);
+
+    public Task<DevicePushResult> UpdateAsync(string accessToken, DevicePushUpdateRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/devices/update", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"api/devicepush/admin/devices/{deviceId}/token", accessToken, new { }, CreateError, ct);
+
+    public Task<DevicePushResult> DeleteAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"api/devicepush/admin/devices/{deviceId}/delete", accessToken, new { }, ResultError, ct);
+
+    public Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/devicepush/admin/unmapped", accessToken, null, e => new DevicePushUnmappedPageDto { LoadError = e }, ct);
+
+    public Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/devicepush/admin/recent?take={take}", accessToken, null, e => new DevicePushRecentPageDto { LoadError = e }, ct);
+
+    public Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/reprocess", accessToken, new { }, ResultError, ct);
+}

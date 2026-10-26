@@ -7,7 +7,7 @@ public static partial class AppStrings
     private static bool TryFace(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? FaceBn : FaceEn;
-        return table.TryGetValue(key, out value!) || FaceEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || FaceEn.TryGetValue(key, out value!) || TryDevicePush(language, key, out value);
     }
     private static readonly Dictionary<string, string> FaceEn = new(StringComparer.OrdinalIgnoreCase)
     {

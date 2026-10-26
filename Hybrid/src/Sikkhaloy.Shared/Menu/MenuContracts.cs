@@ -247,6 +247,8 @@ public static class HybridMenuRoutes
         new("/attendance/face-enroll", "Face Enrollment", "Attendances", FaceAttendanceSub),
         new("/attendance/face-devices", "Face Gate Devices", "Attendances", FaceAttendanceSub),
         new("/attendance/face-review", "Face Attendance Review", "Attendances", FaceAttendanceSub),
+        // Attendance devices that push punches straight to the server (Hybrid\Database\Device_Push_Pages_Register.sql), flat under Attendances.
+        new("/attendance/device-push", "Device Push Setup", "Attendances", ""),
         new("/inventory/items", "Item Add", "Inventory", ""),
         new("/inventory/suppliers", "Supplier", "Inventory", ""),
         new("/inventory/purchase", "Purchase", "Inventory", ""),

@@ -98,6 +98,7 @@ public partial class App : System.Windows.Application
         collection.AddSingleton<StudentNoticeInbox>();
         collection.AddSingleton<AdminFeedbackInbox>();
         collection.AddSingleton<TeacherFeedbackInbox>();
+        collection.AddSingleton<PushInbox>();
         collection.AddDbContextFactory<LocalDbContext>(options =>
             options.UseSqlite($"Data Source={LocalDbContext.DefaultDatabasePath()}"));
         collection.AddSingleton<OfflineAuthService>();
@@ -105,6 +106,7 @@ public partial class App : System.Windows.Application
         collection.AddSingleton<IAgentApiClient, AgentApiClient>();
         collection.AddSingleton<IPushApiClient, PushApiClient>();
         collection.AddSingleton<IFaceApiClient, FaceApiClient>();
+        collection.AddSingleton<IDevicePushApiClient, DevicePushApiClient>();
         // scoped like the page drivers: needs that view's IJSRuntime (push itself is web only, a no-op here)
         collection.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
         collection.AddSingleton<Sikkhaloy.App.Services.AiAssistantState>();
