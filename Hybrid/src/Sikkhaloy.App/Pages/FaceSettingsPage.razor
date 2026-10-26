@@ -118,6 +118,13 @@
             </div>
         </section>
 
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.set.proofH")</h2><span>@Locale.T("face.set.proofNote")</span></div>
+            <p class="fc-note">@Locale.T("face.set.proofText", model.ProofSamplePercent.ToString("0.##", CultureInfo.InvariantCulture))
+                @(model.ProofRetentionDays > 0 ? Locale.T("face.set.proofDays", model.ProofRetentionDays, model.ProofRetentionDays * 3) : Locale.T("face.set.proofKeep"))</p>
+            <p class="fc-muted">@Locale.T("face.set.proofScore", model.ProofConfidentScore.ToString("0.00", CultureInfo.InvariantCulture))</p>
+        </section>
+
         <div class="fc-actions">
             <button type="button" class="sms-ui-btn" disabled="@(busy || !model.SchemaReady)" @onclick="SaveAsync">@Locale.T("face.save")</button>
             <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">@Locale.T("face.refresh")</button>
@@ -180,7 +187,7 @@
         hereNote = Locale.T("face.set.hereGetting");
         try
         {
-            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=3");
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=4");
             await module.InvokeVoidAsync("setLang", Locale.Code);
             var fix = await module.InvokeAsync<Fix>("getPosition", 20000);
             latText = fix.Latitude.ToString("0.######", CultureInfo.InvariantCulture);
