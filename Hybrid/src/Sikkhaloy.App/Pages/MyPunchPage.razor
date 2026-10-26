@@ -202,7 +202,7 @@
         var att = cut > 0 ? first[..cut] : first;
         var time = cut > 0 ? first[(cut + 1)..] : "";
         var exit = parts.Length == 2 && parts[1].Trim().Length > 0 ? parts[1].Trim() : null;
-        return (att, time.Length > 0 ? time : null, exit);
+        return (att, time.Length > 0 ? ClockText.Format(time) : null, exit is null ? null : ClockText.Format(exit));
     }
 
     private string AttText(string att) => att switch
@@ -413,12 +413,12 @@
     private Outcome FromResult(FacePunchResult r)
     {
         if (r.Outcome == "Duplicate")
-            return new Outcome("is-dup", T("face.go.dup"), r.Reason == "Exit" ? T("face.go.out") : T("face.go.in"), r.Time, null, false);
+            return new Outcome("is-dup", T("face.go.dup"), r.Reason == "Exit" ? T("face.go.out") : T("face.go.in"), ClockText.Format(r.Time) is { Length: > 0 } dupTime ? dupTime : null, null, false);
         if (r.Outcome == "Applied")
         {
             var exit = r.Reason == "Exit";
             var title = exit ? T("face.go.ok.out") : r.Attendance switch { "Pre" => T("face.go.ok.in"), "Late" => T("face.go.ok.late"), _ => T("face.go.ok.lateAbs") };
-            return new Outcome("is-ok", title, exit ? T("face.go.out") : T("face.go.in"), r.Time, null, r.Flagged);
+            return new Outcome("is-ok", title, exit ? T("face.go.out") : T("face.go.in"), ClockText.Format(r.Time) is { Length: > 0 } okTime ? okTime : null, null, r.Flagged);
         }
         return Fail(r.Reason, r);
     }

@@ -31,7 +31,7 @@ public static class FaceText
     {
         var lang = locale.Code;
         var name = r.Name ?? "";
-        var time = r.Time ?? "";
+        var time = ClockText.Format(r.Time);
         if (r.Outcome is "Applied" or "Duplicate")
         {
             if (name.Length == 0)

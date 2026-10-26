@@ -139,8 +139,8 @@
                         <td class="att-wrap">@row.ClassName</td>
                         <td>@row.RollNo</td>
                         <td><span class="att-pill @Pill(row.Attendance)">@StatusLabel(row.Attendance)</span></td>
-                        <td>@row.EntryTime</td>
-                        <td>@row.ExitTime</td>
+                        <td>@ClockText.Format(row.EntryTime)</td>
+                        <td>@ClockText.Format(row.ExitTime)</td>
                         <td class="att-wrap">@row.Reason</td>
                     </tr>
                 }

@@ -284,18 +284,5 @@
         return pick;
     }
 
-    private static string? CompactTime(string? value)
-    {
-        var text = (value ?? "").Trim();
-        if (text.Length == 0) return null;
-        if (!DateTime.TryParse(text, out var time) &&
-            !DateTime.TryParseExact(text, ["HH:mm:ss", "HH:mm", "h:mm tt", "hh:mm tt"],
-                System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out time))
-            return text;
-
-        if (time.TimeOfDay == TimeSpan.Zero)
-            return null;
-        return time.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
-    }
+    private static string? CompactTime(string? value) => ClockText.FormatOrNull(value);
 }

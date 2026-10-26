@@ -69,7 +69,7 @@
                 {
                     <tr>
                         <td>@if (r.HasImage) { <button type="button" class="fc-rowbtn" @onclick="() => ShowProofAsync(r)">@Locale.T("face.rev.view")</button> } else { <span class="fc-muted">@NoPhotoText(r)</span> }</td>
-                        <td>@r.ServerTime.ToString("dd-MMM HH:mm")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.offline", r.QueueAgeSec / 60)</small> }</td>
+                        <td>@ClockText.Stamp(r.ServerTime, "dd-MMM")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.offline", r.QueueAgeSec / 60)</small> }</td>
                         <td><b>@r.Name</b><small class="fc-muted" style="display:block">@r.Code · @Locale.T(r.UserType == FaceKinds.Student ? "face.rev.student" : "face.rev.staff")</small></td>
                         <td>@Locale.T(r.Source == FaceSources.Kiosk ? "face.rev.kiosk" : "face.rev.phone")@if (!string.IsNullOrEmpty(r.DeviceName)) { <small class="fc-muted" style="display:block">@r.DeviceName</small> }</td>
                         <td><div class="fc-flags">

@@ -53,8 +53,8 @@
                 <h3>@Locale.T("tch.todayAtt")</h3>
                 <span class="tch-att-st @TodayCss">@TodayLabel</span>
                 <div class="tch-att-times">
-                    <div><span>@Locale.T("stu.entryTime")</span><b>@(dash.TodayEntry ?? "—")</b></div>
-                    <div><span>@Locale.T("stu.exitTime")</span><b>@(dash.TodayExit ?? "—")</b></div>
+                    <div><span>@Locale.T("stu.entryTime")</span><b>@ClockText.Format(dash.TodayEntry, "—")</b></div>
+                    <div><span>@Locale.T("stu.exitTime")</span><b>@ClockText.Format(dash.TodayExit, "—")</b></div>
                 </div>
                 <a class="sp-card-go" href="teacher/attendance">@Locale.T("stu.viewAll") →</a>
             </div>

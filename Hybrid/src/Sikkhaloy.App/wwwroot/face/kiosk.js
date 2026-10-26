@@ -402,7 +402,7 @@ function todayKey() { const d = serverNow(); return d.getFullYear() + '-' + Stri
 /** One line for a punch result, built from its fields so it follows the language (the server's Bangla message is the last fallback). */
 function punchText(r, person, statusOnly) {
     const name = statusOnly ? '' : r.name || (person && person.name) || '';
-    const time = r.time || '';
+    const time = fmt12(r.time || '');
     if (r.outcome === 'Applied' || r.outcome === 'Duplicate') {
         const key = r.outcome === 'Duplicate' ? 'face.res.dup'
             : r.reason === 'Exit' ? 'face.res.exit'
@@ -810,6 +810,14 @@ function saveFilter() {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify(st.rsel)); } catch { /* storage full */ }
 }
 const fmtNum = n => Number(n || 0).toLocaleString(getLang() === 'en' ? 'en-US' : 'bn-BD');
+
+/** 24 hour 'HH:mm[:ss]' -> '6:36 PM' (same in every language; text that is not a time is returned as it came). */
+function fmt12(hm) {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((hm || '').trim());
+    if (!m || +m[1] > 23 || +m[2] > 59) return hm || '';
+    const h = +m[1];
+    return (h % 12 || 12) + ':' + m[2] + (m[3] && m[3] !== '00' ? ':' + m[3] : '') + (h < 12 ? ' AM' : ' PM');
+}
 
 function fmtHm(hm) {
     const m = /^(\d{1,2}):(\d{2})/.exec(hm || '');
