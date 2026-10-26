@@ -32,7 +32,7 @@ const el = {
     app: $('app'), video: $('video'), school: $('school'), logo: $('logo'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
     banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
     chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'),
-    result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rIcon: $('resultIcon'),
+    result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rLine: $('resultLine'), rIcon: $('resultIcon'),
     cam: $('cam'), disc: $('disc'), face: $('face'), facePct: $('facePct'), prog: document.querySelector('#ring .prog'),
     recent: $('recent'), slider: $('slider'), track: $('track'), belt: $('belt'),
     installBox: $('installBox'), installBtn: $('installBtn'), fsBtn: $('fsBtn'), tapStart: $('tapStart'), revoked: $('revoked'), revNote: $('revNote'),
@@ -200,6 +200,7 @@ function showCard(tone, person, title, sub, message, icon) {
     el.rDash.hidden = !(sub && message);
     el.rIcon.innerHTML = icon ? ICON[icon] : '';
     el.hint.hidden = true;
+    fitResult();
 }
 
 function hideCard() {
@@ -770,13 +771,36 @@ function updateQueueChip() {
 
 // ---------------------------------------------------------------- institution logo (header)
 
+/**
+ * One line of text that always fills its box: the font shrinks (down to minK x its CSS size) when the text is long and grows
+ * (up to maxK x) when it is short; only when even the smallest size does not fit, the CSS ellipsis cuts it.
+ * The node must be a nowrap block (overflow hidden) whose width does not depend on its text.
+ */
+function fitText(node, minK, maxK) {
+    if (!node || node.hidden) return;
+    node.style.fontSize = '';
+    const base = parseFloat(getComputedStyle(node).fontSize) || 16;
+    if (!node.clientWidth || !node.textContent) return;
+    const fits = px => { node.style.fontSize = px + 'px'; return node.scrollWidth <= node.clientWidth; };
+    let lo = Math.max(base * minK, Math.min(10, base)), hi = base * maxK;   // never below a readable 10px
+    if (fits(hi)) { if (maxK === 1) node.style.fontSize = ''; return; }   // short: the biggest size fits
+    if (!fits(lo)) return;                // very long: the smallest size stays, the ellipsis cuts the rest
+    for (let i = 0; i < 8; i++) {         // longest size that still fits
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid; else hi = mid;
+    }
+    node.style.fontSize = (Math.floor(lo * 100) / 100) + 'px';
+}
+
 /** The institution name stays on ONE line: it shrinks (down to 62% of its CSS size) before it would be cut with an ellipsis. */
-function fitSchool() {
-    const s = el.school;
-    s.style.fontSize = '';
-    let px = parseFloat(getComputedStyle(s).fontSize) || 16;
-    const min = px * 0.62;
-    while (s.scrollWidth > s.clientWidth + 1 && px > min) { px -= 0.5; s.style.fontSize = px + 'px'; }
+function fitSchool() { fitText(el.school, 0.62, 1); }
+
+/** The three lines of the result banner (headline, name, class / role + status) each stay on ONE line, as large as they can be. */
+function fitResult() {
+    if (el.result.hidden) return;
+    fitText(el.rTitle, 0.45, 1.25);
+    fitText(el.rName, 0.4, 1.25);
+    fitText(el.rLine, 0.45, 1.25);
 }
 
 function applyLogo() {
@@ -1439,8 +1463,9 @@ async function openSettings() {
     applyLogo();
     el.logo.addEventListener('error', () => { el.logo.hidden = true; fitSchool(); });
     el.logo.addEventListener('load', fitSchool);
-    window.addEventListener('resize', fitSchool);
-    if (document.fonts?.ready) document.fonts.ready.then(fitSchool).catch(() => { });
+    window.addEventListener('resize', () => { fitSchool(); fitResult(); });
+window.addEventListener('orientationchange', () => setTimeout(() => { fitSchool(); fitResult(); }, 200));
+    if (document.fonts?.ready) document.fonts.ready.then(() => { fitSchool(); fitResult(); }).catch(() => { });
     wireUi();
     wireSlider();
     applyStatic();
