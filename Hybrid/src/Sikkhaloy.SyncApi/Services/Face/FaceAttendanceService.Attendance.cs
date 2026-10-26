@@ -26,7 +26,8 @@ public sealed partial class FaceAttendanceService
     /// Must run inside <paramref name="tx"/>; the caller commits.
     /// </summary>
     internal async Task<AttendanceOutcome> ApplyAttendanceAsync(
-        SqlConnection con, SqlTransaction tx, int schoolId, string kind, int personId, DateTime effective, CancellationToken ct)
+        SqlConnection con, SqlTransaction tx, int schoolId, string kind, int personId, DateTime effective, CancellationToken ct,
+        DateTime? now = null)
     {
         await using (var lockCmd = new SqlCommand("""
 DECLARE @r int;
@@ -39,8 +40,8 @@ SELECT @r;
                 return new AttendanceOutcome(OutcomeRejected, "Busy", null, null, 0, "", "");
         }
         return kind == "S"
-            ? await ApplyStudentAsync(con, tx, schoolId, personId, effective, ct)
-            : await ApplyEmployeeAsync(con, tx, schoolId, personId, effective, ct);
+            ? await ApplyStudentAsync(con, tx, schoolId, personId, effective, now, ct)
+            : await ApplyEmployeeAsync(con, tx, schoolId, personId, effective, now, ct);
     }
 
     private static TimeSpan Whole(TimeSpan t) => new(t.Days, t.Hours, t.Minutes, t.Seconds);
@@ -120,7 +121,7 @@ ORDER BY Employee_Attendance_RecordID
 
     // ------------------------------------------------------------------ students
     private async Task<AttendanceOutcome> ApplyStudentAsync(
-        SqlConnection con, SqlTransaction tx, int schoolId, int studentId, DateTime effective, CancellationToken ct)
+        SqlConnection con, SqlTransaction tx, int schoolId, int studentId, DateTime effective, DateTime? now, CancellationToken ct)
     {
         var year = await CurrentYearAsync(con, tx, schoolId, ct);
         string name, code;
@@ -144,13 +145,13 @@ ORDER BY sc.StudentClassID DESC
             classId = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
             studentClassId = reader.GetInt32(3);
         }
-        return await ApplyScheduledAsync(con, tx, true, schoolId, studentId, year, classId, studentClassId, name, code, effective, ct);
+        return await ApplyScheduledAsync(con, tx, true, schoolId, studentId, year, classId, studentClassId, name, code, effective, now, ct);
     }
 
     // ------------------------------------------------------------------ teachers / staff
 
     private async Task<AttendanceOutcome> ApplyEmployeeAsync(
-        SqlConnection con, SqlTransaction tx, int schoolId, int employeeId, DateTime effective, CancellationToken ct)
+        SqlConnection con, SqlTransaction tx, int schoolId, int employeeId, DateTime effective, DateTime? now, CancellationToken ct)
     {
         string name, code;
         await using (var cmd = new SqlCommand("""
@@ -166,17 +167,18 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
             name = reader.GetString(0).Trim();
             code = reader.GetString(1).Trim();
         }
-        return await ApplyScheduledAsync(con, tx, false, schoolId, employeeId, 0, 0, 0, name, code, effective, ct);
+        return await ApplyScheduledAsync(con, tx, false, schoolId, employeeId, 0, 0, 0, name, code, effective, now, ct);
     }
 
     /// <summary>
     /// One decision for staff and students alike: the schedule is chosen by the punch time among all of the person's schedules
     /// of the day (<see cref="FaceScheduleRules"/>), the row is per person, date and schedule like the device flow writes it,
-    /// and the INSTEAD OF INSERT triggers queue the per-schedule late / absent SMS.
+    /// and the INSTEAD OF INSERT triggers queue the per-schedule late / absent SMS, which <see cref="FaceSmsWindow"/> then limits to
+    /// the school's SMS send timeout (a punch that arrives after ScheduleTime + SMS_TimeOut keeps its attendance row but sends no SMS).
     /// </summary>
     private static async Task<AttendanceOutcome> ApplyScheduledAsync(
         SqlConnection con, SqlTransaction tx, bool student, int schoolId, int personId, int year, int classId, int studentClassId,
-        string name, string code, DateTime effective, CancellationToken ct)
+        string name, string code, DateTime effective, DateTime? now, CancellationToken ct)
     {
         var slots = await LoadSchedulesAsync(con, tx, student, schoolId, personId, effective, ct);
         var records = await LoadRecordsAsync(con, tx, student, schoolId, personId, studentClassId, effective, ct);
@@ -215,11 +217,14 @@ FROM dbo.VW_Emp_Info WHERE EmployeeID = @Id AND SchoolID = @SchoolID AND Job_Sta
                 ? "DELETE FROM dbo.Attendance_Record WHERE AttendanceRecordID = @Rec AND Attendance = N'Abs'"
                 : "DELETE FROM dbo.Employee_Attendance_Record WHERE Employee_Attendance_RecordID = @Rec AND AttendanceStatus = N'Abs'", con, tx);
             delete.Parameters.Add("@Rec", SqlDbType.Int).Value = row.Id;
-            await delete.ExecuteNonQueryAsync(ct);
+            if (await delete.ExecuteNonQueryAsync(ct) > 0)
+                await FaceSmsWindow.CancelAbsentAsync(con, tx, student, schoolId, personId, effective, slot.Late, ct);
         }
 
         // INSTEAD OF INSERT triggers Tr_Attendance_Record_SMS / Tr_Employee_Attendance_Record_SMS write the row and queue the
         // entry / late / late-absent SMS for IsFromDevice = 1 according to the school's Attendance_Device_Setting.
+        // The SMS send timeout is applied right after (see FaceSmsWindow): the punch time is the SMS ScheduleTime.
+        var smsMark = await FaceSmsWindow.MarkAsync(con, tx, ct);
         await using (var insert = new SqlCommand(student
             ? """
 INSERT INTO dbo.Attendance_Record
@@ -248,6 +253,7 @@ VALUES (@SchoolID, 0, @Id, @Sch, @Status, @Date, @Entry, 0, 1)
             }
             await insert.ExecuteNonQueryAsync(ct);
         }
+        await FaceSmsWindow.EnforceAsync(con, tx, student, schoolId, personId, effective, smsMark, at, now ?? DateTime.Now, ct);
         int recordId;
         await using (var find = new SqlCommand(student
             ? """
