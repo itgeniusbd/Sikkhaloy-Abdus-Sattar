@@ -5,7 +5,7 @@
           (Thumb, ~3 KB) in dbo.Hybrid_Face_Enroll: ~100-150 KB per enrolled person. The new SyncApi / Web build stores only
           the 512-byte descriptor per photo in the database; the one small thumbnail per person is a file in
           SyncApi\App_Data\face-thumb, and punch proof pictures are files in SyncApi\App_Data\face-proof (deleted after
-          FaceProof:RetentionDays, default 30, by a background job). This script frees what the OLD build left behind.
+          FaceProof:RetentionDays, default 14, by a background job). This script frees what the OLD build left behind.
 
    NOTHING in the new code needs this script: without it everything keeps working, the old rows just stay big.
    The face descriptors (what matching uses) are never touched by this script.
