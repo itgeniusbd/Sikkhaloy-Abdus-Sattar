@@ -907,30 +907,35 @@ function renderRecent(toStart) {
     if (list.some(x => x.fresh)) setTimeout(() => list.forEach(x => { x.fresh = false; }), 1800);
 }
 
-/** Few cards: a static centred row. Enough cards to overflow: the row plus one copy of it moves by exactly one row length, so the loop has no seam. */
+/**
+ * The belt always moves while there is at least one card: the row is repeated until it is wider than the track plus one row,
+ * and the belt travels exactly one row length before it wraps, so the loop has no seam with 1, 3 or 30 cards.
+ * (Reduced-motion phones, e.g. with animations switched off, still get it, only slower: a gate display has to stay alive.)
+ */
 function layoutMarquee() {
     el.belt.querySelectorAll('.rc.copy').forEach(node => node.remove());
     const cards = Array.from(el.belt.querySelectorAll('.rc'));
     mq.sign = getComputedStyle(document.documentElement).direction === 'rtl' ? 1 : -1;   // against the reading direction
     el.belt.style.transform = '';
     mq.period = 0;
-    if (!cards.length) { el.track.classList.add('still'); return; }
+    el.track.classList.toggle('still', !cards.length);
+    if (!cards.length) return;
     const gap = parseFloat(getComputedStyle(el.belt).columnGap) || 8;
-    const first = cards[0].getBoundingClientRect().width;
-    const fits = cards.length * (first + gap) - gap <= el.track.clientWidth - 4;
-    const still = fits || reduceMotion.matches;       // reduced motion: a plain row you can swipe
-    el.track.classList.toggle('still', still);
-    if (still) return;
-    for (const card of cards) {
-        const copy = card.cloneNode(true);
-        copy.classList.add('copy');
-        copy.classList.remove('fresh');
-        copy.setAttribute('aria-hidden', 'true');
-        el.belt.append(copy);
+    const trackW = el.track.clientWidth;
+    const probe = cards[0].getBoundingClientRect();
+    const row = cards.length * (probe.width + gap);
+    const copies = Math.max(1, Math.ceil(trackW / row));     // extra rows so the track is always full
+    for (let i = 0; i < copies; i++) {
+        for (const card of cards) {
+            const copy = card.cloneNode(true);
+            copy.classList.add('copy');
+            copy.classList.remove('fresh');
+            copy.setAttribute('aria-hidden', 'true');
+            el.belt.append(copy);
+        }
     }
     // the exact distance between a card and its copy (fractional widths included), so the wrap-around is pixel-perfect
-    mq.period = el.belt.querySelector('.rc.copy').getBoundingClientRect().left - cards[0].getBoundingClientRect().left;
-    mq.period = Math.abs(mq.period);
+    mq.period = Math.abs(el.belt.querySelector('.rc.copy').getBoundingClientRect().left - cards[0].getBoundingClientRect().left);
     mq.off = mq.off % mq.period;
     applyMarquee();
 }
@@ -942,7 +947,7 @@ function marqueeFrame(ts) {
     const dt = Math.min(0.1, (ts - (mq.last || ts)) / 1000);
     mq.last = ts;
     if (!mq.period || mq.held || document.hidden || ts < mq.resumeAt) return;
-    mq.off = (mq.off + MARQUEE_PX_PER_S * dt) % mq.period;
+    mq.off = (mq.off + (reduceMotion.matches ? MARQUEE_PX_PER_S * 0.6 : MARQUEE_PX_PER_S) * dt) % mq.period;
     applyMarquee();
 }
 
