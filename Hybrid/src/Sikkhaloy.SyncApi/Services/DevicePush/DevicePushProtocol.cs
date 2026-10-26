@@ -106,7 +106,7 @@ internal static class DevicePushProtocol
     /// The handshake answer (GET /iclock/cdata?SN=...). Asks the device for attendance logs only (no operation log, no user / fingerprint data:
     /// those carry personal data this server does not want). ATTLOGStamp tells the device which logs the server already has.
     /// </summary>
-    internal static string HandshakeText(string serial, string? attStamp)
+    internal static string HandshakeText(string serial, string? attStamp, int timeZoneMinutes = DefaultTimeZoneMinutes, string? timeZoneUnit = null, string? pushVer = null)
     {
         var sb = new StringBuilder();
         sb.Append("GET OPTION FROM:").Append(serial).Append('\n');
@@ -116,9 +116,45 @@ internal static class DevicePushProtocol
         sb.Append("Delay=30\n");
         sb.Append("TransInterval=1\n");
         sb.Append("TransFlag=TransData AttLog\n");
+        // The device sets its clock from the HTTP Date header (GMT) PLUS this zone. Without the line some firmware (iclock9000-G, pushver 2.4.1,
+        // no time zone menu) falls back to its factory zone (+8) and the clock jumps ahead.
+        sb.Append("TimeZone=").Append(TimeZoneValue(timeZoneMinutes, timeZoneUnit, pushVer)).Append('\n');
         sb.Append("Realtime=1\n");
         sb.Append("Encrypt=None\n");
         return sb.ToString();
+    }
+
+    internal const int DefaultTimeZoneMinutes = 360;   // Bangladesh, UTC+6
+
+    /// <summary>
+    /// The TimeZone option text. ZKTeco Push protocol 2.4.1 (doc v3.7, "Initialization Information Exchange"): an integer; -12 &lt; value &lt; 12 is a whole
+    /// zone in HOURS (TimeZone=4 is East 4), value &gt; 60 or &lt; -60 is in MINUTES (TimeZone=330 is East 5:30). A whole-hour zone is therefore valid as
+    /// hours for every firmware ("6"), and that is what "auto" sends. Only a zone that is not a whole hour (e.g. Nepal 345) needs minutes, and only
+    /// firmware that speaks push protocol 2.4.0 or newer (pushver in the handshake request) is given minutes; older or unknown firmware gets the nearest
+    /// whole hour. <paramref name="unit"/>: "hours" always sends hours, "minutes" sends minutes when the value is outside the hour range (|minutes| &gt; 60).
+    /// </summary>
+    internal static string TimeZoneValue(int minutes, string? unit, string? pushVer)
+    {
+        minutes = Math.Clamp(minutes, -720, 840);
+        var whole = minutes % 60 == 0;
+        var mode = (unit ?? "").Trim().ToLowerInvariant();
+        var asMinutes = mode switch
+        {
+            "hours" => false,
+            "minutes" => Math.Abs(minutes) > 60,
+            _ => !whole && PushVersionAtLeast(pushVer, new Version(2, 4, 0))
+        };
+        if (asMinutes)
+            return minutes.ToString(CultureInfo.InvariantCulture);
+        var hours = (int)Math.Round(minutes / 60.0, MidpointRounding.AwayFromZero);
+        return hours.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>pushver from the handshake request ("2.4.1"); anything that is not digits and dots counts as unknown.</summary>
+    internal static bool PushVersionAtLeast(string? pushVer, Version minimum)
+    {
+        var s = (pushVer ?? "").Trim();
+        return s.Length is > 0 and <= 20 && s.All(c => char.IsAsciiDigit(c) || c == '.') && Version.TryParse(s, out var v) && v >= minimum;
     }
 
     /// <summary>A device Stamp value kept as is when it is a plain number (not text from the network).</summary>

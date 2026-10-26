@@ -102,6 +102,22 @@ Check("schema: log table holds no names (privacy)", (int)(await Scalar("SELECT C
     var hs = DevicePushProtocol.HandshakeText("SN1234", "555");
     Check("handshake text: option list for attendance logs only", hs.StartsWith("GET OPTION FROM:SN1234\n") && hs.Contains("ATTLOGStamp=555") && hs.Contains("TransFlag=TransData AttLog\n") && hs.Contains("OPERLOGStamp=9999") && !hs.Contains("EnrollUser"));
     Check("ip allow list", DevicePushProtocol.IpAllowed(null, IPAddress.Parse("1.2.3.4")) && DevicePushProtocol.IpAllowed("10.0.0.5, 10.0.0.6", IPAddress.Parse("10.0.0.6")) && !DevicePushProtocol.IpAllowed("10.0.0.5", IPAddress.Parse("10.0.0.9")) && DevicePushProtocol.IpAllowed("10.0.0.5", IPAddress.Parse("10.0.0.5").MapToIPv6()));
+{
+    // TimeZone in the handshake: the device adds it to the GMT Date header (iclock9000-G has no time zone menu; without it the clock goes +8)
+    var tzLine = hs.Split('\n').ToList();
+    Check("timezone: the default handshake carries TimeZone=6 (Bangladesh, whole hours) between TransFlag and Realtime",
+        tzLine.Contains("TimeZone=6") && tzLine.IndexOf("TimeZone=6") == tzLine.IndexOf("TransFlag=TransData AttLog") + 1 && tzLine.IndexOf("Realtime=1") == tzLine.IndexOf("TimeZone=6") + 1);
+    Check("timezone: every other handshake field is still there",
+        new[] { "ATTLOGStamp=555", "OPERLOGStamp=9999", "ErrorDelay=60", "Delay=30", "TransInterval=1", "TransFlag=TransData AttLog", "Realtime=1", "Encrypt=None" }.All(tzLine.Contains));
+    Check("timezone: whole-hour zones are hours for every firmware (old, unknown, 2.4.1), also with unit auto/hours",
+        DevicePushProtocol.TimeZoneValue(360, null, null) == "6" && DevicePushProtocol.TimeZoneValue(360, "auto", "2.0.1") == "6" && DevicePushProtocol.TimeZoneValue(360, "auto", "2.4.1") == "6"
+        && DevicePushProtocol.TimeZoneValue(360, "hours", "2.4.1") == "6" && DevicePushProtocol.TimeZoneValue(-300, null, "2.4.1") == "-5" && DevicePushProtocol.TimeZoneValue(0, "minutes", "2.4.1") == "0" && DevicePushProtocol.TimeZoneValue(60, "minutes", "2.4.1") == "1");
+    Check("timezone: unit = minutes sends 360 (config fallback for a firmware that wants minutes)", DevicePushProtocol.TimeZoneValue(360, "minutes", null) == "360" && DevicePushProtocol.TimeZoneValue(360, "MINUTES", "2.4.1") == "360");
+    Check("timezone: a half / quarter hour zone is minutes only for push protocol 2.4+, else the nearest hour",
+        DevicePushProtocol.TimeZoneValue(345, "auto", "2.4.1") == "345" && DevicePushProtocol.TimeZoneValue(330, null, "2.4.0") == "330" && DevicePushProtocol.TimeZoneValue(330, null, "2.2.14") == "6"
+        && DevicePushProtocol.TimeZoneValue(345, null, null) == "6" && DevicePushProtocol.TimeZoneValue(345, null, "2.4.1; DROP") == "6" && DevicePushProtocol.TimeZoneValue(-210, null, "2.4.1") == "-210");
+    Check("timezone: out of range values are clamped", DevicePushProtocol.TimeZoneValue(99999, "minutes", null) == "840" && DevicePushProtocol.TimeZoneValue(-99999, "hours", null) == "-12");
+}
     var clock = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc);
     var lim = new DevicePushLimiter(() => clock);
     var allowed = Enumerable.Range(0, 5).Select(_ => lim.Hit("k", 3)).ToArray();
@@ -205,7 +221,7 @@ var events = new List<FaceEvent>();
 var svc = NewService("AllowHttp", "false");
 svc.NoticeSink = e => { if (e is not null) events.Add(e); };
 
-IclockController Controller(DevicePushService s, string ip = "10.0.0.5", bool https = true, string? header = null, string body = "", string? forwardedProto = null, long? length = null)
+IclockController Controller(DevicePushService s, string ip = "10.0.0.5", bool https = true, string? header = null, string body = "", string? forwardedProto = null, long? length = null, string? query = null)
 {
     var ctx = new DefaultHttpContext();
     ctx.Request.Scheme = https ? "https" : "http";
@@ -215,6 +231,7 @@ IclockController Controller(DevicePushService s, string ip = "10.0.0.5", bool ht
     ctx.Request.ContentLength = length ?? bytes.Length;
     if (header is not null) ctx.Request.Headers[IclockController.TokenHeader] = header;
     if (forwardedProto is not null) ctx.Request.Headers["X-Forwarded-Proto"] = forwardedProto;
+    if (query is not null) ctx.Request.QueryString = new QueryString(query);
     return new IclockController(s, logs) { ControllerContext = new ControllerContext { HttpContext = ctx } };
 }
 static (int Status, string Text) Reply(IActionResult r) => r is ContentResult c ? (c.StatusCode ?? 200, c.Content ?? "") : (-1, r.GetType().Name);
@@ -246,6 +263,19 @@ Check("auth: wrong secret is refused", Reply(await Controller(svc).Handshake("CK
 var okReply = Reply(await Controller(svc).Handshake("CKLT900001", token, ct));
 Check("auth: secret as path prefix works and the handshake answers the option list", okReply.Status == 200 && okReply.Text.StartsWith("GET OPTION FROM:CKLT900001") && okReply.Text.Contains("ATTLOGStamp=None"));
 Check("auth: secret as header works", Reply(await Controller(svc, header: token).Handshake("CKLT900001", null, ct)).Status == 200);
+{
+    var tzReply = Reply(await Controller(svc, query: "?SN=CKLT900001&options=all&pushver=2.4.1&language=83").Handshake("CKLT900001", token, ct));
+    var tzMinSvc = NewService("TimeZoneUnit", "minutes");
+    var tzReply2 = Reply(await Controller(tzMinSvc, query: "?pushver=2.4.1").Handshake("CKLT900001", token, ct));
+    Check("timezone: the real handshake answer (pushver 2.4.1) says TimeZone=6 and still the option list", tzReply.Status == 200 && tzReply.Text.Contains("\nTimeZone=6\n") && tzReply.Text.Contains("\nRealtime=1\n") && tzReply.Text.Contains("ATTLOGStamp=None"));
+    Check("timezone: unit = minutes in the config changes the live answer to TimeZone=360", tzReply2.Status == 200 && tzReply2.Text.Contains("\nTimeZone=360\n"));
+    var tzDef = NewService();
+    var tzMin = NewService("TimeZoneOffsetMinutes", "330", "TimeZoneUnit", "Minutes");
+    var tzBad = NewService("TimeZoneOffsetMinutes", "abc", "TimeZoneUnit", "furlongs");
+    Check("timezone: config DevicePush:TimeZoneOffsetMinutes (default 360) and TimeZoneUnit (default auto)",
+        tzDef.Options.TimeZoneOffsetMinutes == 360 && tzDef.Options.TimeZoneUnit == "auto" && tzMin.Options.TimeZoneOffsetMinutes == 330 && tzMin.Options.TimeZoneUnit == "minutes"
+        && tzBad.Options.TimeZoneOffsetMinutes == 360 && tzBad.Options.TimeZoneUnit == "auto");
+}
 Check("handshake marks the device as seen", await Scalar("SELECT LastSeenAt FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", devA)) is DateTime);
 Check("http is refused unless allowed (explicit config)", Reply(await Controller(svc, https: false).Handshake("CKLT900001", token, ct)).Status == 403);
 {

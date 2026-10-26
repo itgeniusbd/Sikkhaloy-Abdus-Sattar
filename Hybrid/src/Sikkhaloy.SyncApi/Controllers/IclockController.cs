@@ -84,7 +84,9 @@ public sealed class IclockController : ControllerBase
         var refused = await GateAsync(sn, token, true, ct, d => device = d);
         if (refused is not null)
             return refused;
-        return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp));
+        var pushVer = Request.Query["pushver"].ToString();   // e.g. 2.4.1; only digits and dots are used
+        var o = _push.Options;
+        return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp, o.TimeZoneOffsetMinutes, o.TimeZoneUnit, pushVer));
     }
 
     [HttpPost("iclock/cdata")]

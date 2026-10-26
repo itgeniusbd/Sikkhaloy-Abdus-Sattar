@@ -27,6 +27,10 @@ public sealed class DevicePushOptions
     public int DevicePerMinute { get; init; } = 180;
     /// <summary>Shown on the setup card, e.g. https://sync.example.com. Empty = the address the office page was opened through.</summary>
     public string PublicUrl { get; init; } = "";
+    /// <summary>The school time zone sent to devices in the handshake (UTC offset in minutes, Bangladesh = 360). Config key DevicePush:TimeZoneOffsetMinutes.</summary>
+    public int TimeZoneOffsetMinutes { get; init; } = DevicePushProtocol.DefaultTimeZoneMinutes;
+    /// <summary>auto (default: hours for whole-hour zones, minutes only for odd zones on push protocol 2.4+), hours, or minutes. Config key DevicePush:TimeZoneUnit.</summary>
+    public string TimeZoneUnit { get; init; } = "auto";
 
     public static DevicePushOptions FromConfig(IConfiguration? config)
     {
@@ -45,7 +49,9 @@ public sealed class DevicePushOptions
             IpPerMinute = Int("IpPerMinute", 600, 10, 100000),
             FailedPerMinutePerIp = Int("FailedPerMinutePerIp", 30, 3, 10000),
             DevicePerMinute = Int("DevicePerMinute", 180, 10, 100000),
-            PublicUrl = (s?["PublicUrl"] ?? "").Trim().TrimEnd('/')
+            PublicUrl = (s?["PublicUrl"] ?? "").Trim().TrimEnd('/'),
+            TimeZoneOffsetMinutes = Int("TimeZoneOffsetMinutes", DevicePushProtocol.DefaultTimeZoneMinutes, -720, 840),
+            TimeZoneUnit = (s?["TimeZoneUnit"] ?? "").Trim().ToLowerInvariant() is "hours" or "minutes" ? s!["TimeZoneUnit"]!.Trim().ToLowerInvariant() : "auto"
         };
     }
 }

@@ -78,7 +78,7 @@ flowchart TD
 
 | Call | Meaning |
 |---|---|
-| `GET  /iclock/cdata?SN=` | handshake: `GET OPTION FROM:`, `ATTLOGStamp`, `TransFlag=TransData AttLog` (attendance logs only), `Realtime=1`, ... |
+| `GET  /iclock/cdata?SN=` | handshake: `GET OPTION FROM:`, `ATTLOGStamp`, `TransFlag=TransData AttLog` (attendance logs only), `TimeZone=6`, `Realtime=1`, ... |
 | `POST /iclock/cdata?SN=&table=ATTLOG&Stamp=` | the punches. Other tables (OPERLOG, USERINFO ...) are acknowledged and dropped unread (personal data). Reply `OK` |
 | `GET  /iclock/getrequest?SN=` | command poll: `OK` (this server queues no device commands) |
 | `POST /iclock/devicecmd?SN=` | command result: `OK` |
@@ -93,6 +93,7 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
 * Identity: registered SN **and** (default) a per-device secret, 256 random bits, shown once, stored as SHA-256, compared in constant time. The secret comes
   as a path prefix (`/dp/{secret}/...`) or the header `X-Device-Token` (a reverse proxy can add it). Devices that can send neither can be switched to
   "serial number only" per device (explicit choice in the page, with a warning); an optional IP allow list narrows that.
+* Device clock: a device sets its clock from the HTTP `Date` header (GMT) plus the handshake `TimeZone`. Without that line some firmware (iclock9000-G, pushver 2.4.1, no time zone menu) falls back to +8 and its clock jumps. The handshake therefore sends `TimeZone=` from `DevicePush:TimeZoneOffsetMinutes` (default 360 = UTC+6). ZKTeco push protocol (doc v3.7): -12 < value < 12 is whole hours, |value| > 60 is minutes (330 = +5:30), so a whole-hour zone is sent as hours (`6`) to every firmware; minutes only for odd zones on pushver 2.4.0+, or for all zones with `DevicePush:TimeZoneUnit = minutes` (fallback if a firmware ignores `6`). Per-device `ClockOffsetMin` (punch times) is a separate, unchanged setting.
 * HTTPS: a request over plain HTTP gets 403 unless `DevicePush:AllowHttp = true` (or `TrustForwardedProto = true` and the proxy says https).
 * Throttling (in memory, per server instance): per IP (default 600 / min), failed attempts per IP (30 / min, then 429 even for good devices), per device (180 / min).
 * Limits: body 512 KB, 5000 lines per push (413 beyond). Every refusal looks the same (403, no hint whether the SN exists).
@@ -122,7 +123,7 @@ unmapped PIN list with a Reprocess button, recent punches (PIN and result only).
 
 1. Run `Hybrid/Database/Device_Push_Migration.sql` (preview, then `@Apply = 1`) on EduHybrid, later on the live database. Optionally `Device_Push_Pages_Register.sql` for the menu.
 2. Publish SyncApi + Web. Make SyncApi reachable from the school's network over HTTPS (a public name, a certificate). Optional config section `DevicePush`:
-   `PublicUrl`, `AllowHttp`, `TrustForwardedProto`, `MaxBodyBytes`, `MaxLinesPerPush`, `BackfillDays`, `FutureToleranceMinutes`, `IpPerMinute`, `DevicePerMinute`.
+   `PublicUrl`, `AllowHttp`, `TrustForwardedProto`, `TimeZoneOffsetMinutes`, `TimeZoneUnit`, `MaxBodyBytes`, `MaxLinesPerPush`, `BackfillDays`, `FutureToleranceMinutes`, `IpPerMinute`, `DevicePerMinute`.
    Do not raise `Microsoft.AspNetCore` logging to Information in production unless you use the header mode.
 3. In the page: register the device (serial number is on the device label / Menu > System Info). Copy the setup values.
 4. On the device: Menu > Comm. > Cloud Server Setting (ADMS): server address and port from the page; HTTPS on if the model supports it; if the address field accepts
