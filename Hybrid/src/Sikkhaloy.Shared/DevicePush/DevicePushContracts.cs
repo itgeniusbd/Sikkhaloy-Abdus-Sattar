@@ -207,6 +207,13 @@ public sealed class DevicePushRecentDto
     public string? PersonName { get; set; }
     /// <summary>Server-relative public photo path of that person (the page adds the API base address); null when there is no person.</summary>
     public string? PhotoPath { get; set; }
+    /// <summary>For an applied punch: the status of the attendance record it points to, read at request time: "Pre", "Late", "Late Abs" or "Abs" (same words as the Face kiosk and the attendance display). Null = no record (not applied, or deleted since).</summary>
+    public string? Status { get; set; }
+    /// <summary>The punch was the exit of that record (the push stored the reason "Exit").</summary>
+    public bool IsExit { get; set; }
+    /// <summary>Schedule of that attendance record (0 / null when unknown).</summary>
+    public int ScheduleId { get; set; }
+    public string? ScheduleName { get; set; }
 }
 
 /// <summary>Per-row delete / process of stored punches (ids of the session's school only; others are ignored).</summary>
@@ -253,6 +260,8 @@ public sealed class DevicePushRecentPageDto
 {
     /// <summary>True when this server fills PersonName / PhotoPath (an older server leaves the property out, so the page tells the office to update the server).</summary>
     public bool PeopleReady { get; set; }
+    /// <summary>True when this server fills Status / ScheduleName of applied punches (an older server leaves the property out).</summary>
+    public bool StatusReady { get; set; }
     public string? LoadError { get; set; }
     public List<DevicePushRecentDto> Items { get; set; } = [];
 }

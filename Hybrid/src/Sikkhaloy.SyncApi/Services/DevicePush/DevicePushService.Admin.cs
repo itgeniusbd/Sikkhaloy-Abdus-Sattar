@@ -364,6 +364,7 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             cmd.Parameters.Add("@Take", SqlDbType.Int).Value = Math.Clamp(take, 1, 200);
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
             var facts = new List<(DateTime Received, string? UserType, int PersonId)>();
+            var records = new List<int>();
             await using (var reader = await cmd.ExecuteReaderAsync(ct))
             {
                 while (await reader.ReadAsync(ct))
@@ -379,6 +380,7 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
                     var switchOff = !reader.IsDBNull(10) && !reader.GetBoolean(11) && last.Result == DevicePushResults.Disabled;
                     last.CanProcess = DevicePushResults.IsProcessable(last.Result) && reader.IsDBNull(9) && !switchOff;
                     facts.Add((reader.GetDateTime(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? 0 : reader.GetInt32(7)));
+                    records.Add(reader.IsDBNull(9) ? 0 : reader.GetInt32(9));
                 }
             }
             try
@@ -407,6 +409,15 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             catch (SqlException ex)
             {
                 _log.LogWarning(ex, "Device push: could not read the names of the recent punches for school {School}.", session.SchoolID);   // cards fall back to "ID n"
+            }
+            try
+            {
+                await FillAttendanceAsync(con, tx, session.SchoolID, page.Items, facts, records, ct);
+                page.StatusReady = true;
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Device push: could not read the attendance status of the recent punches for school {School}.", session.SchoolID);   // cards fall back to the punch result
             }
             try
             {
@@ -471,6 +482,64 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
         }
     }
 
+    /// <summary>
+    /// Attendance outcome of every applied punch: the status (Pre / Late / Late Abs / Abs, the exact text of the attendance row, the same the Face kiosk and the
+    /// attendance display show) and the schedule of the real Attendance_Record / Employee_Attendance_Record the punch points to (log RecordID), read in two
+    /// batch queries limited to this school. A punch is an exit when the push stored the reason "Exit" (the Face flow's own word). Read-only; rows that no
+    /// longer exist (deleted attendance) keep no status and the card shows the plain punch result.
+    /// </summary>
+    internal static async Task FillAttendanceAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, List<DevicePushRecentDto> items,
+        List<(DateTime Received, string? UserType, int PersonId)> facts, List<int> records, CancellationToken ct)
+    {
+        var students = new HashSet<int>();
+        var employees = new HashSet<int>();
+        for (var i = 0; i < items.Count && i < facts.Count && i < records.Count; i++)
+        {
+            if (records[i] <= 0 || !DevicePushResults.IsProtected(items[i].Result))
+                continue;
+            if (facts[i].UserType == "S") students.Add(records[i]);
+            else if (facts[i].UserType == "E") employees.Add(records[i]);
+        }
+        var studentRows = await ReadRecordsAsync(con, tx, schoolId, students, """
+SELECT r.AttendanceRecordID, r.Attendance, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N'')
+FROM dbo.Attendance_Record AS r
+LEFT JOIN dbo.Attendance_Schedule AS sch ON sch.ScheduleID = r.Attendance_ScheduleID AND sch.SchoolID = r.SchoolID
+WHERE r.SchoolID = @School AND r.AttendanceRecordID IN ({0})
+""", ct);
+        var employeeRows = await ReadRecordsAsync(con, tx, schoolId, employees, """
+SELECT r.Employee_Attendance_RecordID, r.AttendanceStatus, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N'')
+FROM dbo.Employee_Attendance_Record AS r
+LEFT JOIN dbo.Attendance_Schedule AS sch ON sch.ScheduleID = r.Attendance_ScheduleID AND sch.SchoolID = r.SchoolID
+WHERE r.SchoolID = @School AND r.Employee_Attendance_RecordID IN ({0})
+""", ct);
+        for (var i = 0; i < items.Count && i < facts.Count && i < records.Count; i++)
+        {
+            if (records[i] <= 0 || !DevicePushResults.IsProtected(items[i].Result))
+                continue;
+            var rows = facts[i].UserType == "S" ? studentRows : facts[i].UserType == "E" ? employeeRows : null;
+            if (rows is null || !rows.TryGetValue(records[i], out var row))
+                continue;
+            items[i].Status = row.Status;
+            items[i].ScheduleId = row.ScheduleId;
+            items[i].ScheduleName = row.ScheduleName.Length == 0 ? null : row.ScheduleName;
+            items[i].IsExit = items[i].Result == DevicePushResults.Applied && items[i].Reason == "Exit";
+        }
+    }
+
+    private static async Task<Dictionary<int, (string Status, int ScheduleId, string ScheduleName)>> ReadRecordsAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, HashSet<int> ids, string sqlWithList, CancellationToken ct)
+    {
+        var rows = new Dictionary<int, (string, int, string)>();
+        if (ids.Count == 0)
+            return rows;
+        await using var cmd = new SqlCommand(string.Format(sqlWithList, string.Join(",", ids)), con, tx);   // ints only
+        cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            rows[r.GetInt32(0)] = (r.IsDBNull(1) ? "" : r.GetString(1).Trim(), r.GetInt32(2), r.GetString(3));
+        return rows;
+    }
     private static void SetPerson(DevicePushRecentDto item, int schoolId, string type, int id, string name)
     {
         item.PersonType = type;

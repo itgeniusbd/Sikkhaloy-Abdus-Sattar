@@ -11,7 +11,7 @@
    One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
    horizontal photo-card slider. The long instructions open as popups. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=13" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=14" />
 <div class="sms-ui-page fc-page dp-page dp-one">
     @if (loading)
     {
@@ -147,13 +147,17 @@
                 <h2 id="dp-punch-h">@Locale.T("dp.recent.title")</h2>
                 <div class="dp-filters" role="group" aria-label="@Locale.T("dp.recent.title")">
                     <button type="button" class="dp-fchip @(filter == "all" ? "is-on" : "")" aria-pressed="@(filter == "all")" @onclick='() => filter = "all"'>@Locale.T("dp.fil.all") <b>@allItems.Count</b></button>
-                    <button type="button" class="dp-fchip is-ok @(filter == "applied" ? "is-on" : "")" aria-pressed="@(filter == "applied")" @onclick='() => filter = "applied"'>@Locale.T("dp.fil.applied") <b>@allItems.Count(IsApplied)</b></button>
+                    @if (recent is not { StatusReady: true })
+                    {
+                        <button type="button" class="dp-fchip is-ok @(filter == "applied" ? "is-on" : "")" aria-pressed="@(filter == "applied")" @onclick='() => filter = "applied"'>@Locale.T("dp.fil.applied") <b>@allItems.Count(IsApplied)</b></button>
+                    }
                     <button type="button" class="dp-fchip is-warn @(filter == "stuck" ? "is-on" : "")" aria-pressed="@(filter == "stuck")" @onclick='() => filter = "stuck"'>@Locale.T("dp.fil.stuck") <b>@allItems.Count(r => !IsApplied(r))</b></button>
                     <button type="button" class="dp-fchip @(filter == "deleted" ? "is-on" : "")" aria-pressed="@(filter == "deleted")" @onclick='() => filter = "deleted"'>@Locale.T("dp.fil.deleted") <b>@allItems.Count(r => r.DeviceDeleted)</b></button>
                 </div>
-                @if (recent is not null && !recent.PeopleReady && allItems.Count > 0)
+                @if (recent is not null && allItems.Count > 0 && (!recent.PeopleReady || !recent.StatusReady))
                 {
-                    <span class="dp-oldsrv" role="status" title="@Locale.T("dp.people.old")">@Locale.T("dp.people.old")</span>
+                    var oldHint = Locale.T(recent.PeopleReady ? "dp.status.old" : "dp.people.old");
+                    <span class="dp-oldsrv" role="status" title="@oldHint">@oldHint</span>
                 }
                 <button type="button" class="dp-ibtn dp-pp" data-dp-pp hidden aria-pressed="false" title="@Locale.T("dp.marquee.pause")" aria-label="@Locale.T("dp.marquee.pause")" data-label-pause="@Locale.T("dp.marquee.pause")" data-label-play="@Locale.T("dp.marquee.play")"><span class="dp-pp-pause">@Svg("pause")</span><span class="dp-pp-play">@Svg("play")</span></button>
                 <div class="dp-bulk">
@@ -171,6 +175,35 @@
                     }
                 </div>
             </div>
+            @if (recent is not null && recent.StatusReady && allItems.Count > 0)
+            {
+                var schedules = Schedules();
+                var activeSched = ActiveSched(schedules);
+                <div class="dp-fbar" role="group" aria-label="@Locale.T("dp.fbar")">
+                    <label class="dp-sel"><span>@Locale.T("dp.sch.pick")</span>
+                        <select value="@activeSched" @onchange="OnSchedChanged">
+                            <option value="0">@Locale.T("dp.sch.all")</option>
+                            @foreach (var s in schedules)
+                            {
+                                <option value="@s.Id">@s.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <span class="dp-chks">
+                        @foreach (var c in CatOrder)
+                        {
+                            var on = cats.Contains(c);
+                            var cls = CatClass(c);
+                            var catCount = CatCount(c, activeSched);
+                            <label class="dp-chk is-@cls @(on ? "" : "is-off")">
+                                <input type="checkbox" checked="@on" @onchange="e => ToggleCat(c, e.Value is true)" />
+                                <span>@Locale.T("dp.stf." + cls)</span>
+                                <b>@catCount</b>
+                            </label>
+                        }
+                    </span>
+                </div>
+            }
             @if (recent is null || allItems.Count == 0)
             {
                 <p class="dp-empty-text">@(recent?.LoadError is { Length: > 0 } re ? Err(re) : Locale.T("dp.recent.none"))</p>
@@ -183,7 +216,7 @@
             {
                 <div class="dp-slider dp-slider-punch" data-dp-slider>
                     <button type="button" class="dp-nav is-prev" data-dir="-1" aria-label="@Locale.T("dp.nav.prev")" title="@Locale.T("dp.nav.prev")">@Svg("left")</button>
-                    <div class="dp-strip dp-strip-punch" data-dp-strip data-dp-marquee data-dp-key="@filter" tabindex="0" role="region" aria-label="@Locale.T("dp.recent.title")">
+                    <div class="dp-strip dp-strip-punch" data-dp-strip data-dp-marquee data-dp-key="@FilterKey()" tabindex="0" role="region" aria-label="@Locale.T("dp.recent.title")">
                         <div class="dp-track">
                         @foreach (var r in shown)
                         {
@@ -194,10 +227,13 @@
                             var device = r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
                             var askFull = Locale.T(r.IsProtected ? "dp.row.askDeleteApplied" : "dp.row.askDelete");
                             var detail = string.Join(" — ", new[] { reasonText, hint, noMsg }.Where(x => x.Length > 0));
-                            <article class="dp-card is-@Tone(r)" @key="r.LogId" data-id="@r.LogId" title="@(name + " · " + device + (detail.Length > 0 ? " — " + detail : ""))">
+                            var badge = BadgeText(r);
+                            var schLabel = string.IsNullOrWhiteSpace(r.ScheduleName) ? "" : Locale.T("dp.sch.label", r.ScheduleName);
+                            <article class="dp-card is-@Tone(r)" @key="r.LogId" data-id="@r.LogId" title="@(name + " · " + device + (detail.Length > 0 ? " - " + detail : "") + (schLabel.Length > 0 ? " - " + schLabel : ""))">
                                 <div class="dp-ph">
                                     <img src="@PhotoSrc(r)" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='@DefaultAvatar'" />
-                                    <span class="dp-st">@ResultText(r.Result)</span>
+                                    <span class="dp-st">@badge</span>
+                                    @if (r.IsExit && StatusClass(r).Length > 0) { <span class="dp-ex">@Locale.T("dp.st.exit")</span> }
                                     <span class="dp-tm">@TimeBadge(r.SchoolTime)</span>
                                     @if (noMsg.Length > 0) { <span class="dp-sms" title="@noMsg" aria-label="@noMsg">SMS</span> }
                                     <span class="dp-acts">
@@ -219,7 +255,7 @@
                                     }
                                 </div>
                                 <div class="dp-nm">@name</div>
-                                <div class="dp-sub">@device</div>
+                                <div class="dp-sub"><span class="dp-dv" title="@device">@device</span>@if (schLabel.Length > 0) { <span class="dp-sc" title="@schLabel">@schLabel</span> }</div>
                                 @if (detail.Length > 0 || (rowMsgId == r.LogId && !string.IsNullOrEmpty(rowMsg)))
                                 {
                                     <div class="dp-why @(rowMsgId == r.LogId && !string.IsNullOrEmpty(rowMsg) ? "is-msg" : "")">@(rowMsgId == r.LogId && !string.IsNullOrEmpty(rowMsg) ? rowMsg : detail)</div>
@@ -650,7 +686,7 @@
     private static bool IsApplied(DevicePushRecentDto r) => r.Result is DevicePushResults.Applied or DevicePushResults.Duplicate;
 
     /// <summary>green = became attendance, grey = already recorded, red = the ID or person is the problem, amber = waiting for a switch / clock / age.</summary>
-    private static string Tone(DevicePushRecentDto r) => r.Result switch
+    private static string Tone(DevicePushRecentDto r) => StatusClass(r) is { Length: > 0 } sc ? sc : r.Result switch
     {
         DevicePushResults.Applied => "ok",
         DevicePushResults.Duplicate => "dup",
@@ -661,13 +697,66 @@
     private List<DevicePushRecentDto> Shown()
     {
         var items = recent?.Items ?? [];
-        return filter switch
+        var group = filter switch
         {
-            "applied" => items.Where(IsApplied).ToList(),
-            "stuck" => items.Where(r => !IsApplied(r)).ToList(),
-            "deleted" => items.Where(r => r.DeviceDeleted).ToList(),
+            "applied" => items.Where(IsApplied),
+            "stuck" => items.Where(r => !IsApplied(r)),
+            "deleted" => items.Where(r => r.DeviceDeleted),
             _ => items
         };
+        var active = ActiveSched(Schedules());
+        return group.Where(r => PassesStatus(r, active)).ToList();
+    }
+
+    // ---- attendance-status filter (same four outcomes as the Face kiosk: P / L / A / LA) ----
+    private static readonly string[] CatOrder = ["P", "L", "A", "LA"];
+    private readonly HashSet<string> cats = ["P", "L", "A", "LA"];
+    private int sched;
+
+    /// <summary>Status class of an applied punch (pre / late / lateabs / abs); empty when the punch has no attendance status (not applied, a duplicate, an old server or a deleted record).</summary>
+    private static string StatusClass(DevicePushRecentDto r) =>
+        r.Result == DevicePushResults.Applied && Cat(r) is { } c ? CatClass(c) : "";
+
+    /// <summary>Face rule: Pre = P, Late = L, Late Abs = LA, everything else counts as A.</summary>
+    private static string? Cat(DevicePushRecentDto r) =>
+        !IsApplied(r) || string.IsNullOrWhiteSpace(r.Status) ? null
+        : r.Status.Trim() switch { "Pre" => "P", "Late" => "L", "Late Abs" => "LA", _ => "A" };
+
+    private static string CatClass(string cat) => cat switch { "P" => "pre", "L" => "late", "LA" => "lateabs", _ => "abs" };
+
+    private string BadgeText(DevicePushRecentDto r) =>
+        StatusClass(r) is { Length: > 0 } sc ? Locale.T("dp.st." + sc) : ResultText(r.Result);
+
+    private List<(int Id, string Name)> Schedules() =>
+        (recent?.Items ?? []).Where(r => IsApplied(r) && r.ScheduleId > 0)
+            .GroupBy(r => r.ScheduleId)
+            .Select(g => (g.Key, g.Select(x => x.ScheduleName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "#" + g.Key))
+            .OrderBy(s => s.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    private int ActiveSched(List<(int Id, string Name)> list) => sched > 0 && list.Any(s => s.Id == sched) ? sched : 0;
+
+    private int CatCount(string cat, int activeSched) =>
+        (recent?.Items ?? []).Count(r => Cat(r) == cat && (activeSched == 0 || r.ScheduleId == activeSched));
+
+    /// <summary>Applied punches follow the status boxes and the schedule; punches that are not applied have no schedule, so they stay out only while one schedule is picked on the "all" chip.</summary>
+    private bool PassesStatus(DevicePushRecentDto r, int activeSched)
+    {
+        if (!IsApplied(r))
+            return !(activeSched > 0 && filter == "all");
+        if (Cat(r) is { } c && !cats.Contains(c))
+            return false;
+        return activeSched == 0 || r.ScheduleId == activeSched;
+    }
+
+    /// <summary>Changes whenever any filter changes, so the marquee restarts from the first card.</summary>
+    private string FilterKey() => filter + "|" + ActiveSched(Schedules()) + "|" + string.Concat(CatOrder.Where(cats.Contains));
+
+    private void OnSchedChanged(ChangeEventArgs e) => sched = int.TryParse(e.Value?.ToString(), out var v) ? v : 0;
+
+    private void ToggleCat(string cat, bool on)
+    {
+        if (on) cats.Add(cat);
+        else cats.Remove(cat);
     }
 
     private string PhotoSrc(DevicePushRecentDto r) =>
