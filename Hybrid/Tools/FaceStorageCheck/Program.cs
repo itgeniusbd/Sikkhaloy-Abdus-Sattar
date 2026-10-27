@@ -109,8 +109,9 @@ SELECT TOP (3) s.StudentID FROM dbo.Student s
 INNER JOIN dbo.StudentsClass sc ON sc.StudentID = s.StudentID AND sc.SchoolID = s.SchoolID
 WHERE s.SchoolID = @S AND s.Status = N'Active'
   AND sc.EducationYearID = (SELECT TOP (1) EducationYearID FROM dbo.Education_Year
-                            WHERE SchoolID = @S AND (Status = N'True' OR IsActive = 1)
-                            ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC)
+                            WHERE SchoolID = @S AND (Status = N'True' OR IsActive = 1 OR StartDate <= CONVERT(date, GETDATE()))
+                            ORDER BY CASE WHEN StartDate <= CONVERT(date, GETDATE()) AND ISNULL(EndDate, '9999-12-31') >= CONVERT(date, GETDATE()) THEN 0
+                                          WHEN IsActive = 1 THEN 1 WHEN Status = N'True' THEN 2 ELSE 3 END, StartDate DESC, EducationYearID DESC)
 ORDER BY s.StudentID
 """, con))
 {

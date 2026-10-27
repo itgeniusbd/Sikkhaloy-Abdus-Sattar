@@ -1,4 +1,4 @@
-﻿/* =====================================================================================================================
+/* =====================================================================================================================
    Diagnose_DevicePush_PersonNotFound.sql  -  READ ONLY (SELECT only, changes nothing)
 
    WHY   Punches of some device user IDs show "Not applied: person not found" on the Device push page although the same users were
@@ -16,10 +16,18 @@ DECLARE @SchoolID int = 1263;
 DECLARE @Ids TABLE (DeviceID int PRIMARY KEY);
 INSERT INTO @Ids (DeviceID) VALUES (47), (48), (49), (50), (51), (52);
 
--- the year Hybrid uses as "current" (Status = 'True' first, else IsActive = 1)
+-- the year Hybrid uses as "current": the one whose date range holds today, else IsActive = 1, else the legacy Status = 'True' one, else the newest started one.
+-- (Older builds used Status = 'True' FIRST: a school that moved to the next session with last year's flag still set had every punch stamped with last year,
+-- and students admitted this year were refused. If your server is not yet on the new build, result set 2 shows both years.)
+DECLARE @Today date = CONVERT(date, GETDATE());
 DECLARE @CurrentYear int = (SELECT TOP (1) EducationYearID FROM dbo.Education_Year
-                            WHERE SchoolID = @SchoolID AND (Status = N'True' OR IsActive = 1)
-                            ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC);
+                            WHERE SchoolID = @SchoolID AND (Status = N'True' OR IsActive = 1 OR StartDate <= @Today)
+                            ORDER BY CASE WHEN StartDate <= @Today AND ISNULL(EndDate, '9999-12-31') >= @Today THEN 0
+                                          WHEN IsActive = 1 THEN 1 WHEN Status = N'True' THEN 2 ELSE 3 END,
+                                     StartDate DESC, EducationYearID DESC);
+DECLARE @LegacyYear int = (SELECT TOP (1) EducationYearID FROM dbo.Education_Year
+                           WHERE SchoolID = @SchoolID AND (Status = N'True' OR IsActive = 1)
+                           ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC);
 
 -- 1) every student / staff row that carries one of the IDs, with the facts Hybrid checks
 SELECT i.DeviceID AS DeviceID_on_device,
@@ -55,7 +63,9 @@ ORDER BY DeviceID_on_device, Kind;
 
 -- 2) the education years of the school (Hybrid current = the row flagged below)
 SELECT EducationYearID, EducationYear, Status, IsActive,
-       CASE WHEN EducationYearID = @CurrentYear THEN '<== Hybrid current year' ELSE '' END AS Hybrid
+       CASE WHEN EducationYearID = @CurrentYear THEN '<== Hybrid current year (new build)' ELSE '' END AS Hybrid,
+       CASE WHEN EducationYearID = @LegacyYear THEN '<== year the OLD build used (Status = True first)' ELSE '' END AS Old_Build,
+       StartDate, EndDate
 FROM dbo.Education_Year WHERE SchoolID = @SchoolID ORDER BY EducationYearID;
 
 -- 3) the same DeviceID on two people (student + staff, or two students) = Ambiguous, nothing is applied

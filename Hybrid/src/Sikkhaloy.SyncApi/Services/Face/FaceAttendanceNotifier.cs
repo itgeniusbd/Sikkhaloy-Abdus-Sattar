@@ -252,10 +252,10 @@ FROM dbo.VW_Attendance_Stu_Setting WHERE SchoolID = @SchoolID AND StudentID = @I
 SELECT TOP (1) cc.Class, sc.RollNo
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.CreateClass AS cc ON cc.ClassID = sc.ClassID
-INNER JOIN dbo.Education_Year AS ey ON ey.EducationYearID = sc.EducationYearID
-WHERE sc.StudentID = @Id AND sc.SchoolID = @SchoolID AND ey.Status = N'True'
+WHERE sc.StudentID = @Id AND sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
 """, con, tx))
         {
+            cls.Parameters.Add("@Year", SqlDbType.Int).Value = await FaceAttendanceService.CurrentYearAsync(con, tx, e.SchoolId, ct);
             cls.Parameters.Add("@SchoolID", SqlDbType.Int).Value = e.SchoolId;
             cls.Parameters.Add("@Id", SqlDbType.Int).Value = e.PersonId;
             await using var r = await cls.ExecuteReaderAsync(ct);

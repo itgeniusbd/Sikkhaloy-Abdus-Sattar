@@ -60,7 +60,7 @@ async Task<List<int>> Ids(string sql, params (string, object)[] p)
 }
 
 // ---- fixtures: school 1012, SMS on for every kind, fake phone numbers, only the people a case assigns have a schedule
-var year = (int)(await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND (Status = N'True' OR IsActive = 1) ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC", ("@s", School)))!;
+var year = (int)(await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND (Status = N'True' OR IsActive = 1 OR StartDate <= CONVERT(date, GETDATE())) ORDER BY CASE WHEN StartDate <= CONVERT(date, GETDATE()) AND ISNULL(EndDate, '9999-12-31') >= CONVERT(date, GETDATE()) THEN 0 WHEN IsActive = 1 THEN 1 WHEN Status = N'True' THEN 2 ELSE 3 END, StartDate DESC, EducationYearID DESC", ("@s", School)))!;
 await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_All_SMS_On = 1, Is_Student_All_SMS_Active = 1, Is_Student_Entry_SMS_ON = 1, Is_Student_Abs_SMS_ON = 1, Is_Student_Late_SMS_ON = 1, Is_Student_Exit_SMS_ON = 1, Is_Employee_SMS_Active = 1, Is_Employee_Abs_SMS_ON = 1, Is_Employee_Late_SMS_ON = 1, Is_Employee_SMS_OwnNumber = 0, Employee_SMS_Number = N'01700000000', Is_English_SMS = 1, SMS_TimeOut_Minute = 30, Is_Device_Attendance_Enable = 1, Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
 await Exec("DELETE FROM dbo.Attendance_Schedule_AssignStudent WHERE SchoolID = @s", ("@s", School));
 await Exec("DELETE FROM dbo.Employee_Attendance_Schedule_Assign WHERE SchoolID = @s", ("@s", School));

@@ -6,6 +6,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Sikkhaloy.Shared.Attendance;
 using Sikkhaloy.Shared.Auth;
 using Sikkhaloy.Shared.DevicePush;
 using Sikkhaloy.SyncApi.Controllers;
@@ -127,7 +128,7 @@ Check("schema: log table holds no names (privacy)", (int)(await Scalar("SELECT C
 }
 
 // ---- fixtures (school 1012): settings, a schedule 08:00 / late 09:00 / end 14:00 on every weekday, people with device ids
-var year = (int)(await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND (Status = N'True' OR IsActive = 1) ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC", ("@s", School)))!;
+var year = await FaceAttendanceService.CurrentYearAsync(con, tx, School, ct);
 await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_All_SMS_On = 1, Is_Student_All_SMS_Active = 1, Is_Student_Entry_SMS_ON = 1, Is_Student_Abs_SMS_ON = 1, Is_Student_Late_SMS_ON = 1, Is_Student_Exit_SMS_ON = 1, Is_Employee_SMS_Active = 1, Is_Employee_Abs_SMS_ON = 1, Is_Employee_Late_SMS_ON = 1, Is_Employee_SMS_OwnNumber = 0, Employee_SMS_Number = N'01700000000', Is_English_SMS = 1, SMS_TimeOut_Minute = 30, Is_Device_Attendance_Enable = 1, Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
 await Exec("DELETE FROM dbo.Attendance_Schedule_AssignStudent WHERE SchoolID = @s", ("@s", School));
 await Exec("DELETE FROM dbo.Employee_Attendance_Schedule_Assign WHERE SchoolID = @s", ("@s", School));
@@ -917,6 +918,56 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     await Push("CKLT990030", "09:40", (979888, At("09:13")));
     var l5 = await LastLog(979888);
     Check("diagnose: an ID nobody has stays Unmapped / PinUnknown", l5.Result == "Unmapped" && l5.Reason == "PinUnknown");
+}
+// ---- the school's current year, and the records page showing what the attendance display shows (school 1263: the display had 15 present, the records page "no record")
+{
+    // the legacy Status = 'True' flag may point at an old session; today's date range wins, and only then the flags
+    var byDate = (int?)await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND StartDate <= CONVERT(date, GETDATE()) AND EndDate >= CONVERT(date, GETDATE()) ORDER BY StartDate DESC, EducationYearID DESC", ("@s", School));
+    var staleTrue = (int?)await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Education_Year WHERE SchoolID = @s AND Status = N'True' ORDER BY EducationYearID DESC", ("@s", School));
+    Check("year: the year whose date range holds today wins (not the stale Status = 'True' flag)", byDate is not null && year == byDate, $"year {year}, by date {byDate}, Status True {staleTrue}");
+    Check("year: this fixture has a stale Status = 'True' year that must not win", staleTrue is not null && staleTrue != year);
+    Check("year: no year at all for a school without years is 0", await FaceAttendanceService.CurrentYearAsync(con, tx, 987654321, ct) == 0);
+
+    var d = await Dev("CKLT990040", "Records device");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET AuthMode = 1 WHERE DeviceID = @d", ("@d", d.DeviceID));
+    var stuId = students[12];
+    var stuPin = 970123;
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", stuPin), ("@i", stuId));
+    await Exec("UPDATE dbo.Student SET DeviceID = NULL WHERE SchoolID = @s AND DeviceID = @p AND StudentID <> @i", ("@s", School), ("@p", stuPin), ("@i", stuId));
+    await Exec("UPDATE dbo.Employee_Info SET DeviceID = NULL WHERE SchoolID = @s AND DeviceID = @p", ("@s", School), ("@p", stuPin));
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE StudentID = @i AND AttendanceDate = @t", ("@i", stuId), ("@t", today));
+    await Assign(morning, true, stuId);
+    var stuClass = (int)(await Scalar("SELECT TOP 1 ClassID FROM dbo.StudentsClass WHERE StudentID = @i AND EducationYearID = @y", ("@i", stuId), ("@y", year)))!;
+    var shownId = (await Scalar("SELECT ID FROM dbo.Student WHERE StudentID = @i", ("@i", stuId)))?.ToString() ?? "";
+    await Push("CKLT990040", "09:20", (stuPin, At("09:10")));
+    var stamped = (int?)await Scalar("SELECT TOP 1 EducationYearID FROM dbo.Attendance_Record WHERE StudentID = @i AND AttendanceDate = @t ORDER BY AttendanceRecordID DESC", ("@i", stuId), ("@t", today));
+    var pushLog = (string?)await Scalar("SELECT TOP 1 Result + N' / ' + ISNULL(Reason, N'') FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p ORDER BY LogID DESC", ("@d", d.DeviceID), ("@p", stuPin));
+    Check("records: a device punch is stamped with the current year", stamped == year, $"stamped {stamped}, year {year}, log {pushLog}");
+
+    var att = new AttendanceService(factory, null!, Cfg(), null!);
+    var ses = new SessionSnapshot { SchoolID = School, EducationYearID = year, UserName = "check", Role = "Admin" };
+    async Task<IReadOnlyList<StudentAttendanceRecordDto>> Recs(int classId = 0, string? st = "%", int? sessionYear = null) =>
+        await AttendanceService.ListStudentRecordsAsync(con, tx, new SessionSnapshot { SchoolID = School, EducationYearID = sessionYear ?? year, UserName = "check", Role = "Admin" },
+            st, classId, 0, 0, 0, 0, today, today, ct);
+    var all = await Recs();
+    Check("records: today, every class (class 0 = none selected), every status: the punched student is listed", all.Any(r => r.ID == shownId), $"{all.Count} rows");
+    var ownStatus = all.FirstOrDefault(r => r.ID == shownId)?.Attendance ?? "?";
+    Check("records: the same list with the student's own status / the student's own class, and not with another status", (await Recs(0, ownStatus)).Any(r => r.ID == shownId) && (await Recs(stuClass)).Any(r => r.ID == shownId) && !(await Recs(0, ownStatus == "Abs" ? "Pre" : "Abs")).Any(r => r.ID == shownId), ownStatus);
+    Check("records: another class does not list the student", !(await Recs(stuClass + 987654)).Any(r => r.ID == shownId));
+
+    // a punch stamped with another year by the old rule (the school's flags pointed at last year) still shows in the session the student belongs to
+    var oldYear = staleTrue ?? year;
+    await Exec("UPDATE dbo.Attendance_Record SET EducationYearID = @o WHERE StudentID = @i AND AttendanceDate = @t", ("@o", oldYear), ("@i", stuId), ("@t", today));
+    var legacyRows = await Recs();
+    Check("records: a punch stamped with another year still shows for a student of this session (what the display shows)", legacyRows.Any(r => r.ID == shownId && !string.IsNullOrEmpty(r.ClassName)), $"{legacyRows.Count} rows");
+    Check("records: ...and only once (no duplicate from the year join)", legacyRows.Count(r => r.ID == shownId) == 1);
+    await Exec("UPDATE dbo.Attendance_Record SET EducationYearID = @y WHERE StudentID = @i AND AttendanceDate = @t", ("@y", year), ("@i", stuId), ("@t", today));
+
+    // staff records: no session in the query; a punch is listed for every type
+    await Push("CKLT990040", "09:25", (EmpPin(0), At("09:11")));
+    await using var empCmd = new SqlCommand("SELECT COUNT(*) FROM dbo.Employee_Attendance_Record WHERE EmployeeID = @e AND AttendanceDate = @t", con, tx);
+    empCmd.Parameters.AddWithValue("@e", employees[0]); empCmd.Parameters.AddWithValue("@t", today);
+    Check("records: a staff device punch is stored", (int)(await empCmd.ExecuteScalarAsync())! >= 1);
 }
 // clean-up of devices
 {

@@ -234,13 +234,22 @@ IF @@ROWCOUNT = 0
         return text.Length <= max ? text : text[..max];
     }
 
-    /// <summary>The school's current education year (Status = 'True', else the active one), 0 when none.</summary>
+    /// <summary>
+    /// The school's education year for today's attendance, 0 when none. Order: the year whose date range holds today (newest start first), then the active
+    /// one (IsActive = 1), then the legacy Status = 'True' one, then the newest year that has already started.
+    /// The legacy Status flag is NOT first: nothing in Hybrid keeps it up to date, so a school that moved on to the next session still had last year's
+    /// flag, and every punch landed in last year (the records page of the new session stayed empty and students admitted this year were "not found").
+    /// </summary>
     internal static async Task<int> CurrentYearAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
     {
         await using var cmd = new SqlCommand("""
 SELECT TOP (1) EducationYearID FROM dbo.Education_Year
-WHERE SchoolID = @SchoolID AND (Status = N'True' OR IsActive = 1)
-ORDER BY CASE WHEN Status = N'True' THEN 0 ELSE 1 END, EducationYearID DESC
+WHERE SchoolID = @SchoolID AND (Status = N'True' OR IsActive = 1 OR StartDate <= CONVERT(date, GETDATE()))
+ORDER BY CASE WHEN StartDate <= CONVERT(date, GETDATE()) AND ISNULL(EndDate, CONVERT(date, '9999-12-31')) >= CONVERT(date, GETDATE()) THEN 0
+              WHEN IsActive = 1 THEN 1
+              WHEN Status = N'True' THEN 2
+              ELSE 3 END,
+         StartDate DESC, EducationYearID DESC
 """, con, tx);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
         var value = await cmd.ExecuteScalarAsync(ct);
