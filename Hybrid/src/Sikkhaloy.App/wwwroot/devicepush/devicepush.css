@@ -112,6 +112,42 @@
 .dp-fchip.is-on b { background: rgba(255, 255, 255, 0.22); color: #fff; }
 .dp-fchip.is-ok:not(.is-on) b { background: #d1fae5; color: #065f46; }
 .dp-fchip.is-warn:not(.is-on) b { background: #fef3c7; color: #92400e; }
+.dp-tabs { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.dp-tab { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2rem; padding: 0.1rem 0.85rem; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #334155; font: inherit; font-size: 0.86rem; font-weight: 800; cursor: pointer; }
+.dp-tab b { min-width: 1.4rem; padding: 0 0.35rem; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 0.74rem; text-align: center; }
+.dp-tab:hover:not(.is-on) { background: #f1f5f9; }
+.dp-tab.is-warn:not(.is-on) b { background: #fef3c7; color: #92400e; }
+.dp-tab.is-on { background: #0f2744; border-color: #0f2744; color: #fff; }
+.dp-tab.is-on b { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.dp-tab:focus-visible, .dp-tbl-wrap:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.dp-tbl-wrap { overflow: auto; max-height: 22rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; overscroll-behavior: contain; }
+.dp-tbl { width: 100%; border-collapse: collapse; font-size: 0.82rem; color: #0f2744; }
+.dp-tbl th { position: sticky; top: 0; z-index: 1; padding: 0.35rem 0.6rem; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 0.74rem; font-weight: 800; text-align: start; white-space: nowrap; }
+.dp-tbl td { padding: 0.28rem 0.6rem; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+.dp-tbl tr:last-child td { border-bottom: 0; }
+.dp-tbl tbody tr:hover { background: #f8fafc; }
+.dp-tbl .c-time, .dp-tbl .c-pin { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dp-tbl .c-name, .dp-tbl .c-dev { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-tbl .c-why { min-width: 12rem; line-height: 1.3; }
+.dp-tbl .c-act { width: 1%; white-space: nowrap; text-align: end; }
+.dp-tbl .dp-tag { display: inline-block; padding: 0 0.5rem; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.72rem; font-weight: 800; white-space: nowrap; }
+.dp-tbl .dp-tag.is-bad { background: #fee2e2; color: #991b1b; }
+.dp-tbl .dp-why-text { color: #92400e; font-size: 0.76rem; }
+.dp-tbl .dp-why-text.is-msg { display: block; color: #047857; font-weight: 700; }
+.dp-tbl .dp-cbtn { display: inline-grid; width: 28px; height: 28px; margin-inline-start: 0.25rem; background: #f1f5f9; border: 1px solid #e2e8f0; box-shadow: none; }
+.dp-tbl .dp-cbtn.is-danger { background: #fef2f2; border-color: #fecaca; }
+.dp-row-ask { display: inline-flex; align-items: center; gap: 0.3rem; color: #991b1b; font-size: 0.76rem; font-weight: 800; }
+.dp-tbl-more { margin: 0.3rem 0 0; color: #64748b; font-size: 0.76rem; }
+/* stuck / deleted tab on a desktop: the page keeps its one-view height and only the table scrolls inside */
+@media (min-width: 900px) {
+    .dp-one.is-table { height: calc(100dvh - 9.5rem); min-height: 0; }
+    .dp-one.is-table .dp-punch { display: flex; flex-direction: column; min-height: 0; }
+    .dp-one.is-table .dp-tbl-wrap { flex: 1 1 0; min-height: 5.5rem; max-height: none; }
+}
+@media (max-width: 640px) {
+    .dp-tbl-wrap { max-height: 60dvh; }
+    .dp-tab { min-height: 2.5rem; }
+}
 .dp-bulk { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; margin-inline-start: auto; }
 
 /* ---- punch photo cards (the model: the attendance display card strip) */
@@ -138,6 +174,12 @@
 .dp-card.is-pre .dp-st, .dp-card.is-late .dp-st, .dp-card.is-lateabs .dp-st, .dp-card.is-abs .dp-st { max-width: calc(100% - 46px); }
 .dp-ex { position: absolute; top: 28px; right: 6px; padding: 0 8px; border-radius: 999px; background: #2563eb; color: #fff; font-size: 0.64rem; font-weight: 800; line-height: 1.5; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
 .dp-tm { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgba(233, 30, 99, 0.92); color: #fff; font-size: 0.7rem; font-weight: 800; white-space: nowrap; }
+.dp-io { position: absolute; bottom: 6px; display: flex; flex-direction: column; align-items: center; min-width: 3.1rem; max-width: 48%; padding: 1px 6px 2px; border-radius: 7px; color: #fff; line-height: 1.15; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.dp-io i { font-size: 0.56rem; font-style: normal; font-weight: 700; opacity: 0.92; }
+.dp-io b { font-size: 0.7rem; font-weight: 800; }
+.dp-io.is-in { left: 6px; background: rgba(15, 118, 110, 0.94); }
+.dp-io.is-out { right: 6px; background: rgba(109, 40, 217, 0.94); }
+.dp-sms.is-up { bottom: 38px; }
 .dp-sms { position: absolute; right: 6px; bottom: 6px; padding: 0 5px; border-radius: 5px; background: #f59e0b; color: #fff; font-size: 0.62rem; font-weight: 800; line-height: 1.5; }
 .dp-acts { position: absolute; top: 6px; left: 6px; display: flex; gap: 4px; }
 .dp-cbtn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.95); color: #0f766e; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); cursor: pointer; }

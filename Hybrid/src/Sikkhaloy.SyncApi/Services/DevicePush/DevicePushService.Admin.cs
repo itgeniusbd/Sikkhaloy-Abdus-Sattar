@@ -343,7 +343,11 @@ ORDER BY MAX(l.SchoolTime) DESC
         return page;
     }
 
-    public async Task<DevicePushRecentPageDto> RecentAsync(SessionSnapshot session, int take, CancellationToken ct)
+    /// <summary>
+    /// Newest punches of the school. <paramref name="scope"/>: null = every result (the original list); "today" = only the punches that became attendance (Applied) on
+    /// today's school date; "stuck" = only the punches that are still waiting (the Stuck results). An older server ignores the scope, the page then filters the list itself.
+    /// </summary>
+    public async Task<DevicePushRecentPageDto> RecentAsync(SessionSnapshot session, int take, CancellationToken ct, string? scope = null, DateTime? now = null)
     {
         var page = new DevicePushRecentPageDto();
         try
@@ -354,13 +358,21 @@ ORDER BY MAX(l.SchoolTime) DESC
             if (!await SchemaReadyAsync(con, tx, ct))
                 return page;
             var takeColumn = await TakeColumnReadyAsync(con, tx, ct);
+            var scopeSql = scope switch
+            {
+                "today" => $" AND l.Result = N'{DevicePushResults.Applied}' AND l.SchoolTime >= @Today AND l.SchoolTime < DATEADD(day, 1, @Today)",
+                "stuck" => " AND l.Result IN (" + string.Join(", ", DevicePushResults.Stuck.Select(r => "N'" + r + "'")) + ")",   // constants, never user text
+                _ => ""
+            };
             await using var cmd = new SqlCommand($"""
 SELECT TOP (@Take) l.SchoolTime, l.Pin, l.Result, l.Reason, ISNULL(d.Name, N''), l.ReceivedAt, l.UserType, l.PersonID,
        l.LogID, l.RecordID, d.DeviceID, {(takeColumn ? "d.TakeAttendance" : "CAST(1 AS bit)")}
 FROM dbo.Hybrid_DevicePush_Log AS l
 LEFT JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID AND d.SchoolID = l.SchoolID
-WHERE l.SchoolID = @School ORDER BY l.LogID DESC
+WHERE l.SchoolID = @School{scopeSql} ORDER BY l.LogID DESC
 """, con, tx);
+            if (scope == "today")
+                cmd.Parameters.Add("@Today", SqlDbType.DateTime).Value = (now ?? DateTime.Now).Date;
             cmd.Parameters.Add("@Take", SqlDbType.Int).Value = Math.Clamp(take, 1, 200);
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
             var facts = new List<(DateTime Received, string? UserType, int PersonId)>();
@@ -502,13 +514,13 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             else if (facts[i].UserType == "E") employees.Add(records[i]);
         }
         var studentRows = await ReadRecordsAsync(con, tx, schoolId, students, """
-SELECT r.AttendanceRecordID, r.Attendance, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N'')
+SELECT r.AttendanceRecordID, r.Attendance, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N''), r.EntryTime, r.ExitTime, CONVERT(int, ISNULL(r.Is_OUT, 0))
 FROM dbo.Attendance_Record AS r
 LEFT JOIN dbo.Attendance_Schedule AS sch ON sch.ScheduleID = r.Attendance_ScheduleID AND sch.SchoolID = r.SchoolID
 WHERE r.SchoolID = @School AND r.AttendanceRecordID IN ({0})
 """, ct);
         var employeeRows = await ReadRecordsAsync(con, tx, schoolId, employees, """
-SELECT r.Employee_Attendance_RecordID, r.AttendanceStatus, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N'')
+SELECT r.Employee_Attendance_RecordID, r.AttendanceStatus, ISNULL(r.Attendance_ScheduleID, 0), ISNULL(sch.ScheduleName, N''), r.EntryTime, r.ExitTime, CONVERT(int, ISNULL(r.Is_OUT, 0))
 FROM dbo.Employee_Attendance_Record AS r
 LEFT JOIN dbo.Attendance_Schedule AS sch ON sch.ScheduleID = r.Attendance_ScheduleID AND sch.SchoolID = r.SchoolID
 WHERE r.SchoolID = @School AND r.Employee_Attendance_RecordID IN ({0})
@@ -523,23 +535,32 @@ WHERE r.SchoolID = @School AND r.Employee_Attendance_RecordID IN ({0})
             items[i].Status = row.Status;
             items[i].ScheduleId = row.ScheduleId;
             items[i].ScheduleName = row.ScheduleName.Length == 0 ? null : row.ScheduleName;
+            items[i].InTime = row.In;
+            items[i].OutTime = row.Out;
             items[i].IsExit = items[i].Result == DevicePushResults.Applied && items[i].Reason == "Exit";
         }
     }
 
-    private static async Task<Dictionary<int, (string Status, int ScheduleId, string ScheduleName)>> ReadRecordsAsync(
+    private static async Task<Dictionary<int, (string Status, int ScheduleId, string ScheduleName, TimeSpan? In, TimeSpan? Out)>> ReadRecordsAsync(
         SqlConnection con, SqlTransaction? tx, int schoolId, HashSet<int> ids, string sqlWithList, CancellationToken ct)
     {
-        var rows = new Dictionary<int, (string, int, string)>();
+        var rows = new Dictionary<int, (string, int, string, TimeSpan?, TimeSpan?)>();
         if (ids.Count == 0)
             return rows;
         await using var cmd = new SqlCommand(string.Format(sqlWithList, string.Join(",", ids)), con, tx);   // ints only
         cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
-            rows[r.GetInt32(0)] = (r.IsDBNull(1) ? "" : r.GetString(1).Trim(), r.GetInt32(2), r.GetString(3));
+        {
+            var entry = r.IsDBNull(4) ? (TimeSpan?)null : r.GetTimeSpan(4);
+            var exit = r.IsDBNull(5) ? (TimeSpan?)null : r.GetTimeSpan(5);
+            rows[r.GetInt32(0)] = (r.IsDBNull(1) ? "" : r.GetString(1).Trim(), r.GetInt32(2), r.GetString(3),
+                entry is { } e && e != TimeSpan.Zero ? e : null,
+                exit is { } x && x != TimeSpan.Zero && r.GetInt32(6) == 1 ? x : null);   // out only when really exited (Face rule: ExitTime and Is_OUT = 1); 00:00 = no time
+        }
         return rows;
     }
+
     private static void SetPerson(DevicePushRecentDto item, int schoolId, string type, int id, string name)
     {
         item.PersonType = type;

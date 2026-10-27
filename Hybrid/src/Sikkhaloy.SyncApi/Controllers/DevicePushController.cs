@@ -130,12 +130,12 @@ public sealed class DevicePushController : ControllerBase
 
     [Authorize]
     [HttpGet("recent")]
-    public async Task<IActionResult> Recent([FromQuery] int take, CancellationToken ct)
+    public async Task<IActionResult> Recent([FromQuery] int take, [FromQuery] string? scope, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (!await HoldsPageAsync(session, ct))
             return Forbidden(new DevicePushRecentPageDto { LoadError = "auth.forbidden" });
-        return Ok(await _push.RecentAsync(session, take <= 0 ? 50 : take, ct));
+        return Ok(await _push.RecentAsync(session, take <= 0 ? 50 : take, ct, scope is "today" or "stuck" ? scope : null));
     }
 
     [Authorize]

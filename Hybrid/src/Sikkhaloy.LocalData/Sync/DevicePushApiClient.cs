@@ -14,7 +14,7 @@ public interface IDevicePushApiClient
     Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default, bool shortCode = false);
     Task<DevicePushResult> DeleteAsync(string accessToken, int deviceId, CancellationToken ct = default);
     Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default);
-    Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default);
+    Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, string? scope = null, CancellationToken ct = default);
     Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushStuckDto> GetStuckAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushResult> DeleteLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default);
@@ -90,8 +90,8 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
     public Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/devicepush/admin/unmapped", accessToken, null, e => new DevicePushUnmappedPageDto { LoadError = e }, ct);
 
-    public Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Get, $"api/devicepush/admin/recent?take={take}", accessToken, null, e => new DevicePushRecentPageDto { LoadError = e }, ct);
+    public Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, string? scope = null, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/devicepush/admin/recent?take={take}" + (string.IsNullOrEmpty(scope) ? "" : "&scope=" + Uri.EscapeDataString(scope)), accessToken, null, e => new DevicePushRecentPageDto { LoadError = e }, ct);
 
     public Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/reprocess", accessToken, new { }, ResultError, ct);

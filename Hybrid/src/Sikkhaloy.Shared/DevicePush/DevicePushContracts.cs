@@ -214,6 +214,10 @@ public sealed class DevicePushRecentDto
     /// <summary>Schedule of that attendance record (0 / null when unknown).</summary>
     public int ScheduleId { get; set; }
     public string? ScheduleName { get; set; }
+    /// <summary>In time of that attendance record (school clock), null when unknown or the server is older.</summary>
+    public TimeSpan? InTime { get; set; }
+    /// <summary>Out time of that record: only when the record is really exited (ExitTime set and Is_OUT = 1, the Face rule); null = not out yet.</summary>
+    public TimeSpan? OutTime { get; set; }
 }
 
 /// <summary>Per-row delete / process of stored punches (ids of the session's school only; others are ignored).</summary>

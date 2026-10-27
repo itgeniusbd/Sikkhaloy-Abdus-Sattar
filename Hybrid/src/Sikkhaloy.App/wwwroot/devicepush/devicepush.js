@@ -142,6 +142,7 @@ function bindStrip(strip) {
 
 /** Binds every strip on the page once and refreshes the arrow state of all (called after each render). */
 export function initStrips() {
+    for (const [key, state] of marquees) if (!state.strip.isConnected) marquees.delete(key);   // a tab switch removes the strip: forget it
     document.querySelectorAll('[data-dp-strip]').forEach(strip => {
         bindStrip(strip);
         if (strip.hasAttribute('data-dp-marquee')) syncMarquee(strip);

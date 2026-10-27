@@ -497,6 +497,16 @@ async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTim
         entry0.Length == 3 && entry0[0].Result == "Applied" && entry0[0].Status == "Pre" && entry0[0].ScheduleId == morning && entry0[0].ScheduleName == "kb-dp-morning" && !entry0[0].IsExit);
     Check("status: the later tap (Duplicate) keeps its own result and points at the same record status / schedule", entry0[1].Result == "Duplicate" && entry0[1].Status == "Pre" && entry0[1].ScheduleId == morning && !entry0[1].IsExit);
     Check("status: the exit punch is an applied punch flagged IsExit with the record status (Pre) and the same schedule", entry0[2].Result == "Applied" && entry0[2].IsExit && entry0[2].Status == "Pre" && entry0[2].ScheduleId == morning);
+    Check("times: a person who has not left yet gets In = the record entry time (08:30) and no Out", Of(StuPin(1)).Single(i => i.Result == "Applied") is { InTime: { } li, OutTime: null } && li == TimeSpan.Parse("08:30:00"));
+    Check("times: after the exit the same record shows In 07:55 and Out 14:30 on every punch of it (entry, duplicate tap, exit)", entry0.All(x => x.InTime == TimeSpan.Parse("07:55:00") && x.OutTime == TimeSpan.Parse("14:30:00")));
+    var exitRec = (int)(await Scalar("SELECT RecordID FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", entry0[2].LogId)))!;
+    await Exec("UPDATE dbo.Attendance_Record SET Is_OUT = 0 WHERE AttendanceRecordID = @r AND SchoolID = @s", ("@r", exitRec), ("@s", School));
+    Check("times: an ExitTime without Is_OUT = 1 is not an Out (Face rule) - shows no Out", (await svc.RecentAsync(session, 500, ct)).Items.Single(i => i.LogId == entry0[2].LogId) is { OutTime: null, InTime: not null });
+    await Exec("UPDATE dbo.Attendance_Record SET Is_OUT = 1 WHERE AttendanceRecordID = @r AND SchoolID = @s", ("@r", exitRec), ("@s", School));
+    Check("times: staff punch reads Employee_Attendance_Record times (In 09:30, no Out); two schedules keep their own In (07:50 / 15:20)",
+        Of(EmpPin(1)).Single(i => i.Result == "Applied") is { InTime: { } ei, OutTime: null } && ei == TimeSpan.Parse("09:30:00")
+        && Of(StuPin(10)).Where(i => i.Result == "Applied").Select(i => i.InTime).SequenceEqual([TimeSpan.Parse("07:50:00"), TimeSpan.Parse("15:20:00")]));
+    Check("times: punches that did not become attendance carry no In / Out", page.Items.Where(i => i.Result is not ("Applied" or "Duplicate")).All(i => i.InTime is null && i.OutTime is null));
     Check("status: Late and Late Abs come from the record", Of(StuPin(1)).Single(i => i.Result == "Applied").Status == "Late" && Of(StuPin(2)).Single(i => i.Result == "Applied").Status == "Late Abs");
     var empRow = Of(EmpPin(1)).Single(i => i.Result == "Applied");
     Check("status: a staff punch reads Employee_Attendance_Record (Late Abs + schedule)", empRow.PersonType == "E" && empRow.Status == "Late Abs" && empRow.ScheduleId == morning && empRow.ScheduleName == "kb-dp-morning");
@@ -513,11 +523,11 @@ async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTim
     var statusWire = System.Text.Json.JsonSerializer.Serialize(page, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
     var statusBack = System.Text.Json.JsonSerializer.Deserialize<DevicePushRecentPageDto>(statusWire, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
     var statusBackRow = statusBack?.Items.FirstOrDefault(i => i.LogId == entry0[2].LogId);
-    Check("status: the fields survive the JSON the API sends and the client reads", statusBack is { StatusReady: true } && statusBackRow is { Status: "Pre", IsExit: true } && statusBackRow.ScheduleId == morning && statusBackRow.ScheduleName == "kb-dp-morning");
+    Check("status: the fields survive the JSON the API sends and the client reads", statusBack is { StatusReady: true } && statusBackRow is { Status: "Pre", IsExit: true } && statusBackRow.InTime == TimeSpan.Parse("07:55:00") && statusBackRow.OutTime == TimeSpan.Parse("14:30:00") && statusBackRow.ScheduleId == morning && statusBackRow.ScheduleName == "kb-dp-morning");
     var oldWire = "{\"peopleReady\":true,\"loadError\":null,\"items\":[{\"logId\":5,\"pin\":7,\"result\":\"Applied\",\"reason\":\"OK\",\"deviceName\":\"Gate\",\"schoolTime\":\"2026-10-27T08:00:00\"}]}";
     var oldBack = System.Text.Json.JsonSerializer.Deserialize<DevicePushRecentPageDto>(oldWire, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
     Check("status: an older server (no status fields) reads as StatusReady = false, no status, no schedule - the page falls back to the punch result",
-        oldBack is { StatusReady: false, PeopleReady: true } && oldBack.Items.Count == 1 && oldBack.Items[0].Status == null && oldBack.Items[0].ScheduleId == 0 && oldBack.Items[0].ScheduleName == null && !oldBack.Items[0].IsExit);
+        oldBack is { StatusReady: false, PeopleReady: true } && oldBack.Items.Count == 1 && oldBack.Items[0].Status == null && oldBack.Items[0].ScheduleId == 0 && oldBack.Items[0].ScheduleName == null && !oldBack.Items[0].IsExit && oldBack.Items[0].InTime is null && oldBack.Items[0].OutTime is null);
 }
 // unknown PIN, then mapped, then reprocess
 {
@@ -1031,6 +1041,15 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     Check("office: a new secret replaces the old one at once", again.Succeeded && again.Token != token && Reply(await Controller(svc).Handshake("CKLT900001", token, ct)).Status == 403 && Reply(await Controller(svc, ip: "10.0.1.1").Handshake("CKLT900001", again.Token, ct)).Status == 200);
     var recent = await svc.RecentAsync(session, 10, ct);
     Check("office: recent list shows PIN / result for every row", recent.Items.Count > 0 && recent.Items.All(i => i.Pin > 0 && i.Result.Length > 0));
+    var todayPage = await svc.RecentAsync(session, 500, ct, "today");
+    Check("scope today: only punches that became attendance (Applied) on today's school date (status and times filled for the ones whose record exists)", todayPage.Items.Count > 0 && todayPage.Items.All(i => i.Result == "Applied" && i.SchoolTime.Date == today.Date) && todayPage.Items.Any(i => i.Status != null && i.InTime != null) && todayPage.StatusReady);
+    Check("scope today: the day comes from the server clock - asked as if it were tomorrow, nothing is today", (await svc.RecentAsync(session, 500, ct, "today", today.AddDays(1))).Items.Count == 0);
+    var stuckPage = await svc.RecentAsync(session, 500, ct, "stuck");
+    Check("scope stuck: only waiting punches (the Stuck results), each with its row actions flags, none protected", stuckPage.Items.Count > 0 && stuckPage.Items.All(i => DevicePushResults.Stuck.Contains(i.Result) && !i.IsProtected && i.Status == null), $"{stuckPage.Items.Count} rows");
+    Check("scope: an unknown scope is the original list; another school gets nothing of either scope",
+        (await svc.RecentAsync(session, 500, ct, "nonsense")).Items.Any(i => i.Result is "Applied" or "Duplicate")
+        && (await svc.RecentAsync(new SessionSnapshot { SchoolID = 1013, UserName = "x", Role = "Admin" }, 500, ct, "today")).Items.All(i => i.SchoolTime.Date == today.Date)
+        && (await svc.RecentAsync(new SessionSnapshot { SchoolID = 1013, UserName = "x", Role = "Admin" }, 500, ct, "stuck")).Items.All(i => i.Pin is < 980001 or > 986000));
     // slider cards: the name and the photo path are worked out for the page at request time (the log itself keeps no names)
     var many = await svc.RecentAsync(session, 500, ct);
     var stuRow = many.Items.FirstOrDefault(i => i.PersonId == students[0] && i.PersonType == "S");
