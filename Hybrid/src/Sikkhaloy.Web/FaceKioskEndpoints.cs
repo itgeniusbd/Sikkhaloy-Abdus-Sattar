@@ -46,6 +46,8 @@ internal static class FaceKioskEndpoints
         app.MapGet("/face-api/kiosk/logo", (HttpContext context, IHttpClientFactory http) => ForwardLogo(context, http)).AllowAnonymous();
         app.MapPost("/face-api/kiosk/punch", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Post, "api/face/kiosk/punch")).AllowAnonymous();
+        // natural voice: JSON in, audio (MP3) out; the provider key never reaches the browser or this server
+        app.MapPost("/face-api/kiosk/tts", (HttpContext context, IHttpClientFactory http) => ForwardAudio(context, http)).AllowAnonymous();
     }
 
     private static async Task<IResult> ForwardLogo(HttpContext context, IHttpClientFactory http)
@@ -70,6 +72,38 @@ internal static class FaceKioskEndpoints
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
             return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
+        }
+    }
+
+    private static async Task<IResult> ForwardAudio(HttpContext context, IHttpClientFactory http)
+    {
+        var ct = context.RequestAborted;
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, "api/face/kiosk/tts");
+            message.Headers.TryAddWithoutValidation(DeviceHeader, context.Request.Headers[DeviceHeader].ToString());
+            using var buffer = new MemoryStream();
+            await context.Request.Body.CopyToAsync(buffer, ct);
+            var content = new ByteArrayContent(buffer.ToArray());
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            message.Content = content;
+            var client = http.CreateClient(SyncApiClient.HttpClientName);
+            using var response = await client.SendAsync(message, ct);
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            if (response.Headers.TryGetValues("X-Voice-Cache", out var cache))
+                context.Response.Headers["X-Voice-Cache"] = cache.First();
+            var type = response.Content.Headers.ContentType?.MediaType ?? "application/json";
+            context.Response.StatusCode = (int)response.StatusCode;
+            return bytes.Length == 0 ? Results.Empty : Results.Bytes(bytes, type);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Text("{\"error\":\"face.network\"}", "application/json", Encoding.UTF8, StatusCodes.Status502BadGateway);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Results.Text("{\"error\":\"face.network\"}", "application/json", Encoding.UTF8, StatusCodes.Status504GatewayTimeout);
         }
     }
 

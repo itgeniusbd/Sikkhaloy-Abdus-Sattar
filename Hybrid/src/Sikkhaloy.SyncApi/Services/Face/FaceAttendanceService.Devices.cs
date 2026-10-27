@@ -253,7 +253,7 @@ FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
                     logoVersion = reader.IsDBNull(1) ? "" : reader.GetString(1);
                 }
             }
-            return new FaceKioskConfigDto
+            var config = new FaceKioskConfigDto
             {
                 DeviceName = device.Name,
                 SchoolName = school,
@@ -271,6 +271,8 @@ FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
                 ProofSkipScore = ProofPolicy.ClientSkipScore(settings.MaxDistance, settings.LowScoreMargin),
                 ProofSamplePercent = ProofPolicy.SamplePercent
             };
+            await FillKioskVoiceAsync(con, config, device.SchoolID, ct);
+            return config;
         }
         catch (SqlException ex)
         {

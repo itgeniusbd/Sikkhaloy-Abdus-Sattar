@@ -27,16 +27,21 @@ public sealed class FaceController : ControllerBase
     private static readonly ConcurrentDictionary<int, (DateTime Start, int Count)> PunchWindow = new();
     private const int PunchesPerMinute = 90;
 
+    private static readonly ConcurrentDictionary<int, (DateTime Start, int Count)> VoiceWindow = new();
+    private const int VoiceLinesPerMinute = 240;
+
     private readonly FaceAttendanceService _face;
+    private readonly Services.Face.Voice.FaceVoiceService _voice;
     private readonly MasterDataService _masters;
     private readonly ILogger<FaceController> _log;
 
     private readonly AutoAbsentPolicy _autoAbsent;
 
-    public FaceController(FaceAttendanceService face, MasterDataService masters, ILogger<FaceController> log, IConfiguration config)
+    public FaceController(FaceAttendanceService face, Services.Face.Voice.FaceVoiceService voice, MasterDataService masters, ILogger<FaceController> log, IConfiguration config)
     {
         _autoAbsent = AutoAbsentPolicy.FromConfig(config);
         _face = face;
+        _voice = voice;
         _masters = masters;
         _log = log;
     }
@@ -83,6 +88,16 @@ public sealed class FaceController : ControllerBase
         if (!await HoldsPageAsync(session, SettingsPage, ct))
             return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
         return Ok(await _face.SaveSettingsAsync(session, request, ct));
+    }
+
+    /// <summary>Settings page "Test voice": speaks one sample with the provider / voice on the form (no key ever leaves the server).</summary>
+    [HttpPost("admin/voice/test")]
+    public async Task<IActionResult> TestVoice([FromBody] FaceVoiceTestRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, SettingsPage, ct))
+            return Forbidden(new FaceVoiceTestResult { Error = "auth.forbidden" });
+        return Ok(await _face.TestVoiceAsync(_voice, session, request, ct));
     }
 
     // ------------------------------------------------------------------ admin: enrolment
@@ -275,6 +290,41 @@ public sealed class FaceController : ControllerBase
             return Unauthorized(new FaceRecentDto { Error = "face.deviceInvalid" });
         Response.Headers.CacheControl = "no-store";
         return Ok(await _face.GetKioskRecentAsync(device, take, schedule, states, ct));
+    }
+
+    /// <summary>
+    /// The natural voice of the gate tablet: one sentence in, MP3 out (204 for a warm-up). The school's provider / voice come from the settings, the provider key stays
+    /// here, every line is cached on disk. 409 = this school uses the tablet's own voice (or the server has no key), the tablet then speaks it itself.
+    /// </summary>
+    [HttpPost("kiosk/tts")]
+    public async Task<IActionResult> KioskSpeak([FromBody] FaceVoiceSpeakRequest? request, CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceResult { Error = "face.deviceInvalid" });
+        if (request is null)
+            return BadRequest(new FaceResult { Error = "face.voice.badText" });
+        var now = DateTime.UtcNow;
+        var count = VoiceWindow.AddOrUpdate(device.DeviceID, _ => (now, 1),
+            (_, old) => now - old.Start > TimeSpan.FromMinutes(1) ? (now, 1) : (old.Start, old.Count + 1)).Count;
+        if (count > VoiceLinesPerMinute)
+            return StatusCode(StatusCodes.Status429TooManyRequests, new FaceResult { Error = "face.voice.rate" });
+        var result = await _face.SpeakForDeviceAsync(_voice, device, request.Text, request.Lang, request.Warm, ct);
+        if (!result.Ok)
+        {
+            var status = result.Error switch
+            {
+                "face.voice.off" or "face.voice.consent" or "face.voice.needId" => StatusCodes.Status409Conflict,
+                "face.voice.badText" => StatusCodes.Status400BadRequest,
+                "face.voice.quota" or "face.voice.rate" => StatusCodes.Status429TooManyRequests,
+                _ => StatusCodes.Status502BadGateway
+            };
+            return StatusCode(status, new FaceResult { Error = result.Error });
+        }
+        Response.Headers["X-Voice-Cache"] = result.Cached ? "hit" : "miss";
+        if (request.Warm || result.Audio is null)
+            return NoContent();
+        return File(result.Audio, result.ContentType);
     }
 
     [HttpPost("kiosk/punch")]

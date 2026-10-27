@@ -89,6 +89,65 @@ public sealed class FaceSettingsDto
     public double ProofSamplePercent { get; set; } = 1;
     /// <summary>Read only: a face score at or under this is a confident match (no picture kept unless sampled).</summary>
     public double ProofConfidentScore { get; set; }
+
+    // ---- kiosk voice (Face_Voice_Migration.sql): who speaks the gate announcements
+    /// <summary>Read only: false when Face_Voice_Migration.sql has not been run (only the browser voice can be used then).</summary>
+    public bool VoiceColumns { get; set; } = true;
+    /// <summary>"browser" (the tablet's own voice, default) | "azure" | "elevenlabs" | "voicestudio" (<see cref="FaceVoiceProviders"/>). On save: null = leave it as it is (an older client).</summary>
+    public string? VoiceProvider { get; set; }
+    /// <summary>azure: a voice name (empty = the server default Nabanita); elevenlabs: the voice id of this school (a cloned voice); voicestudio: the voice profile id (empty = "default").</summary>
+    public string? VoiceId { get; set; }
+    /// <summary>The admin confirms that the speaker of a cloned voice gave permission. Required to save a custom voice id.</summary>
+    public bool VoiceConsent { get; set; }
+    /// <summary>Read only: who gave the consent and when (shown next to the tick).</summary>
+    public string? VoiceConsentBy { get; set; }
+    /// <summary>Read only: when (yyyy-MM-dd HH:mm, server time).</summary>
+    public string? VoiceConsentAt { get; set; }
+    /// <summary>Generate the "thank you, name" line of every enrolled person once, in the background, so it plays instantly (costs characters once).</summary>
+    public bool VoiceWarm { get; set; }
+    /// <summary>Read only: the providers whose server-side key is set (a provider not listed cannot speak yet).</summary>
+    public List<string> VoiceReadyProviders { get; set; } = [];
+}
+
+/// <summary>The kiosk voice providers (Hybrid_Face_Setting.VoiceProvider).</summary>
+public static class FaceVoiceProviders
+{
+    public const string Browser = "browser";
+    public const string Azure = "azure";
+    public const string ElevenLabs = "elevenlabs";
+    public const string VoiceStudio = "voicestudio";
+    public static readonly string[] All = [Browser, Azure, ElevenLabs, VoiceStudio];
+}
+
+/// <summary>Settings page "Test voice": speaks one sample with the provider / voice that is on the form (not saved yet).</summary>
+public sealed class FaceVoiceTestRequest
+{
+    public string? Provider { get; set; }
+    public string? VoiceId { get; set; }
+    public string? Text { get; set; }
+    /// <summary>bn | en</summary>
+    public string? Lang { get; set; }
+    /// <summary>The consent tick of the form (a custom voice is not spoken without it).</summary>
+    public bool Consent { get; set; }
+}
+
+/// <summary>Gate tablet -> server: one sentence to speak. Warm = only make sure it is cached (no audio comes back).</summary>
+public sealed class FaceVoiceSpeakRequest
+{
+    public string? Text { get; set; }
+    /// <summary>bn | en</summary>
+    public string? Lang { get; set; }
+    public bool Warm { get; set; }
+}
+
+public sealed class FaceVoiceTestResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    /// <summary>MP3 of the sample, base64.</summary>
+    public string? AudioBase64 { get; set; }
+    /// <summary>True when the sample came from the cache (no characters were charged).</summary>
+    public bool Cached { get; set; }
 }
 
 public sealed class FacePersonDto
@@ -262,6 +321,12 @@ public sealed class FaceKioskConfigDto
     public double ProofSkipScore { get; set; }
     /// <summary>Share (percent) of punches that keep a picture for audit; the tablet derives the same sample from the punch id (0 = none).</summary>
     public double ProofSamplePercent { get; set; }
+    /// <summary>"azure" | "elevenlabs" | "voicestudio" when this school wants a natural voice AND the server has the key for it; empty = the tablet speaks with its own browser voice. An old tablet ignores it.</summary>
+    public string VoiceProvider { get; set; } = "";
+    /// <summary>Short tag of provider + voice: the tablet keeps its saved audio under it, so changing the voice makes it fetch the new one.</summary>
+    public string VoiceTag { get; set; } = "";
+    /// <summary>The tablet may pre-generate the "thank you, name" line of everybody in the background.</summary>
+    public bool VoiceWarm { get; set; }
 }
 
 public sealed class FaceRosterPerson

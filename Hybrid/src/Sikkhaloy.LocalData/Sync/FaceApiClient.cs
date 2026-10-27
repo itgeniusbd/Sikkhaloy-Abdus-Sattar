@@ -10,6 +10,8 @@ public interface IFaceApiClient
 {
     Task<FaceSettingsDto> GetSettingsAsync(string accessToken, CancellationToken ct = default);
     Task<FaceResult> SaveSettingsAsync(string accessToken, FaceSettingsDto request, CancellationToken ct = default);
+    /// <summary>Speaks one sample with the kiosk voice on the settings form (MP3 as base64); the provider key stays on the server.</summary>
+    Task<FaceVoiceTestResult> TestVoiceAsync(string accessToken, FaceVoiceTestRequest request, CancellationToken ct = default);
     Task<FacePeopleDto> GetPeopleAsync(string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default);
     Task<FaceProfilePhotoDto> GetProfilePhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default);
     Task<FaceResult> EnrollAsync(string accessToken, FaceEnrollRequest request, CancellationToken ct = default);
@@ -85,6 +87,9 @@ public sealed class FaceApiClient : IFaceApiClient
 
     public Task<FaceResult> SaveSettingsAsync(string accessToken, FaceSettingsDto request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/face/admin/settings", accessToken, request, ResultError, ct);
+
+    public Task<FaceVoiceTestResult> TestVoiceAsync(string accessToken, FaceVoiceTestRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/voice/test", accessToken, request, e => new FaceVoiceTestResult { Error = e }, ct);
 
     public Task<FacePeopleDto> GetPeopleAsync(
         string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default) =>

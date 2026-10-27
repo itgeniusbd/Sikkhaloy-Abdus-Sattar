@@ -35,6 +35,7 @@ public sealed partial class FaceAttendanceService
     private readonly ILogger<FaceAttendanceService> _log;
     // the worker's config (FaceAutoAbsent:*), also used by the catch-up that runs when the settings page is saved
     private readonly AutoAbsentPolicy _autoAbsentPolicy;
+    private readonly IConfiguration? _config;
     private readonly TimeSpan _autoAbsentGrace;
     private readonly bool _autoAbsentEnabled;
 
@@ -48,6 +49,7 @@ public sealed partial class FaceAttendanceService
         ILogger<FaceAttendanceService> log,
         IConfiguration? config = null)
     {
+        _config = config;
         ProofPolicy = FaceProofPolicy.FromConfig(config);
         _autoAbsentPolicy = config is null ? new AutoAbsentPolicy() : AutoAbsentPolicy.FromConfig(config);
         _autoAbsentGrace = TimeSpan.FromSeconds(Math.Clamp(config?.GetValue("FaceAutoAbsent:GraceSeconds", 60) ?? 60, 0, 900));
@@ -112,6 +114,7 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NOT NULL
                 return new FaceSettingsDto { SchemaReady = false };
             var dto = await LoadSettingsAsync(con, null, session.SchoolID, ct);
             await FillAutoAbsentAsync(con, null, dto, session.SchoolID, autoAbsent ?? new AutoAbsentPolicy(), ct);
+            await FillVoiceAsync(con, dto, session.SchoolID, ct);
             dto.ProofRetentionDays = ProofPolicy.RetentionDays;
             dto.ProofSamplePercent = ProofPolicy.SamplePercent;
             dto.ProofConfidentScore = Math.Round(ProofPolicy.ConfidentScore(dto.MaxDistance, dto.LowScoreMargin), 3);
@@ -171,6 +174,9 @@ FROM dbo.Hybrid_Face_Setting WHERE SchoolID = @SchoolID
         var autoAbsent = request.AutoAbsentMode?.Trim().ToLowerInvariant();
         if (autoAbsent is not null and not ("auto" or "on" or "off"))
             return Fail("face.badRequest");
+        var voiceError = ValidateVoice(VoiceOptions, request);
+        if (voiceError is not null)
+            return Fail(voiceError);
         try
         {
             await using var con = _connections.Create();
@@ -212,6 +218,9 @@ IF @@ROWCOUNT = 0
             await cmd.ExecuteNonQueryAsync(ct);
             if (autoAbsent is not null)
                 await SaveAutoAbsentAsync(con, null, session.SchoolID, autoAbsent, ct);
+            var voiceFail = await SaveVoiceAsync(con, session, request, ct);
+            if (voiceFail is not null)
+                return voiceFail;
             // enabled late (after the late time): mark today's absentees now, not at the next cycle (idempotent, a no-op when the school is not served)
             StartAutoAbsentCatchUp(session.SchoolID);
             return new FaceResult { Succeeded = true };

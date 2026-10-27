@@ -84,6 +84,11 @@ builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();
 
 // Face + GPS attendance (gate tablet and teacher phone)
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Face.FaceAttendanceService>();
+// Natural kiosk voice (Azure neural / ElevenLabs / VoiceStudio): keys only from config section FaceVoice (appsettings.Secrets.json / env), audio cached on disk
+builder.Services.AddHttpClient(Sikkhaloy.SyncApi.Services.Face.Voice.FaceVoiceService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddSingleton(sp => new Sikkhaloy.SyncApi.Services.Face.Voice.FaceVoiceService(
+    sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath,
+    sp.GetRequiredService<ILogger<Sikkhaloy.SyncApi.Services.Face.Voice.FaceVoiceService>>()));
 // Server-side absent after the late-entry time for schools with face attendance (no kiosk page needs to be open)
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceAutoAbsentWorker>();
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceProofCleanupWorker>();

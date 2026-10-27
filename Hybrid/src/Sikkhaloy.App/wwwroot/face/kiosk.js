@@ -2,8 +2,9 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=13';
-import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=14';
+import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=3';
+import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=1';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
@@ -158,10 +159,85 @@ function haversine(lat1, lon1, lat2, lon2) {
 function serverNow() { return new Date(Date.now() + st.offset); }
 
 /** Spoken announcements (see kiosk-voice.js); the beeps below are the fallback when no voice can speak. */
+/** The natural voice (Azure neural / ElevenLabs incl. a cloned voice / VoiceStudio): the server makes and keeps the MP3 of each sentence, this tablet keeps what it heard (works offline). Off unless the school chose it. */
+async function fetchLine(text, lang, warm) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), warm ? 20000 : 12000);
+    try {
+        const response = await fetch(API + '/tts', {
+            method: 'POST',
+            headers: { 'X-Face-Device': st.token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, lang, warm: !!warm }),
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        if (response.status === 200 && !warm) return { status: 200, blob: await response.blob() };
+        return { status: response.status };
+    } catch {
+        return { status: 0 };                  // offline / timeout
+    } finally {
+        clearTimeout(timer);
+    }
+}
+const neural = createNeural({ fetchLine });
 const voice = createVoice({
-    getLang, tIn, storage: localStorage,
+    getLang, tIn, storage: localStorage, neural,
     fallback: kind => (kind === 'ok' || kind === 'late' ? soundOk() : kind === 'dup' ? soundDup() : soundBad())
 });
+
+const WARM_KEY = 'face.kiosk.voiceWarm';
+let warming = false;
+/** The natural voice follows the config (also the cached one, so it keeps working offline); the fixed sentences (and, when the school wants it, everybody's name) are prepared in the background. */
+function applyVoiceConfig() {
+    const c = st.cfg || {};
+    neural.configure({ provider: c.voiceProvider || '', tag: c.voiceTag || '', warm: !!c.voiceWarm });
+    try { updateVoiceUi(); } catch { /* page not ready yet */ }
+    warmVoice();
+}
+/** Asks the server to make the lines, one by one and slowly: the fixed sentences once per voice + language, the "thank you, name" lines once per roster version. */
+async function warmVoice() {
+    if (warming || !neural.active || !voice.cfg.on || !navigator.onLine || !st.token) return;
+    warming = true;
+    const tag = neural.tag, lang = getLang();
+    let done = {};
+    try { done = JSON.parse(localStorage.getItem(WARM_KEY) || '{}') || {}; } catch { /* corrupt: start again */ }
+    const stop = () => neural.tag !== tag || !navigator.onLine || !voice.cfg.on || st.busy;
+    const recent = at => at && Date.now() - at < 30 * 60000;          // an unfinished run is not repeated for half an hour
+    try {
+        const fixedMark = tag + '|' + lang;
+        if (done.fixed !== fixedMark && !(done.fixedTry && done.fixedFor === fixedMark && recent(done.fixedTry))) {
+            const lines = [], seen = new Set();
+            for (const kind of ['ok', 'late', 'dup', 'bad', 'batLow']) { const l = voice.lineFor(kind, null); if (l && !seen.has(l.text)) { seen.add(l.text); lines.push(l); } }
+            done.fixedTry = Date.now(); done.fixedFor = fixedMark;
+            if (await neural.warm(lines, { gapMs: 400, shouldStop: stop }) === lines.length) done.fixed = fixedMark;
+        }
+        if (neural.warmNames && voice.cfg.name && st.people.length) {
+            const nameMark = [tag, lang, st.rosterVersion].join('|');
+            if (done.names !== nameMark && !(done.namesTry && done.namesFor === nameMark && recent(done.namesTry))) {
+                const lines = [], seen = new Set();
+                for (const p of st.people) {
+                    const l = voice.lineFor('ok', p);
+                    if (l && !seen.has(l.text)) { seen.add(l.text); lines.push(l); if (lines.length >= 1500) break; }
+                }
+                done.namesTry = Date.now(); done.namesFor = nameMark;
+                if (await neural.warm(lines, { gapMs: 300, shouldStop: stop }) === lines.length) done.names = nameMark;
+            }
+        }
+    } catch { /* the lines are made on demand anyway */ } finally {
+        try { localStorage.setItem(WARM_KEY, JSON.stringify(done)); } catch { /* storage full */ }
+        warming = false;
+    }
+}
+/** A person is recognised: the "thank you, name" line is fetched now, so it is on the tablet by the time the punch is answered. */
+function prefetchVoice(person) {
+    if (!person || !voice.cfg.on || voice.cfg.muted || !neural.active) return;
+    const k = person.t + ':' + person.id;
+    if (st.preKey === k && Date.now() - st.preAt < 30000) return;
+    st.preKey = k;
+    st.preAt = Date.now();
+    const line = voice.lineFor('ok', person);
+    if (line) neural.prefetch(line.text, line.lang);
+}
 
 function beep(freqs, ms = 140, type = 'sine', gain = 0.25) {
     const ctx = st.audio;
@@ -219,6 +295,7 @@ function hideCard() {
 /** A person is recognised and we wait (blink / turn / hold still): the card shows who it is and what to do. */
 function showPending(person, message, icon) {
     if (st.resultActive) return;
+    prefetchVoice(person);
     showCard('live', person, message, person.info || '', '', icon);
 }
 
@@ -332,6 +409,7 @@ async function loadConfig() {
         st.deviceBad = false;
         st.cfg = r.json;
         localStorage.setItem(CONFIG_KEY, JSON.stringify(r.json));
+        applyVoiceConfig();
         syncLogo(r.json.logoVersion || '');
         const server = new Date(r.json.serverTime);
         if (!Number.isNaN(server.getTime())) st.offset = server.getTime() - Date.now();
@@ -339,6 +417,7 @@ async function loadConfig() {
     }
     if (!st.cfg) {
         try { st.cfg = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null'); } catch { st.cfg = null; }
+        if (st.cfg) applyVoiceConfig();           // offline start: the saved lines of the natural voice still play
     }
     return false;
 }
@@ -1334,6 +1413,7 @@ async function begin() {
         await loadRoster(false);
         renderRecent(false);          // photos come from the roster
         loadRecent();
+        warmVoice();                  // natural voice: prepare the fixed lines / the names in the background
         startGps();
         await keepAwake();
         el.start.hidden = true;
@@ -1423,7 +1503,7 @@ async function goFull() {
 function updateFsUi() {
     const full = isFull();
     el.fsBtn.hidden = full || !st.running;
-    const soundOff = !st.audio || st.audio.state !== 'running' || (voice.supported() && voice.cfg.on && !voice.cfg.muted && !voice.unlocked);
+    const soundOff = !st.audio || st.audio.state !== 'running' || (voice.usable() && voice.cfg.on && !voice.cfg.muted && !voice.unlocked);
     el.tapStart.hidden = !st.running || st.tapped || (full && !soundOff) || st.revokedShown;
 }
 
@@ -1475,7 +1555,10 @@ function updateVoiceUi() {
     el.setVol.value = String(Math.round(c.vol * 100));
     el.setVolLabel.textContent = t('k.v.vol', num(Math.round(c.vol * 100)));
     const d = voice.describe();
-    el.voiceInfo.textContent = c.muted ? t('k.v.muted') : !d.supported || d.count === 0 ? t('k.v.none')
+    const provider = { azure: 'Azure', elevenlabs: 'ElevenLabs', voicestudio: 'VoiceStudio' }[d.neural] || d.neural;
+    el.voiceInfo.textContent = c.muted ? t('k.v.muted')
+        : d.neural ? t(d.neuralStatus === 'down' ? 'k.v.neuralDown' : 'k.v.neural', provider)
+        : !d.supported || d.count === 0 ? t('k.v.none')
         : getLang() === 'bn' && !d.bn ? t('k.v.noBn') + (d.en ? ' (' + d.en + ')' : '')
         : t('k.v.using', getLang() === 'bn' ? d.bn : d.en);
 }
