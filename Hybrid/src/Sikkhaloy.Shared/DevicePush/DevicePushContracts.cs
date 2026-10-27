@@ -218,6 +218,10 @@ public sealed class DevicePushRecentDto
     public TimeSpan? InTime { get; set; }
     /// <summary>Out time of that record: only when the record is really exited (ExitTime set and Is_OUT = 1, the Face rule); null = not out yet.</summary>
     public TimeSpan? OutTime { get; set; }
+    /// <summary>"Today" list only: this card is an attendance record of today that has no device punch (auto absent, manual, Face). It has no log id of its own (LogId is negative), no device and no punch actions.</summary>
+    public bool NoPunch { get; set; }
+    /// <summary>For a NoPunch card: where the record came from - "auto" (the auto-absent run), "manual" (entered by hand) or "face" (Face attendance).</summary>
+    public string? Source { get; set; }
 }
 
 /// <summary>Per-row delete / process of stored punches (ids of the session's school only; others are ignored).</summary>

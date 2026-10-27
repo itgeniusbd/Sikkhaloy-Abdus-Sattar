@@ -11,7 +11,7 @@
    One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
    horizontal photo-card slider. The long instructions open as popups. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=17" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=18" />
 <div class="sms-ui-page fc-page dp-page dp-one @(tab == "today" ? "" : "is-table")">
     @if (loading)
     {
@@ -240,17 +240,18 @@
                             {
                                 var name = string.IsNullOrWhiteSpace(r.PersonName) ? Locale.T("dp.recent.row", r.Pin) : r.PersonName;
                                 var noMsg = !string.IsNullOrEmpty(r.NoMessage) ? Locale.T("dp.nomsg." + r.NoMessage) : "";
-                                var device = r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
+                                var device = r.NoPunch ? SourceText(r.Source) : r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
                                 var badge = BadgeText(r);
+                                var npCls = r.NoPunch ? " is-np" : "";
                                 var schLabel = string.IsNullOrWhiteSpace(r.ScheduleName) ? "" : Locale.T("dp.sch.label", r.ScheduleName);
-                                <article class="dp-card is-@Tone(r)" @key="r.LogId" data-id="@r.LogId" title="@(name + " - " + device + (schLabel.Length > 0 ? " - " + schLabel : ""))">
+                                <article class="dp-card is-@(Tone(r) + npCls)" @key="r.LogId" data-id="@r.LogId" title="@(name + " - " + device + (schLabel.Length > 0 ? " - " + schLabel : ""))">
                                     <div class="dp-ph">
                                         <img src="@PhotoSrc(r)" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='@DefaultAvatar'" />
                                         <span class="dp-st">@badge</span>
                                         @if (r.IsExit && StatusClass(r).Length > 0) { <span class="dp-ex">@Locale.T("dp.st.exit")</span> }
-                                        @if (r.InTime is { } tin)
+                                        @if (r.InTime is not null || r.NoPunch)
                                         {
-                                            <span class="dp-io is-in" title="@Locale.T("dp.t.in")"><i>@Locale.T("dp.t.in")</i><b>@ClockText.Format(tin)</b></span>
+                                            <span class="dp-io is-in" title="@Locale.T("dp.t.in")"><i>@Locale.T("dp.t.in")</i><b>@(r.InTime is { } tin ? ClockText.Format(tin) : "\u2014")</b></span>
                                             <span class="dp-io is-out" title="@Locale.T("dp.t.out")"><i>@Locale.T("dp.t.out")</i><b>@(r.OutTime is { } tout ? ClockText.Format(tout) : "\u2014")</b></span>
                                         }
                                         else
@@ -772,9 +773,18 @@
 
     private DateTime TodayDate => (model is { ServerNow.Year: > 2000 } ? model.ServerNow : DateTime.Now).Date;
 
-    /// <summary>Today's slider: punches that became attendance on today's school date. The server already sends only those; an older server sends every result, so the page filters again.</summary>
+    /// <summary>Today's slider: punches that became attendance on today's school date, plus today's records that have no punch (auto absent / manual, NoPunch). The server already sends only those; an older server sends every result, so the page filters again.</summary>
     private List<DevicePushRecentDto> TodayRows() =>
         (recent?.Items ?? []).Where(r => r.Result == DevicePushResults.Applied && r.SchoolTime.Date == TodayDate).ToList();
+
+    /// <summary>Device label of a card that has no punch: where its attendance record came from (auto absent / manual / Face), or a dash when unknown.</summary>
+    private string SourceText(string? source) => source switch
+    {
+        "auto" => Locale.T("dp.src.auto"),
+        "manual" => Locale.T("dp.src.manual"),
+        "face" => Locale.T("dp.src.face"),
+        _ => "\u2014"
+    };
 
     /// <summary>The stuck table: punches still waiting (same filter on an older server that ignores the scope).</summary>
     private List<DevicePushRecentDto> StuckList() =>

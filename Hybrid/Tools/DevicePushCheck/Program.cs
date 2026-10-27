@@ -1061,7 +1061,71 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     Check("recent: a punch of nobody known has no name and no photo path (the card shows the PIN)", strangers.Count > 0 && strangers.All(i => string.IsNullOrEmpty(i.PersonName) && string.IsNullOrEmpty(i.PhotoPath)), $"{strangers.Count} rows");
     var capped = await svc.RecentAsync(session, 3, ct);
     Check("recent: the cap still holds with names resolved", capped.Items.Count <= 3 && capped.Items.All(i => i.PersonId == 0 || !string.IsNullOrEmpty(i.PersonName) || i.PhotoPath == null));
-}
+
+    // today's records that have no punch (auto absent / manual / Face): the cause of "an absent student is not on the page" is that the log holds nothing for them
+    var npSched = await NewSchedule("kb-dp-nopunch", "08:00", "09:00", "14:00");
+    async Task<int> NoPunchStudent(int id, string status, string? entry, bool fromDevice)
+    {
+        var sc = await Scalar("SELECT TOP 1 StudentClassID FROM dbo.StudentsClass WHERE StudentID = @i AND SchoolID = @s AND EducationYearID = @y", ("@i", id), ("@s", School), ("@y", year));
+        var cl = await Scalar("SELECT TOP 1 ClassID FROM dbo.StudentsClass WHERE StudentID = @i AND SchoolID = @s AND EducationYearID = @y", ("@i", id), ("@s", School), ("@y", year));
+        await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @y, @i, @c, @sc, @sch, @st, @d, @e, 0, @fd)",
+            ("@s", School), ("@y", year), ("@i", id), ("@c", cl!), ("@sc", sc!), ("@sch", npSched), ("@st", status), ("@d", today), ("@e", entry is null ? DBNull.Value : TimeSpan.Parse(entry)), ("@fd", fromDevice));
+        return (int)(await Scalar("SELECT MAX(AttendanceRecordID) FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND Attendance_ScheduleID = @sch", ("@s", School), ("@i", id), ("@sch", npSched)))!;
+    }
+    async Task<int> NoPunchStaff(int id, string status, string? entry, bool fromDevice)
+    {
+        await Exec("INSERT INTO dbo.Employee_Attendance_Record (SchoolID, RegistrationID, EmployeeID, Attendance_ScheduleID, AttendanceStatus, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @i, @sch, @st, @d, @e, 0, @fd)",
+            ("@s", School), ("@i", id), ("@sch", npSched), ("@st", status), ("@d", today), ("@e", entry is null ? DBNull.Value : TimeSpan.Parse(entry)), ("@fd", fromDevice));
+        return (int)(await Scalar("SELECT MAX(Employee_Attendance_RecordID) FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND EmployeeID = @i AND Attendance_ScheduleID = @sch", ("@s", School), ("@i", id), ("@sch", npSched)))!;
+    }
+    var punchedBefore = (await svc.RecentAsync(session, 500, ct, "today")).Items.Where(i => !i.NoPunch).Select(i => i.LogId).ToHashSet();
+    var punchedStudentRows = (await svc.RecentAsync(session, 500, ct, "today")).Items.Count(i => i.PersonType == "S" && i.PersonId == students[0] && !i.NoPunch);
+    var absRec = await NoPunchStudent(students[12], "Abs", null, true);          // the auto absent run: device row, no entry
+    var lateAbsRec = await NoPunchStudent(students[13], "Late Abs", null, false);   // entered by hand
+    var preRec = await NoPunchStudent(students[11], "Pre", "07:45", true);          // a Face record with an entry time, no push punch
+    var leaveRec = await NoPunchStudent(students[10], "Leave", null, true);          // Leave is not one of the four outcomes
+    var staffAbsRec = await NoPunchStaff(employees[3], "Abs", null, true);
+    var staffLateRec = await NoPunchStaff(employees[2], "Late", "09:20", false);
+    var stuLogged = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s AND UserType = N'S' AND RecordID IN (@a, @b)", ("@s", School), ("@a", absRec), ("@b", lateAbsRec)))!;
+    var oldList = await svc.RecentAsync(session, 500, ct);
+    Check("no punch: the cause - the log holds nothing for an auto absent / manual record, so the punch list never had it", stuLogged == 0 && !oldList.Items.Any(i => i.ScheduleId == npSched) && !oldList.Items.Any(i => i.NoPunch));
+    var npToday = await svc.RecentAsync(session, 500, ct, "today");
+    var npAbs = npToday.Items.SingleOrDefault(i => i.NoPunch && i.PersonType == "S" && i.PersonId == students[12]);
+    var npLateAbs = npToday.Items.SingleOrDefault(i => i.NoPunch && i.PersonType == "S" && i.PersonId == students[13]);
+    var npPre = npToday.Items.SingleOrDefault(i => i.NoPunch && i.PersonType == "S" && i.PersonId == students[11]);
+    var npName = (string?)await Scalar("SELECT StudentsName FROM dbo.Student WHERE StudentID = @i AND SchoolID = @s", ("@i", students[12]), ("@s", School));
+    Check("no punch: an absent student without a punch is on the today list with status Abs, name, photo, schedule, no In / Out and the source auto",
+        npAbs is not null && npAbs.Status == "Abs" && npAbs.PersonName == (npName ?? "") && npAbs.PhotoPath == $"/api/public/website/{School}/students/{students[12]}/photo"
+        && npAbs.ScheduleId == npSched && npAbs.ScheduleName == "kb-dp-nopunch" && npAbs.InTime is null && npAbs.OutTime is null && npAbs.Source == "auto" && npAbs.Result == "Applied" && npAbs.DeviceName == "" && npAbs.LogId < 0 && npAbs.SchoolTime.Date == today.Date,
+        $"{npAbs?.Status} {npAbs?.PersonName} {npAbs?.ScheduleName} {npAbs?.Source} {npAbs?.LogId}");
+    Check("no punch: a record entered by hand is Late Abs with the source manual; a Face record with an entry time is listed by that time with the source face and its In time",
+        npLateAbs is not null && npLateAbs.Status == "Late Abs" && npLateAbs.Source == "manual" && npPre is not null && npPre.Status == "Pre" && npPre.Source == "face" && npPre.InTime == TimeSpan.Parse("07:45:00") && npPre.SchoolTime == today + TimeSpan.Parse("07:45"));
+    Check("no punch: a Leave record is not listed", !npToday.Items.Any(i => i.PersonId == students[10] && i.NoPunch));
+    var npStaffAbs = npToday.Items.SingleOrDefault(i => i.NoPunch && i.PersonType == "E" && i.PersonId == employees[3]);
+    var npStaffLate = npToday.Items.SingleOrDefault(i => i.NoPunch && i.PersonType == "E" && i.PersonId == employees[2]);
+    Check("no punch: staff records are listed too (Abs auto, Late manual), with a name and a teachers photo path",
+        npStaffAbs is not null && npStaffAbs.Status == "Abs" && npStaffAbs.Source == "auto" && !string.IsNullOrWhiteSpace(npStaffAbs.PersonName) && npStaffAbs.PhotoPath == $"/api/public/website/{School}/teachers/{employees[3]}/photo"
+        && npStaffLate is not null && npStaffLate.Status == "Late" && npStaffLate.Source == "manual" && npStaffLate.InTime == TimeSpan.Parse("09:20:00"));
+    Check("no punch: the punch cards are unchanged and not duplicated (same punches, a punched student has no extra no-punch twin)",
+        npToday.Items.Where(i => !i.NoPunch).Select(i => i.LogId).ToHashSet().SetEquals(punchedBefore)
+        && npToday.Items.Count(i => i.PersonType == "S" && i.PersonId == students[0] && !i.NoPunch) == punchedStudentRows
+        && !npToday.Items.Any(i => i.NoPunch && i.PersonType == "S" && i.PersonId == students[0] && i.ScheduleId != npSched)
+        && npToday.Items.Select(i => i.LogId).Distinct().Count() == npToday.Items.Count);
+    var firstAbsent = npToday.Items.FindIndex(i => i.NoPunch && i.InTime is null);
+    Check("no punch: sorted by time with the punches, the ones without an entry time (absent) at the end", firstAbsent >= 0 && npToday.Items.Skip(firstAbsent).All(i => i.NoPunch && i.InTime is null)
+        && npToday.Items.Take(firstAbsent).Zip(npToday.Items.Skip(1).Take(firstAbsent), (a, b2) => a.SchoolTime >= b2.SchoolTime).All(x => x));
+    var rivalToday = await svc.RecentAsync(new SessionSnapshot { SchoolID = 1013, UserName = "x", Role = "Admin" }, 500, ct, "today");
+    Check("no punch: another school sees none of them, and the default / stuck lists never carry them", !rivalToday.Items.Any(i => i.NoPunch) && !(await svc.RecentAsync(session, 500, ct, "stuck")).Items.Any(i => i.NoPunch));
+    Check("no punch: the cards are only there for the day asked (tomorrow's list has none)", !(await svc.RecentAsync(session, 500, ct, "today", today.AddDays(1))).Items.Any(i => i.NoPunch));
+    // a record a log row points at is a punch card, never also a no-punch card
+    var punched = npToday.Items.First(i => !i.NoPunch && i.PersonType == "S");
+    Check("no punch: a record that a punch points at is not listed again", !npToday.Items.Any(i => i.NoPunch && i.PersonType == "S" && i.PersonId == punched.PersonId && i.ScheduleId == punched.ScheduleId));
+    // the cap: more records than the cap - the absent ones are the ones kept
+    await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) "
+        + "SELECT TOP 170 @s, 0, @y, c.StudentID, c.ClassID, c.StudentClassID, @sch, N'Pre', @d, '07:30', 0, 1 FROM dbo.StudentsClass AS c WHERE c.SchoolID = @s AND c.EducationYearID = @y AND c.StudentID NOT IN (SELECT StudentID FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d) ORDER BY c.StudentID",
+        ("@s", School), ("@y", year), ("@sch", npSched), ("@d", today));
+    var cappedNp = (await svc.RecentAsync(session, 500, ct, "today")).Items.Where(i => i.NoPunch && i.PersonType == "S").ToList();
+    Check("no punch: never more than the cap (150) per table, absent ones first", cappedNp.Count <= 150 && cappedNp.Any(i => i.Status == "Abs") && cappedNp.Any(i => i.Status == "Late Abs"), $"{cappedNp.Count}");}
 
 Console.WriteLine();
 Console.WriteLine($"{passed} passed, {failed} failed (the transaction is rolled back; nothing was written)");

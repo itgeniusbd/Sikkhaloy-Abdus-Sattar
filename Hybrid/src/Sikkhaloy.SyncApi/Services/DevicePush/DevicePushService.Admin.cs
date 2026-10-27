@@ -439,6 +439,17 @@ WHERE l.SchoolID = @School{scopeSql} ORDER BY l.LogID DESC
             {
                 _log.LogWarning(ex, "Device push: could not work out the no-message reasons for school {School}.", session.SchoolID);   // the list itself is still fine
             }
+            if (scope == "today")
+            {
+                try
+                {
+                    await AddRecordOnlyAsync(con, tx, session.SchoolID, (now ?? DateTime.Now).Date, page, ct);
+                }
+                catch (SqlException ex)
+                {
+                    _log.LogWarning(ex, "Device push: could not add today's records without a punch for school {School}.", session.SchoolID);   // the punch cards are still fine
+                }
+            }
         }
         catch (SqlException ex)
         {
@@ -448,6 +459,73 @@ WHERE l.SchoolID = @School{scopeSql} ORDER BY l.LogID DESC
         return page;
     }
 
+    private const int RecordOnlyCap = 150;
+
+    /// <summary>
+    /// "Today" list: today's attendance records of this school that have no device punch at all (no log row points at them) - auto absent, manual and Face records -
+    /// so a student who is Absent (or Late Abs) shows up although nothing was ever punched. Read only, one batch query per table limited to the school and
+    /// the day, absent / late-absent first, at most <see cref="RecordOnlyCap"/> per table; names, photo, status, schedule and times come from the same helpers as
+    /// the punch cards. Leave / Bunk records are not shown (they are not one of the four outcomes). The cards are merged into the list by their entry time; the ones
+    /// without an entry time (absent) go last. A record that already has a punch card is never added twice (the query skips every record a log row points at).
+    /// </summary>
+    internal static async Task AddRecordOnlyAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, DevicePushRecentPageDto page, CancellationToken ct)
+    {
+        var extra = new List<DevicePushRecentDto>();
+        var facts = new List<(DateTime Received, string? UserType, int PersonId)>();
+        var records = new List<int>();
+        foreach (var student in new[] { true, false })
+        {
+            var sql = student
+                ? """
+SELECT TOP (@Cap) r.AttendanceRecordID, r.StudentID, r.EntryTime, CONVERT(int, ISNULL(r.IsFromDevice, 0))
+FROM dbo.Attendance_Record AS r
+WHERE r.SchoolID = @School AND r.AttendanceDate = @Today AND r.Attendance IN (N'Pre', N'Late', N'Late Abs', N'Abs')
+  AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Log AS l WHERE l.SchoolID = r.SchoolID AND l.UserType = 'S' AND l.RecordID = r.AttendanceRecordID)
+ORDER BY CASE WHEN r.Attendance IN (N'Abs', N'Late Abs') THEN 0 ELSE 1 END, r.EntryTime DESC, r.AttendanceRecordID DESC
+"""
+                : """
+SELECT TOP (@Cap) r.Employee_Attendance_RecordID, r.EmployeeID, r.EntryTime, CONVERT(int, ISNULL(r.IsFromDevice, 0))
+FROM dbo.Employee_Attendance_Record AS r
+WHERE r.SchoolID = @School AND r.AttendanceDate = @Today AND r.AttendanceStatus IN (N'Pre', N'Late', N'Late Abs', N'Abs')
+  AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Log AS l WHERE l.SchoolID = r.SchoolID AND l.UserType = 'E' AND l.RecordID = r.Employee_Attendance_RecordID)
+ORDER BY CASE WHEN r.AttendanceStatus IN (N'Abs', N'Late Abs') THEN 0 ELSE 1 END, r.EntryTime DESC, r.Employee_Attendance_RecordID DESC
+""";
+            await using var cmd = new SqlCommand(sql, con, tx);
+            cmd.Parameters.Add("@Cap", SqlDbType.Int).Value = RecordOnlyCap;
+            cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            cmd.Parameters.Add("@Today", SqlDbType.Date).Value = today;
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var recordId = r.GetInt32(0);
+                var entry = r.IsDBNull(2) ? (TimeSpan?)null : r.GetTimeSpan(2);
+                var fromDevice = r.GetInt32(3) == 1;
+                if (entry == TimeSpan.Zero)
+                    entry = null;
+                extra.Add(new DevicePushRecentDto
+                {
+                    SchoolTime = today + (entry ?? TimeSpan.Zero), Result = DevicePushResults.Applied, DeviceName = "", DeviceDeleted = false,
+                    LogId = -(2L * recordId) - (student ? 1 : 2), IsProtected = true, NoPunch = true,
+                    Source = !fromDevice ? "manual" : entry is null ? "auto" : "face"
+                });
+                facts.Add((today, student ? "S" : "E", r.GetInt32(1)));
+                records.Add(recordId);
+            }
+        }
+        if (extra.Count == 0)
+            return;
+        await FillAttendanceAsync(con, tx, schoolId, extra, facts, records, ct);
+        try
+        {
+            await FillPeopleAsync(con, tx, schoolId, extra, facts, ct);
+        }
+        catch (SqlException)
+        {
+            // no names: the cards say "ID 0" like any punch whose person is unknown
+        }
+        extra.RemoveAll(i => i.Status is null);      // the record vanished between the two reads
+        page.Items = [.. page.Items.Concat(extra).OrderByDescending(i => i.SchoolTime)];
+    }
     /// <summary>
     /// Name and photo path of the person behind each recent punch (read only, two batch queries for the whole list, never more than the school's own rows;
     /// the punch log itself holds no names). A punch whose ID matched nobody, or a person deleted since, keeps no name.
