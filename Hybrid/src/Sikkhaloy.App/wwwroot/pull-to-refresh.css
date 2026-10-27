@@ -1,49 +1,39 @@
-/* Pull-to-refresh (mobile Hybrid) */
-.ptr-indicator {
-  position: fixed;
-  top: 0;
-  left: 50%;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.85rem;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
-  transform: translate(-50%, -48px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background 0.15s ease;
+/* Mobile shell: no pull-to-refresh + header reload button.
+   Pulling down at the top used to reload the page (browser/PWA pull-to-refresh, then a custom gesture), which threw
+   the user back to the start of their work. The browser gesture is switched off here (overscroll-behavior-y: contain
+   on the document and on every scroll container of the office/teacher/student shells); pull-to-refresh.js is the
+   fallback for old iOS. Reloading is an explicit action now: the .header-reload button in the top bar. */
+html,
+body,
+#app,
+.app-shell,
+.app-main,
+.app-content,
+.app-sidebar,
+.sidebar-scroll,
+.sp-app,
+.sp-main {
+  overscroll-behavior-y: contain;
 }
-.ptr-indicator.is-visible {
-  opacity: 1;
+
+/* Header reload button (MainLayout, web only): same look as the logout / colour buttons. */
+.header-reload {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.22);
+  color: #fff;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
 }
-.ptr-indicator.is-ready {
-  background: #0f766e;
-}
-.ptr-indicator.is-refreshing {
-  background: #1d4f91;
-}
-.ptr-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(248, 250, 252, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-}
-.ptr-indicator.is-refreshing .ptr-spinner {
-  animation: ptr-spin 0.7s linear infinite;
-}
-.ptr-indicator.is-ready .ptr-spinner {
-  border-color: rgba(255, 255, 255, 0.85);
-  border-top-color: transparent;
-  transform: rotate(180deg);
-}
-@keyframes ptr-spin {
-  to { transform: rotate(360deg); }
+.header-reload:hover { background: rgba(0, 0, 0, 0.38); }
+.header-reload:active svg { transform: rotate(180deg); }
+.header-reload svg { width: 18px; height: 18px; transition: transform 0.25s ease; }
+@media (max-width: 720px) {
+  .header-reload { width: 32px; height: 32px; border-radius: 9px; }
 }
