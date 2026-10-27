@@ -119,10 +119,12 @@ export function createVoice(env) {
         if (sch && lang === 'en' && hasBangla(sch)) sch = translit(sch);
         let text;
         if (sch && (kind === 'ok' || kind === 'late' || kind === 'dup')) {
-            const key = kind === 'ok' && opts.exit ? 'exit' : kind;
-            text = kind === 'ok'
-                ? (name ? env.tIn(lang, 'k.say.' + key + 'Sch', name, sch) : env.tIn(lang, 'k.say.' + key + 'NoNameSch', sch))
-                : env.tIn(lang, 'k.say.' + key + 'Sch', sch);
+            if (kind === 'dup') text = env.tIn(lang, 'k.say.dupSch', sch);
+            else {
+                // by the punch's own state: present / late / very late (Late Abs) / exit, each with the schedule's name
+                const sk = opts.exit ? 'exit' : opts.state === 'Late Abs' ? 'lateAbs' : (opts.state === 'Late' || kind === 'late') ? 'late' : 'present';
+                text = name ? env.tIn(lang, 'k.say.s.' + sk, name, sch) : env.tIn(lang, 'k.say.s.' + sk + 'NoName', sch);
+            }
         } else {
             text = kind === 'ok'
                 ? (name ? env.tIn(lang, 'k.say.ok', name) : env.tIn(lang, 'k.say.okNoName'))

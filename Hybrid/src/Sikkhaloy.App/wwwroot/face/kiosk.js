@@ -2,8 +2,8 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=14';
-import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=3';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=15';
+import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=4';
 import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=1';
 
 const API = '/face-api/kiosk';
@@ -806,11 +806,11 @@ async function submitPunch(person, face, livenessPassed, score) {
         if (r.outcome === 'Applied') {
             const onTime = r.reason === 'Exit' || r.attendance === 'Pre';
             const sl = scheduleLine(r, false);
-            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, (sl ? sl + ' · ' : '') + (text || t('k.r.ok')), !onTime, { schedule: scheduleName(r), exit: r.reason === 'Exit' });
+            showResult('ok', person, t(onTime ? 'k.scan.ok' : 'k.scan.late'), sub + extra, (sl ? sl + ' · ' : '') + (text || t('k.r.ok')), !onTime, { schedule: scheduleName(r), exit: r.reason === 'Exit', state: r.attendance });
             addRecent(person, r.reason === 'Exit' ? 'Exit' : onTime ? 'Pre' : 'Late', scheduleName(r));
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else if (r.outcome === 'Duplicate') {
-            showResult('dup', person, t('k.scan.dup'), sub, scheduleLine(r, true), false, { schedule: scheduleName(r), exit: r.reason === 'Exit' });
+            showResult('dup', person, t('k.scan.dup'), sub, scheduleLine(r, true), false, { schedule: scheduleName(r), exit: r.reason === 'Exit', state: r.attendance });
             st.cooldown.set(keyOf(person), Date.now() + COOLDOWN_OK_MS);
         } else {
             showResult('bad', person, t('k.scan.bad'), sub, text || t('k.r.fail'));
