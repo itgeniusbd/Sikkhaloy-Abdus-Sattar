@@ -2,8 +2,8 @@
    Face attendance: per-school switch for the server-side auto-absent job (FaceAutoAbsentWorker in SyncApi).
 
    Hybrid_Face_Setting.AutoAbsent  (bit, NULLABLE, no default)
-     NULL (or no column) = AUTO  : ON for a tablet-only school (face attendance on, NO desktop / device attendance activity in the last
-                                   @LookbackDays days), OFF as soon as desktop / device activity shows up (re-checked every 30 minutes)
+     NULL (or no column) = AUTO  : ON for a school with face attendance on and NO desktop / device attendance activity TODAY (@LookbackDays = 0),
+                                   OFF from the first desktop / device attendance of today (re-checked every minute); tomorrow starts fresh
      1                   = FORCED ON  (a school that also runs desktop devices then waits 10 minutes instead of 60 seconds)
      0                   = FORCED OFF (always)
    A brand-new face school with no history is tablet-only, so AUTO = ON for it.
@@ -26,7 +26,7 @@ DECLARE @Apply bit = 0;                   -- 0 = preview, 1 = apply
 DECLARE @SchoolID int = NULL;             -- set a SchoolID together with @Mode to change that one school
 DECLARE @Mode nvarchar(10) = NULL;        -- 'on' | 'off' | 'auto'
 DECLARE @ResetAllToAuto bit = 0;          -- 1 = also set every school back to NULL (AUTO)
-DECLARE @LookbackDays int = 7;
+DECLARE @LookbackDays int = 0;           -- 0 = today only (what AUTO uses); e.g. 7 to also see recent activity (what makes a forced-on school "mixed")
 
 IF OBJECT_ID(N'dbo.Hybrid_Face_Setting', N'U') IS NULL
 BEGIN

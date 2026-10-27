@@ -68,7 +68,7 @@
 
         <section class="sms-ui-card fc-aa">
             <div class="sms-ui-card-head"><h2>@Locale.T("face.set.aa")</h2><span>@Locale.T("face.set.aaNote")</span></div>
-            <p class="fc-muted">@Locale.T("face.set.aaHelp", model.AutoAbsentLookbackDays.ToString(CultureInfo.InvariantCulture))</p>
+            <p class="fc-muted">@Locale.T("face.set.aaHelp")</p>
             <div class="fc-grid" role="radiogroup" aria-label="@Locale.T("face.set.aa")">
                 <label class="fc-check"><input type="radio" name="fc-aa" checked="@(AaMode == "auto")" @onchange="@(() => SetAa("auto"))" />
                     <span><b>@Locale.T("face.set.aaAuto")</b><small>@Locale.T("face.set.aaAutoD")</small></span></label>
@@ -80,10 +80,10 @@
             <div class="fc-aa-state @(model.AutoAbsentActive ? "is-on" : "is-off")">
                 <b>@Locale.T("face.set.aaNow"):</b>
                 <span class="fc-pill @(model.AutoAbsentActive ? "is-ok" : "is-warn")">@Locale.T(model.AutoAbsentActive ? "face.set.aaIsOn" : "face.set.aaIsOff")</span>
-                <span>@Locale.T("face.set.aaR." + model.AutoAbsentReason, model.AutoAbsentLookbackDays.ToString(CultureInfo.InvariantCulture))</span>
+                <span>@Locale.T("face.set.aaR." + model.AutoAbsentReason)</span>
                 @if (AaMode != savedAaMode) { <em class="fc-muted"> - @Locale.T("face.set.aaUnsaved")</em> }
             </div>
-            @if (AaMode == "on" && model.DesktopActivity)
+            @if (AaMode == "on" && model.DesktopRecent)
             {
                 <div class="sms-ui-alert is-warn">@Locale.T("face.set.aaWarnOn", model.AutoAbsentMixedMinutes.ToString(CultureInfo.InvariantCulture))</div>
             }

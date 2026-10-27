@@ -33,6 +33,10 @@ public sealed partial class FaceAttendanceService
     private readonly IWebHostEnvironment _env;
     private readonly Push.PushNotifier _push;
     private readonly ILogger<FaceAttendanceService> _log;
+    // the worker's config (FaceAutoAbsent:*), also used by the catch-up that runs when the settings page is saved
+    private readonly AutoAbsentPolicy _autoAbsentPolicy;
+    private readonly TimeSpan _autoAbsentGrace;
+    private readonly bool _autoAbsentEnabled;
 
     /// <summary>Tells families about an entry / late / absent / exit (push first, SMS when no push arrived); used by every path that writes attendance.</summary>
     internal FaceAttendanceNotifier Notifier { get; }
@@ -45,6 +49,9 @@ public sealed partial class FaceAttendanceService
         IConfiguration? config = null)
     {
         ProofPolicy = FaceProofPolicy.FromConfig(config);
+        _autoAbsentPolicy = config is null ? new AutoAbsentPolicy() : AutoAbsentPolicy.FromConfig(config);
+        _autoAbsentGrace = TimeSpan.FromSeconds(Math.Clamp(config?.GetValue("FaceAutoAbsent:GraceSeconds", 60) ?? 60, 0, 900));
+        _autoAbsentEnabled = config?.GetValue("FaceAutoAbsent:Enabled", true) ?? true;
         _connections = connections;
         _env = env;
         _push = push;
@@ -205,6 +212,8 @@ IF @@ROWCOUNT = 0
             await cmd.ExecuteNonQueryAsync(ct);
             if (autoAbsent is not null)
                 await SaveAutoAbsentAsync(con, null, session.SchoolID, autoAbsent, ct);
+            // enabled late (after the late time): mark today's absentees now, not at the next cycle (idempotent, a no-op when the school is not served)
+            StartAutoAbsentCatchUp(session.SchoolID);
             return new FaceResult { Succeeded = true };
         }
         catch (SqlException ex)

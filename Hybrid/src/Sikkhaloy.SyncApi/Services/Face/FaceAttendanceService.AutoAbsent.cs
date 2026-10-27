@@ -16,12 +16,14 @@ public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, b
 /// Which schools the auto-absent job serves (Hybrid_Face_Setting.AutoAbsent, bit NULL):
 ///   0    = forced off, always.
 ///   1    = forced on (a school that also runs desktop devices is then "mixed": longer grace).
-///   NULL = AUTO (also when the column does not exist): on for a tablet-only school (face attendance on, NO desktop / device attendance activity
-///          in the last <paramref name="DesktopLookbackDays"/> days), off as soon as desktop / device activity shows up.
+///   NULL = AUTO (also when the column does not exist): on for a school with face attendance on and NO desktop / device attendance activity TODAY
+///          (school-local date); off from the first desktop / device attendance of today, because that software then marks the absent rows itself.
+///          Only today counts: yesterday's desktop punches no longer switch AUTO off, and the next day starts fresh.
 /// <paramref name="DefaultForFaceSchools"/> (config FaceAutoAbsent:DefaultForFaceSchools, default TRUE) is the AUTO switch itself: false turns AUTO into
 /// "off" (only AutoAbsent = 1 schools run), so the whole automatic mode can be switched off without touching the database.
 /// <paramref name="MixedGrace"/> (FaceAutoAbsent:MixedGraceSeconds, default 600) replaces the normal grace for a forced-on school that also uses desktop devices.
-/// <paramref name="DesktopLookbackDays"/> (FaceAutoAbsent:DesktopLookbackDays, default 7): how far back "desktop activity" looks.
+/// <paramref name="DesktopLookbackDays"/> (FaceAutoAbsent:DesktopLookbackDays, default 7): how far back "recent desktop activity" looks. It does NOT drive AUTO any more (AUTO looks at today only);
+/// it only decides whether a forced-on school is "mixed" (it also uses desktop software: longer grace, a late desktop upload is not marked absent) and the warning on the settings page.
 /// </summary>
 public sealed record AutoAbsentPolicy(bool DefaultForFaceSchools = true, TimeSpan? MixedGraceOverride = null, int DesktopLookbackDays = 7)
 {
@@ -66,7 +68,7 @@ public sealed partial class FaceAttendanceService
         await using (var con = _connections.Create())
         {
             await con.OpenAsync(ct);
-            schools = await LoadAutoAbsentSchoolsAsync(con, ct, null, policy);
+            schools = await LoadAutoAbsentSchoolsAsync(con, ct, null, policy, now.Date);
         }
         foreach (var school in schools)
         {
@@ -91,14 +93,53 @@ public sealed partial class FaceAttendanceService
     }
 
     /// <summary>
+    /// Catch-up for ONE school right now (same rules as the worker: the school's mode, today's desktop punches, mixed grace, leave, holiday,
+    /// schedule days, SMS timeout): called when the settings page is saved, so enabling "Always on" (or Auto after the late time) marks today's
+    /// absentees at once instead of at the next cycle. Safe to call any number of times (per-school lock, per-person lock, existing rows, unique index).
+    /// Does nothing when the school is not served (off, or Auto with a desktop punch today).
+    /// </summary>
+    internal async Task<AutoAbsentSummary> RunAutoAbsentForSchoolAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, DateTime now, TimeSpan grace, AutoAbsentPolicy policy, CancellationToken ct, List<FaceEvent>? events = null)
+    {
+        var schools = await LoadAutoAbsentSchoolsAsync(con, ct, tx, policy, now.Date);
+        var school = schools.FirstOrDefault(s => s.SchoolId == schoolId);
+        return school is null
+            ? new AutoAbsentSummary(0, 0, 0, 0, 0)
+            : await RunAutoAbsentSchoolAsync(con, tx, school, now, GraceFor(school, grace, policy), ct, events);
+    }
+
+    /// <summary>Fire-and-forget catch-up after the settings were saved (own connection, never throws, never blocks the save).</summary>
+    internal void StartAutoAbsentCatchUp(int schoolId)
+    {
+        if (!_autoAbsentEnabled)
+            return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (!await SchemaReadyAsync(CancellationToken.None))
+                    return;
+                await using var con = _connections.Create();
+                await con.OpenAsync(CancellationToken.None);
+                await RunAutoAbsentForSchoolAsync(con, null, schoolId, DateTime.Now, _autoAbsentGrace, _autoAbsentPolicy, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning("Face auto-absent catch-up after save failed for school {School}: {Type}", schoolId, ex.GetType().Name);
+            }
+        });
+    }
+
+    /// <summary>
     /// Schools that use face attendance (kiosk switched on, phone punch switched on, or a live gate device) AND are switched on for auto-absent:
     /// Hybrid_Face_Setting.AutoAbsent: 0 = off, 1 = on (forced), NULL / missing column = AUTO: on for a tablet-only school, off while the school has
     /// desktop / hardware device activity (the desktop software generates its own absent rows), see <see cref="AutoAbsentPolicy"/>.
     /// A forced-on school with desktop activity is flagged <see cref="AutoAbsentSchool.Mixed"/> (longer grace).
     /// </summary>
-    public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null, AutoAbsentPolicy? policy = null)
+    public async Task<List<AutoAbsentSchool>> LoadAutoAbsentSchoolsAsync(SqlConnection con, CancellationToken ct, SqlTransaction? tx = null, AutoAbsentPolicy? policy = null, DateTime? today = null)
     {
         policy ??= new AutoAbsentPolicy();
+        var day = (today ?? DateTime.Today).Date;
         bool hasSwitch;
         await using (var probe = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END", con, tx))
             hasSwitch = Convert.ToInt32(await probe.ExecuteScalarAsync(ct)) == 1;
@@ -133,7 +174,8 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
         {
             if (flag == 0 || (flag is null && !policy.DefaultForFaceSchools))
                 continue;                                   // forced off / AUTO switched off by config: no need to look for desktop activity
-            var desktop = await HasDesktopActivityAsync(con, tx, school.SchoolId, DateTime.Today, policy.DesktopLookbackDays, ct);
+            // AUTO: a desktop / device punch TODAY switches it off. Forced on: recent activity (lookback) only makes the school "mixed" (longer grace).
+            var desktop = await HasDesktopActivityAsync(con, tx, school.SchoolId, day, flag == 1 ? policy.DesktopLookbackDays : 0, ct);
             var decision = FaceAutoAbsentRules.Resolve(flag, desktop, faceOn: true, policy);
             if (decision.On)
                 list.Add(decision.Mixed ? school with { Mixed = true } : school);
@@ -189,12 +231,14 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
             dev.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
             faceOn = Convert.ToInt32(await dev.ExecuteScalarAsync(ct)) == 1;
         }
-        var desktop = await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, policy.DesktopLookbackDays, ct, useCache: false);
-        var decision = FaceAutoAbsentRules.Resolve(flag, desktop, faceOn, policy);
+        var desktopToday = await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, 0, ct, useCache: false);
+        var desktopRecent = desktopToday || await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, policy.DesktopLookbackDays, ct, useCache: false);
+        var decision = FaceAutoAbsentRules.Resolve(flag, flag == 1 ? desktopRecent : desktopToday, faceOn, policy);
         dto.AutoAbsentMode = flag switch { 1 => "on", 0 => "off", _ => "auto" };
         dto.AutoAbsentActive = decision.On;
         dto.AutoAbsentReason = decision.Reason;
-        dto.DesktopActivity = desktop;
+        dto.DesktopActivity = desktopToday;
+        dto.DesktopRecent = desktopRecent;
         dto.AutoAbsentLookbackDays = policy.DesktopLookbackDays;
         dto.AutoAbsentMixedMinutes = (int)Math.Round(policy.MixedGrace.TotalMinutes);
     }
@@ -214,29 +258,37 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
     internal static TimeSpan GraceFor(AutoAbsentSchool school, TimeSpan grace, AutoAbsentPolicy policy) =>
         school.Mixed && policy.MixedGrace > grace ? policy.MixedGrace : grace;
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (DateTime At, bool Active)> _desktopSeen = new();
+    // key: (school, today-only?); Day = the date the answer is about
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int School, bool TodayOnly), (DateTime At, bool Active, DateTime Day)> _desktopSeen = new();
 
-    /// <summary>How long a school's desktop-activity answer is reused: a tablet-only school that gets a desktop device turns auto-off within this time.</summary>
+    /// <summary>How long the answer for a LOOKBACK window (recent desktop activity: "mixed" grace, settings warning) is reused.</summary>
     internal static readonly TimeSpan DesktopCacheTtl = TimeSpan.FromMinutes(30);
+    /// <summary>How long a "no desktop punch today yet" answer is reused. A "yes" for today holds until midnight (activity cannot un-happen today), so AUTO turns off within a minute of the first desktop punch.</summary>
+    internal static readonly TimeSpan DesktopTodayCacheTtl = TimeSpan.FromMinutes(1);
     internal Func<DateTime> DesktopClock { get; set; } = () => DateTime.UtcNow;
 
     /// <summary>
     /// Does the school also run desktop (AttendanceDevice software) or hardware device attendance? Signals, all from existing tables, looked at
-    /// over the last <paramref name="lookbackDays"/> days: (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
+    /// from <paramref name="lookbackDays"/> days before <paramref name="today"/> up to today; <paramref name="lookbackDays"/> = 0 means TODAY ONLY (what AUTO uses): (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
     /// Employee_Attendance_Record that no Hybrid_Face_Punch points to (the desktop upload writes the same kind of row, the face flow always leaves its punch with RecordID),
     /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently, (4) an active device of the Device push page (Hybrid_DevicePush_Device, <see cref="HasDevicePushActivityAsync"/>) that pushed punches in the window.
-    /// The answer is cached per school for <see cref="DesktopCacheTtl"/> (30 minutes; not when a test transaction is passed unless asked).
+    /// The answer is cached per school and window: a lookback answer for <see cref="DesktopCacheTtl"/> (30 minutes), a today-only answer for
+    /// <see cref="DesktopTodayCacheTtl"/> (1 minute; a "yes" until midnight). Not cached when a test transaction is passed unless asked.
     /// </summary>
     internal async Task<bool> HasDesktopActivityAsync(SqlConnection con, SqlTransaction? tx, int schoolId, DateTime today, int lookbackDays, CancellationToken ct, bool? useCache = null)
     {
         var cache = useCache ?? tx is null;
-        if (cache && _desktopSeen.TryGetValue(schoolId, out var seen) && DesktopClock() - seen.At < DesktopCacheTtl)
+        var todayOnly = lookbackDays <= 0;
+        var key = (schoolId, todayOnly);
+        var from = today.Date.AddDays(-Math.Max(0, lookbackDays));
+        if (cache && _desktopSeen.TryGetValue(key, out var seen) && seen.Day == today.Date
+            && (todayOnly ? seen.Active || DesktopClock() - seen.At < DesktopTodayCacheTtl : DesktopClock() - seen.At < DesktopCacheTtl))
             return seen.Active;
-        if (await HasDevicePushActivityAsync(con, tx, schoolId, today.Date.AddDays(-Math.Max(1, lookbackDays)), ct))
+        if (await HasDevicePushActivityAsync(con, tx, schoolId, from, ct))
         {
             // devices registered on the Device push page send punches straight to the server (third attendance path)
             if (cache)
-                _desktopSeen[schoolId] = (DesktopClock(), true);
+                _desktopSeen[key] = (DesktopClock(), true, today.Date);
             return true;
         }
         var year = await CurrentYearAsync(con, tx, schoolId, ct);
@@ -256,11 +308,11 @@ SELECT CASE
 """, con, tx);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
         cmd.Parameters.Add("@Year", SqlDbType.Int).Value = year;
-        cmd.Parameters.Add("@From", SqlDbType.DateTime).Value = today.Date.AddDays(-Math.Max(1, lookbackDays));
+        cmd.Parameters.Add("@From", SqlDbType.DateTime).Value = from;
         cmd.Parameters.Add("@To", SqlDbType.DateTime).Value = today.Date;
         var active = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
         if (cache)
-            _desktopSeen[schoolId] = (DesktopClock(), active);
+            _desktopSeen[key] = (DesktopClock(), active, today.Date);
         return active;
     }
 
@@ -295,10 +347,21 @@ SELECT @r;
 
             var summary = new AutoAbsentSummary(1, 0, 0, 0, 0);
             var year = await CurrentYearAsync(con, outer, school.SchoolId, ct);
-            if (school.Students)
-                summary += await AbsentForKindAsync(con, outer, true, school.SchoolId, year, date, now, grace, cut, ct, events);
-            if (school.Staff)
-                summary += await AbsentForKindAsync(con, outer, false, school.SchoolId, year, date, now, grace, cut, ct, events);
+            // students and staff are separate: a failure while listing / marking one kind never keeps the other kind from being marked
+            foreach (var student in new[] { true, false })
+            {
+                if (student ? !school.Students : !school.Staff)
+                    continue;
+                try
+                {
+                    summary += await AbsentForKindAsync(con, outer, student, school.SchoolId, year, date, now, grace, cut, ct, events);
+                }
+                catch (Exception ex) when (outer is null && ex is not OperationCanceledException)
+                {
+                    _log.LogWarning("Face auto-absent: school {School} {Kind} run failed: {Type}", school.SchoolId, student ? "student" : "staff", ex.GetType().Name);
+                    summary += new AutoAbsentSummary(0, 0, 0, 0, 1);
+                }
+            }
             if (summary.Absent + summary.Leave > 0)
                 _log.LogInformation("Face auto-absent school {School}: {Absent} absent, {Leave} leave rows added, {SmsSkipped} absent SMS skipped (SMS timeout)",
                     school.SchoolId, summary.Absent, summary.Leave, summary.SmsSkipped);
@@ -381,6 +444,14 @@ WHERE a.SchoolID = @SchoolID AND {lateOf} < @Cut
                 if (outer is null)
                     await tx.RollbackAsync(CancellationToken.None);
                 summary += new AutoAbsentSummary(0, 0, 0, 1, 0);
+            }
+            catch (Exception ex) when (outer is null && ex is not OperationCanceledException)
+            {
+                // one person that fails (a trigger error, a deadlock, odd data) must not stop everybody after them: roll back that person,
+                // count the error and go on; the next cycle retries them. No names in the log, only the id and the error type.
+                await tx.RollbackAsync(CancellationToken.None);
+                _log.LogWarning("Face auto-absent: school {School} {Kind} {Person} failed: {Type}{Number}", schoolId, student ? "student" : "staff", id, ex.GetType().Name, ex is SqlException sql ? $" #{sql.Number}" : "");
+                summary += new AutoAbsentSummary(0, 0, 0, 0, 1);
             }
             catch
             {

@@ -288,6 +288,7 @@ Console.WriteLine("--- DropTriggerQueuedAsync: status + schedule minute of the r
 
 // ================= B4 LoadRecordsAsync: key seeks, no table lock, same rows as the old OR query =================
 Console.WriteLine("--- LoadRecordsAsync on the biggest local school (no lock escalation, same rows as the old query)");
+if (Environment.GetEnvironmentVariable("FACECHECK_SKIP_BIG") != "1")   // the biggest-school scan takes minutes; set FACECHECK_SKIP_BIG=1 for a quick run
 {
     var load = typeof(FaceAttendanceService).GetMethod("LoadRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
     const int Big = 1002;
@@ -377,8 +378,17 @@ Console.WriteLine("--- auto-absent school selection (AUTO / forced on / forced o
     await Exec("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = 0 WHERE SchoolID = @s", ("@s", School));
     Check("forced OFF + desktop activity: OFF", await Pick(auto) is null);
     await Exec("UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = NULL WHERE SchoolID = @s", ("@s", School));
-    Check("AUTO (NULL) + desktop activity: OFF (auto-off), the desktop software makes the absent rows", await Pick(auto) is null);
-    Check("AUTO + desktop activity stays off with the AUTO switch off too", await Pick(autoOff) is null);
+    Check("AUTO (NULL) + a desktop punch only YESTERDAY: ON (only today counts now), not mixed", await Pick(auto) is { Mixed: false });
+    Check("AUTO + yesterday-only desktop punch: the today-only window sees nothing, the 7-day window does", !await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct) && await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct));
+    Check("AUTO switched off in config stays off whatever the activity", await Pick(autoOff) is null);
+    await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @y, @i, @c, @sc, @sch, N'Pre', @d, '07:50', 0, 1)",
+        ("@s", School), ("@y", year), ("@i", who), ("@c", cls), ("@sc", scid), ("@sch", schedule), ("@d", today));
+    var recToday = (int)(await Scalar("SELECT MAX(AttendanceRecordID) FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", who), ("@d", today)))!;
+    Check("a desktop-style punch row TODAY = desktop activity in the today-only window", await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct));
+    Check("AUTO (NULL) + desktop punch today: OFF (the desktop software makes the absent rows today)", await Pick(auto) is null && await Pick(autoOff) is null);
+    Check("the same row looked at from TOMORROW: no activity (every day starts fresh)", !await svc.HasDesktopActivityAsync(con, tx, School, today.AddDays(1), 0, ct));
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE AttendanceRecordID = @r", ("@r", recToday));
+    Check("today's desktop punch gone: AUTO is ON again", await Pick(auto) is { Mixed: false });
 
     // the same row, but a face punch points at it: that is the face flow itself, not a desktop
     await Exec("INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, Source, Outcome, RecordID) VALUES (@s, 'S', @i, N'kiosk', N'Applied', @r)", ("@s", School), ("@i", who), ("@r", recId));
@@ -404,6 +414,22 @@ Console.WriteLine("--- auto-absent school selection (AUTO / forced on / forced o
     clock = clock.AddMinutes(2);   // 31 minutes after the first look
     var after = await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct, useCache: true);
     Check("device added later: the cached answer holds for 29 min (still tablet-only), is 'desktop' after 31 min", !before && !within && after, $"before={before} at29={within} at31={after}");
+    // the today-only window (AUTO): a "no" is reused for 1 minute, a "yes" until midnight
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    var clock2 = DateTime.UtcNow;
+    svc.DesktopClock = () => clock2;
+    var t0 = await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: true);
+    await Exec("INSERT INTO dbo.Attendance_Record_Device (ID, EntryDateTime, ServerUp_Status, EntryDate, Stu_Emp_ID, DeviceID, Category, SchoolID, Insert_Date) VALUES (1, GETDATE(), 0, @d, 1, 1, N'S', @s, GETDATE())", ("@s", School), ("@d", today));
+    clock2 = clock2.AddSeconds(50);
+    var t50 = await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: true);
+    clock2 = clock2.AddSeconds(15);   // 65 s after the first look
+    var t65 = await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: true);
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    clock2 = clock2.AddMinutes(20);
+    var tLater = await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: true);
+    var tTomorrow = await svc.HasDesktopActivityAsync(con, tx, School, today.AddDays(1), 0, ct, useCache: true);
+    Check("today-only AUTO check: a desktop punch is noticed within a minute (50 s still cached 'no', 65 s 'yes'), stays 'yes' for the rest of the day, and tomorrow starts fresh",
+        !t0 && !t50 && t65 && tLater && !tTomorrow, $"t0={t0} t50={t50} t65={t65} later={tLater} tomorrow={tTomorrow}");
     svc.DesktopClock = () => DateTime.UtcNow;
 }
 // ================= B6 settings page: read / save / resolved state of the auto-absent choice =================
@@ -467,12 +493,22 @@ Console.WriteLine("--- settings page: auto-absent choice (read, save, resolved s
     var onDesk = await Page(policy);
     Check("always on + desktop activity: ON (forced-on), the page knows about the activity (for its warning) and the 10-minute wait; the job serves it as mixed",
         onDesk is { AutoAbsentActive: true, AutoAbsentReason: "forced-on", DesktopActivity: true, AutoAbsentMixedMinutes: 10 } && (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, policy)).Any(x => x.SchoolId == School && x.Mixed));
+    Check("the page also reports recent activity (for the Always-on warning)", onDesk.DesktopRecent);
     await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "off", ct);
     var offDesk = await Page(policy);
     Check("always off + desktop activity: OFF (forced-off)", offDesk is { AutoAbsentActive: false, AutoAbsentReason: "forced-off" });
     await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "auto", ct);
     var autoCfg = await Page(policyOff);
     Check("config DefaultForFaceSchools = false: auto shows OFF with reason auto-config-off", autoCfg is { AutoAbsentActive: false, AutoAbsentReason: "auto-config-off" });
+
+    // desktop / device attendance only 5 days ago: AUTO stays ON (only today counts), the page still knows the school used it recently
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    await Exec("INSERT INTO dbo.Attendance_Record_Device (ID, EntryDateTime, ServerUp_Status, EntryDate, Stu_Emp_ID, DeviceID, Category, SchoolID, Insert_Date) VALUES (1, DATEADD(DAY, -5, GETDATE()), 0, DATEADD(DAY, -5, @d), 1, 1, N'S', @s, DATEADD(DAY, -5, GETDATE()))", ("@s", School), ("@d", today));
+    await FaceAttendanceService.SaveAutoAbsentAsync(con, tx, School, "auto", ct);
+    var old5 = await Page(policy);
+    Check("auto + a desktop / device log only 5 days ago: resolved ON (auto-tablet), DesktopActivity (today) false, DesktopRecent true; the job serves it unmixed",
+        old5 is { AutoAbsentActive: true, AutoAbsentReason: "auto-tablet", DesktopActivity: false, DesktopRecent: true } && await InJob(policy) && (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, policy)).Any(x => x.SchoolId == School && !x.Mixed));
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
 
     // face attendance switched off for the school
     await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
@@ -486,6 +522,117 @@ Console.WriteLine("--- settings page: auto-absent choice (read, save, resolved s
     Check("an active gate device alone counts as face attendance on", gate.AutoAbsentReason != "face-off", gate.AutoAbsentReason);
 }
 
+// ================= B7 auto-absent: enabled late = catch-up, today-only desktop rule, idempotency =================
+Console.WriteLine("--- auto-absent catch-up: enabled after the late time, today-only desktop rule, idempotency");
+{
+    var policy = new AutoAbsentPolicy();
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 1, TeacherPhoneEnabled = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Holiday_As_Offday = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Device_Institution_Mapping SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
+    await Timeout(30);
+    var late1 = students[12]; var punched = students[13]; var deskGuy = students[15]; var staff1 = employees[4];
+    async Task Clean()
+    {
+        await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= DATEADD(DAY, -8, @d)", ("@s", School), ("@d", today));
+        await Exec("DELETE FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND AttendanceDate >= DATEADD(DAY, -8, @d)", ("@s", School), ("@d", today));
+        await Exec("DELETE FROM dbo.Attendance_SMS WHERE SchoolID = @s", ("@s", School));
+        await Exec("DELETE FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @s", ("@s", School));
+        await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+        await Unassign();
+        await Assign(true, late1); await Assign(true, punched); await Assign(false, staff1);
+    }
+    async Task Mode(string flag) => await Exec($"UPDATE dbo.Hybrid_Face_Setting SET AutoAbsent = {flag} WHERE SchoolID = @s", ("@s", School));
+    async Task<(int Cls, int Scid)> ClassOf(int id) => ((await Ids("SELECT TOP 1 sc.ClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", id), ("@y", year)))[0],
+                                                       (await Ids("SELECT TOP 1 sc.StudentClassID FROM dbo.StudentsClass sc WHERE sc.StudentID = @i AND sc.EducationYearID = @y", ("@i", id), ("@y", year)))[0]);
+    // a row like the desktop software / a face punch writes; asFace = a Hybrid_Face_Punch points at it (then it is NOT desktop activity)
+    async Task Punch(int id, string status, string entry, DateTime date, bool asFace)
+    {
+        var (c, sc) = await ClassOf(id);
+        await Exec("INSERT INTO dbo.Attendance_Record (SchoolID, RegistrationID, EducationYearID, StudentID, ClassID, StudentClassID, Attendance_ScheduleID, Attendance, AttendanceDate, EntryTime, Is_OUT, IsFromDevice) VALUES (@s, 0, @y, @i, @c, @sc, @sch, @st, @d, @e, 0, 1)",
+            ("@s", School), ("@y", year), ("@i", id), ("@c", c), ("@sc", sc), ("@sch", schedule), ("@st", status), ("@d", date), ("@e", TimeSpan.Parse(entry)));
+        if (asFace)
+        {
+            var rec = (int)(await Scalar("SELECT MAX(AttendanceRecordID) FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", id), ("@d", date)))!;
+            await Exec("INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, Source, Outcome, RecordID) VALUES (@s, 'S', @i, N'kiosk', N'Applied', @r)", ("@s", School), ("@i", id), ("@r", rec));
+        }
+    }
+    async Task<(AutoAbsentSummary Summary, int Events)> CatchUp(string now, AutoAbsentPolicy? p = null)
+    {
+        var events = new List<FaceEvent>();
+        var summary = await svc.RunAutoAbsentForSchoolAsync(con, tx, School, At(now), TimeSpan.FromSeconds(60), p ?? policy, ct, events);
+        foreach (var e in events)
+            await svc.Notifier.NotifyAsync(e, ct, con, tx, At(now));
+        return (summary, events.Count);
+    }
+    async Task<string> All() => $"late={J(await Rows(true, late1))} punched={J(await Rows(true, punched))} staff={J(await Rows(false, staff1))}";
+
+    // 1. 'Always on' switched on three hours after the late time (09:00): everybody without a punch is marked now
+    await Clean();
+    await Punch(punched, "Late", "08:50", today, asFace: true);
+    await Mode("1");
+    var c1 = await CatchUp("11:40:00");
+    Check("always on, enabled 2h40m after the late time: the student and the staff member with no punch get Abs, the punched student is left alone",
+        await All() == "late=Abs punched=Late staff=Abs" && c1.Summary.Absent == 2 && c1.Events == 2, $"{await All()} / {c1.Summary} / events {c1.Events}");
+    Check("... past the SMS timeout: rows written, NO SMS, counted as SmsSkipped", c1.Summary.SmsSkipped == 2 && (await Sms(true, late1)).Count == 0 && (await Sms(false, staff1)).Count == 0, $"{c1.Summary} / {JS(await Sms(true, late1))}");
+    var c1b = await CatchUp("11:41:00"); var c1c = await CatchUp("11:55:00");
+    Check("idempotent: two more runs add no row, no notification", await All() == "late=Abs punched=Late staff=Abs" && c1b.Summary.Absent == 0 && c1c.Summary.Absent == 0 && c1b.Events == 0 && c1c.Events == 0, $"{await All()} / {c1b.Summary} / {c1c.Summary}");
+    var late2 = await Apply("S", late1, "11:45:10", "11:45:20");
+    Check("a punch after the catch-up still replaces the Abs row (Late Abs), one row", late2.Status == "Late Abs" && J(await Rows(true, late1)) == "Late Abs", $"{late2} / {J(await Rows(true, late1))}");
+
+    // 2. within the timeout: the catch-up sends the absent message (once)
+    await Clean();
+    await Mode("1");
+    var c2 = await CatchUp("09:10:30");
+    Check("enabled 10 minutes after the late time (inside the SMS timeout): rows + exactly one absent SMS each", await All() == "late=Abs punched=Abs staff=Abs" && c2.Summary.Absent == 3 && c2.Summary.SmsSkipped == 0 && (await Sms(true, late1)).Count == 1 && (await Sms(false, staff1)).Count == 1, $"{await All()} / {c2.Summary} / {JS(await Sms(true, late1))}");
+    await CatchUp("09:11:30");
+    Check("idempotent inside the timeout too: still one SMS", (await Sms(true, late1)).Count == 1 && (await Sms(false, staff1)).Count == 1);
+
+    // 3. a forced-on school that also uses desktop software (recent activity) waits the 10-minute grace, then catches up
+    await Clean();
+    await Punch(deskGuy, "Pre", "07:50", today.AddDays(-1), asFace: false);
+    await Mode("1");
+    var c3a = await CatchUp("09:05:00");
+    var c3b = await CatchUp("09:12:00");
+    Check("always on + desktop activity yesterday (mixed): nothing at late+5 min, absent at late+12 min", c3a.Summary.Absent == 0 && c3b.Summary.Absent == 3, $"{c3a.Summary} / {c3b.Summary}");
+
+    // 4. AUTO + a desktop punch only 5 days ago = no punch today: catches up
+    await Clean();
+    await Punch(deskGuy, "Pre", "07:50", today.AddDays(-5), asFace: false);
+    await Mode("NULL");
+    var c4 = await CatchUp("11:40:00");
+    Check("AUTO + desktop punch only 5 days ago: treated as 'no desktop punch today', everybody without a punch is marked absent", c4.Summary.Schools == 1 && c4.Summary.Absent == 3 && await All() == "late=Abs punched=Abs staff=Abs", $"{c4.Summary} / {await All()}");
+    // ... and when a desktop punch arrives later today, the job stops (no duplicate, nothing removed)
+    await Punch(deskGuy, "Pre", "10:00", today, asFace: false);
+    var c4b = await CatchUp("11:50:00");
+    Check("AUTO: a desktop punch arrives later today -> the job no longer serves the school, existing rows untouched, no duplicates", c4b.Summary.Schools == 0 && c4b.Summary.Absent == 0 && c4b.Events == 0 && await All() == "late=Abs punched=Abs staff=Abs", $"{c4b.Summary} / {await All()}");
+
+    // 5. AUTO + a desktop punch today: nothing is marked from the start
+    await Clean();
+    await Punch(deskGuy, "Pre", "07:50", today, asFace: false);
+    var c5 = await CatchUp("11:40:00");
+    Check("AUTO + desktop / device punch today: skipped (desktop software is responsible), no row added", c5.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{c5.Summary} / {await All()}");
+    var c5f = await CatchUp("11:40:00", new AutoAbsentPolicy(DefaultForFaceSchools: false));
+    Check("AUTO switched off in config: skipped as well", c5f.Summary.Schools == 0 && await All() == "late= punched= staff=");
+
+    // 6. today's desktop punch does not stop 'Always on', and 'Always off' always stops
+    await Mode("1");
+    var c6 = await CatchUp("11:40:00");
+    Check("always on + desktop punch today: still marks (its own choice), everybody without a row of their own", c6.Summary.Schools == 1 && c6.Summary.Absent == 3 && await All() == "late=Abs punched=Abs staff=Abs", $"{c6.Summary} / {await All()}");
+    await Clean();
+    await Mode("0");
+    var c7 = await CatchUp("11:40:00");
+    Check("always off: nothing, however late", c7.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{c7.Summary} / {await All()}");
+
+    // 8. a device-pushed or raw-log punch of today counts as desktop activity for AUTO, too
+    await Mode("NULL");
+    await Exec("INSERT INTO dbo.Attendance_Record_Device (ID, EntryDateTime, ServerUp_Status, EntryDate, Stu_Emp_ID, DeviceID, Category, SchoolID, Insert_Date) VALUES (1, GETDATE(), 0, @d, 1, 1, N'S', @s, GETDATE())", ("@s", School), ("@d", today));
+    var c8 = await CatchUp("11:40:00");
+    Check("AUTO + raw device log row today: skipped", c8.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{c8.Summary} / {await All()}");
+    await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
+    var c9 = await CatchUp("11:41:00");
+    Check("... the log row gone: catches up", c9.Summary.Absent == 3, $"{c9.Summary}");
+}
 await tx.RollbackAsync();
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

@@ -7,10 +7,12 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 /// Config (all optional): FaceAutoAbsent:Enabled (default true), FaceAutoAbsent:IntervalSeconds (60, at least 15),
 /// FaceAutoAbsent:GraceSeconds (60, wait after the late time so a punch still in transit is not marked absent).
 /// Per school (Hybrid_Face_Setting.AutoAbsent, Face_AutoAbsent_Migration.sql adds the nullable column): 0 = always off, 1 = always on, NULL or no column = AUTO:
-/// on for a tablet-only school, off while the school has desktop / hardware device activity (checked every 30 minutes). FaceAutoAbsent:DefaultForFaceSchools
+/// on unless the school has desktop / hardware device attendance TODAY (checked every minute; yesterday does not count). FaceAutoAbsent:DefaultForFaceSchools
 /// (default true) is the AUTO switch: false = AUTO means off (only AutoAbsent = 1 schools run). A forced-on school that also runs desktop devices waits
 /// FaceAutoAbsent:MixedGraceSeconds (600) instead of the normal grace, because the desktop software creates the same absent rows and uploads late punches with a delay.
-/// FaceAutoAbsent:DesktopLookbackDays (7) is how far back desktop activity is looked for.
+/// FaceAutoAbsent:DesktopLookbackDays (7) only decides whether a forced-on school counts as "mixed" (recent desktop use: longer grace). Nothing is remembered between cycles, so a school that is switched on late
+/// (or a server that was down) is caught up on the next cycle: everybody without a row for a schedule whose late time (+ grace) has passed is marked, once (see FaceAttendanceService.RunAutoAbsentAsync).
+/// The settings page save also starts a one-school catch-up right away.
 /// </summary>
 public sealed class FaceAutoAbsentWorker : BackgroundService
 {

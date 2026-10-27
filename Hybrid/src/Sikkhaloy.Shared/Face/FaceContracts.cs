@@ -76,8 +76,10 @@ public sealed class FaceSettingsDto
     public bool AutoAbsentActive { get; set; }
     /// <summary>Read only, why: forced-on | forced-off | auto-tablet | auto-desktop | auto-config-off | face-off.</summary>
     public string AutoAbsentReason { get; set; } = "";
-    /// <summary>Read only: desktop / device attendance activity seen in the last <see cref="AutoAbsentLookbackDays"/> days.</summary>
+    /// <summary>Read only: desktop / device attendance activity seen TODAY (school-local date). This is what switches Auto off.</summary>
     public bool DesktopActivity { get; set; }
+    /// <summary>Read only: desktop / device attendance activity seen today or in the last <see cref="AutoAbsentLookbackDays"/> days (only used for the "Always on" warning: such a school gets the longer grace).</summary>
+    public bool DesktopRecent { get; set; }
     public int AutoAbsentLookbackDays { get; set; } = 7;
     /// <summary>Read only: minutes the job waits after the late time for a school that is switched on and also has desktop activity.</summary>
     public int AutoAbsentMixedMinutes { get; set; } = 10;
