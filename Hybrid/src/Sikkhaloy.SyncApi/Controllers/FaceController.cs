@@ -160,6 +160,26 @@ public sealed class FaceController : ControllerBase
         return Ok(await _face.RevokeDeviceAsync(session, id, ct));
     }
 
+    [Authorize]
+    [HttpDelete("admin/devices/{id:int}")]
+    public async Task<IActionResult> DeleteDevice(int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, DevicesPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.DeleteDeviceAsync(session, id, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/devices/delete-revoked")]
+    public async Task<IActionResult> DeleteRevokedDevices(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, DevicesPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.DeleteRevokedDevicesAsync(session, ct));
+    }
+
     // ------------------------------------------------------------------ admin: suspicious punches + staff sheet
 
     [Authorize]

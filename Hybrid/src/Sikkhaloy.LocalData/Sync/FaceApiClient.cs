@@ -17,6 +17,10 @@ public interface IFaceApiClient
     Task<FaceDevicesPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default);
     Task<FaceDeviceCreateResult> CreateDeviceAsync(string accessToken, FaceDeviceCreateRequest request, CancellationToken ct = default);
     Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    /// <summary>Deletes one REVOKED device (an active one is refused: revoke it first).</summary>
+    Task<FaceResult> DeleteDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    /// <summary>Deletes every revoked device of the school; <see cref="FaceResult.Id"/> = how many.</summary>
+    Task<FaceResult> DeleteRevokedDevicesAsync(string accessToken, CancellationToken ct = default);
     Task<FaceReviewPageDto> GetReviewAsync(string accessToken, string state, int days, CancellationToken ct = default);
     Task<FaceResult> DecideReviewAsync(string accessToken, FaceReviewDecision request, CancellationToken ct = default);
     Task<FaceProofDto> GetProofAsync(string accessToken, long punchId, CancellationToken ct = default);
@@ -106,6 +110,12 @@ public sealed class FaceApiClient : IFaceApiClient
 
     public Task<FaceResult> RevokeDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/face/admin/devices/{deviceId}/revoke", accessToken, new { }, ResultError, ct);
+
+    public Task<FaceResult> DeleteDeviceAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Delete, $"api/face/admin/devices/{deviceId}", accessToken, null, ResultError, ct);
+
+    public Task<FaceResult> DeleteRevokedDevicesAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/devices/delete-revoked", accessToken, new { }, ResultError, ct);
 
     public Task<FaceReviewPageDto> GetReviewAsync(string accessToken, string state, int days, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, $"api/face/admin/review?state={Uri.EscapeDataString(state)}&days={days}", accessToken, null, e => new FaceReviewPageDto { LoadError = e }, ct);

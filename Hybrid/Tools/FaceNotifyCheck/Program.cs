@@ -416,6 +416,43 @@ await ApplyFixScripts();
 await Matrix("fixed triggers (no SMS)", false);
 
 await tx.RollbackAsync();
+// ---- deleting revoked gate devices (Face devices page): only revoked, only this school, attendance / punch rows untouched
+{
+    const string P = "face device delete: ";
+    async Task<int> NewDevice(int school, string name, bool active)
+    {
+        await Exec("INSERT INTO dbo.Hybrid_Face_Device (SchoolID, Name, Kind, TokenHash, IsActive, RevokedAt) VALUES (@s, @n, N'Kiosk', HASHBYTES('SHA2_256', CONVERT(nvarchar(50), NEWID())), @a, CASE WHEN @a = 1 THEN NULL ELSE GETDATE() END)", ("@s", school), ("@n", name), ("@a", active));
+        return (int)(await Scalar("SELECT MAX(DeviceID) FROM dbo.Hybrid_Face_Device WHERE SchoolID = @s AND Name = @n", ("@s", school), ("@n", name)))!;
+    }
+    async Task<int> Left(int id) => (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Device WHERE DeviceID = @i", ("@i", id)))!;
+    var activeDev = await NewDevice(School, "kb-del-active", true);
+    var revA = await NewDevice(School, "kb-del-revoked-1", false);
+    var revB = await NewDevice(School, "kb-del-revoked-2", false);
+    var revC = await NewDevice(School, "kb-del-revoked-3", false);
+    var foreign = await NewDevice(1013, "kb-del-other-school", false);
+    var stuId = (await Ids("SELECT TOP 1 StudentID FROM dbo.Student WHERE SchoolID = @s", ("@s", School))).First();
+    await Exec("INSERT INTO dbo.Hybrid_Face_Punch (SchoolID, UserType, PersonID, DeviceID, Source, Outcome) VALUES (@s, 'S', @p, @d, N'Kiosk', N'Applied')", ("@s", School), ("@p", stuId), ("@d", revA));
+    var punchesBefore = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @s AND DeviceID = @d", ("@s", School), ("@d", revA)))!;
+
+    var rActive = await FaceAttendanceService.DeleteDeviceCoreAsync(con, tx, School, activeDev, ct);
+    Check(P + "an ACTIVE device is refused (revoke it first) and stays", !rActive.Succeeded && rActive.Error == "face.deviceActive" && await Left(activeDev) == 1, rActive.Error ?? "");
+    var rForeign = await FaceAttendanceService.DeleteDeviceCoreAsync(con, tx, School, foreign, ct);
+    Check(P + "another school's device looks like 'not found' and stays", !rForeign.Succeeded && rForeign.Error == "face.deviceNotFound" && await Left(foreign) == 1, rForeign.Error ?? "");
+    var rNone = await FaceAttendanceService.DeleteDeviceCoreAsync(con, tx, School, 2_000_000_000, ct);
+    Check(P + "an unknown id is 'not found'", !rNone.Succeeded && rNone.Error == "face.deviceNotFound");
+    var rOne = await FaceAttendanceService.DeleteDeviceCoreAsync(con, tx, School, revA, ct);
+    var punchesAfter = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Punch WHERE SchoolID = @s AND DeviceID = @d", ("@s", School), ("@d", revA)))!;
+    Check(P + "a revoked device is deleted, the others stay", rOne.Succeeded && await Left(revA) == 0 && await Left(revB) == 1 && await Left(revC) == 1 && await Left(activeDev) == 1);
+    Check(P + "its punch rows are untouched (no foreign key, the id is kept; the review list uses a LEFT JOIN)", punchesBefore == 1 && punchesAfter == 1);
+    var rAgain = await FaceAttendanceService.DeleteDeviceCoreAsync(con, tx, School, revA, ct);
+    Check(P + "deleting it again is 'not found' (nothing else removed)", !rAgain.Succeeded && rAgain.Error == "face.deviceNotFound" && await Left(revB) == 1);
+    var rAll = await FaceAttendanceService.DeleteRevokedCoreAsync(con, tx, School, ct);
+    var otherRevokedOfSchool = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_Face_Device WHERE SchoolID = @s AND IsActive = 0 AND Name LIKE N'kb-del-%'", ("@s", School)))!;
+    Check(P + "'delete all revoked': this school's revoked ones go (count reported), the active device and the other school's stay",
+        rAll.Succeeded && otherRevokedOfSchool == 0 && await Left(revB) == 0 && await Left(revC) == 0 && await Left(activeDev) == 1 && await Left(foreign) == 1, $"removed {rAll.Id}");
+    var rAll2 = await FaceAttendanceService.DeleteRevokedCoreAsync(con, tx, School, ct);
+    Check(P + "'delete all revoked' again removes nothing", rAll2.Succeeded && rAll2.Id == 0 && await Left(activeDev) == 1);
+}
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
 

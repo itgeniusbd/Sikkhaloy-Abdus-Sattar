@@ -125,6 +125,69 @@ WHERE DeviceID = @Id AND SchoolID = @SchoolID AND IsActive = 1
         }
     }
 
+    /// <summary>
+    /// Deletes ONE revoked gate device of this school (an active one must be revoked first). Only the device row goes: punches, attendance rows and the review list keep
+    /// their DeviceID value (there is no foreign key; the review list reads the device name with a LEFT JOIN and shows no name for a deleted device). School-scoped.
+    /// </summary>
+    public async Task<FaceResult> DeleteDeviceAsync(SessionSnapshot session, int deviceId, CancellationToken ct)
+    {
+        if (deviceId <= 0)
+            return Fail("face.badRequest");
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            if (!await SchemaReadyAsync(con, ct))
+                return Fail("face.noSchema");
+            return await DeleteDeviceCoreAsync(con, null, session.SchoolID, deviceId, ct);
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Face device delete failed.");
+            return Fail("face.dbError");
+        }
+    }
+
+    /// <summary>Deletes every revoked device of this school (active ones are never touched). <see cref="FaceResult.Id"/> = how many were removed.</summary>
+    public async Task<FaceResult> DeleteRevokedDevicesAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            if (!await SchemaReadyAsync(con, ct))
+                return Fail("face.noSchema");
+            return await DeleteRevokedCoreAsync(con, null, session.SchoolID, ct);
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Face revoked devices delete failed.");
+            return Fail("face.dbError");
+        }
+    }
+
+    public static async Task<FaceResult> DeleteDeviceCoreAsync(SqlConnection con, SqlTransaction? tx, int schoolId, int deviceId, CancellationToken ct)
+    {
+        await using (var cmd = new SqlCommand("DELETE FROM dbo.Hybrid_Face_Device WHERE DeviceID = @Id AND SchoolID = @SchoolID AND IsActive = 0", con, tx))
+        {
+            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = deviceId;
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+            if (await cmd.ExecuteNonQueryAsync(ct) > 0)
+                return new FaceResult { Succeeded = true, Id = 1 };
+        }
+        await using var probe = new SqlCommand("SELECT IsActive FROM dbo.Hybrid_Face_Device WHERE DeviceID = @Id AND SchoolID = @SchoolID", con, tx);
+        probe.Parameters.Add("@Id", SqlDbType.Int).Value = deviceId;
+        probe.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        return await probe.ExecuteScalarAsync(ct) is null ? Fail("face.deviceNotFound") : Fail("face.deviceActive");     // another school's device looks like "not found"
+    }
+
+    public static async Task<FaceResult> DeleteRevokedCoreAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand("DELETE FROM dbo.Hybrid_Face_Device WHERE SchoolID = @SchoolID AND IsActive = 0", con, tx);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        return new FaceResult { Succeeded = true, Id = await cmd.ExecuteNonQueryAsync(ct) };
+    }
+
     private static string Base64Url(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
