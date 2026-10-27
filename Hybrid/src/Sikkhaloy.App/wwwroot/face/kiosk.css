@@ -56,6 +56,20 @@ button { font: inherit; }
 #chipLive { padding-left: .6em; color: #d1fae5; background: linear-gradient(180deg, #0c6a3b, #064a29); border-color: #34d399; }
 #chipLive i { width: .62em; height: .62em; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 0 #4ade80aa; animation: live 1.6s ease-out infinite; }
 #chipQueue { order: 9; }
+/* battery chip: Battery Status API (Chrome / Edge / Android); hidden where the browser has none. Fixed-width number, no wrap, never shrinks (the other pills give way first), the pulse only changes a shadow (no layout shift). */
+#chipBat { order: 8; flex: none; gap: .25em; padding: .18em .5em .18em .45em; }
+/* phones in portrait: with the 4th pill the row is a few pixels too long, so while the battery pill is shown the pills tighten their inner spacing (same font size and height: nothing below moves) */
+@media (max-width: 430px) and (orientation: portrait) {
+    #chips.has-bat { gap: .2rem; }
+    #chips.has-bat .chip, #chips.has-bat #chipLive { gap: .22em; padding-right: .38em; }
+    #chips.has-bat #chipLive { padding-left: .45em; }
+}
+#chipBat .t { flex: none; min-width: 2.4ch; overflow: visible; text-align: center; font-variant-numeric: tabular-nums; }
+#chipBat .ic { width: 1.3em; height: .95em; padding: 0; border-radius: 0; background: none !important; }
+#chipBat .ic .bolt { display: none; }
+#chipBat.chg .ic .bolt { display: inline; fill: currentColor; stroke-width: 1.2; }
+#chipBat.crit { animation: batpulse 1.8s ease-in-out infinite; }
+@keyframes batpulse { 0%, 100% { box-shadow: 0 2px 8px #0004, 0 0 0 0 #f8717100, inset 0 1px 0 #ffffff26; } 50% { box-shadow: 0 2px 8px #0004, 0 0 0 .4em #f8717177, inset 0 1px 0 #ffffff26; } }
 #tools button[hidden] { display: none; }
 #muteBtn .x { display: none; }
 #app.muted #muteBtn .x { display: block; }
@@ -276,6 +290,8 @@ button:disabled { opacity: .5; }
     #date { font-size: calc(var(--u) * 1.4); color: #cdeee1; }
     #chips { justify-content: flex-end; flex-wrap: nowrap; margin: 0; gap: calc(var(--u) * .7); }
     .chip, #chipLive { font-size: calc(var(--u) * 1.25); }
+    /* the header has room for two rows of pills: with the battery pill the last pill wraps under the others instead of squeezing GPS / Net / Live */
+    #chips.has-bat { flex-wrap: wrap; row-gap: calc(var(--u) * .5); align-content: center; }
     #tools { display: flex; align-items: center; gap: calc(var(--u) * .6); }
     #tools button { position: static; width: calc(var(--u) * 3.1); height: calc(var(--u) * 3.1); border-width: calc(var(--u) * .1); }
 

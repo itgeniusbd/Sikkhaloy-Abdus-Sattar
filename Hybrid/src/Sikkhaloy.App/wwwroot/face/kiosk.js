@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=11';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=12';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
 
 const API = '/face-api/kiosk';
@@ -31,7 +31,7 @@ const el = {
     recSchedule: $('recSchedule'), recChecks: $('recChecks'),
     app: $('app'), video: $('video'), school: $('school'), logo: $('logo'), clock: $('clock'), clockHm: $('clockHm'), clockSec: $('clockSec'), clockAp: $('clockAp'), date: $('date'),
     banner: $('banner'), hint: $('hint'), hintIcon: $('hintIcon'), hintText: $('hintText'),
-    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'),
+    chipNet: $('chipNet'), chipGps: $('chipGps'), chipQueue: $('chipQueue'), chipBat: $('chipBat'),
     result: $('result'), rTitle: $('resultTitle'), rName: $('resultName'), rMsg: $('resultMsg'), rSub: $('resultSub'), rDash: $('resultDash'), rLine: $('resultLine'), rIcon: $('resultIcon'),
     cam: $('cam'), disc: $('disc'), face: $('face'), facePct: $('facePct'), prog: document.querySelector('#ring .prog'),
     recent: $('recent'), slider: $('slider'), track: $('track'), belt: $('belt'), recPrev: $('recPrev'), recNext: $('recNext'), recDots: $('recDots'),
@@ -377,6 +377,7 @@ function applyStatic() {
     el.school.textContent = st.cfg?.schoolName || t('k.title');
     fitSchool();
     updateNet();
+    updateBattery();
     updateGps();
     updateQueueChip();
     updateClock();
@@ -1180,6 +1181,38 @@ function updateNet() {
     chip(el.chipNet, navigator.onLine ? t('k.chip.net') : t('k.chip.noNet'), navigator.onLine ? 'ok' : 'warn');
 }
 
+/**
+ * Battery chip (Battery Status API: Chrome / Edge / Android). Without the API (iOS / Safari / Firefox) or when the browser refuses it the chip simply stays hidden.
+ * Green while charging or above 30 %, amber at 30 % or less, red with a gentle pulse at 15 % or less when not charging. One spoken warning (the voice honours the sound toggle)
+ * when it falls to 15 % unplugged; it is armed again after charging or once the level is back above 20 %.
+ */
+const BAT_WARN = 0.30, BAT_LOW = 0.15, BAT_REARM = 0.20;
+const bat = { api: null, warned: false };
+function updateBattery() {
+    const b = bat.api, node = el.chipBat;
+    if (!node) return;
+    if (!b || typeof b.level !== 'number' || !isFinite(b.level)) { node.hidden = true; node.parentElement?.classList.remove('has-bat'); return; }
+    const level = Math.max(0, Math.min(1, b.level));
+    const pct = Math.round(level * 100), charging = !!b.charging;
+    const kind = charging ? 'ok' : level <= BAT_LOW ? 'bad' : level <= BAT_WARN ? 'warn' : 'ok';
+    node.hidden = false;
+    node.parentElement?.classList.add('has-bat');
+    node.className = 'chip bat ' + kind + (charging ? ' chg' : '') + (kind === 'bad' ? ' crit' : '');
+    node.querySelector('.t').textContent = num(pct) + '%';
+    node.title = t(charging ? 'k.bat.charging' : kind === 'ok' ? 'k.bat.title' : 'k.bat.low', num(pct));
+    if (charging || level > BAT_REARM) bat.warned = false;
+    else if (kind === 'bad' && !bat.warned) { bat.warned = true; try { voice.announce('batLow', null); } catch { /* voice is optional */ } }
+}
+async function initBattery() {
+    try {
+        if (typeof navigator.getBattery !== 'function') return;
+        bat.api = await navigator.getBattery();
+        bat.api.addEventListener('levelchange', updateBattery);
+        bat.api.addEventListener('chargingchange', updateBattery);
+        updateBattery();
+    } catch { /* not allowed / not supported: no chip */ }
+}
+
 async function pollConfig() {
     if (!navigator.onLine) return;
     const previous = st.rosterVersion;
@@ -1261,6 +1294,7 @@ async function begin() {
             setInterval(pollConfig, 60000);
             setInterval(flush, 20000);
             setInterval(updateGps, 5000);
+            setInterval(updateBattery, 30000);
             setInterval(cameraWatchdog, CAM_WATCH_MS);
         }
         st.running = true;
@@ -1502,6 +1536,7 @@ window.addEventListener('orientationchange', () => setTimeout(() => { fitSchool(
     wireUi();
     wireSlider();
     applyStatic();
+    initBattery();
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/attendance/gate-kiosk-sw.js', { scope: '/attendance/' }).catch(() => { });
     }
