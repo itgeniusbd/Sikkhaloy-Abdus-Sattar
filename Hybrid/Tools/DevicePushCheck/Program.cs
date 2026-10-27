@@ -865,6 +865,59 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     var otherPurge = await svc.PurgeStuckAsync(other, new DevicePushPurgeRequest(), ct);
     Check("stored punches: the other school's own bulk delete removes only its own row", otherPurge.Count == 1 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", foreignId)) is 0);
 }
+// ---- a PIN that matches a person who cannot take attendance: the exact reason (not just "person not found")
+{
+    var d = await Dev("CKLT990030", "Diagnose device");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET AuthMode = 1 WHERE DeviceID = @d", ("@d", d.DeviceID));
+    var stuId = students[13];
+    var stuPin = (int)(await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", stuId)))!;
+    async Task<(string? Result, string? Reason, long LogId)> LastLog(int pin) =>
+        ((string?)await Scalar("SELECT TOP 1 Result FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p ORDER BY LogID DESC", ("@d", d.DeviceID), ("@p", pin)),
+         (string?)await Scalar("SELECT TOP 1 Reason FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p ORDER BY LogID DESC", ("@d", d.DeviceID), ("@p", pin)),
+         (long)(await Scalar("SELECT TOP 1 LogID FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p ORDER BY LogID DESC", ("@d", d.DeviceID), ("@p", pin)))!);
+
+    // 1. student not Active
+    await Exec("UPDATE dbo.Student SET Status = N'Inactive' WHERE StudentID = @i", ("@i", stuId));
+    await Push("CKLT990030", "09:20", (stuPin, At("09:10")));
+    var l1 = await LastLog(stuPin);
+    Check("diagnose: a student that is not Active is Rejected with StuInactive", l1.Result == "Rejected" && l1.Reason == "StuInactive", $"{l1.Result} {l1.Reason}");
+    await Exec("UPDATE dbo.Student SET Status = N'Active' WHERE StudentID = @i", ("@i", stuId));
+
+    // 2. Active, but the class record is in another session only
+    await Exec("INSERT INTO dbo.Education_Year (SchoolID, RegistrationID, EducationYear, Status, IsActive) VALUES (@s, 0, N'1999', N'False', 0)", ("@s", School));
+    var otherYear = (int)(await Scalar("SELECT MAX(EducationYearID) FROM dbo.Education_Year WHERE SchoolID = @s AND EducationYear = N'1999'", ("@s", School)))!;
+    var curYear = await FaceAttendanceService.CurrentYearAsync(con, tx, School, ct);
+    await Exec("UPDATE dbo.StudentsClass SET EducationYearID = @o WHERE StudentID = @i AND EducationYearID = @y", ("@o", otherYear), ("@i", stuId), ("@y", curYear));
+    await Push("CKLT990030", "09:25", (stuPin, At("09:11")));
+    var l2 = await LastLog(stuPin);
+    Check("diagnose: Active student with a class in another session only: StuOtherYear", l2.Result == "Rejected" && l2.Reason == "StuOtherYear", $"{l2.Result} {l2.Reason}");
+
+    // 3. rows stored before the exact reasons existed say PersonNotFound: the recent list works the cause out
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Log SET Reason = N'PersonNotFound' WHERE LogID = @l", ("@l", l2.LogId));
+    var recentLegacy = await svc.RecentAsync(session, 500, ct);
+    var legacy = recentLegacy.Items.Single(i => i.LogId == l2.LogId);
+    Check("diagnose: an old PersonNotFound row is shown with the exact cause (StuOtherYear), still processable", legacy.Reason == "StuOtherYear" && legacy.CanProcess);
+
+    // 4. the office fixes the class: Process applies it and the reason is gone
+    await Exec("UPDATE dbo.StudentsClass SET EducationYearID = @y WHERE StudentID = @i AND EducationYearID = @o", ("@o", otherYear), ("@i", stuId), ("@y", curYear));
+    var fixedRun = await svc.ProcessAsync(session, [l2.LogId], At("09:30"), ct, con, tx);
+    var l3 = await LastLog(stuPin);
+    Check("diagnose: after the class is fixed, Process turns the row into attendance (no Rejected left)", fixedRun.Succeeded && l3.Result is "Applied" or "Duplicate", $"{l3.Result} {l3.Reason}");
+
+    // 5. staff not Active
+    var empId = employees[2];
+    var empPin = (int)(await Scalar("SELECT DeviceID FROM dbo.Employee_Info WHERE EmployeeID = @i", ("@i", empId)))!;
+    await Exec("UPDATE dbo.Employee_Info SET Job_Status = N'Inactive' WHERE EmployeeID = @i", ("@i", empId));
+    await Push("CKLT990030", "09:35", (empPin, At("09:12")));
+    var l4 = await LastLog(empPin);
+    Check("diagnose: a staff member that is not Active is Rejected with EmpInactive", l4.Result == "Rejected" && l4.Reason == "EmpInactive", $"{l4.Result} {l4.Reason}");
+    await Exec("UPDATE dbo.Employee_Info SET Job_Status = N'Active' WHERE EmployeeID = @i", ("@i", empId));
+
+    // 6. unknown ID stays Unmapped / PinUnknown (the hint text tells to enter the Device ID)
+    await Push("CKLT990030", "09:40", (979888, At("09:13")));
+    var l5 = await LastLog(979888);
+    Check("diagnose: an ID nobody has stays Unmapped / PinUnknown", l5.Result == "Unmapped" && l5.Reason == "PinUnknown");
+}
 // clean-up of devices
 {
     var fresh = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990001", Name = "typo" }, setup, ct);

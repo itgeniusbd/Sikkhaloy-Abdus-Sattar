@@ -117,6 +117,13 @@ Short device code (Device_Push_Migration.sql item 8: nullable column `Hybrid_Dev
 - Stored as SHA-256 over `dpshort|SERIAL|CODE` (salted with the serial number); compared in constant time together with the long secret; never logged. It is shown once (with the full "address to type" and a copy button), like the long secret.
 - "New secret key" always replaces the long secret **and** drops the short code; "New secret key + short code" makes a new pair. So regenerating invalidates the old short code at once.
 - Wrong guesses count against the caller's address exactly like a wrong long secret (`DevicePush:FailedPerMinutePerIp`, default 30 a minute, then 429 for everything from that address). There is no per-device lockout (it would let anybody who knows a serial number lock the device out). An attacker needs a registered serial number and about 2^49 guesses; use "allowed addresses" on a device for more safety, or the long secret.
+### How the device PIN becomes a person, and why a punch says "person not found"
+
+1. PIN (int, no leading zeros) -> `Student.DeviceID` and `Employee_Info.DeviceID` of **the device's school** (no status / year filter at this step). Nobody -> `Unmapped / PinUnknown` ("ID not found": the ID is on the device but not in Hybrid; enter it as the person's Device ID, then Process). Two people -> `Rejected / Ambiguous`.
+2. The person is then looked up for attendance: **student** = `Student.Status = 'Active'` and a `StudentsClass` row in the school's current education year (`Education_Year.Status = 'True'`, else `IsActive = 1`); **staff** = `Employee_Info.Job_Status = 'Active'`. Failing this used to be stored as the bare `Rejected / PersonNotFound`; it now stores the cause: `StuInactive`, `StuOtherYear` (class only in another session), `StuNoClass`, `EmpInactive`, `PersonGone`. Rows stored earlier are re-diagnosed when the list is shown; Process re-evaluates them.
+3. The desktop software uploads `Student.DeviceID` / `VW_Emp_Info.DeviceID` of the `VW_Attendance_Users` list (Active student with a class in ANY year where `Education_Year.IsActive = 1`; Active staff) with `SSR_SetUserInfo(user.DeviceID)`. So the PIN is the same key, but that list is wider than step 2, and the desktop PC copy can be older than the server.
+
+Read-only helper for the office: `Hybrid\Database\Diagnose_DevicePush_PersonNotFound.sql` (set the school and the IDs).
 ### Same behaviour on all paths
 
 * Same person lookup the desktop uses (device id). A PIN shared by a student and a staff member is `Rejected / Ambiguous`, never guessed.

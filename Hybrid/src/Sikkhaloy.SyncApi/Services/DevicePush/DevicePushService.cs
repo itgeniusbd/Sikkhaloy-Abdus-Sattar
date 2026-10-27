@@ -499,7 +499,49 @@ SELECT TOP (2) EmployeeID FROM dbo.Employee_Info WHERE SchoolID = @School AND De
         {
             "Applied" => new LineOutcome(DevicePushResults.Applied, outcome.Reason, kind, personId, outcome.RecordId, notice),
             "Duplicate" => new LineOutcome(DevicePushResults.Duplicate, outcome.Reason, kind, personId, outcome.RecordId, null),
-            _ => new LineOutcome(DevicePushResults.Rejected, outcome.Reason, kind, personId, outcome.RecordId, null)
+            // the ID matched a person, but that person cannot take attendance now: say exactly why (stored in the log, shown on the page)
+            _ => new LineOutcome(DevicePushResults.Rejected,
+                outcome.Reason == "PersonNotFound" ? await DiagnosePersonAsync(con, tx, schoolId, kind, personId, ct) : outcome.Reason,
+                kind, personId, outcome.RecordId, null)
         };
+    }
+
+    /// <summary>
+    /// Why a person that the device ID points at could not take attendance (the face / device flow answers only "PersonNotFound"). Student: the attendance needs
+    /// Student.Status = Active AND a StudentsClass row in the school's current education year; staff: Employee_Info.Job_Status = Active.
+    /// The desktop software's user list is wider (Student Active + a class in ANY year with Education_Year.IsActive = 1), so a person can be on the device and still be refused here.
+    /// Codes (Reason, up to 24 characters): StuInactive | StuOtherYear | StuNoClass | EmpInactive | PersonGone | PersonNotFound (cause not found).
+    /// </summary>
+    internal static async Task<string> DiagnosePersonAsync(SqlConnection con, SqlTransaction? tx, int schoolId, string? userType, int personId, CancellationToken ct)
+    {
+        if (personId <= 0)
+            return "PersonNotFound";
+        if (userType == "E")
+        {
+            await using var emp = new SqlCommand("SELECT TOP (1) ISNULL(Job_Status, N'') FROM dbo.Employee_Info WHERE EmployeeID = @Id AND SchoolID = @School", con, tx);
+            emp.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+            emp.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+            var status = await emp.ExecuteScalarAsync(ct) as string;
+            return status is null ? "PersonGone" : status != "Active" ? "EmpInactive" : "PersonNotFound";
+        }
+        var year = await FaceAttendanceService.CurrentYearAsync(con, tx, schoolId, ct);
+        await using var cmd = new SqlCommand("""
+SELECT s.Status,
+       (SELECT COUNT(*) FROM dbo.StudentsClass AS c WHERE c.StudentID = s.StudentID AND c.SchoolID = s.SchoolID),
+       (SELECT COUNT(*) FROM dbo.StudentsClass AS c WHERE c.StudentID = s.StudentID AND c.SchoolID = s.SchoolID AND c.EducationYearID = @Year)
+FROM dbo.Student AS s WHERE s.StudentID = @Id AND s.SchoolID = @School
+""", con, tx);
+        cmd.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+        cmd.Parameters.Add("@Id", SqlDbType.Int).Value = personId;
+        cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            return "PersonGone";
+        var stuStatus = reader.IsDBNull(0) ? "" : reader.GetString(0);
+        if (stuStatus != "Active")
+            return "StuInactive";
+        if (reader.GetInt32(2) == 0)
+            return reader.GetInt32(1) == 0 ? "StuNoClass" : "StuOtherYear";
+        return "PersonNotFound";
     }
 }

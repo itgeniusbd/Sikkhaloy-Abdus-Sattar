@@ -383,6 +383,24 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             }
             try
             {
+                // rows stored before the exact reasons existed say only "PersonNotFound": work the cause out now (the same check a reprocess stores)
+                var diagnosed = new Dictionary<(string?, int), string>();
+                for (var i = 0; i < page.Items.Count; i++)
+                {
+                    if (page.Items[i].Reason != "PersonNotFound" || facts[i].PersonId <= 0)
+                        continue;
+                    var key = (facts[i].UserType, facts[i].PersonId);
+                    if (!diagnosed.TryGetValue(key, out var code))
+                        diagnosed[key] = code = await DiagnosePersonAsync(con, tx, session.SchoolID, key.Item1, key.Item2, ct);
+                    page.Items[i].Reason = code;
+                }
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Device push: could not work out why a person was not found for school {School}.", session.SchoolID);
+            }
+            try
+            {
                 await FillNoMessageAsync(con, tx, session.SchoolID, page.Items, facts, ct);
             }
             catch (SqlException ex)
