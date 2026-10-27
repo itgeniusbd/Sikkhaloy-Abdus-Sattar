@@ -26,3 +26,13 @@
     .dp-setup, .dp-stats { grid-template-columns: 1fr 1fr; }
     .dp-actions .sms-ui-btn { flex: 1 1 140px; }
 }
+
+/* Checkboxes: box and label side by side on one row. The global `label { flex-direction: column }` of app.css stacked the box above the text
+   (.fc-check only set display:flex). The hint (<small>) stays below the label text, inside the text column, in small muted type. */
+.dp-page .fc-check { flex-direction: row; align-items: center; gap: 0.6rem; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dp-page .fc-check:has(small) { align-items: flex-start; }
+.dp-page .fc-check input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
+.dp-page .fc-check:has(small) input[type="checkbox"] { margin-top: 0.12rem; }
+.dp-page .fc-check > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.dp-page .fc-check br { display: none; }
+.dp-page .fc-check small { margin-top: 0.1rem; }
