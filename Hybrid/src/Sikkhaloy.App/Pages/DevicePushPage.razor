@@ -11,7 +11,7 @@
    One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
    horizontal photo-card slider. The long instructions open as popups. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=18" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=19" />
 <div class="sms-ui-page fc-page dp-page dp-one @(tab == "today" ? "" : "is-table")">
     @if (loading)
     {
@@ -774,8 +774,22 @@
     private DateTime TodayDate => (model is { ServerNow.Year: > 2000 } ? model.ServerNow : DateTime.Now).Date;
 
     /// <summary>Today's slider: punches that became attendance on today's school date, plus today's records that have no punch (auto absent / manual, NoPunch). The server already sends only those; an older server sends every result, so the page filters again.</summary>
-    private List<DevicePushRecentDto> TodayRows() =>
-        (recent?.Items ?? []).Where(r => r.Result == DevicePushResults.Applied && r.SchoolTime.Date == TodayDate).ToList();
+    private List<DevicePushRecentDto> TodayRows()
+    {
+        var rows = (recent?.Items ?? []).Where(r => r.Result == DevicePushResults.Applied && r.SchoolTime.Date == TodayDate).ToList();
+        // one card per attendance record: an entry punch and the exit punch of the same person and schedule are one record. The server already sends the latest punch only;
+        // an older server sends every punch, so the page keeps the latest one (time, then log id) of each person + schedule. Rows with no person or no schedule stay as they are.
+        var latest = new Dictionary<(string?, int, int), DevicePushRecentDto>();
+        foreach (var r in rows)
+        {
+            if (r.PersonId <= 0 || r.ScheduleId <= 0)
+                continue;
+            var key = (r.PersonType, r.PersonId, r.ScheduleId);
+            if (!latest.TryGetValue(key, out var best) || r.SchoolTime > best.SchoolTime || (r.SchoolTime == best.SchoolTime && r.LogId > best.LogId))
+                latest[key] = r;
+        }
+        return rows.Where(r => r.PersonId <= 0 || r.ScheduleId <= 0 || ReferenceEquals(latest[(r.PersonType, r.PersonId, r.ScheduleId)], r)).ToList();
+    }
 
     /// <summary>Device label of a card that has no punch: where its attendance record came from (auto absent / manual / Face), or a dash when unknown.</summary>
     private string SourceText(string? source) => source switch

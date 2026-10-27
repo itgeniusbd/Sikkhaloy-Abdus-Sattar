@@ -499,7 +499,18 @@ async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTim
     Check("status: the exit punch is an applied punch flagged IsExit with the record status (Pre) and the same schedule", entry0[2].Result == "Applied" && entry0[2].IsExit && entry0[2].Status == "Pre" && entry0[2].ScheduleId == morning);
     Check("times: a person who has not left yet gets In = the record entry time (08:30) and no Out", Of(StuPin(1)).Single(i => i.Result == "Applied") is { InTime: { } li, OutTime: null } && li == TimeSpan.Parse("08:30:00"));
     Check("times: after the exit the same record shows In 07:55 and Out 14:30 on every punch of it (entry, duplicate tap, exit)", entry0.All(x => x.InTime == TimeSpan.Parse("07:55:00") && x.OutTime == TimeSpan.Parse("14:30:00")));
-    var exitRec = (int)(await Scalar("SELECT RecordID FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", entry0[2].LogId)))!;
+    // the today tab: ONE card per attendance record, whatever number of punches it has
+    var dayPage = await svc.RecentAsync(session, 500, ct, "today");
+    var s0 = dayPage.Items.Where(i => i.PersonType == "S" && i.PersonId == students[0]).ToList();
+    Check("today tab: entry + duplicate tap + exit of one student are ONE card - the exit punch, flagged Exit, with In 07:55 and Out 14:30 and status Pre",
+        s0.Count == 1 && s0[0].LogId == entry0[2].LogId && s0[0].IsExit && s0[0].Status == "Pre" && s0[0].InTime == TimeSpan.Parse("07:55:00") && s0[0].OutTime == TimeSpan.Parse("14:30:00") && s0[0].SchoolTime == entry0[2].SchoolTime, $"{s0.Count} cards");
+    var s10 = dayPage.Items.Where(i => i.PersonType == "S" && i.PersonId == students[10]).OrderBy(i => i.ScheduleId).ToList();
+    Check("today tab: a student with two schedules the same day has two cards (one per record)", s10.Count == 2 && s10.Select(i => i.ScheduleId).Distinct().Count() == 2 && s10.All(i => i.Status != null), $"{s10.Count} cards");
+    var s1 = dayPage.Items.Where(i => i.PersonType == "S" && i.PersonId == students[1]).ToList();
+    Check("today tab: another student who has not left is still his own single card and is not merged with the first", s1.Count == 1 && !s1[0].IsExit && s1[0].OutTime is null && s1[0].LogId != s0[0].LogId);
+    var statusCards = dayPage.Items.Where(i => i.Status != null && !i.NoPunch).ToList();
+    Check("today tab: the count of status cards is the count of records - nobody twice (person + schedule is unique)", statusCards.GroupBy(i => (i.PersonType, i.PersonId, i.ScheduleId)).All(g => g.Count() == 1));
+    Check("today tab: the default list still has every punch of that student (3)", entry0.Length == 3);    var exitRec = (int)(await Scalar("SELECT RecordID FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", entry0[2].LogId)))!;
     await Exec("UPDATE dbo.Attendance_Record SET Is_OUT = 0 WHERE AttendanceRecordID = @r AND SchoolID = @s", ("@r", exitRec), ("@s", School));
     Check("times: an ExitTime without Is_OUT = 1 is not an Out (Face rule) - shows no Out", (await svc.RecentAsync(session, 500, ct)).Items.Single(i => i.LogId == entry0[2].LogId) is { OutTime: null, InTime: not null });
     await Exec("UPDATE dbo.Attendance_Record SET Is_OUT = 1 WHERE AttendanceRecordID = @r AND SchoolID = @s", ("@r", exitRec), ("@s", School));
@@ -1062,6 +1073,40 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     var capped = await svc.RecentAsync(session, 3, ct);
     Check("recent: the cap still holds with names resolved", capped.Items.Count <= 3 && capped.Items.All(i => i.PersonId == 0 || !string.IsNullOrEmpty(i.PersonName) || i.PhotoPath == null));
 
+    // one card per attendance record: an entry and the exit punch of the same record are ONE card (its latest punch), so 21 present stay 21 after the exit punches
+    {
+        var groups = new List<(string? Type, int Record, int Count, long MaxLog, string? MaxReason)>();
+        await using (var gc = new SqlCommand("""
+SELECT l.UserType, l.RecordID, COUNT(*), MAX(l.LogID),
+       (SELECT TOP 1 x.Reason FROM dbo.Hybrid_DevicePush_Log AS x WHERE x.SchoolID = l.SchoolID AND x.RecordID = l.RecordID AND ISNULL(x.UserType, N'') = ISNULL(l.UserType, N'') AND x.Result = N'Applied' AND x.SchoolTime >= @d AND x.SchoolTime < DATEADD(day, 1, @d) ORDER BY x.LogID DESC)
+FROM dbo.Hybrid_DevicePush_Log AS l
+WHERE l.SchoolID = @s AND l.Result = N'Applied' AND l.RecordID IS NOT NULL AND l.SchoolTime >= @d AND l.SchoolTime < DATEADD(day, 1, @d)
+GROUP BY l.SchoolID, l.UserType, l.RecordID
+""", con, tx))
+        {
+            gc.Parameters.AddWithValue("@s", School); gc.Parameters.AddWithValue("@d", today);
+            await using var gr = await gc.ExecuteReaderAsync(ct);
+            while (await gr.ReadAsync(ct))
+                groups.Add((gr.IsDBNull(0) ? null : gr.GetString(0), gr.GetInt32(1), gr.GetInt32(2), gr.GetInt64(3), gr.IsDBNull(4) ? null : gr.GetString(4)));
+        }
+        var noRecord = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s AND Result = N'Applied' AND RecordID IS NULL AND SchoolTime >= @d AND SchoolTime < DATEADD(day, 1, @d)", ("@s", School), ("@d", today)))!;
+        var allPunches = (await svc.RecentAsync(session, 200, ct)).Items;
+        var uniq = (await svc.RecentAsync(session, 200, ct, "today")).Items.Where(i => !i.NoPunch).ToList();
+        var multi = groups.Where(g => g.Count >= 2).ToList();
+        Check("one card per record: the fixture has records with more than one punch today (entry + exit)", multi.Count >= 1, $"{multi.Count} records, {groups.Count} groups");
+        Check("one card per record: the today list has exactly one card per record (plus the punches without a record), not one per punch",
+            uniq.Count == groups.Count + noRecord && uniq.Select(i => i.LogId).Distinct().Count() == uniq.Count, $"{uniq.Count} cards, {groups.Count} records, {noRecord} without record");
+        Check("one card per record: each card is the LATEST punch of its record (entry, then the exit), and only that one carries the Exit tag",
+            multi.All(g => uniq.Count(i => i.LogId == g.MaxLog) == 1 && (uniq.Single(i => i.LogId == g.MaxLog).Status is null || uniq.Single(i => i.LogId == g.MaxLog).IsExit == (g.MaxReason == "Exit"))) && groups.All(g => uniq.Any(i => i.LogId == g.MaxLog)), string.Join("; ", multi.Where(g => uniq.Count(i => i.LogId == g.MaxLog) != 1 || uniq.Single(i => i.LogId == g.MaxLog).IsExit != (g.MaxReason == "Exit")).Take(5).Select(g => $"{g.Type}{g.Record} n={g.Count} max={g.MaxLog} reason={g.MaxReason} card={(uniq.FirstOrDefault(i => i.LogId == g.MaxLog)?.IsExit.ToString() ?? "none")}")) + " | missing=" + groups.Count(g => !uniq.Any(i => i.LogId == g.MaxLog)));
+        Check("one card per record: a person with two schedules the same day has two cards, one person + schedule never twice",
+            uniq.Where(i => i.PersonId > 0 && i.ScheduleId > 0).GroupBy(i => (i.PersonType, i.PersonId, i.ScheduleId)).All(g => g.Count() == 1)
+            && uniq.Count(i => i.PersonType == "S" && i.PersonId == students[10]) == groups.Count(g => g.Type == "S" && g.Record > 0 && uniq.Any(i => i.LogId == g.MaxLog && i.PersonId == students[10])),
+            $"{uniq.Count(i => i.PersonId == students[10])} cards of student 10");
+        Check("one card per record: the status counts follow - the cards with a status are the records, not the punches (more punches than records in the day)",
+            multi.Count == 0 || uniq.Count(i => i.Status != null) <= groups.Count && groups.Sum(g => g.Count) > groups.Count);
+        Check("one card per record: the original list (no scope) still shows every punch",
+            multi.All(g => allPunches.Count(i => i.Result == "Applied" && g.MaxLog >= i.LogId && i.LogId > 0) >= 2));
+    }
     // today's records that have no punch (auto absent / manual / Face): the cause of "an absent student is not on the page" is that the log holds nothing for them
     var npSched = await NewSchedule("kb-dp-nopunch", "08:00", "09:00", "14:00");
     async Task<int> NoPunchStudent(int id, string status, string? entry, bool fromDevice)

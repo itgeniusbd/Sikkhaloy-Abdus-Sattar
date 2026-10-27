@@ -345,7 +345,7 @@ ORDER BY MAX(l.SchoolTime) DESC
 
     /// <summary>
     /// Newest punches of the school. <paramref name="scope"/>: null = every result (the original list); "today" = only the punches that became attendance (Applied) on
-    /// today's school date; "stuck" = only the punches that are still waiting (the Stuck results). An older server ignores the scope, the page then filters the list itself.
+    /// today's school date, ONE per attendance record (its latest punch: an entry and the exit of the same record are one card, the exit one tags it); "stuck" = only the punches that are still waiting (the Stuck results). An older server ignores the scope, the page then filters the list itself.
     /// </summary>
     public async Task<DevicePushRecentPageDto> RecentAsync(SessionSnapshot session, int take, CancellationToken ct, string? scope = null, DateTime? now = null)
     {
@@ -360,7 +360,8 @@ ORDER BY MAX(l.SchoolTime) DESC
             var takeColumn = await TakeColumnReadyAsync(con, tx, ct);
             var scopeSql = scope switch
             {
-                "today" => $" AND l.Result = N'{DevicePushResults.Applied}' AND l.SchoolTime >= @Today AND l.SchoolTime < DATEADD(day, 1, @Today)",
+                "today" => $" AND l.Result = N'{DevicePushResults.Applied}' AND l.SchoolTime >= @Today AND l.SchoolTime < DATEADD(day, 1, @Today)"
+                + $" AND (l.RecordID IS NULL OR l.LogID = (SELECT MAX(l2.LogID) FROM dbo.Hybrid_DevicePush_Log AS l2 WHERE l2.SchoolID = l.SchoolID AND ISNULL(l2.UserType, N'') = ISNULL(l.UserType, N'') AND l2.RecordID = l.RecordID AND l2.Result = N'{DevicePushResults.Applied}' AND l2.SchoolTime >= @Today AND l2.SchoolTime < DATEADD(day, 1, @Today)))",   // one card per attendance record: its latest punch (entry, then exit)
                 "stuck" => " AND l.Result IN (" + string.Join(", ", DevicePushResults.Stuck.Select(r => "N'" + r + "'")) + ")",   // constants, never user text
                 _ => ""
             };
