@@ -63,6 +63,9 @@ await Exec("DELETE FROM dbo.SMS_Template WHERE SchoolID = @s AND TemplateCategor
 await Exec("DELETE FROM dbo.Employee_Leave WHERE SchoolID = @s AND @d BETWEEN LeaveStartDate AND LeaveEndDate", ("@s", School), ("@d", today));
 await Exec("DELETE FROM dbo.Attendance_Leave WHERE SchoolID = @s AND @d BETWEEN StartDate AND EndDate", ("@s", School), ("@d", today));
 
+// real rows of today (somebody used the local database today) must not use up the fixtures: removed inside the rolled-back test transaction only
+await Exec("DELETE FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d", ("@s", School), ("@d", today));
+await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d", ("@s", School), ("@d", today));
 var students = await Ids("""
 SELECT TOP 40 s.StudentID FROM dbo.Student AS s
 INNER JOIN dbo.StudentsClass AS sc ON sc.StudentID = s.StudentID AND sc.SchoolID = s.SchoolID AND sc.EducationYearID = @y

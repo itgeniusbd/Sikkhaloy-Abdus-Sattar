@@ -515,20 +515,22 @@ async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTim
 }
 async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Length;
 
-// auto absent interaction: device push counts as device activity
+// auto absent interaction: a device that TAKES attendance is not a desktop signal; a device whose switch is off but still pushes is
 {
     var from = today.AddDays(-3);
-    var before = await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct);
-    Check("auto absent: the device that pushed today counts as device activity (school is not tablet-only)", before);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1, TakeAttendance = 1 WHERE SchoolID = @s", ("@s", School));
+    Check("auto absent: a device that takes attendance and pushed today is NOT a desktop-activity signal (the server applies its punches)", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
+    Check("auto absent: ... so HasDesktopActivityAsync stays false for push-applied punches (rows the push path wrote are not desktop punches)", !await face.HasDesktopActivityAsync(con, tx, School, today, 3, ct, useCache: false));
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET TakeAttendance = 0, LastPushAt = @t WHERE DeviceID = @d", ("@t", DateTime.Now), ("@d", dev.DeviceID));
+    Check("auto absent: a device with its attendance switch OFF that pushed today counts as device activity (the desktop reads it)", await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
+    Check("auto absent: HasDesktopActivityAsync is true then", await face.HasDesktopActivityAsync(con, tx, School, today, 3, ct, useCache: false));
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET LastPushAt = NULL, TotalPushed = 0 WHERE SchoolID = @s", ("@s", School));
     Check("auto absent: no push in the window -> no activity from this signal", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET LastPushAt = @t WHERE DeviceID = @d", ("@t", DateTime.Now), ("@d", dev.DeviceID));
-    var desktop = await face.HasDesktopActivityAsync(con, tx, School, today, 3, ct, useCache: false);
-    Check("auto absent: HasDesktopActivityAsync is true while a registered device pushes", desktop);
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
     Check("auto absent: a switched-off device is not an activity signal", !await FaceAttendanceService.HasDevicePushActivityAsync(con, tx, School, from, ct));
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET TakeAttendance = 1 WHERE SchoolID = @s", ("@s", School));
 }
-
 // clock offset saved on the page: refused (Future) punches are applied at once; why a message did not go
 {
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1, ClockOffsetMin = 0 WHERE DeviceID = @d", ("@d", dev.DeviceID));      // the auto absent cases above switched the devices off

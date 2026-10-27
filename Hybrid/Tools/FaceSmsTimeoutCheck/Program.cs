@@ -68,6 +68,9 @@ await Exec("DELETE FROM dbo.Attendance_SMS WHERE SchoolID = @s", ("@s", School))
 await Exec("DELETE FROM dbo.Employee_Leave WHERE SchoolID = @s AND @d BETWEEN LeaveStartDate AND LeaveEndDate", ("@s", School), ("@d", today));
 await Exec("DELETE FROM dbo.Attendance_Leave WHERE SchoolID = @s AND @d BETWEEN StartDate AND EndDate", ("@s", School), ("@d", today));
 
+// real rows of today (somebody used the local database today) must not use up the fixtures: removed inside the rolled-back test transaction only
+await Exec("DELETE FROM dbo.Employee_Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d", ("@s", School), ("@d", today));
+await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND AttendanceDate = @d", ("@s", School), ("@d", today));
 var students = await Ids("""
 SELECT TOP 16 s.StudentID FROM dbo.Student AS s
 INNER JOIN dbo.StudentsClass AS sc ON sc.StudentID = s.StudentID AND sc.SchoolID = s.SchoolID AND sc.EducationYearID = @y
@@ -632,7 +635,101 @@ Console.WriteLine("--- auto-absent catch-up: enabled after the late time, today-
     await Exec("DELETE FROM dbo.Attendance_Record_Device WHERE SchoolID = @s", ("@s", School));
     var c9 = await CatchUp("11:41:00");
     Check("... the log row gone: catches up", c9.Summary.Absent == 3, $"{c9.Summary}");
-}
+
+    // 9. D: auto absent no longer depends on the desktop 'Device attendance' toggle; a push device that takes attendance makes the school eligible
+    Console.WriteLine("--- auto-absent vs the desktop 'Device attendance' toggle and Device push devices");
+    await Exec("UPDATE dbo.Hybrid_Face_Setting SET KioskEnabled = 0, TeacherPhoneEnabled = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Hybrid_Face_Device SET IsActive = 0 WHERE SchoolID = @s", ("@s", School));
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Device_Attendance_Enable = 0, Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+    await Exec("DELETE FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s", ("@s", School));
+    await Exec("DELETE FROM dbo.Hybrid_DevicePush_Device WHERE SchoolID = @s", ("@s", School));
+    var hasTake = Convert.ToInt32(await Scalar("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'TakeAttendance') IS NULL THEN 0 ELSE 1 END")) == 1;
+    Check("setup: the local database has the per-device TakeAttendance column (Device_Push_Migration.sql item 7)", hasTake);
+    async Task<int> PushDevice(bool take, bool pushedToday, bool active = true)
+    {
+        await Exec("DELETE FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s", ("@s", School));
+        await Exec("DELETE FROM dbo.Hybrid_DevicePush_Device WHERE SchoolID = @s", ("@s", School));
+        await Exec("INSERT INTO dbo.Hybrid_DevicePush_Device (SchoolID, SerialNumber, Name, AuthMode, IsActive, TakeAttendance, LastPushAt) VALUES (@s, @sn, N'AA test device', 1, @a, @t, CASE WHEN @p = 1 THEN GETDATE() ELSE NULL END)",
+            ("@s", School), ("@sn", "AATEST" + Guid.NewGuid().ToString("N")[..12]), ("@a", active), ("@t", take), ("@p", pushedToday ? 1 : 0));
+        return (int)(await Scalar("SELECT MAX(DeviceID) FROM dbo.Hybrid_DevicePush_Device WHERE SchoolID = @s", ("@s", School)))!;
+    }
+    // a student punch the push path applied: a normal device-style attendance row plus the push log row that points at it (no Hybrid_Face_Punch)
+    async Task PushPunch(int deviceId, int person, string entry)
+    {
+        await Punch(person, "Pre", entry, today, asFace: false);
+        var rec = (int)(await Scalar("SELECT MAX(AttendanceRecordID) FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", person), ("@d", today)))!;
+        await Exec("INSERT INTO dbo.Hybrid_DevicePush_Log (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, VerifyType, InOut, Result, UserType, PersonID, RecordID) VALUES (@s, @dv, N'9', GETDATE(), GETDATE(), 1, 0, N'Applied', 'S', @i, @r)",
+            ("@s", School), ("@dv", deviceId), ("@i", person), ("@r", rec));
+    }
+    async Task<AutoAbsentSchool?> Served() => (await svc.LoadAutoAbsentSchoolsAsync(con, ct, tx, policy, today)).FirstOrDefault(x => x.SchoolId == School);
+
+    await Mode("NULL");
+    await Clean();
+    var cA = await CatchUp("11:40:00");
+    Check("desktop toggle OFF + no push device (and no face): skipped as before", cA.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{cA.Summary} / {await All()}");
+
+    var dev = await PushDevice(take: true, pushedToday: false);
+    await Clean();
+    var served = await Served();
+    Check("desktop toggle OFF + active push device that takes attendance: the school is eligible (students + staff, not mixed)", served is { Students: true, Staff: true, Mixed: false }, $"{served}");
+    var cB = await CatchUp("11:40:00");
+    Check("... AUTO runs: everybody without a punch is marked Abs (late-time passed)", cB.Summary.Schools == 1 && await All() == "late=Abs punched=Abs staff=Abs", $"{cB.Summary} / {await All()}");
+    Check("... SMS timeout guard still applies (11:40 is past late 09:00 + 30 min): rows written, no SMS", cB.Summary.SmsSkipped == 3 && (await Sms(true, late1)).Count == 0 && (await Sms(false, staff1)).Count == 0, $"{cB.Summary}");
+    var cB2 = await CatchUp("11:41:00");
+    Check("... idempotent: a second run adds nothing", cB2.Summary.Absent == 0 && cB2.Events == 0 && await All() == "late=Abs punched=Abs staff=Abs", $"{cB2.Summary}");
+
+    await PushDevice(take: false, pushedToday: false);
+    await Clean();
+    var cC = await CatchUp("11:40:00");
+    Check("push device with its own switch OFF (desktop reads it): not a push attendance school -> skipped", cC.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{cC.Summary}");
+    await PushDevice(take: true, pushedToday: true, active: false);
+    await Clean();
+    Check("inactive push device: skipped", (await CatchUp("11:40:00")).Summary.Schools == 0);
+
+    // AUTO + only push punches today: the push path takes attendance, so auto absent keeps running for everybody else
+    dev = await PushDevice(take: true, pushedToday: true);
+    await Clean();
+    await PushPunch(dev, deskGuy, "07:50");
+    Check("a push-applied punch is NOT desktop activity (today-only window)", !await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: false));
+    Check("a taking push device that pushed today is NOT desktop activity (7-day window)", !await svc.HasDesktopActivityAsync(con, tx, School, today, 7, ct, useCache: false));
+    var cD = await CatchUp("11:40:00");
+    Check("AUTO + only push punches today: still runs; the pushed student is left alone, the others are marked Abs",
+        cD.Summary.Schools == 1 && await All() == "late=Abs punched=Abs staff=Abs" && J(await Rows(true, deskGuy)) == "Pre", $"{cD.Summary} / {await All()} / {J(await Rows(true, deskGuy))}");
+
+    // a real desktop punch (no push log row, no face punch) still means the desktop software handles absent
+    await Clean();
+    await Punch(deskGuy, "Pre", "07:50", today, asFace: false);
+    var cE = await CatchUp("11:40:00");
+    Check("AUTO + a desktop-software punch today (even with a push device): skipped, the desktop marks absent", cE.Summary.Schools == 0 && await All() == "late= punched= staff=", $"{cE.Summary}");
+    await Mode("1");
+    var cE2 = await CatchUp("11:40:00");
+    Check("... always on: runs anyway, mixed", cE2.Summary.Schools == 1 && cE2.Summary.Absent >= 3, $"{cE2.Summary}");
+
+    // a push device that does NOT take attendance but pushes = desktop reads the same device = desktop activity
+    await PushDevice(take: false, pushedToday: true);
+    await Clean();
+    Check("a push device with its switch OFF that pushed today IS desktop activity", await svc.HasDesktopActivityAsync(con, tx, School, today, 0, ct, useCache: false));
+
+    // student / employee toggles and the forced-off switch still apply
+    await PushDevice(take: true, pushedToday: false);
+    await Clean();
+    await Mode("NULL");
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    var cF = await CatchUp("11:40:00");
+    Check("student attendance OFF: only staff are marked", cF.Summary.Schools == 1 && await All() == "late= punched= staff=Abs", $"{cF.Summary} / {await All()}");
+    await Clean();
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    var cG = await CatchUp("11:40:00");
+    Check("employee attendance OFF: only students are marked", cG.Summary.Schools == 1 && await All() == "late=Abs punched=Abs staff=", $"{cG.Summary} / {await All()}");
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+    await Clean();
+    await Mode("0");
+    Check("auto absent forced OFF + push device: skipped", (await CatchUp("11:40:00")).Summary.Schools == 0);
+    await Mode("NULL");
+    await Clean();
+    var page = new Sikkhaloy.Shared.Face.FaceSettingsDto();
+    await svc.FillAutoAbsentAsync(con, tx, page, School, policy, ct);
+    Check("settings page: desktop toggle off + taking push device: resolved ON (auto-tablet), not 'face-off'", page is { AutoAbsentActive: true, AutoAbsentReason: "auto-tablet" }, $"{page.AutoAbsentActive} {page.AutoAbsentReason}");}
 await tx.RollbackAsync();
 Console.WriteLine($"\nrolled back. passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

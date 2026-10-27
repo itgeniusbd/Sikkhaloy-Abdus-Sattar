@@ -13,7 +13,9 @@ namespace Sikkhaloy.SyncApi.Services.Face;
 public sealed record AutoAbsentSchool(int SchoolId, bool Students, bool Staff, bool HolidayAsOffday, bool Mixed = false);
 
 /// <summary>
-/// Which schools the auto-absent job serves (Hybrid_Face_Setting.AutoAbsent, bit NULL):
+/// Which schools the auto-absent job serves (Hybrid_Face_Setting.AutoAbsent, bit NULL). A school is a candidate when it takes attendance by face (kiosk, phone punch,
+/// gate device) or by an active registered Device push device whose own "takes attendance" switch is on; the desktop "Device attendance" toggle
+/// (Is_Device_Attendance_Enable) does NOT matter (it only concerns the desktop software), the student / employee toggles still apply per kind:
 ///   0    = forced off, always.
 ///   1    = forced on (a school that also runs desktop devices is then "mixed": longer grace).
 ///   NULL = AUTO (also when the column does not exist): on for a school with face attendance on and NO desktop / device attendance activity TODAY
@@ -143,20 +145,29 @@ public sealed partial class FaceAttendanceService
         bool hasSwitch;
         await using (var probe = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Face_Setting', N'AutoAbsent') IS NULL THEN 0 ELSE 1 END", con, tx))
             hasSwitch = Convert.ToInt32(await probe.ExecuteScalarAsync(ct)) == 1;
+        // The desktop 'Device attendance' toggle (Is_Device_Attendance_Enable) is about the desktop software only: neither the face flow nor the
+        // push path looks at it, so it no longer gates auto absent either. A school is served when it takes attendance by face (kiosk / phone / gate
+        // device) or by an active registered push device whose own switch is on; the student / employee toggles still apply per kind.
+        var push = await PushSchemaAsync(con, tx, ct);
+        var pushSchools = push.Device ? $" UNION SELECT SchoolID FROM dbo.Hybrid_DevicePush_Device WHERE {PushTakingDevicesWhere(push, "SchoolID")}" : "";
+        var pushCount = push.Device
+            ? "OUTER APPLY (SELECT COUNT(*) AS N FROM dbo.Hybrid_DevicePush_Device AS pd WHERE pd.SchoolID = x.SchoolID AND pd.IsActive = 1" + (push.Take ? " AND pd.TakeAttendance = 1" : "") + ") AS pdev"
+            : "OUTER APPLY (SELECT CAST(0 AS int) AS N) AS pdev";
         await using var cmd = new SqlCommand($"""
 SELECT x.SchoolID,
-       CAST(CASE WHEN ISNULL(ds.Is_Device_Attendance_Enable, 1) = 1 AND ISNULL(ds.Is_Student_Attendance_Enable, 1) = 1
-                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Students,
-       CAST(CASE WHEN ISNULL(ds.Is_Device_Attendance_Enable, 1) = 1 AND ISNULL(ds.Is_Employee_Attendance_Enable, 1) = 1
-                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0) THEN 1 ELSE 0 END AS bit) AS Staff,
+       CAST(CASE WHEN ISNULL(ds.Is_Student_Attendance_Enable, 1) = 1
+                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR dev.N > 0 OR pdev.N > 0) THEN 1 ELSE 0 END AS bit) AS Students,
+       CAST(CASE WHEN ISNULL(ds.Is_Employee_Attendance_Enable, 1) = 1
+                  AND (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0 OR pdev.N > 0) THEN 1 ELSE 0 END AS bit) AS Staff,
        CAST(ISNULL(ds.Is_Holiday_As_Offday, 1) AS bit) AS HolidayAsOff,
        {(hasSwitch ? "CAST(fs.AutoAbsent AS int)" : "CAST(NULL AS int)")} AS AutoAbsentFlag
-FROM (SELECT SchoolID FROM dbo.Hybrid_Face_Setting UNION SELECT SchoolID FROM dbo.Hybrid_Face_Device WHERE IsActive = 1) AS x
+FROM (SELECT SchoolID FROM dbo.Hybrid_Face_Setting UNION SELECT SchoolID FROM dbo.Hybrid_Face_Device WHERE IsActive = 1{pushSchools}) AS x
 LEFT JOIN dbo.Hybrid_Face_Setting AS fs ON fs.SchoolID = x.SchoolID
 OUTER APPLY (SELECT COUNT(*) AS N FROM dbo.Hybrid_Face_Device AS d WHERE d.SchoolID = x.SchoolID AND d.IsActive = 1) AS dev
-OUTER APPLY (SELECT TOP (1) Is_Device_Attendance_Enable, Is_Student_Attendance_Enable, Is_Employee_Attendance_Enable, Is_Holiday_As_Offday
+{pushCount}
+OUTER APPLY (SELECT TOP (1) Is_Student_Attendance_Enable, Is_Employee_Attendance_Enable, Is_Holiday_As_Offday
              FROM dbo.Attendance_Device_Setting WHERE SchoolID = x.SchoolID ORDER BY AttendanceSettingID) AS ds
-WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0)
+WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 OR dev.N > 0 OR pdev.N > 0)
 """, con, tx);
         var candidates = new List<(AutoAbsentSchool School, int? Flag)>();
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
@@ -231,6 +242,8 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
             dev.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
             faceOn = Convert.ToInt32(await dev.ExecuteScalarAsync(ct)) == 1;
         }
+        // a registered push device that takes attendance is also "face / push attendance on" (the desktop toggle is not looked at)
+        faceOn = faceOn || await HasPushAttendanceDeviceAsync(con, tx, schoolId, ct);
         var desktopToday = await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, 0, ct, useCache: false);
         var desktopRecent = desktopToday || await HasDesktopActivityAsync(con, tx, schoolId, DateTime.Today, policy.DesktopLookbackDays, ct, useCache: false);
         var decision = FaceAutoAbsentRules.Resolve(flag, flag == 1 ? desktopRecent : desktopToday, faceOn, policy);
@@ -271,7 +284,7 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
     /// Does the school also run desktop (AttendanceDevice software) or hardware device attendance? Signals, all from existing tables, looked at
     /// from <paramref name="lookbackDays"/> days before <paramref name="today"/> up to today; <paramref name="lookbackDays"/> = 0 means TODAY ONLY (what AUTO uses): (1) a punch row (Pre / Late / Late Abs, IsFromDevice = 1) in Attendance_Record or
     /// Employee_Attendance_Record that no Hybrid_Face_Punch points to (the desktop upload writes the same kind of row, the face flow always leaves its punch with RecordID),
-    /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently, (4) an active device of the Device push page (Hybrid_DevicePush_Device, <see cref="HasDevicePushActivityAsync"/>) that pushed punches in the window.
+    /// (2) rows in Attendance_Record_Device (raw device log), (3) an active Device_Institution_Mapping device that pushed recently, (4) an active device of the Device push page (Hybrid_DevicePush_Device) whose own attendance switch is OFF and that pushed punches in the window (<see cref="HasDevicePushActivityAsync"/>: the desktop software reads that device). Punches of a push device that TAKES attendance are not desktop activity, and neither are the attendance rows the push path wrote (Hybrid_DevicePush_Log.RecordID), so push punches never switch AUTO off.
     /// The answer is cached per school and window: a lookback answer for <see cref="DesktopCacheTtl"/> (30 minutes), a today-only answer for
     /// <see cref="DesktopTodayCacheTtl"/> (1 minute; a "yes" until midnight). Not cached when a test transaction is passed unless asked.
     /// </summary>
@@ -292,18 +305,24 @@ WHERE (ISNULL(fs.KioskEnabled, 0) = 1 OR ISNULL(fs.TeacherPhoneEnabled, 0) = 1 O
             return true;
         }
         var year = await CurrentYearAsync(con, tx, schoolId, ct);
-        await using var cmd = new SqlCommand("""
+        // rows the Device push path applied (Hybrid_DevicePush_Log.RecordID) are not desktop punches, like the face flow's own rows
+        var push = await PushSchemaAsync(con, tx, ct);
+        var notPushS = push.Log ? "AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Log AS pl WHERE pl.SchoolID = @SchoolID AND pl.UserType = 'S' AND pl.RecordID = r.AttendanceRecordID)" : "";
+        var notPushE = push.Log ? "AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Log AS pl WHERE pl.SchoolID = @SchoolID AND pl.UserType = 'E' AND pl.RecordID = r.Employee_Attendance_RecordID)" : "";
+        await using var cmd = new SqlCommand($"""
 SELECT CASE
   WHEN EXISTS (SELECT 1 FROM dbo.Device_Institution_Mapping WHERE SchoolID = @SchoolID AND ISNULL(IsActive, 1) = 1 AND LastPushTime >= @From) THEN 1
   WHEN EXISTS (SELECT 1 FROM dbo.Attendance_Record_Device WHERE SchoolID = @SchoolID AND Insert_Date >= @From) THEN 1
   WHEN EXISTS (SELECT 1 FROM dbo.Attendance_Record AS r
                WHERE r.SchoolID = @SchoolID AND r.EducationYearID = @Year AND r.AttendanceDate >= @From AND r.AttendanceDate <= @To
                  AND r.IsFromDevice = 1 AND r.Attendance IN (N'Pre', N'Late', N'Late Abs')
-                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'S' AND p.RecordID = r.AttendanceRecordID)) THEN 1
+                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'S' AND p.RecordID = r.AttendanceRecordID)
+                  {notPushS}) THEN 1
   WHEN EXISTS (SELECT 1 FROM dbo.Employee_Attendance_Record AS r
                WHERE r.SchoolID = @SchoolID AND r.AttendanceDate >= @From AND r.AttendanceDate <= @To
                  AND r.IsFromDevice = 1 AND r.AttendanceStatus IN (N'Pre', N'Late', N'Late Abs')
-                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'E' AND p.RecordID = r.Employee_Attendance_RecordID)) THEN 1
+                 AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_Face_Punch AS p WHERE p.SchoolID = @SchoolID AND p.UserType = 'E' AND p.RecordID = r.Employee_Attendance_RecordID)
+                  {notPushE}) THEN 1
   ELSE 0 END
 """, con, tx);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;

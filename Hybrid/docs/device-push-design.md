@@ -116,8 +116,10 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
   is announced only while the school's SMS timeout window (`FaceSmsWindow.IsWithin`) is still open (then no push and no SMS); a live punch behaves exactly like a face punch.
   Past-date punches therefore update attendance and never send anything.
 * Offline backfill: a device that was offline sends its backlog in one go; every line is stored, applied in time order, today's lines are applied too, nothing is lost.
-* Auto absent: `HasDesktopActivityAsync` also counts an active registered device that pushed punches in the look-back window (`HasDevicePushActivityAsync`), so a school
-  with direct devices is not "tablet only" and the server does not mark absent on its own (same rule as for desktop software).
+* Auto absent: a school with an active push device whose own `TakeAttendance` switch is on is served by auto absent (like a face school) **whatever the desktop
+  "Device attendance" toggle says** (`Is_Device_Attendance_Enable` no longer gates auto absent; the student / employee toggles still do). Push punches are NOT desktop
+  activity: neither the attendance rows the push path wrote (`Hybrid_DevicePush_Log.RecordID`) nor a taking device that pushed count, so in AUTO mode only a desktop-software /
+  raw device-log punch of today (or a push device whose switch is OFF but still pushes: the desktop reads it) switches auto absent off for the day.
 
 ### Office page (`/attendance/device-push`, EN / BN)
 
