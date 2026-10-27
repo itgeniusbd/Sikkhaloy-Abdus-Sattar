@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=12';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=13';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=2';
 
 const API = '/face-api/kiosk';
@@ -17,6 +17,14 @@ const COOLDOWN_OK_MS = 20000;
 const COOLDOWN_BAD_MS = 6000;
 const LIVENESS_TIMEOUT_MS = 10000;
 const GPS_STALE_MS = 120000;
+// Geofence smoothing (the server re-checks every punch with the same distance rule, see FaceAttendanceService.Punch.cs). One raw GPS fix is never trusted on its own:
+// a tablet that does not move still gets fixes that jump by tens of metres (Wi-Fi / cell fixes with a big error circle, a few satellites indoors).
+const GEO_WINDOW_MS = 45000;      // the fixes of the last 45 s are averaged (the more accurate a fix, the more it counts), not simply the newest one
+const GEO_BENEFIT_M = 30;         // accuracy given as benefit of the doubt: the same 30 m the server gives
+const GEO_MAX_ACC_M = 150;        // a fix worse than this is never used (the server refuses it too)
+const GEO_ENTER = 0.9;            // coming in needs to be 10 % inside the radius, going out needs to be really outside: no flapping on the border
+const GEO_OUT_COUNT = 3;          // leaving: this many good fixes in a row outside ...
+const GEO_OUT_MS = 15000;         // ... over at least this long
 const MAX_QUEUE_AGE_MS = 36 * 3600 * 1000;
 const CAM_WATCH_MS = 4000;          // camera watchdog: a stream that stops or freezes is restarted
 const RESULT_MS = 4200;           // how long the person's card and the tick / cross stay on the screen
@@ -44,7 +52,7 @@ const el = {
 
 const st = {
     token: '', cfg: null, people: [], rosterVersion: '', offset: 0, facing: 'user',
-    fix: null, fixAt: 0, constantFix: false, inside: false, distance: null,
+    fix: null, fixAt: 0, constantFix: false, inside: false, distance: null, fixes: [], anchor: null, acc: 0, weak: false, outN: 0, outSince: 0, geoKey: '',
     running: false, busy: false, flushing: false, deviceBad: false, syncFail: null,
     startKey: '', startArgs: [], cand: null, unknown: 0, cooldown: new Map(), resultTimer: 0, flashTimer: 0, resultActive: false, queueCount: 0, lastBox: null, faceOn: false, progress: 0, installEvent: null, tapped: false, gpsOn: false, camBad: false, camTime: -1, camStall: 0, camRetry: 0, camRecovering: false, revokedShown: false, fsAsked: false, audio: null, wake: null, started: false,
     recent: [], rcounts: { P: 0, A: 0, L: 0, LA: 0 }, rall: null, rsched: [], rsel: { schedule: 0, cats: [...CATS] }, rtimer: 0, rseq: 0
@@ -434,22 +442,63 @@ function scheduleLine(r, withKind) {
 
 // ---------------------------------------------------------------- GPS (UI gate only; the server re-checks the distance)
 
+/** The decision for one new fix. The accuracy-weighted average position of the last 45 s is measured (a tablet that stands still converges, a wild Wi-Fi fix hardly counts); going in is easy, going out needs proof (see the constants). */
+function geoStep(fix) {
+    const cfg = st.cfg;
+    const now = Date.now();
+    st.fixes.push({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy, timestamp: fix.timestamp, at: fix.at || now });
+    st.fixes = st.fixes.filter(f => now - f.at <= GEO_WINDOW_MS).slice(-40);
+    if (!cfg || cfg.latitude == null || cfg.longitude == null) return;
+    const usable = st.fixes.filter(f => (f.accuracy || 0) <= GEO_MAX_ACC_M);
+    if (!usable.length) { st.weak = true; return; }       // only useless fixes: nothing new is decided
+    let sw = 0, sla = 0, slo = 0, minAcc = Infinity;
+    for (const f of usable) {
+        const a = Math.max(f.accuracy || 0, 5), w = 1 / (a * a);
+        sw += w; sla += w * f.latitude; slo += w * f.longitude;
+        minAcc = Math.min(minAcc, a);
+    }
+    const radius = cfg.radiusMeters, acc = minAcc;      // the accuracy claimed is that of the best fix (errors of Wi-Fi / cell fixes repeat, so averaging does not make it better)
+    const best = { latitude: sla / sw, longitude: slo / sw, accuracy: acc, timestamp: fix.timestamp };
+    st.distance = haversine(best.latitude, best.longitude, cfg.latitude, cfg.longitude);
+    st.acc = acc;
+    st.weak = minAcc > Math.max(50, radius);      // every fix of the window is poor
+    const gap = st.distance - Math.min(acc, GEO_BENEFIT_M);          // what the server measures
+    if (gap <= radius && (st.inside || gap <= radius * GEO_ENTER)) {
+        st.inside = true; st.anchor = best; st.outN = 0; st.outSince = 0;
+        return;
+    }
+    if (gap <= radius || !st.inside) { st.outN = 0; st.outSince = 0; return; }     // between the two lines while outside: stay outside
+    if (st.weak && st.distance - acc <= radius) return;             // weak fixes alone cannot prove that the tablet left, unless even the best case is outside
+    st.outN++;
+    st.outSince ||= now;
+    if (st.outN >= GEO_OUT_COUNT && now - st.outSince >= GEO_OUT_MS) { st.inside = false; st.anchor = null; }
+}
+
 function updateGps() {
     const cfg = st.cfg;
     const fresh = st.fix && Date.now() - st.fixAt < GPS_STALE_MS;
     if (!fresh) {
-        st.inside = false;
+        st.inside = false; st.anchor = null; st.fixes = [];
         chip(el.chipGps, t('k.gps.none'), 'warn');
+        el.chipGps.title = '';
         return;
     }
     if (!cfg || cfg.latitude == null || cfg.longitude == null) {
         st.inside = false;
         chip(el.chipGps, t('k.gps.noLoc'), 'warn');
+        el.chipGps.title = '';
         return;
     }
-    st.distance = haversine(st.fix.latitude, st.fix.longitude, cfg.latitude, cfg.longitude);
-    st.inside = st.distance - Math.min(st.fix.accuracy || 0, 30) <= cfg.radiusMeters;
-    chip(el.chipGps, st.inside ? t('k.gps.in') : t('k.gps.out', num(Math.round(st.distance))), st.inside ? 'ok' : 'bad');
+    const key = cfg.latitude + '|' + cfg.longitude + '|' + cfg.radiusMeters;
+    if (key !== st.geoKey) {            // first run or the office moved the school point / changed the radius: decide again from the recent fixes
+        st.geoKey = key; st.inside = false; st.anchor = null; st.outN = 0; st.outSince = 0;
+        const recent = st.fixes; st.fixes = [];
+        for (const f of recent) geoStep(f);
+    }
+    if (st.distance == null) { chip(el.chipGps, t('k.gps.none'), 'warn'); return; }
+    const d = num(Math.round(st.distance)), a = num(Math.round(st.acc));
+    chip(el.chipGps, st.inside ? t('k.gps.in', a) : t('k.gps.out', d, a), st.inside ? (st.weak ? 'warn' : 'ok') : 'bad');
+    el.chipGps.title = t('k.gps.tip', d, a, num(Math.round(cfg.radiusMeters))) + (st.weak ? ' - ' + t('k.gps.weak') : '');
 }
 
 function startGps() {
@@ -459,10 +508,13 @@ function startGps() {
         st.fix = fix;
         st.fixAt = Date.now();
         st.constantFix = !!fix.constantFix;
+        geoStep(fix);
         updateGps();
     }, () => { updateGps(); });
 }
 
+/** The position a punch is sent with: the fix that put the tablet inside while it is inside (the server measures the very same fix), else the newest one. */
+function punchFix() { return st.inside && st.anchor ? st.anchor : st.fix; }
 function punchBlock() {
     const cfg = st.cfg;
     if (st.deviceBad) return t('k.b.revoked');
@@ -660,7 +712,7 @@ async function submitPunch(person, face, livenessPassed, score) {
         image: needImage ? core.proofJpeg(el.video, face.box) : null,
         hash: core.faceHash(el.video, face.box),
         capturedAt: new Date().toISOString(),
-        lat: st.fix.latitude, lon: st.fix.longitude, acc: st.fix.accuracy,
+        lat: punchFix().latitude, lon: punchFix().longitude, acc: punchFix().accuracy,
         live: livenessPassed, mock, constant: st.constantFix
     };
     await qPut(rec);                         // never lose a punch: it stays here until the server answered
@@ -1199,6 +1251,7 @@ function updateBattery() {
     node.parentElement?.classList.add('has-bat');
     node.className = 'chip bat ' + kind + (charging ? ' chg' : '') + (kind === 'bad' ? ' crit' : '');
     node.querySelector('.t').textContent = num(pct) + '%';
+    node.querySelector('.lvl')?.setAttribute('width', (level > 0 ? Math.max(1.2, 13.4 * level) : 0).toFixed(2));
     node.title = t(charging ? 'k.bat.charging' : kind === 'ok' ? 'k.bat.title' : 'k.bat.low', num(pct));
     if (charging || level > BAT_REARM) bat.warned = false;
     else if (kind === 'bad' && !bat.warned) { bat.warned = true; try { voice.announce('batLow', null); } catch { /* voice is optional */ } }
@@ -1509,7 +1562,7 @@ async function openSettings() {
     updateQueueChip();
     const cfg = st.cfg || {};
     el.setInfo.textContent = t('k.info', cfg.deviceName || '', st.people.length, st.rosterVersion || '-', items.length, Math.round(st.offset / 1000))
-        + (st.distance != null ? t('k.infoDist', Math.round(st.distance)) : '');
+        + (st.distance != null ? t('k.infoDist', Math.round(st.distance)) + (st.cfg && st.cfg.radiusMeters ? ' / ' + Math.round(st.cfg.radiusMeters) + ' m' : '') : '');
     el.settings.hidden = false;
 }
 

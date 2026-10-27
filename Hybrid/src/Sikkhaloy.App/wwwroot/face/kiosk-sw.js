@@ -1,11 +1,11 @@
 // Gate kiosk service worker: keeps the kiosk page, the face library and the models so the tablet starts without internet.
 // Registered with scope /attendance/ (served from /attendance/gate-kiosk-sw.js, Service-Worker-Allowed: /attendance/).
 // It only answers the files listed below; every other request (the school's other pages, /face-api/*) goes to the network.
-const CACHE = 'face-kiosk-v18';
+const CACHE = 'face-kiosk-v19';
 const BASE = '/_content/Sikkhaloy.App/face/';
 const PAGE = '/attendance/gate-kiosk';
 const FILES = [
-    BASE + 'kiosk.css?v=12', BASE + 'kiosk.js?v=18', BASE + 'kiosk-i18n.js?v=12', BASE + 'kiosk-voice.js?v=2', BASE + 'face-core.js?v=4', BASE + 'face-api.js?v=1.7.15',
+    BASE + 'kiosk.css?v=13', BASE + 'kiosk.js?v=19', BASE + 'kiosk-i18n.js?v=13', BASE + 'kiosk-voice.js?v=2', BASE + 'face-core.js?v=4', BASE + 'face-api.js?v=1.7.15',
     BASE + 'models/tiny_face_detector_model-weights_manifest.json', BASE + 'models/tiny_face_detector_model.bin',
     BASE + 'models/face_landmark_68_model-weights_manifest.json', BASE + 'models/face_landmark_68_model.bin',
     BASE + 'models/face_recognition_model-weights_manifest.json', BASE + 'models/face_recognition_model.bin'

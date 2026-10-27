@@ -65,9 +65,16 @@ button { font: inherit; }
     #chips.has-bat #chipLive { padding-left: .45em; }
 }
 #chipBat .t { flex: none; min-width: 2.4ch; overflow: visible; text-align: center; font-variant-numeric: tabular-nums; }
-#chipBat .ic { width: 1.3em; height: .95em; padding: 0; border-radius: 0; background: none !important; }
+/* the battery is drawn in light colours with currentColor (the generic pill icon rule paints a dark stroke, which vanished on the dark pill): white outline, level bar green / amber / red by state */
+#chipBat .ic { width: 1.5em; height: 1.05em; padding: 0; border-radius: 0; background: none !important; fill: none; stroke: currentColor; stroke-width: 1.7; overflow: visible; }
+#chipBat .ic .body { stroke: #fff; }
+#chipBat .ic .nub { stroke: #fff; stroke-width: 2.2; }
+#chipBat .ic .lvl { stroke: none; fill: #4ade80; }
+#chipBat.warn .ic .lvl { fill: #fbbf24; }
+#chipBat.bad .ic .lvl { fill: #f87171; }
 #chipBat .ic .bolt { display: none; }
-#chipBat.chg .ic .bolt { display: inline; fill: currentColor; stroke-width: 1.2; }
+#chipBat.chg .ic .bolt { display: inline; fill: #fff; stroke: #06351f; stroke-width: .9; stroke-linejoin: round; paint-order: stroke fill; }
+#chipBat .t { color: #fff; text-shadow: 0 1px 1px #0006; }
 #chipBat.crit { animation: batpulse 1.8s ease-in-out infinite; }
 @keyframes batpulse { 0%, 100% { box-shadow: 0 2px 8px #0004, 0 0 0 0 #f8717100, inset 0 1px 0 #ffffff26; } 50% { box-shadow: 0 2px 8px #0004, 0 0 0 .4em #f8717177, inset 0 1px 0 #ffffff26; } }
 #tools button[hidden] { display: none; }
