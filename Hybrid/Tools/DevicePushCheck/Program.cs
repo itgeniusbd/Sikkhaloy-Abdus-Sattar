@@ -968,6 +968,27 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     await using var empCmd = new SqlCommand("SELECT COUNT(*) FROM dbo.Employee_Attendance_Record WHERE EmployeeID = @e AND AttendanceDate = @t", con, tx);
     empCmd.Parameters.AddWithValue("@e", employees[0]); empCmd.Parameters.AddWithValue("@t", today);
     Check("records: a staff device punch is stored", (int)(await empCmd.ExecuteScalarAsync())! >= 1);
+
+    // recent list: a punch that stored no person (nobody had the ID then) is matched by its ID against the school's Device IDs now - only when exactly one person has it
+    const int lateId = 987654;
+    await Push("CKLT990040", "09:40", (lateId, At("09:40")));
+    var lonely = (await svc.RecentAsync(session, 10, ct)).Items.First(i => i.Pin == lateId);
+    Check("recent: an ID nobody has (stored without a person) has no name, no photo path", lonely.PersonName == null && lonely.PhotoPath == null && lonely.PersonType == null);
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", lateId), ("@i", students[2]));
+    var matchedPage = await svc.RecentAsync(session, 10, ct);
+    var matched = matchedPage.Items.First(i => i.Pin == lateId);
+    var lateName = (string?)await Scalar("SELECT StudentsName FROM dbo.Student WHERE StudentID = @i AND SchoolID = @s", ("@i", students[2]), ("@s", School));
+    Check("recent: ...once exactly one student has that Device ID, the card shows that student (name + school-scoped photo path)", matched.PersonType == "S" && matched.PersonId == students[2] && matched.PersonName == (lateName ?? "") && matched.PhotoPath == $"/api/public/website/{School}/students/{students[2]}/photo", $"{matched.PersonType} {matched.PersonId} {matched.PersonName} {matched.PhotoPath}");
+    Check("recent: the server says it fills names (PeopleReady), so the page does not show the update hint", matchedPage.PeopleReady);
+    var wire = System.Text.Json.JsonSerializer.Serialize(matchedPage, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    var back = System.Text.Json.JsonSerializer.Deserialize<DevicePushRecentPageDto>(wire, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    var backRow = back?.Items.FirstOrDefault(i => i.Pin == lateId);
+    Check("recent: names and photo paths survive the JSON the API sends and the client reads (camelCase wire, case-insensitive client)", back is { PeopleReady: true } && backRow?.PersonName == matched.PersonName && backRow?.PhotoPath == matched.PhotoPath && backRow?.PersonId == students[2]);
+    await Exec("UPDATE dbo.Employee_Info SET DeviceID = @p WHERE EmployeeID = @i AND SchoolID = @s", ("@p", lateId), ("@i", employees[2]), ("@s", School));
+    var shared = (await svc.RecentAsync(session, 10, ct)).Items.First(i => i.Pin == lateId);
+    Check("recent: ...two people with the same Device ID: no guess (no name)", shared.PersonName == null && shared.PhotoPath == null);
+    var otherSchool = (await svc.RecentAsync(new SessionSnapshot { SchoolID = 1013, UserName = "x", Role = "Admin" }, 10, ct)).Items;
+    Check("recent: another school sees none of these punches (nor names)", otherSchool.All(i => i.Pin != lateId));
 }
 // clean-up of devices
 {

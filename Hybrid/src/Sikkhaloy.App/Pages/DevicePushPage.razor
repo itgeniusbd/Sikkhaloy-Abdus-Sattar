@@ -11,7 +11,7 @@
    One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
    horizontal photo-card slider. The long instructions open as popups. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=9" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=13" />
 <div class="sms-ui-page fc-page dp-page dp-one">
     @if (loading)
     {
@@ -100,26 +100,27 @@
                         @foreach (var d in model.Devices)
                         {
                             var snText = "SN " + d.SerialNumber + (string.IsNullOrWhiteSpace(d.Location) ? "" : " · " + d.Location);
+                            var connText = d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off");
                             <article class="dp-dc @(d.IsActive ? "" : "is-off")">
                                 <div class="dp-dc-top">
-                                    <i class="dp-dot @(d.IsOnline ? "is-on" : "is-off")" role="img" aria-label="@(d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off"))" title="@(d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off"))"></i>
-                                    <h3 title="@d.Name">@d.Name</h3>
+                                    <span class="dp-dc-ico @(d.IsOnline ? "is-on" : "is-off")" role="img" aria-label="@connText" title="@connText">@Svg("wifi")</span>
+                                    <div class="dp-dc-title">
+                                        <h3 title="@d.Name">@d.Name</h3>
+                                        <span class="dp-pills">
+                                            <span class="fc-pill @(d.IsOnline ? "is-ok" : "is-bad")">@connText</span>
+                                            <span class="fc-pill @(d.IsActive ? "is-ok" : "")">@(d.IsActive ? Locale.T("dp.active") : Locale.T("dp.off"))</span>
+                                            @if (d.AuthMode != DevicePushAuth.Token) { <span class="fc-pill is-warn">@Locale.T("dp.mode.serial")</span> }
+                                            @if (!d.TakeAttendance) { <span class="fc-pill is-warn" title="@Locale.T("dp.takeOffWarn", d.DisabledCount)">@Locale.T("dp.takeOff")</span> }
+                                            @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn" title="@Locale.T("dp.s.unmapped")">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
+                                        </span>
+                                    </div>
                                     <span class="dp-dc-acts">
                                         <button type="button" class="dp-ibtn" title="@Locale.T("dp.edit")" aria-label="@Locale.T("dp.edit")" disabled="@busy" @onclick="() => BeginEdit(d)">@Svg("edit")</button>
                                         <button type="button" class="dp-ibtn" title="@Locale.T("dp.newSecret")" aria-label="@Locale.T("dp.newSecret")" disabled="@busy" @onclick="() => AskToken(d)">@Svg("key")</button>
                                         <button type="button" class="dp-ibtn is-danger" title="@Locale.T("dp.delete")" aria-label="@Locale.T("dp.delete")" disabled="@busy" @onclick="() => AskDelete(d)">@Svg("trash")</button>
                                     </span>
                                 </div>
-                                <div class="dp-meta">
-                                    <span class="dp-sn" title="@snText">@snText</span>
-                                <span class="dp-pills">
-                                    <span class="fc-pill @(d.IsOnline ? "is-ok" : "is-bad")">@(d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off"))</span>
-                                    @if (!d.IsActive) { <span class="fc-pill">@Locale.T("dp.off")</span> }
-                                    <span class="fc-pill @(d.AuthMode == DevicePushAuth.Token ? "" : "is-warn")">@(d.AuthMode == DevicePushAuth.Token ? Locale.T("dp.mode.token") : Locale.T("dp.mode.serial"))</span>
-                                    @if (!d.TakeAttendance) { <span class="fc-pill is-warn" title="@Locale.T("dp.takeOffWarn", d.DisabledCount)">@Locale.T("dp.takeOff")</span> }
-                                    @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn" title="@Locale.T("dp.s.unmapped")">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
-                                </span>
-                                </div>
+                                <div class="dp-sn" title="@snText">@snText</div>
                                 <div class="dp-stats">
                                     <div class="dp-kv" title="@(!d.IsOnline && d.LastSeenAt is null ? Locale.T("dp.conn.never") : "")"><span>@Locale.T("dp.s.seen")</span><b>@Short(d.LastSeenAt)</b></div>
                                     <div class="dp-kv"><span>@Locale.T("dp.s.push")</span><b>@Short(d.LastPushAt)</b></div>
@@ -150,6 +151,11 @@
                     <button type="button" class="dp-fchip is-warn @(filter == "stuck" ? "is-on" : "")" aria-pressed="@(filter == "stuck")" @onclick='() => filter = "stuck"'>@Locale.T("dp.fil.stuck") <b>@allItems.Count(r => !IsApplied(r))</b></button>
                     <button type="button" class="dp-fchip @(filter == "deleted" ? "is-on" : "")" aria-pressed="@(filter == "deleted")" @onclick='() => filter = "deleted"'>@Locale.T("dp.fil.deleted") <b>@allItems.Count(r => r.DeviceDeleted)</b></button>
                 </div>
+                @if (recent is not null && !recent.PeopleReady && allItems.Count > 0)
+                {
+                    <span class="dp-oldsrv" role="status" title="@Locale.T("dp.people.old")">@Locale.T("dp.people.old")</span>
+                }
+                <button type="button" class="dp-ibtn dp-pp" data-dp-pp hidden aria-pressed="false" title="@Locale.T("dp.marquee.pause")" aria-label="@Locale.T("dp.marquee.pause")" data-label-pause="@Locale.T("dp.marquee.pause")" data-label-play="@Locale.T("dp.marquee.play")"><span class="dp-pp-pause">@Svg("pause")</span><span class="dp-pp-play">@Svg("play")</span></button>
                 <div class="dp-bulk">
                     @if (unmappedCount > 0)
                     {
@@ -177,7 +183,8 @@
             {
                 <div class="dp-slider dp-slider-punch" data-dp-slider>
                     <button type="button" class="dp-nav is-prev" data-dir="-1" aria-label="@Locale.T("dp.nav.prev")" title="@Locale.T("dp.nav.prev")">@Svg("left")</button>
-                    <div class="dp-strip dp-strip-punch" data-dp-strip tabindex="0" role="region" aria-label="@Locale.T("dp.recent.title")">
+                    <div class="dp-strip dp-strip-punch" data-dp-strip data-dp-marquee data-dp-key="@filter" tabindex="0" role="region" aria-label="@Locale.T("dp.recent.title")">
+                        <div class="dp-track">
                         @foreach (var r in shown)
                         {
                             var name = string.IsNullOrWhiteSpace(r.PersonName) ? Locale.T("dp.recent.row", r.Pin) : r.PersonName;
@@ -187,7 +194,7 @@
                             var device = r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
                             var askFull = Locale.T(r.IsProtected ? "dp.row.askDeleteApplied" : "dp.row.askDelete");
                             var detail = string.Join(" — ", new[] { reasonText, hint, noMsg }.Where(x => x.Length > 0));
-                            <article class="dp-card is-@Tone(r)" title="@(name + " · " + device + (detail.Length > 0 ? " — " + detail : ""))">
+                            <article class="dp-card is-@Tone(r)" @key="r.LogId" data-id="@r.LogId" title="@(name + " · " + device + (detail.Length > 0 ? " — " + detail : ""))">
                                 <div class="dp-ph">
                                     <img src="@PhotoSrc(r)" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='@DefaultAvatar'" />
                                     <span class="dp-st">@ResultText(r.Result)</span>
@@ -219,6 +226,8 @@
                                 }
                             </article>
                         }
+                        </div>
+                        <div class="dp-clone" aria-hidden="true"></div>
                     </div>
                     <button type="button" class="dp-nav is-next" data-dir="1" aria-label="@Locale.T("dp.nav.next")" title="@Locale.T("dp.nav.next")">@Svg("right")</button>
                 </div>
@@ -681,6 +690,8 @@
         ["redo"] = "<polyline points=\"23 4 23 10 17 10\"/><path d=\"M20.49 15a9 9 0 1 1-2.12-9.36L23 10\"/>",
         ["copy"] = "<rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/>",
         ["check"] = "<polyline points=\"20 6 9 17 4 12\"/>",
+        ["pause"] = "<rect x=\"6\" y=\"4\" width=\"4\" height=\"16\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\"/>",
+        ["play"] = "<polygon points=\"6 3 20 12 6 21 6 3\"/>",
         ["left"] = "<polyline points=\"15 18 9 12 15 6\"/>",
         ["right"] = "<polyline points=\"9 18 15 12 9 6\"/>"
     };
@@ -707,7 +718,7 @@
     };
 
     private async Task<IJSObjectReference> HelpersAsync() =>
-        helpers ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/devicepush/devicepush.js?v=1");
+        helpers ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/devicepush/devicepush.js?v=2");
 
     private void OpenPop(string which)
     {
@@ -768,6 +779,7 @@
             try
             {
                 await helpers.InvokeVoidAsync("closeModal");
+                await helpers.InvokeVoidAsync("disposeStrips");
                 await helpers.DisposeAsync();
             }
             catch (Exception) { /* the circuit is already gone */ }

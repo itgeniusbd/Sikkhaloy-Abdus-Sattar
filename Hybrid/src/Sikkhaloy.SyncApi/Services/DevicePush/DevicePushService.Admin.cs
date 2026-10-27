@@ -402,6 +402,7 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             try
             {
                 await FillPeopleAsync(con, tx, session.SchoolID, page.Items, facts, ct);
+                page.PeopleReady = true;
             }
             catch (SqlException ex)
             {
@@ -432,35 +433,71 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
         SqlConnection con, SqlTransaction? tx, int schoolId, List<DevicePushRecentDto> items,
         List<(DateTime Received, string? UserType, int PersonId)> facts, CancellationToken ct)
     {
+        // 1. the person the punch was applied / stored for (UserType + PersonID of the log row): exact, no guessing
         var students = new HashSet<int>();
         var employees = new HashSet<int>();
+        var unknownPins = new HashSet<int>();
         for (var i = 0; i < items.Count && i < facts.Count; i++)
         {
-            if (facts[i].PersonId <= 0)
-                continue;
-            if (facts[i].UserType == "S") students.Add(facts[i].PersonId);
-            else if (facts[i].UserType == "E") employees.Add(facts[i].PersonId);
+            if (facts[i].PersonId > 0 && facts[i].UserType == "S") students.Add(facts[i].PersonId);
+            else if (facts[i].PersonId > 0 && facts[i].UserType == "E") employees.Add(facts[i].PersonId);
+            else if (items[i].Pin > 0) unknownPins.Add(items[i].Pin);
         }
         var studentNames = await ReadNamesAsync(con, tx, schoolId, students,
             "SELECT StudentID, ISNULL(StudentsName, N'') FROM dbo.Student WHERE SchoolID = @School AND StudentID IN ({0})", ct);
         var employeeNames = await ReadNamesAsync(con, tx, schoolId, employees,
             "SELECT EmployeeID, LTRIM(RTRIM(ISNULL(FirstName, N'') + N' ' + ISNULL(LastName, N''))) FROM dbo.VW_Emp_Info WHERE SchoolID = @School AND EmployeeID IN ({0})", ct);
+        // 2. a punch that stored no person (an ID nobody had at that moment): whoever has that Device ID now, when it is exactly one person of this school
+        var byPinStudents = await ReadPinMatchesAsync(con, tx, schoolId, unknownPins,
+            "SELECT StudentID, DeviceID, ISNULL(StudentsName, N'') FROM dbo.Student WHERE SchoolID = @School AND DeviceID IN ({0})", ct);
+        var byPinStaff = await ReadPinMatchesAsync(con, tx, schoolId, unknownPins,
+            "SELECT e.EmployeeID, e.DeviceID, LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) FROM dbo.Employee_Info AS e INNER JOIN dbo.VW_Emp_Info AS v ON v.EmployeeID = e.EmployeeID AND v.SchoolID = e.SchoolID WHERE e.SchoolID = @School AND e.DeviceID IN ({0})", ct);
         for (var i = 0; i < items.Count && i < facts.Count; i++)
         {
             var id = facts[i].PersonId;
-            if (id <= 0)
-                continue;
-            if (facts[i].UserType == "S" && studentNames.TryGetValue(id, out var sn))
+            if (id > 0 && facts[i].UserType == "S" && studentNames.TryGetValue(id, out var sn))
+                SetPerson(items[i], schoolId, "S", id, sn);
+            else if (id > 0 && facts[i].UserType == "E" && employeeNames.TryGetValue(id, out var en))
+                SetPerson(items[i], schoolId, "E", id, en);
+            else if (id <= 0 || facts[i].UserType is not ("S" or "E"))
             {
-                items[i].PersonType = "S"; items[i].PersonId = id; items[i].PersonName = sn;
-                items[i].PhotoPath = $"/api/public/website/{schoolId}/students/{id}/photo";
-            }
-            else if (facts[i].UserType == "E" && employeeNames.TryGetValue(id, out var en))
-            {
-                items[i].PersonType = "E"; items[i].PersonId = id; items[i].PersonName = en;
-                items[i].PhotoPath = $"/api/public/website/{schoolId}/teachers/{id}/photo";
+                byPinStudents.TryGetValue(items[i].Pin, out var s);
+                byPinStaff.TryGetValue(items[i].Pin, out var e);
+                if ((s?.Count ?? 0) + (e?.Count ?? 0) != 1)
+                    continue;       // nobody, or two people share the number: no guess
+                if (s is { Count: 1 }) SetPerson(items[i], schoolId, "S", s[0].Id, s[0].Name);
+                else SetPerson(items[i], schoolId, "E", e![0].Id, e[0].Name);
             }
         }
+    }
+
+    private static void SetPerson(DevicePushRecentDto item, int schoolId, string type, int id, string name)
+    {
+        item.PersonType = type;
+        item.PersonId = id;
+        item.PersonName = name;
+        item.PhotoPath = $"/api/public/website/{schoolId}/{(type == "S" ? "students" : "teachers")}/{id}/photo";
+    }
+
+    private static async Task<Dictionary<int, List<(int Id, string Name)>>> ReadPinMatchesAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, HashSet<int> pins, string sqlWithList, CancellationToken ct)
+    {
+        var found = new Dictionary<int, List<(int Id, string Name)>>();
+        if (pins.Count == 0)
+            return found;
+        await using var cmd = new SqlCommand(string.Format(sqlWithList, string.Join(",", pins)), con, tx);   // ints only
+        cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            if (r.IsDBNull(1))
+                continue;
+            var pin = r.GetInt32(1);
+            if (!found.TryGetValue(pin, out var list))
+                found[pin] = list = [];
+            list.Add((r.GetInt32(0), r.IsDBNull(2) ? "" : r.GetString(2)));
+        }
+        return found;
     }
 
     private static async Task<Dictionary<int, string>> ReadNamesAsync(
@@ -476,7 +513,6 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             names[r.GetInt32(0)] = r.IsDBNull(1) ? "" : r.GetString(1);
         return names;
     }
-
     /// <summary>
     /// What the recent list tells about a missing message (SMS settings and mobile numbers of the school, nothing else is read). Only reasons that are certain
     /// are reported: a punch refused for a wrong clock, SMS off, SMS timeout 0 / window over, a student without a mobile number. A guardian push is not

@@ -251,6 +251,8 @@ public sealed class DevicePushStuckDto
 
 public sealed class DevicePushRecentPageDto
 {
+    /// <summary>True when this server fills PersonName / PhotoPath (an older server leaves the property out, so the page tells the office to update the server).</summary>
+    public bool PeopleReady { get; set; }
     public string? LoadError { get; set; }
     public List<DevicePushRecentDto> Items { get; set; } = [];
 }
