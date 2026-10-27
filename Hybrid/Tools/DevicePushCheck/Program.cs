@@ -364,6 +364,71 @@ async Task<List<DevicePushDeviceDto>> ListAsync() => (await svc.ListAsync(sessio
     Check("rate limit: per device", dl.Count(c => c == 200) == 10 && dl.Count(c => c == 429) == 2, string.Join(",", dl));
 }
 
+// ---- short device code: typed on a keypad instead of the 43 character secret
+{
+    const string sn = "CKLT900031";
+    var s1 = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = sn, Name = "Short code gate", ShortCode = true }, setup, ct);
+    var code = s1.ShortCode ?? "";
+    var shortDev = s1.DeviceID;
+    Check("short code: register with the option returns the long secret, a 10 symbol code and the address to type (host + /dp/CODE, no scheme)",
+        s1.Succeeded && (s1.Token?.Length ?? 0) >= 40 && code.Length == 10 && code.All(c => DevicePushProtocol.ShortAlphabet.Contains(c)) && s1.ShortAddress == "sync.example.test/dp/" + code, $"{code} {s1.ShortAddress}");
+    var stored = (byte[])(await Scalar("SELECT ShortCodeHash FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", shortDev)))!;
+    Check("short code: only a salted SHA-256 of it is stored (not the code, not the plain SHA-256)", stored.Length == 32 && stored.SequenceEqual(DevicePushProtocol.HashShortCode(sn, code))
+        && !stored.SequenceEqual(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(code))) && !Encoding.UTF8.GetString(stored).Contains(code));
+    Check("short code: works as /dp/{code}/iclock/cdata", Reply(await Controller(svc).Handshake(sn, code, ct)).Status == 200 && Reply(await Controller(svc).GetRequest(sn, code, ct)).Status == 200);
+    Check("short code: case does not matter (typed in lower case)", Reply(await Controller(svc).Handshake(sn, code.ToLowerInvariant(), ct)).Status == 200);
+    Check("short code: also accepted in the X-Device-Token header", Reply(await Controller(svc, header: code).Handshake(sn, null, ct)).Status == 200);
+    Check("short code: the long secret still works unchanged", Reply(await Controller(svc).Handshake(sn, s1.Token, ct)).Status == 200);
+    var wrong = code[..9] + (code[9] == '2' ? '3' : '2');
+    Check("short code: a wrong code, a too short code, an ambiguous-symbol code and no code are refused (403)",
+        Reply(await Controller(svc).Handshake(sn, wrong, ct)).Status == 403 && Reply(await Controller(svc).Handshake(sn, code[..9], ct)).Status == 403
+        && Reply(await Controller(svc).Handshake(sn, "0O1IL0O1IL", ct)).Status == 403 && Reply(await Controller(svc).Handshake(sn, null, ct)).Status == 403);
+    Check("short code: it belongs to its device only (salted with the serial number): refused for another device", Reply(await Controller(svc).Handshake("CKLT900001", code, ct)).Status == 403);
+    var codes = Enumerable.Range(0, 500).Select(_ => DevicePushProtocol.NewShortCode()).ToList();
+    Check("short code: 500 generated codes are 10 symbols, only from the easy alphabet (no 0 O 1 I L), all different",
+        codes.All(c => c.Length == 10 && c.All(ch => DevicePushProtocol.ShortAlphabet.Contains(ch)) && c.IndexOfAny(['0', 'O', '1', 'I', 'L', 'l', 'i', 'o']) < 0) && codes.Distinct().Count() == 500 && DevicePushProtocol.ShortAlphabet.Length == 31);
+    Check("short code: normalizing trims and upper-cases, refuses anything else", DevicePushProtocol.NormalizeShortCode(" ab7k9xq2mn ") == "AB7K9XQ2MN" && DevicePushProtocol.NormalizeShortCode("AB7K9XQ2M") is null && DevicePushProtocol.NormalizeShortCode("AB7K9XQ2M0") is null);
+
+    // a device registered without the option has no short code
+    var plain = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900032", Name = "No short code" }, setup, ct);
+    Check("short code: not requested = none made, nothing stored", plain.Succeeded && plain.ShortCode is null && plain.ShortAddress is null && await Scalar("SELECT ShortCodeHash FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", plain.DeviceID)) is null);
+    var serialOnly = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900033", Name = "Serial only", AuthMode = DevicePushAuth.SerialOnly, ShortCode = true }, setup, ct);
+    Check("short code: a serial-only device needs no code, none is made", serialOnly.Succeeded && serialOnly.ShortCode is null && Reply(await Controller(svc).Handshake("CKLT900033", null, ct)).Status == 200);
+
+    // regenerate: the old long secret and the old short code stop working at once
+    var r2 = await svc.NewTokenAsync(session, shortDev, setup, ct, withShortCode: true);
+    var code2 = r2.ShortCode ?? "";
+    Check("short code: new secret + short code: the new code and the new long secret work, the old code and the old long secret are refused",
+        r2.Succeeded && code2.Length == 10 && code2 != code && Reply(await Controller(svc).Handshake(sn, code2, ct)).Status == 200 && Reply(await Controller(svc).Handshake(sn, r2.Token, ct)).Status == 200
+        && Reply(await Controller(svc).Handshake(sn, code, ct)).Status == 403 && Reply(await Controller(svc).Handshake(sn, s1.Token, ct)).Status == 403);
+    var r3 = await svc.NewTokenAsync(session, shortDev, setup, ct);
+    Check("short code: new secret without the option drops the short code (the previous code is refused), the long one works",
+        r3.Succeeded && r3.ShortCode is null && Reply(await Controller(svc).Handshake(sn, code2, ct)).Status == 403 && Reply(await Controller(svc).Handshake(sn, r3.Token, ct)).Status == 200
+        && await Scalar("SELECT ShortCodeHash FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", shortDev)) is null);
+    var other = new SessionSnapshot { SchoolID = 1013, UserName = "other school", Role = "Admin" };
+    var foreign = await svc.NewTokenAsync(other, shortDev, setup, ct, withShortCode: true);
+    Check("short code: another school cannot regenerate this school's device (nothing changes)", !foreign.Succeeded && foreign.Error == "dp.err.notFound" && Reply(await Controller(svc).Handshake(sn, r3.Token, ct)).Status == 200);
+
+    // wrong guesses of the short code count against the caller's address like any wrong secret
+    var r4 = await svc.NewTokenAsync(session, shortDev, setup, ct, withShortCode: true);
+    var good = r4.ShortCode!;
+    var guess = NewService("FailedPerMinutePerIp", "3");
+    var g = new List<int>();
+    for (var i = 0; i < 4; i++) g.Add(Reply(await Controller(guess, ip: "10.5.5.5").Handshake(sn, "ABCDEFGH2" + (char)('2' + i), ct)).Status);
+    g.Add(Reply(await Controller(guess, ip: "10.5.5.5").Handshake(sn, good, ct)).Status);
+    g.Add(Reply(await Controller(guess, ip: "10.5.5.6").Handshake(sn, good, ct)).Status);
+    Check("short code: guessing is throttled per address (3 wrong, then 429 even for the right code; another address is fine)", g.SequenceEqual([403, 403, 403, 429, 429, 200]), string.Join(",", g));
+    var allLogs = string.Join("\n", logs.Messages);
+    Check("short code: no code or long secret in any log line", !allLogs.Contains(good) && !allLogs.Contains(code) && !allLogs.Contains(code2) && !allLogs.Contains(r4.Token!) && !allLogs.Contains(s1.Token!));
+
+    // before Device_Push_Migration.sql item 8 (rolled back with the rest): everything else works, the short code is just not offered
+    await Exec("ALTER TABLE dbo.Hybrid_DevicePush_Device DROP COLUMN ShortCodeHash");
+    var noCol = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900034", Name = "no column", ShortCode = true }, setup, ct);
+    Check("short code: without the SQL column the long secret still works, the short code is refused, asking for one says what to run",
+        Reply(await Controller(svc).Handshake(sn, r4.Token, ct)).Status == 200 && Reply(await Controller(svc).Handshake(sn, good, ct)).Status == 403
+        && noCol.Error == "dp.err.shortNeedsSql" && (await svc.NewTokenAsync(session, shortDev, setup, ct, withShortCode: true)).Error == "dp.err.shortNeedsSql"
+        && (await svc.NewTokenAsync(session, shortDev, setup, ct)).Succeeded && (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900034", Name = "no column" }, setup, ct)).Succeeded);
+}
 // ---- the decision: fixed clocks through IngestAsync (the same call the controller makes)
 async Task<DevicePushDeviceDto> Dev(string sn, string name)
 {

@@ -59,7 +59,7 @@ public sealed class DevicePushOptions
 /// <summary>A registered device as the push endpoints need it (resolved from its serial number).</summary>
 internal sealed record PushDevice(
     int DeviceID, int SchoolID, string Serial, string Name, bool IsActive, bool TokenRequired, byte[]? TokenHash,
-    string? AllowedIps, int ClockOffsetMinutes, string? AttStamp, bool TakeAttendance = true);
+    string? AllowedIps, int ClockOffsetMinutes, string? AttStamp, bool TakeAttendance = true, byte[]? ShortCodeHash = null);
 
 /// <summary>What happened to one pushed punch.</summary>
 internal sealed record LineOutcome(string Result, string? Reason, string? UserType, int PersonId, int RecordId, FaceEvent? Notice);
@@ -78,6 +78,7 @@ public sealed partial class DevicePushService
 {
     private static volatile bool _schemaOk;
     private static volatile bool _takeColumnOk;
+    private static volatile bool _shortColumnOk;
 
     private readonly EduConnectionFactory _connections;
     private readonly FaceAttendanceService _face;
@@ -167,6 +168,18 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NOT NULL AN
         return ok;
     }
 
+    /// <summary>True when Hybrid_DevicePush_Device has the ShortCodeHash column (Device_Push_Migration.sql item 8). Without it the short device code is not offered; everything else works.</summary>
+    internal static async Task<bool> ShortColumnReadyAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_shortColumnOk)
+            return true;
+        await using var cmd = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'ShortCodeHash') IS NOT NULL THEN 1 ELSE 0 END", con, tx);
+        var ok = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        if (ok && tx is null && Transaction.Current is null)
+            _shortColumnOk = true;
+        return ok;
+    }
+
     // ------------------------------------------------------------------ who is calling
 
     internal enum AuthError { None, NoSchema, BadSerial, Unknown, Disabled, TokenRequired, IpNotAllowed }
@@ -195,8 +208,10 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NOT NULL AN
             if (!await SchemaReadyAsync(con, tx, ct))
                 return (null, AuthError.NoSchema);
             var takeColumn = await TakeColumnReadyAsync(con, tx, ct);
+            var shortColumn = await ShortColumnReadyAsync(con, tx, ct);
             await using var cmd = new SqlCommand($"""
-SELECT DeviceID, SchoolID, SerialNumber, Name, IsActive, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, AttStamp, {(takeColumn ? "TakeAttendance" : "CAST(1 AS bit)")}
+SELECT DeviceID, SchoolID, SerialNumber, Name, IsActive, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, AttStamp, {(takeColumn ? "TakeAttendance" : "CAST(1 AS bit)")},
+       {(shortColumn ? "ShortCodeHash" : "CAST(NULL AS binary(32))")}
 FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = @Sn
 """, con, tx);
             cmd.Parameters.Add("@Sn", SqlDbType.NVarChar, 50).Value = serial!;
@@ -210,10 +225,13 @@ FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = @Sn
                 AllowedIps: reader.IsDBNull(7) ? null : reader.GetString(7),
                 ClockOffsetMinutes: reader.GetInt16(8),
                 AttStamp: reader.IsDBNull(9) ? null : reader.GetString(9),
-                TakeAttendance: reader.GetBoolean(10));
+                TakeAttendance: reader.GetBoolean(10),
+                ShortCodeHash: reader.IsDBNull(11) ? null : (byte[])reader[11]);
             if (!device.IsActive)
                 return (null, AuthError.Disabled);
-            if (device.TokenRequired && !DevicePushProtocol.TokenMatches(device.TokenHash, token))
+            // the long secret or the short device code (both compared in constant time, both always evaluated); a wrong guess counts against the caller's address
+            // in the gate (FailedPerMinutePerIp), the same as a wrong long secret. Nothing of the secret or the code is ever logged.
+            if (device.TokenRequired && !(DevicePushProtocol.TokenMatches(device.TokenHash, token) | DevicePushProtocol.ShortCodeMatches(device.ShortCodeHash, device.Serial, token)))
                 return (null, string.IsNullOrEmpty(token) ? AuthError.TokenRequired : AuthError.Unknown);
             if (!DevicePushProtocol.IpAllowed(device.AllowedIps, remote))
                 return (null, AuthError.IpNotAllowed);

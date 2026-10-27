@@ -102,6 +102,21 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
 * Logs: counts only (device id, received, new, replays, applied, unmapped). No PIN, time, SN or secret. HTTP logging is switched off for `/dp` and `/iclock`
   (`DevicePushHttpLogGuard`), because the path carries the secret.
 
+### Typing the device address: three ways (the device keypad is small)
+
+| Way | Server address typed on the device | Secret | Notes |
+|---|---|---|---|
+| **Serial number only** (recommended, simplest) | `hybridapi.sikkhaloy.com` (the host only, nothing after it) | none | register with "Serial number only"; the device is recognised by its serial number; an allowed-address list adds safety |
+| **Short device code** | `hybridapi.sikkhaloy.com/dp/AB7K9XQ2MN` | 10 symbols | register with "Secret key" + "Also make a short device code", or "New secret key + short code" on a device |
+| Long secret | `hybridapi.sikkhaloy.com/dp/<43 characters>` | 43 characters | only for a device whose server field is long enough; always accepted |
+
+Short device code (Device_Push_Migration.sql item 8: nullable column `Hybrid_DevicePush_Device.ShortCodeHash binary(32)`; without it the option is not offered and everything else works):
+
+- 10 symbols from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (31 symbols: no 0, O, 1, I, L), upper or lower case (about 50 bits), drawn by the CSPRNG without modulo bias. A device keypad only needs letters, digits and `/`.
+- Used as `/dp/{code}/iclock/*` (path prefix) or in the `X-Device-Token` header, in the same place as the long secret; **both forms are accepted for the same device**. The device is found by its serial number first, so the code only has to be unique per device.
+- Stored as SHA-256 over `dpshort|SERIAL|CODE` (salted with the serial number); compared in constant time together with the long secret; never logged. It is shown once (with the full "address to type" and a copy button), like the long secret.
+- "New secret key" always replaces the long secret **and** drops the short code; "New secret key + short code" makes a new pair. So regenerating invalidates the old short code at once.
+- Wrong guesses count against the caller's address exactly like a wrong long secret (`DevicePush:FailedPerMinutePerIp`, default 30 a minute, then 429 for everything from that address). There is no per-device lockout (it would let anybody who knows a serial number lock the device out). An attacker needs a registered serial number and about 2^49 guesses; use "allowed addresses" on a device for more safety, or the long secret.
 ### Same behaviour on all paths
 
 * Same person lookup the desktop uses (device id). A PIN shared by a student and a staff member is `Rejected / Ambiguous`, never guessed.

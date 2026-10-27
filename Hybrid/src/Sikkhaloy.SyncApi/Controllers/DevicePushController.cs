@@ -100,12 +100,12 @@ public sealed class DevicePushController : ControllerBase
 
     [Authorize]
     [HttpPost("devices/{id:int}/token")]
-    public async Task<IActionResult> NewToken(int id, CancellationToken ct)
+    public async Task<IActionResult> NewToken(int id, [FromBody] DevicePushNewTokenRequest? request, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (!await HoldsPageAsync(session, ct))
             return Forbidden(new DevicePushCreateResult { Error = "auth.forbidden" });
-        return Ok(await _push.NewTokenAsync(session, id, Setup(), ct));
+        return Ok(await _push.NewTokenAsync(session, id, Setup(), ct, request?.ShortCode == true));
     }
 
     [Authorize]

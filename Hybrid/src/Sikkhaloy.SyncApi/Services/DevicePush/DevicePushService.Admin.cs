@@ -90,6 +90,7 @@ FROM dbo.Hybrid_DevicePush_Device AS d WHERE d.SchoolID = @School ORDER BY d.IsA
             return new DevicePushCreateResult { Error = "dp.err.badIp" };
         var offset = Math.Clamp(request.ClockOffsetMinutes, -840, 840);
         var token = DevicePushProtocol.NewToken();
+        var shortCode = request.ShortCode && IsToken(request.AuthMode) ? DevicePushProtocol.NewShortCode() : null;
         try
         {
             await using var lease = await LeaseAsync(ct);
@@ -97,11 +98,15 @@ FROM dbo.Hybrid_DevicePush_Device AS d WHERE d.SchoolID = @School ORDER BY d.IsA
             var tx = lease.Tx;
             if (!await SchemaReadyAsync(con, tx, ct))
                 return new DevicePushCreateResult { Error = "dp.err.noSchema" };
-            await using var cmd = new SqlCommand("""
-INSERT INTO dbo.Hybrid_DevicePush_Device (SchoolID, SerialNumber, Name, Location, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, CreatedBy)
+            if (shortCode is not null && !await ShortColumnReadyAsync(con, tx, ct))
+                return new DevicePushCreateResult { Error = "dp.err.shortNeedsSql" };
+            await using var cmd = new SqlCommand($"""
+INSERT INTO dbo.Hybrid_DevicePush_Device (SchoolID, SerialNumber, Name, Location, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, CreatedBy{(shortCode is null ? "" : ", ShortCodeHash")})
 OUTPUT INSERTED.DeviceID
-VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User)
+VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User{(shortCode is null ? "" : ", @Short")})
 """, con, tx);
+            if (shortCode is not null)
+                cmd.Parameters.Add("@Short", SqlDbType.Binary, 32).Value = DevicePushProtocol.HashShortCode(serial, shortCode);
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
             cmd.Parameters.Add("@Sn", SqlDbType.NVarChar, 50).Value = serial;
             cmd.Parameters.Add("@Name", SqlDbType.NVarChar, 100).Value = name;
@@ -112,7 +117,11 @@ VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User)
             cmd.Parameters.Add("@Offset", SqlDbType.SmallInt).Value = (short)offset;
             cmd.Parameters.Add("@User", SqlDbType.NVarChar, 100).Value = (object?)Truncate(session.UserName, 100) ?? DBNull.Value;
             var id = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
-            return new DevicePushCreateResult { Succeeded = true, DeviceID = id, Token = token, TokenUrl = TokenUrl(setup, token) };
+            return new DevicePushCreateResult
+            {
+                Succeeded = true, DeviceID = id, Token = token, TokenUrl = TokenUrl(setup, token),
+                ShortCode = shortCode, ShortAddress = shortCode is null ? null : ShortAddress(setup, shortCode)
+            };
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
@@ -144,6 +153,16 @@ VALUES (@School, @Sn, @Name, @Loc, @Mode, @Hash, @Ips, @Offset, @User)
     }
 
     internal static string TokenUrl(DevicePushSetupDto setup, string token) => setup.BaseUrl.TrimEnd('/') + "/dp/" + token;
+
+    /// <summary>The string to type as the server address on the device for a short code: the host (and a non-standard port) without the scheme, then /dp/CODE.</summary>
+    internal static string ShortAddress(DevicePushSetupDto setup, string shortCode)
+    {
+        var bare = setup.BaseUrl.TrimEnd('/');
+        var at = bare.IndexOf("://", StringComparison.Ordinal);
+        if (at >= 0)
+            bare = bare[(at + 3)..];
+        return bare + "/dp/" + shortCode;
+    }
 
     public async Task<DevicePushResult> UpdateAsync(SessionSnapshot session, DevicePushUpdateRequest? request, CancellationToken ct, DateTime? now = null)
     {
@@ -220,21 +239,41 @@ WHERE DeviceID = @Id AND SchoolID = @School
     }
 
     /// <summary>A new secret for the device (the old one stops working at once).</summary>
-    public async Task<DevicePushCreateResult> NewTokenAsync(SessionSnapshot session, int deviceId, DevicePushSetupDto setup, CancellationToken ct)
+    public async Task<DevicePushCreateResult> NewTokenAsync(SessionSnapshot session, int deviceId, DevicePushSetupDto setup, CancellationToken ct, bool withShortCode = false)
     {
         var token = DevicePushProtocol.NewToken();
+        var shortCode = withShortCode ? DevicePushProtocol.NewShortCode() : null;
         try
         {
             await using var lease = await LeaseAsync(ct);
             var con = lease.Con;
             var tx = lease.Tx;
-            await using var cmd = new SqlCommand("UPDATE dbo.Hybrid_DevicePush_Device SET TokenHash = @Hash WHERE DeviceID = @Id AND SchoolID = @School", con, tx);
+            var shortColumn = await ShortColumnReadyAsync(con, tx, ct);
+            if (shortCode is not null && !shortColumn)
+                return new DevicePushCreateResult { Error = "dp.err.shortNeedsSql" };
+            string? serial;
+            await using (var find = new SqlCommand("SELECT SerialNumber FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @Id AND SchoolID = @School", con, tx))
+            {
+                find.Parameters.Add("@Id", SqlDbType.Int).Value = deviceId;
+                find.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
+                serial = await find.ExecuteScalarAsync(ct) as string;
+            }
+            if (serial is null)
+                return new DevicePushCreateResult { Error = "dp.err.notFound" };
+            // a new secret replaces BOTH: the old long secret and any old short code stop working; the short code only exists again when asked for
+            await using var cmd = new SqlCommand($"UPDATE dbo.Hybrid_DevicePush_Device SET TokenHash = @Hash{(shortColumn ? ", ShortCodeHash = @Short" : "")} WHERE DeviceID = @Id AND SchoolID = @School", con, tx);
             cmd.Parameters.Add("@Hash", SqlDbType.Binary, 32).Value = DevicePushProtocol.HashToken(token);
+            if (shortColumn)
+                cmd.Parameters.Add("@Short", SqlDbType.Binary, 32).Value = shortCode is null ? DBNull.Value : DevicePushProtocol.HashShortCode(serial, shortCode);
             cmd.Parameters.Add("@Id", SqlDbType.Int).Value = deviceId;
             cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
             if (await cmd.ExecuteNonQueryAsync(ct) == 0)
                 return new DevicePushCreateResult { Error = "dp.err.notFound" };
-            return new DevicePushCreateResult { Succeeded = true, DeviceID = deviceId, Token = token, TokenUrl = TokenUrl(setup, token) };
+            return new DevicePushCreateResult
+            {
+                Succeeded = true, DeviceID = deviceId, Token = token, TokenUrl = TokenUrl(setup, token),
+                ShortCode = shortCode, ShortAddress = shortCode is null ? null : ShortAddress(setup, shortCode)
+            };
         }
         catch (SqlException ex)
         {

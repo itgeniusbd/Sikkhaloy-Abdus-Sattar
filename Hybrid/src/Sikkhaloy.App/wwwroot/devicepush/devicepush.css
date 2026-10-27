@@ -46,3 +46,8 @@
 .dp-icon-btn:disabled { opacity: 0.5; cursor: default; }
 .dp-page .dp-danger { color: #b91c1c; border-color: #fecaca; }
 .dp-page .dp-danger-solid { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+/* setup: easy path / short code boxes, the short address to type */
+.dp-easy { display: block; margin: 0.6rem 0; }
+.dp-easy .dp-steps { margin: 0.3rem 0; }
+.dp-short { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.02em; word-break: break-all; }

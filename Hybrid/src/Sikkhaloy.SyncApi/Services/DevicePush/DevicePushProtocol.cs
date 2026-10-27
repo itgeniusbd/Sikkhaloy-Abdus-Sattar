@@ -169,6 +169,44 @@ internal static class DevicePushProtocol
     internal static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    /// <summary>Short device code alphabet: digits 2-9 and letters without I, L, O (31 symbols; no 0 / 1 / O / I / l to mix up on a keypad). Case does not matter.</summary>
+    internal const string ShortAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+    internal const int ShortLength = 10;
+
+    /// <summary>A short code for typing on a device keypad: 10 symbols from <see cref="ShortAlphabet"/> by the CSPRNG (31^10 = about 50 bits), no modulo bias.</summary>
+    internal static string NewShortCode()
+    {
+        var chars = new char[ShortLength];
+        for (var i = 0; i < chars.Length; i++)
+            chars[i] = ShortAlphabet[RandomNumberGenerator.GetInt32(ShortAlphabet.Length)];
+        return new string(chars);
+    }
+
+    /// <summary>What the device sent as upper-case short code, or null when it cannot be one (wrong length / symbol). Letters of any case are accepted.</summary>
+    internal static string? NormalizeShortCode(string? presented)
+    {
+        var code = presented?.Trim().ToUpperInvariant();
+        if (code is null || code.Length != ShortLength)
+            return null;
+        foreach (var c in code)
+            if (!ShortAlphabet.Contains(c))
+                return null;
+        return code;
+    }
+
+    /// <summary>SHA-256 of the code salted with the device serial number (the same code on two devices gives two hashes). Only this is stored.</summary>
+    internal static byte[] HashShortCode(string serial, string code) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes("dpshort|" + serial.ToUpperInvariant() + "|" + code));
+
+    internal static bool ShortCodeMatches(byte[]? stored, string serial, string? presented)
+    {
+        var code = NormalizeShortCode(presented);
+        if (stored is null || stored.Length != 32 || code is null)
+            return false;
+        return CryptographicOperations.FixedTimeEquals(stored, HashShortCode(serial, code));
+    }
+
     internal static bool TokenMatches(byte[]? stored, string? presented)
     {
         if (stored is null || stored.Length != 32 || string.IsNullOrEmpty(presented) || presented.Length is < 20 or > 100)

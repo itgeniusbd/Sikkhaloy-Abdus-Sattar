@@ -8,7 +8,7 @@
 
 @* Attendance devices that push punches straight to the server (no tablet, no desktop software). Secrets are shown once. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=4" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=5" />
 <div class="sms-ui-page fc-page dp-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -53,6 +53,20 @@
                 <div class="dp-kv"><span>@Locale.T("dp.setup.port")</span><b>@model.Setup.Port</b></div>
                 <div class="dp-kv"><span>@Locale.T("dp.setup.https")</span><b>@(model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</b></div>
             </div>
+            <div class="fc-note dp-easy">
+                <strong>@Locale.T("dp.setup.easy.title")</strong>
+                <ol class="dp-steps">
+                    <li>@Locale.T("dp.setup.easy.1")</li>
+                    <li>@Locale.T("dp.setup.easy.2")</li>
+                    <li>@Locale.T("dp.setup.easy.3", model.Setup.Host, model.Setup.Port, model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</li>
+                    <li>@Locale.T("dp.setup.easy.4")</li>
+                </ol>
+                <span class="fc-muted">@Locale.T("dp.setup.easy.note")</span>
+            </div>
+            <div class="fc-note dp-easy">
+                <strong>@Locale.T("dp.setup.short.title")</strong>
+                <span class="fc-muted">@Locale.T("dp.setup.short.body", model.Setup.Host)</span>
+            </div>
             <ol class="dp-steps">
                 <li>@Locale.T("dp.setup.step1")</li>
                 <li>@Locale.T("dp.setup.step2")</li>
@@ -88,6 +102,10 @@
             {
                 <div class="sms-ui-alert is-warn">@Locale.T("dp.auth.serialWarn")</div>
             }
+            else
+            {
+                <label class="fc-check"><input type="checkbox" @bind="newShort" /><span><b>@Locale.T("dp.f.short")</b><br /><small>@Locale.T("dp.f.shortHint")</small></span></label>
+            }
             <div class="fc-actions">
                 <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(newSerial) || string.IsNullOrWhiteSpace(newName))" @onclick="CreateAsync">@Locale.T("dp.register")</button>
             </div>
@@ -96,6 +114,15 @@
             {
                 <div class="fc-note">
                     <strong>@Locale.T("dp.secret.title")</strong> @revealName
+                    @if (!string.IsNullOrEmpty(reveal.ShortAddress))
+                    {
+                        <span class="dp-secret">
+                            <span class="fc-muted">@Locale.T("dp.secret.shortTitle")</span>
+                            <span class="fc-token dp-short">@reveal.ShortAddress</span>
+                            <span class="fc-muted">@Locale.T("dp.secret.shortNote")</span>
+                            <button type="button" class="sms-ui-btn" @onclick="CopyShortAsync">@(copied == "short" ? Locale.T("dp.copied") : Locale.T("dp.copyShort"))</button>
+                        </span>
+                    }
                     <span class="dp-secret">
                         <span class="fc-muted">@Locale.T("dp.secret.key")</span>
                         <span class="fc-token">@reveal.Token</span>
@@ -200,7 +227,8 @@
                     else if (askTokenId == d.DeviceID)
                     {
                         <div class="dp-ask">@Locale.T("dp.newSecretAsk")
-                            <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="() => NewTokenAsync(d)">@Locale.T("dp.confirm")</button>
+                            <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="() => NewTokenAsync(d, false)">@Locale.T("dp.confirm")</button>
+                            <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="() => NewTokenAsync(d, true)">@Locale.T("dp.newSecretShort")</button>
                             <button type="button" class="sms-ui-btn is-ghost" @onclick="() => askTokenId = 0">@Locale.T("dp.cancel")</button>
                         </div>
                     }
@@ -344,6 +372,7 @@
     private string newSerial = "", newName = "", newLocation = "", newIps = "";
     private int newOffset;
     private string newAuth = DevicePushAuth.Token;
+    private bool newShort;
 
     private DevicePushCreateResult? reveal;
     private string revealName = "";
@@ -442,6 +471,8 @@
 
     private Task CopyUrlAsync() => CopyAsync("url", reveal?.TokenUrl);
 
+    private Task CopyShortAsync() => CopyAsync("short", reveal?.ShortAddress);
+
     private async Task CopyAsync(string which, string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -480,7 +511,8 @@
             Location = string.IsNullOrWhiteSpace(newLocation) ? null : newLocation.Trim(),
             ClockOffsetMinutes = newOffset,
             AuthMode = newAuth,
-            AllowedIps = string.IsNullOrWhiteSpace(newIps) ? null : newIps.Trim()
+            AllowedIps = string.IsNullOrWhiteSpace(newIps) ? null : newIps.Trim(),
+            ShortCode = newShort && newAuth == DevicePushAuth.Token
         });
         if (result.Succeeded)
         {
@@ -489,6 +521,7 @@
             newSerial = newName = newLocation = newIps = "";
             newOffset = 0;
             newAuth = DevicePushAuth.Token;
+            newShort = false;
             await LoadAsync();
         }
         else
@@ -552,12 +585,12 @@
         busy = false;
     }
 
-    private async Task NewTokenAsync(DevicePushDeviceDto d)
+    private async Task NewTokenAsync(DevicePushDeviceDto d, bool shortCode)
     {
         busy = true;
         listError = null;
         copied = null;
-        var result = await DevicePushApi.NewTokenAsync(Session.AccessToken, d.DeviceID);
+        var result = await DevicePushApi.NewTokenAsync(Session.AccessToken, d.DeviceID, shortCode: shortCode);
         askTokenId = 0;
         if (result.Succeeded)
         {

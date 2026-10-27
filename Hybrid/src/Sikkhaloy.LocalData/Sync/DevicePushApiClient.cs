@@ -11,7 +11,7 @@ public interface IDevicePushApiClient
     Task<DevicePushPageDto> GetDevicesAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushCreateResult> CreateAsync(string accessToken, DevicePushCreateRequest request, CancellationToken ct = default);
     Task<DevicePushResult> UpdateAsync(string accessToken, DevicePushUpdateRequest request, CancellationToken ct = default);
-    Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default, bool shortCode = false);
     Task<DevicePushResult> DeleteAsync(string accessToken, int deviceId, CancellationToken ct = default);
     Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default);
@@ -81,8 +81,8 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
     public Task<DevicePushResult> UpdateAsync(string accessToken, DevicePushUpdateRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/devices/update", accessToken, request, ResultError, ct);
 
-    public Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
-        SendAsync(HttpMethod.Post, $"api/devicepush/admin/devices/{deviceId}/token", accessToken, new { }, CreateError, ct);
+    public Task<DevicePushCreateResult> NewTokenAsync(string accessToken, int deviceId, CancellationToken ct = default, bool shortCode = false) =>
+        SendAsync(HttpMethod.Post, $"api/devicepush/admin/devices/{deviceId}/token", accessToken, new DevicePushNewTokenRequest { ShortCode = shortCode }, CreateError, ct);
 
     public Task<DevicePushResult> DeleteAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/devicepush/admin/devices/{deviceId}/delete", accessToken, new { }, ResultError, ct);

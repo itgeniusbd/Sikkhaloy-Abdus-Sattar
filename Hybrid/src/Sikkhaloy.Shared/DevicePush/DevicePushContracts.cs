@@ -129,6 +129,14 @@ public sealed class DevicePushCreateRequest
     public int ClockOffsetMinutes { get; set; }
     public string AuthMode { get; set; } = DevicePushAuth.Token;
     public string? AllowedIps { get; set; }
+    /// <summary>Also make a short device code (token mode only) that can be typed on the device keypad: /dp/{code}/iclock/*. Needs Device_Push_Migration.sql item 8.</summary>
+    public bool ShortCode { get; set; }
+}
+
+/// <summary>New secret for a device; ShortCode = make a short device code as well (without it a former short code stops working).</summary>
+public sealed class DevicePushNewTokenRequest
+{
+    public bool ShortCode { get; set; }
 }
 
 public sealed class DevicePushCreateResult
@@ -140,6 +148,10 @@ public sealed class DevicePushCreateResult
     public string? Token { get; set; }
     /// <summary>The server address with the secret as path prefix, for devices whose server field accepts a path. Shown once.</summary>
     public string? TokenUrl { get; set; }
+    /// <summary>The short device code (10 symbols, no 0 / O / 1 / I / L), case does not matter. Shown once; only a salted SHA-256 is stored.</summary>
+    public string? ShortCode { get; set; }
+    /// <summary>What to type as the server address on the device for the short code, e.g. hybridapi.sikkhaloy.com/dp/AB7K9XQ2K4. Shown once.</summary>
+    public string? ShortAddress { get; set; }
 }
 
 public sealed class DevicePushUpdateRequest

@@ -11,6 +11,9 @@
           devices then take attendance); run this script only to be able to switch a single device's attendance off on the Device push page.
           Deleting a device on the Device push page needs NO SQL: the device row is removed (its serial number is free for another school at once), the raw punch
           log rows stay (they carry SchoolID, so the history of the school is intact).
+          Item 8 (added later) adds ONE nullable column to dbo.Hybrid_DevicePush_Device: ShortCodeHash binary(32) = the salted SHA-256 of an optional SHORT device
+          code (10 easy symbols) that can be typed on the device keypad instead of the long secret (the address /dp/{code}/iclock/cdata ...). Only needed for that option: the
+          server and the long secret work without it; 'Serial number only' needs neither the column nor any code. Existing rows get NULL (no short code).
 
    WHY    Attendance devices (ZKTeco ADMS / "cloud server" push) send punches to SyncApi (/iclock/cdata) without the tablet kiosk and
           without the desktop software. The punch then goes through the same decision, attendance rows, push + SMS code as the
@@ -21,6 +24,7 @@
      2. Set @Apply = 1 and execute: creates the missing tables / indexes. Safe to run more than once.
      To undo: DROP TABLE dbo.Hybrid_DevicePush_Log; DROP TABLE dbo.Hybrid_DevicePush_Device;  (only these two, in this order)
               (only the new column: ALTER TABLE dbo.Hybrid_DevicePush_Device DROP CONSTRAINT DF_Hybrid_DevicePush_Device_Take; ALTER TABLE dbo.Hybrid_DevicePush_Device DROP COLUMN TakeAttendance;)
+               (only the short code column: ALTER TABLE dbo.Hybrid_DevicePush_Device DROP COLUMN ShortCodeHash;)
 
    PRIVACY  The log holds the device user number (PIN) and the times only: no names, no photos, no fingerprints.
    ===================================================================================================================== */
@@ -89,7 +93,10 @@ INSERT INTO @Plan (Seq, Item, Missing, Ddl) VALUES
  N'CREATE NONCLUSTERED INDEX IX_Hybrid_DevicePush_Log_School ON dbo.Hybrid_DevicePush_Log (SchoolID, Result, Pin) INCLUDE (DeviceID, SchoolTime);'),
 (7, N'column Hybrid_DevicePush_Device.TakeAttendance',
  CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NULL OR COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'TakeAttendance') IS NULL THEN 1 ELSE 0 END,
- N'ALTER TABLE dbo.Hybrid_DevicePush_Device ADD TakeAttendance bit NOT NULL CONSTRAINT DF_Hybrid_DevicePush_Device_Take DEFAULT (1);');
+ N'ALTER TABLE dbo.Hybrid_DevicePush_Device ADD TakeAttendance bit NOT NULL CONSTRAINT DF_Hybrid_DevicePush_Device_Take DEFAULT (1);'),
+(8, N'column Hybrid_DevicePush_Device.ShortCodeHash',
+ CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NULL OR COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'ShortCodeHash') IS NULL THEN 1 ELSE 0 END,
+ N'ALTER TABLE dbo.Hybrid_DevicePush_Device ADD ShortCodeHash binary(32) NULL;');
 
 PRINT N'--- Device push tables (' + DB_NAME() + N') ---';
 SELECT Seq, Item, CASE WHEN Missing = 1 THEN N'MISSING - will be created with @Apply = 1' ELSE N'OK' END AS State FROM @Plan ORDER BY Seq;
