@@ -65,7 +65,7 @@ public sealed class MenuTreeDto
     }
 
     /// <summary>
-    /// Exact menu route, or a receipt page implied by a parent permission:
+    /// Exact menu route, a secondary page opened from a granted parent page (see HybridMenuRoutes.ChildRoutes), or a receipt page implied by a parent permission:
     /// any page that creates or lists that receipt type grants opening/printing it.
     /// </summary>
     public bool CanOpenRoute(string? route)
@@ -73,7 +73,14 @@ public sealed class MenuTreeDto
         if (ContainsRoute(route))
             return true;
         var kind = HybridMenuRoutes.ReceiptKindOf(route);
-        return kind is not null && HasReceiptParent(kind);
+        if (kind is not null && HasReceiptParent(kind))
+            return true;
+        foreach (var parent in HybridMenuRoutes.ChildParents(route))
+        {
+            if (ContainsRoute(parent))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>True when the user holds any parent page for this receipt type (see <see cref="ReceiptKind"/>).</summary>
@@ -229,6 +236,108 @@ public static class HybridMenuRoutes
         return [];
     }
 
+    // ---- Secondary (child) routes: opened from a button/link inside a parent page ----
+
+    /// <summary>
+    /// A page that is not a sidebar/Page Access row of its own but is reached from a button or link inside one or more
+    /// parent pages (details, edit-by-id, print, assign...). Holding ANY parent page opens it. Pattern segments:
+    /// literal, {int} (digits), {guid}. Institution scoping stays server-side (the pages only call endpoints that
+    /// filter by the session's school).
+    /// </summary>
+    public sealed record ChildRoute(string Pattern, IReadOnlyList<string> Parents);
+
+    /// <summary>
+    /// Secondary routes that follow their parent page. Deliberately NOT here (stay exact Page Access / Admin-only):
+    /// basic-settings/website-api-key (secret), create-sub-admin, page-access and sub-admin-status (Admin only inside
+    /// the page too), and routes that are themselves sidebar pages (staff/employees/deactivated, committee/donor-login,
+    /// sms/templates, exam/cumulative, ...).
+    /// </summary>
+    public static readonly IReadOnlyList<ChildRoute> ChildRoutes =
+    [
+        // Student details (list "Details" button, print-form "Print with data") and edit-by-id (student name links).
+        new("students/details", ["students", "admission/print-form"]),
+        new("students/details/{guid}", ["students", "admission/print-form"]),
+        new("students/{guid}", ["students", "student-mgmt/edit"]),
+        new("admission/re-admission/assign/{int}", ["admission/re-admission"]),
+        new("student-mgmt/class-change/{int}", ["student-mgmt/class-change"]),
+        new("staff/employees/{int}/edit", ["staff/employees", "staff/employees/deactivated", "staff/employees/new", "staff/teachers/new"]),
+        new("attendance/student/leave/print/{int}", ["attendance/student/leave", "attendance/leave-report"]),
+        new("exam/cumulative-result-card", ["exam/cumulative-result", "exam/cumulative-merit"]),
+        new("exam/result-card-bn", ["exam/result-card", "exam/merit-madrasa"]),
+        new("routine/exam-bn", ["routine/exam"]),
+        new("committee/donation-templates", ["committee/donations", "committee/donation-pay-order"])
+    ];
+
+    /// <summary>Parent menu routes that open this secondary route (empty when it is not a secondary route).</summary>
+    public static IReadOnlyList<string> ChildParents(string? route)
+    {
+        var path = MenuTreeDto.RoutePath(route);
+        if (path.Length == 0)
+            return [];
+        var segs = path.Split('/');
+        foreach (var rule in ChildRoutes)
+        {
+            if (ChildMatches(rule.Pattern.Split('/'), segs))
+                return rule.Parents;
+        }
+        return [];
+    }
+
+    private static bool ChildMatches(string[] pattern, string[] segs)
+    {
+        if (pattern.Length != segs.Length)
+            return false;
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var want = pattern[i];
+            var have = segs[i];
+            if (want == "{int}")
+            {
+                if (have.Length == 0 || !have.All(char.IsAsciiDigit))
+                    return false;
+            }
+            else if (want == "{guid}")
+            {
+                if (!Guid.TryParse(have, out _))
+                    return false;
+            }
+            else if (!want.Equals(have, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Pages every logged-in office user may open regardless of page-access permission (not menu items).
+    /// </summary>
+    public static readonly string[] PublicOfficeRoots =
+    [
+        "dashboard",           // home after login
+        "feedback",            // header bell / sidebar: complaints & suggestions inbox
+        "profile",             // profile/update-info, profile/password (header profile menu)
+        "support",             // sidebar "Need Help? Contact Support Team / Contact Now"
+        "invoice",             // school bill: invoice, invoice/due, invoice/paid, invoice/receipt/{id}
+        "attendance/display",  // attendance display screen
+        "payment/callback",    // online payment return (redirects to API callback)
+        "payment/cancel",      // online payment cancelled
+        "payment-result"       // online payment result
+    ];
+
+    public static bool IsPublicOfficePath(string? path)
+    {
+        var p = MenuTreeDto.RoutePath(path);
+        if (p.Length == 0)
+            return true;
+        foreach (var root in PublicOfficeRoots)
+        {
+            if (p.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
     // ---- Hybrid-only pages (no legacy .aspx menu row) ----
 
     /// <summary>A Hybrid-only sidebar page and where it is registered in dbo.Link_Pages (Manage Page Access).</summary>
