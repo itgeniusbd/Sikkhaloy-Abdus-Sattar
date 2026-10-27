@@ -37,3 +37,47 @@ body,
 @media (max-width: 720px) {
   .header-reload { width: 32px; height: 32px; border-radius: 9px; }
 }
+/* ---- Mobile header (<= 768px, office layout: Admin and Sub-Admin) ----
+   Keep only: menu, school logo, institution ID, language, reload, logout. The school name/address block, colour picker,
+   notification bell, AI credit chip and the sync/queue/conflict badges are hidden here (desktop/tablet-wide unchanged;
+   the floating AI assistant button is not part of the header and stays). Also keeps the header on ONE line without
+   overflow at 320/360/412/768. */
+@media (max-width: 768px) {
+  .app-header {
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    padding: 0.4rem 0.5rem;
+    min-height: 56px;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .app-header > .menu-toggle { flex: 0 0 auto; }
+  .app-header .header-brand { flex: 1 1 0; min-width: 0; gap: 0.35rem; }
+  .app-header .header-logo-link { flex: 0 0 auto; display: inline-flex; }
+  .app-header .header-nameplate { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+  .app-header .header-nameplate img { max-width: 100%; max-height: 40px; object-fit: contain; }
+  .app-header .header-ins,
+  .app-header .header-color,
+  .app-header .header-bell,
+  .app-header .ai-chip,
+  .app-header .header-actions > :not(.header-id):not(.lang-switch):not(.header-reload):not(.header-logout) {
+    display: none !important;
+  }
+  .app-header .header-actions { flex: 0 0 auto; gap: 0.3rem; min-width: 0; }
+  .app-header .header-id { padding: 0.2rem 0.45rem !important; flex: 0 0 auto; }
+  .app-header .lang-switch { flex: 0 0 auto; }
+  .app-header .header-logout,
+  .app-header .header-reload { flex: 0 0 auto; width: 32px; height: 32px; }
+}
+@media (max-width: 420px) {
+  .app-header { gap: 0.25rem; padding: 0.4rem 0.4rem; }
+  .app-header .header-actions { gap: 0.25rem; }
+  .app-header .header-id { padding: 0.18rem 0.38rem !important; }
+  .app-header .lang-switch button { padding: 0.24rem 0.42rem; font-size: 0.72rem; }
+  .app-header .header-logout,
+  .app-header .header-reload { width: 30px; height: 30px; }
+  .app-header > .menu-toggle { width: 32px; height: 32px; }
+  .app-header .header-logo,
+  .app-header .header-logo-fallback { width: 36px; height: 36px; max-width: 36px; }
+}
