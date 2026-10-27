@@ -147,4 +147,44 @@ public sealed class DevicePushController : ControllerBase
             return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
         return Ok(await _push.ReprocessAsync(session, DateTime.Now, ct));
     }
+
+    [Authorize]
+    [HttpGet("log/stuck")]
+    public async Task<IActionResult> Stuck(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushStuckDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.StuckAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("log/delete")]
+    public async Task<IActionResult> DeleteLogs([FromBody] DevicePushLogIdsRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.DeleteLogsAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("log/purge")]
+    public async Task<IActionResult> PurgeStuck([FromBody] DevicePushPurgeRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.PurgeStuckAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("log/process")]
+    public async Task<IActionResult> ProcessLogs([FromBody] DevicePushLogIdsRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.ProcessAsync(session, (request?.LogIds ?? []).Where(i => i > 0).Distinct().Take(500).ToList(), DateTime.Now, ct));
+    }
 }

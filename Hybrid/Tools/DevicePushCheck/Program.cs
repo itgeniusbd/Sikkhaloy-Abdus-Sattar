@@ -465,7 +465,7 @@ async Task<PushBatchResult> Push(string sn, string now, params (int Pin, DateTim
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = 150 WHERE DeviceID = @d", ("@d", dev.DeviceID));
     var re = await svc.ReprocessAsync(session, At("08:05"), ct, con, tx);
     var rows = await StuRows(students[6], today);
-    Check("device clock offset fixed (+150 min): reprocess applies it at the school time 08:00 (Pre)", re.Count == 1 && rows.Length == 1 && rows[0].Entry == TimeSpan.Parse("08:00:00") && rows[0].Status == "Pre");
+    Check("device clock offset fixed (+150 min): reprocess applies it at the school time 08:00 (Pre)", re.Count >= 1 && rows.Length == 1 && rows[0].Entry == TimeSpan.Parse("08:00:00") && rows[0].Status == "Pre");
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET ClockOffsetMin = -360 WHERE DeviceID = @d", ("@d", dev.DeviceID));
     r = await Push("CKLT910001", "08:40", (StuPin(7), At("02:20")));
     var utc = await StuRows(students[7], today);
@@ -704,6 +704,101 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     var reborn = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "home again" }, setup, ct);
     Check("a serial number can go back and forth (delete frees it every time)", reborn.Succeeded);
     await svc.DeleteAsync(session, reborn.DeviceID, ct);
+}
+// ---- stored punches: delete one, delete the stuck ones in bulk, process the punches of a deleted device, school scoping, applied punches protected
+{
+    var other = new SessionSnapshot { SchoolID = 1013, UserName = "other school", Role = "Admin" };
+    var gDev = await Dev("CKLT990010", "Soon deleted");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET AuthMode = 1 WHERE DeviceID = @d", ("@d", gDev.DeviceID));
+    const int pinA = 979101, pinB = 979102, pinC = 979103;
+    await Assign(morning, true, students[13]);       // only the first 12 students have a schedule
+    var pr = await Push("CKLT990010", "08:30", (pinA, At("08:20")), (pinB, At("08:21")), (pinC, At("08:10", 40)));
+    Check("stored punches: a device pushes two unknown IDs and one punch that is too old", pr.Unmapped == 2 && await LogCount(gDev.DeviceID, "TooOld") == 1, $"{pr.Unmapped} {pr.Applied}");
+    async Task<long> LogId(int deviceId, int pin) => (long)(await Scalar("SELECT LogID FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p", ("@d", deviceId), ("@p", pin)))!;
+    var logA = await LogId(gDev.DeviceID, pinA);
+    var logB = await LogId(gDev.DeviceID, pinB);
+    var logC = await LogId(gDev.DeviceID, pinC);
+    Check("stored punches: the device is deleted, its punches stay", (await svc.DeleteAsync(session, gDev.DeviceID, ct)).Succeeded && await LogCount(gDev.DeviceID) == 3);
+
+    var rec = await svc.RecentAsync(session, 500, ct);
+    var recA = rec.Items.Single(i => i.LogId == logA);
+    var recC = rec.Items.Single(i => i.LogId == logC);
+    Check("stored punches: recent list says deleted device + can process (Unmapped) / cannot process (too old), nothing protected", recA.DeviceDeleted && recA.CanProcess && !recA.IsProtected && recC.DeviceDeleted && !recC.CanProcess && !recC.IsProtected);
+    var applied = rec.Items.FirstOrDefault(i => i.Result == "Applied");
+    Check("stored punches: an applied punch is marked protected and cannot be processed again", applied is not null && applied.IsProtected && !applied.CanProcess && !applied.DeviceDeleted);
+    var stuck0 = await svc.StuckAsync(session, ct);
+    Check("stored punches: stuck counts include the deleted device's punches (Unmapped x2, TooOld x1), never applied ones",
+        stuck0.DeletedDeviceTotal >= 3 && stuck0.Groups.All(g => DevicePushResults.Stuck.Contains(g.Result)) && stuck0.Groups.Where(g => g.DeviceDeleted && g.Result == "TooOld").All(g => !g.CanProcess)
+        && stuck0.Groups.Where(g => g.DeviceDeleted && g.Result == "Unmapped").All(g => g.CanProcess), $"{stuck0.Total} {stuck0.DeletedDeviceTotal}");
+
+    // process one punch of the deleted device: the PIN is looked up in the school, the usual rules decide
+    var recordsBefore = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_Record WHERE SchoolID = @s", ("@s", School)))!;
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", pinA), ("@i", students[13]));
+    var foreignProcess = await svc.ProcessAsync(other, [logA], At("08:35"), ct, con, tx);
+    Check("stored punches: another school cannot process this school's punch", foreignProcess.Succeeded && foreignProcess.Count == 0 && (await StuRows(students[13], today)).Length == 0);
+    events.Clear();
+    var one = await svc.ProcessAsync(session, [logA, logC], At("08:35"), ct, con, tx);
+    var rowsA = await StuRows(students[13], today);
+    Check("stored punches: process on the punch of a deleted device writes the attendance with the stored time (Late 08:20); the too old one is not applied",
+        one.Succeeded && one.Count == 1 && rowsA.Length == 1 && rowsA[0].Entry == TimeSpan.Parse("08:20:00") && rowsA[0].Status == "Late" && await LogCount(gDev.DeviceID, "TooOld") == 1
+        && await Scalar("SELECT Result FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", logA)) is "Applied", $"{one.Count} {rowsA.Length}");
+    Check("stored punches: the punch of a deleted device outside the SMS window is saved quietly (waited 15 min <= 30: notice allowed, never a crash)", events.Count <= 1);
+    Check("stored punches: processing an applied punch again does nothing", (await svc.ProcessAsync(session, [logA], At("08:36"), ct, con, tx)).Count == 0 && (await StuRows(students[13], today)).Length == 1);
+
+    // bulk reprocess handles the deleted device as well
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", pinB), ("@i", students[13]));
+    var re = await svc.ReprocessAsync(session, At("08:40"), ct, con, tx);
+    var resultB = (string?)await Scalar("SELECT Result FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", logB));
+    Check("stored punches: bulk reprocess evaluates the punches of a deleted device too (second tap of the same person = Duplicate, not Unmapped)", re.Succeeded && resultB is "Duplicate" or "Applied", resultB);
+
+    // an other school's stored punch (inserted directly): neither side can touch the other's rows
+    await Exec("INSERT INTO dbo.Hybrid_DevicePush_Log (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, Result, Reason) VALUES (1013, 0, 979199, @t, @t, N'Unmapped', N'PinUnknown')", ("@t", At("08:00")));
+    var foreignId = (long)(await Scalar("SELECT LogID FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = 1013 AND Pin = 979199"))!;
+    var foreignDel = await svc.DeleteLogsAsync(session, new DevicePushLogIdsRequest { LogIds = [foreignId], IncludeApplied = true }, ct);
+    Check("stored punches: this school cannot delete another school's punch, not even with IncludeApplied", foreignDel.Succeeded && foreignDel.Count == 0 && foreignDel.Skipped == 1 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", foreignId)) is 1);
+    var foreignOnly = await svc.DeleteLogsAsync(other, new DevicePushLogIdsRequest { LogIds = [logC] }, ct);
+    Check("stored punches: the other school cannot delete this school's punch either", foreignOnly.Count == 0 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", logC)) is 1);
+    Check("stored punches: the other school's stuck counts show its own punch only", (await svc.StuckAsync(other, ct)).Total == 1 && (await svc.StuckAsync(session, ct)).Groups.All(g => g.Count > 0));
+
+    // delete one
+    var delOne = await svc.DeleteLogsAsync(session, new DevicePushLogIdsRequest { LogIds = [logC] }, ct);
+    Check("stored punches: delete one (too old, deleted device) removes exactly that row", delOne.Succeeded && delOne.Count == 1 && await LogCount(gDev.DeviceID) == 2 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", logC)) is 0);
+
+    // applied punches are protected
+    var appliedId = applied!.LogId;
+    var protectedDel = await svc.DeleteLogsAsync(session, new DevicePushLogIdsRequest { LogIds = [appliedId, logA] }, ct);
+    Check("stored punches: delete without IncludeApplied skips applied punches", protectedDel.Count == 0 && protectedDel.Skipped == 2 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID IN (@a, @b)", ("@a", appliedId), ("@b", logA)) is 2);
+    var protectedBefore = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s AND (RecordID IS NOT NULL OR Result IN (N'Applied', N'Duplicate'))", ("@s", School)))!;
+
+    // bulk delete
+    var badFilter = await svc.PurgeStuckAsync(session, new DevicePushPurgeRequest { Result = "Applied" }, ct);
+    Check("stored punches: bulk delete refuses a filter that names an applied result", !badFilter.Succeeded && badFilter.Error == "dp.err.badFilter" && protectedBefore == (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s AND (RecordID IS NOT NULL OR Result IN (N'Applied', N'Duplicate'))", ("@s", School)))!);
+    var stuck1 = await svc.StuckAsync(session, ct);
+    var devStuck = stuck1.Groups.Where(g => !g.DeviceDeleted).Sum(g => g.Count);
+    var purgeDeleted = await svc.PurgeStuckAsync(session, new DevicePushPurgeRequest { OnlyDeletedDevices = true }, ct);
+    var stuck2 = await svc.StuckAsync(session, ct);
+    Check("stored punches: bulk delete 'deleted devices only' removes exactly those, the live devices' stuck punches stay", purgeDeleted.Succeeded && purgeDeleted.Count == stuck1.DeletedDeviceTotal && stuck2.DeletedDeviceTotal == 0 && stuck2.Total == devStuck, $"{purgeDeleted.Count} {stuck1.DeletedDeviceTotal} {stuck2.Total} {devStuck}");
+    var oneGroup = stuck2.Groups.FirstOrDefault();
+    if (oneGroup is not null)
+    {
+        var purgeGroup = await svc.PurgeStuckAsync(session, new DevicePushPurgeRequest { Result = oneGroup.Result, Reason = oneGroup.Reason, EmptyReason = string.IsNullOrEmpty(oneGroup.Reason), DeviceId = oneGroup.DeviceId }, ct);
+        Check("stored punches: bulk delete of one group removes exactly its count", purgeGroup.Count == oneGroup.Count, $"{purgeGroup.Count} {oneGroup.Count}");
+    }
+    var purgeAll = await svc.PurgeStuckAsync(session, new DevicePushPurgeRequest(), ct);
+    var stuck3 = await svc.StuckAsync(session, ct);
+    var protectedAfter = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE SchoolID = @s AND (RecordID IS NOT NULL OR Result IN (N'Applied', N'Duplicate'))", ("@s", School)))!;
+    Check("stored punches: delete all stuck leaves nothing stuck, applied / duplicate / record-linked punches untouched",
+        purgeAll.Succeeded && stuck3.Total == 0 && protectedAfter == protectedBefore && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", foreignId)) is 1);
+    Check("stored punches: attendance records are never deleted (count unchanged apart from the one the process wrote)",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_Record WHERE SchoolID = @s", ("@s", School)))! == recordsBefore + 1);
+
+    // explicit confirmation removes only the log line of an applied punch
+    var recordsMid = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_Record WHERE SchoolID = @s", ("@s", School)))!;
+    var confirmed = await svc.DeleteLogsAsync(session, new DevicePushLogIdsRequest { LogIds = [logA], IncludeApplied = true }, ct);
+    Check("stored punches: with the explicit confirmation the log line of an applied punch goes, the attendance record stays", confirmed.Count == 1 && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Attendance_Record WHERE SchoolID = @s", ("@s", School)))! == recordsMid && (await StuRows(students[13], today)).Length == 1);
+
+    var otherPurge = await svc.PurgeStuckAsync(other, new DevicePushPurgeRequest(), ct);
+    Check("stored punches: the other school's own bulk delete removes only its own row", otherPurge.Count == 1 && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE LogID = @l", ("@l", foreignId)) is 0);
 }
 // clean-up of devices
 {

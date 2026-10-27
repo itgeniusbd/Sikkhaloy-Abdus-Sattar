@@ -16,6 +16,10 @@ public interface IDevicePushApiClient
     Task<DevicePushUnmappedPageDto> GetUnmappedAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushRecentPageDto> GetRecentAsync(string accessToken, int take, CancellationToken ct = default);
     Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushStuckDto> GetStuckAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushResult> DeleteLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> PurgeStuckAsync(string accessToken, DevicePushPurgeRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> ProcessLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default);
 }
 
 public sealed class DevicePushApiClient : IDevicePushApiClient
@@ -91,4 +95,16 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
 
     public Task<DevicePushResult> ReprocessAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/reprocess", accessToken, new { }, ResultError, ct);
+
+    public Task<DevicePushStuckDto> GetStuckAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/devicepush/admin/log/stuck", accessToken, null, e => new DevicePushStuckDto { LoadError = e }, ct);
+
+    public Task<DevicePushResult> DeleteLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/log/delete", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushResult> PurgeStuckAsync(string accessToken, DevicePushPurgeRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/log/purge", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushResult> ProcessLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/log/process", accessToken, request, ResultError, ct);
 }

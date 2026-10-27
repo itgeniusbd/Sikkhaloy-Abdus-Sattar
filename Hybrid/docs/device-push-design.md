@@ -121,6 +121,18 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
   activity: neither the attendance rows the push path wrote (`Hybrid_DevicePush_Log.RecordID`) nor a taking device that pushed count, so in AUTO mode only a desktop-software /
   raw device-log punch of today (or a push device whose switch is OFF but still pushes: the desktop reads it) switches auto absent off for the day.
 
+### Stored punches: delete and process (`api/devicepush/admin/log/*`)
+
+The recent list and the "stuck punches" card (punches with no attendance record: Unmapped, Future, Disabled, TooOld, Rejected) let the office clean up. Every statement is limited to the session's `SchoolID`; Admin and Sub-Admin need the page's menu route (same check as the other office endpoints).
+
+| Endpoint | What it does |
+|---|---|
+| `GET log/stuck` | counts of stuck punches by result, reason and device (a deleted device = no device row left) |
+| `POST log/delete` | delete chosen `LogIds` of this school; applied / duplicate / record-linked rows are skipped unless `IncludeApplied` (then only that log line goes) |
+| `POST log/purge` | delete the stuck punches of this school, optional filters result / reason / device / deleted devices only; a filter naming Applied or Duplicate is refused; never a row with a `RecordID` |
+| `POST log/process` | process chosen `LogIds` of this school (same decision as a new push) |
+
+Attendance records are never deleted by any of them. Process (and the bulk "Reprocess") now also covers punches of a **deleted device**: the log row carries the school, so the PIN is looked up in that school and the normal rules apply (student / employee switch, `BackfillDays`, future check, duplicate guard, SMS time window, push first then SMS). The device's own switch and clock offset are gone, so such a punch counts as "takes attendance" and its stored school time is used as it is. A punch of an existing device whose attendance switch is off is not processed (switch it on, or delete it); a too old punch is never processed (delete it). `Rejected` punches (e.g. off day) are evaluated again too.
 ### Office page (`/attendance/device-push`, EN / BN)
 
 Register a device (serial number, label, location, clock offset, secret or serial-only), setup card (server address, port, HTTPS, the URL with the secret, shown once),

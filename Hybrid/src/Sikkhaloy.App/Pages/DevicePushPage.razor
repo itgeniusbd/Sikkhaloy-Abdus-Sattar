@@ -8,7 +8,7 @@
 
 @* Attendance devices that push punches straight to the server (no tablet, no desktop software). Secrets are shown once. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=3" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=4" />
 <div class="sms-ui-page fc-page dp-page">
     <header class="sms-ui-hero">
         <div class="sms-ui-hero-copy">
@@ -237,18 +237,51 @@
                     <div class="dp-row">@Locale.T("dp.unm.row", u.Pin, u.Count, When(u.LastAt), u.DeviceName)</div>
                 }
             }
-            @if ((unmapped is { Items.Count: > 0 }) || (recent is not null && recent.Items.Any(x => x.Result is DevicePushResults.Future or DevicePushResults.Disabled)) || model.Devices.Any(x => x.DisabledCount > 0))
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("dp.stuck.title")</h2></div>
+            <p class="fc-muted">@Locale.T("dp.stuck.sub")</p>
+            @if (stuck is null || stuck.Groups.Count == 0)
             {
+                <p class="fc-muted">@(stuck?.LoadError is { Length: > 0 } se ? Err(se) : Locale.T("dp.stuck.none"))</p>
+            }
+            else
+            {
+                @foreach (var g in stuck.Groups)
+                {
+                    <div class="dp-row">
+                        <span class="fc-pill is-warn">@ResultText(g.Result)</span>
+                        @if (!string.IsNullOrEmpty(g.Reason) && g.Reason != "OK") { <span class="fc-muted">@ReasonText(g.Reason)</span> }
+                        <span class="fc-muted">@(g.DeviceDeleted ? Locale.T("dp.deletedDevice") : g.DeviceName)</span>
+                        <strong>@Locale.T("dp.stuck.count", g.Count)</strong>
+                        <span class="dp-row-actions">
+                            <button type="button" class="sms-ui-btn is-ghost dp-danger" disabled="@busy" @onclick="() => AskPurgeGroup(g)">@Locale.T("dp.stuck.deleteGroup")</button>
+                        </span>
+                        @if (StuckHint(g) is { Length: > 0 } hint) { <span class="fc-muted dp-hint">@hint</span> }
+                    </div>
+                }
                 <p class="fc-muted">@Locale.T("dp.reprocessHint")</p>
                 <div class="fc-actions">
-                    <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="ReprocessAsync">@Locale.T("dp.reprocess")</button>
-                    @if (!string.IsNullOrEmpty(reprocessMsg)) { <span class="fc-ok">@reprocessMsg</span> }
+                    @if (stuck.ProcessableTotal > 0)
+                    {
+                        <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="ReprocessAsync">@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</button>
+                    }
+                    <button type="button" class="sms-ui-btn is-ghost dp-danger" disabled="@busy" @onclick="AskPurgeAll">@Locale.T("dp.stuck.deleteAll", stuck.Total)</button>
+                    @if (stuck.DeletedDeviceTotal > 0 && stuck.DeletedDeviceTotal < stuck.Total)
+                    {
+                        <button type="button" class="sms-ui-btn is-ghost dp-danger" disabled="@busy" @onclick="AskPurgeDeleted">@Locale.T("dp.stuck.deleteDeleted", stuck.DeletedDeviceTotal)</button>
+                    }
                 </div>
+                @if (askPurge is not null)
+                {
+                    <div class="dp-ask">@Locale.T("dp.stuck.askGroup", askPurgeCount, askPurgeLabel)
+                        <button type="button" class="sms-ui-btn dp-danger-solid" disabled="@busy" @onclick="PurgeAsync">@Locale.T("dp.row.yes")</button>
+                        <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => askPurge = null">@Locale.T("dp.cancel")</button>
+                    </div>
+                }
             }
-            else if (!string.IsNullOrEmpty(reprocessMsg))
-            {
-                <div class="fc-actions"><span class="fc-ok">@reprocessMsg</span></div>
-            }
+            @if (!string.IsNullOrEmpty(reprocessMsg)) { <p class="fc-ok">@reprocessMsg</p> }
         </section>
 
         <section class="sms-ui-card">
@@ -267,7 +300,25 @@
                         <span class="fc-pill @(r.Result == DevicePushResults.Applied ? "is-ok" : r.Result == DevicePushResults.Duplicate ? "" : "is-warn")">@ResultText(r.Result)</span>
                         @if (!string.IsNullOrEmpty(r.Reason) && r.Reason != "OK") { <span class="fc-muted">@ReasonText(r.Reason)</span> }
                         @if (!string.IsNullOrEmpty(r.NoMessage)) { <span class="fc-pill is-warn">@Locale.T("dp.nomsg." + r.NoMessage)</span> }
-                        <span class="fc-muted">@(string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName)</span>
+                        <span class="fc-muted">@(r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName)</span>
+                        <span class="dp-row-actions">
+                            @if (r.CanProcess)
+                            {
+                                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => ProcessRowAsync(r)">@Locale.T("dp.row.process")</button>
+                            }
+                            <button type="button" class="dp-icon-btn" title="@Locale.T("dp.row.delete")" aria-label="@Locale.T("dp.row.delete")" disabled="@busy" @onclick="() => AskRow(r)">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v6M14 11v6" /></svg>
+                            </button>
+                        </span>
+                        @if (!r.CanProcess && !r.IsProtected && StuckRowHint(r) is { Length: > 0 } rowHint) { <span class="fc-muted dp-hint">@rowHint</span> }
+                        @if (rowMsgId == r.LogId && !string.IsNullOrEmpty(rowMsg)) { <span class="fc-ok dp-hint">@rowMsg</span> }
+                        @if (askRowId == r.LogId)
+                        {
+                            <div class="dp-ask">@Locale.T(r.IsProtected ? "dp.row.askDeleteApplied" : "dp.row.askDelete")
+                                <button type="button" class="sms-ui-btn dp-danger-solid" disabled="@busy" @onclick="() => DeleteRowAsync(r)">@Locale.T("dp.row.yes")</button>
+                                <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => askRowId = 0">@Locale.T("dp.cancel")</button>
+                            </div>
+                        }
                     </div>
                 }
             }
@@ -279,6 +330,12 @@
     private DevicePushPageDto? model;
     private DevicePushUnmappedPageDto? unmapped;
     private DevicePushRecentPageDto? recent;
+    private DevicePushStuckDto? stuck;
+    private long askRowId, rowMsgId;
+    private string? rowMsg;
+    private DevicePushPurgeRequest? askPurge;
+    private int askPurgeCount;
+    private string askPurgeLabel = "";
     private bool loading = true;
     private bool busy;
     private string? error;
@@ -351,6 +408,7 @@
         {
             unmapped = await DevicePushApi.GetUnmappedAsync(Session.AccessToken);
             recent = await DevicePushApi.GetRecentAsync(Session.AccessToken, 30);
+            stuck = await DevicePushApi.GetStuckAsync(Session.AccessToken);
         }
         loading = false;
     }
@@ -539,6 +597,94 @@
         var result = await DevicePushApi.ReprocessAsync(Session.AccessToken);
         if (result.Succeeded)
             reprocessMsg = Locale.T("dp.reprocessed", result.Count);
+        else
+            listError = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private string StuckHint(DevicePushStuckGroupDto g) =>
+        g.Result == DevicePushResults.TooOld ? Locale.T("dp.stuck.hint.TooOld", model?.BackfillDays ?? 0)
+        : g.Result == DevicePushResults.Disabled && !g.CanProcess ? Locale.T("dp.stuck.hint.deviceOff")
+        : "";
+
+    private string StuckRowHint(DevicePushRecentDto r) =>
+        r.Result == DevicePushResults.TooOld ? Locale.T("dp.stuck.hint.TooOld", model?.BackfillDays ?? 0)
+        : r.Result == DevicePushResults.Disabled ? Locale.T("dp.stuck.hint.deviceOff")
+        : "";
+
+    private void AskRow(DevicePushRecentDto r)
+    {
+        listError = rowMsg = null;
+        askPurge = null;
+        askRowId = askRowId == r.LogId ? 0 : r.LogId;
+    }
+
+    private async Task DeleteRowAsync(DevicePushRecentDto r)
+    {
+        busy = true;
+        listError = rowMsg = null;
+        var result = await DevicePushApi.DeleteLogsAsync(Session.AccessToken, new DevicePushLogIdsRequest { LogIds = [r.LogId], IncludeApplied = r.IsProtected });
+        askRowId = 0;
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.row.deleted");
+        else
+            listError = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private async Task ProcessRowAsync(DevicePushRecentDto r)
+    {
+        busy = true;
+        listError = reprocessMsg = null;
+        askRowId = 0;
+        var result = await DevicePushApi.ProcessLogsAsync(Session.AccessToken, new DevicePushLogIdsRequest { LogIds = [r.LogId] });
+        await LoadAsync();
+        rowMsgId = r.LogId;
+        if (!result.Succeeded)
+        {
+            listError = Err(result.Error);
+            rowMsg = null;
+        }
+        else if (recent?.Items.FirstOrDefault(x => x.LogId == r.LogId) is { } now)
+        {
+            rowMsg = DevicePushResults.IsProtected(now.Result)
+                ? Locale.T("dp.row.done")
+                : Locale.T("dp.row.still", ResultText(now.Result) + (string.IsNullOrEmpty(now.Reason) || now.Reason == "OK" ? "" : ": " + ReasonText(now.Reason)));
+        }
+        else
+            rowMsg = Locale.T("dp.row.gone");
+        busy = false;
+    }
+
+    private void AskPurgeGroup(DevicePushStuckGroupDto g) =>
+        AskPurge(new DevicePushPurgeRequest { Result = g.Result, Reason = g.Reason, EmptyReason = string.IsNullOrEmpty(g.Reason), DeviceId = g.DeviceId }, g.Count,
+            g.DeviceDeleted ? Locale.T("dp.deletedDevice") : g.DeviceName);
+
+    private void AskPurgeAll() => AskPurge(new DevicePushPurgeRequest(), stuck?.Total ?? 0, Locale.T("dp.stuck.scopeAll"));
+
+    private void AskPurgeDeleted() => AskPurge(new DevicePushPurgeRequest { OnlyDeletedDevices = true }, stuck?.DeletedDeviceTotal ?? 0, Locale.T("dp.stuck.scopeDeleted"));
+
+    private void AskPurge(DevicePushPurgeRequest request, int count, string label)
+    {
+        listError = reprocessMsg = null;
+        askRowId = 0;
+        askPurge = request;
+        askPurgeCount = count;
+        askPurgeLabel = label;
+    }
+
+    private async Task PurgeAsync()
+    {
+        if (askPurge is null)
+            return;
+        busy = true;
+        listError = reprocessMsg = null;
+        var result = await DevicePushApi.PurgeStuckAsync(Session.AccessToken, askPurge);
+        askPurge = null;
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.stuck.deleted", result.Count);
         else
             listError = Err(result.Error);
         await LoadAsync();

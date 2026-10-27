@@ -314,10 +314,12 @@ ORDER BY MAX(l.SchoolTime) DESC
             var tx = lease.Tx;
             if (!await SchemaReadyAsync(con, tx, ct))
                 return page;
-            await using var cmd = new SqlCommand("""
-SELECT TOP (@Take) l.SchoolTime, l.Pin, l.Result, l.Reason, ISNULL(d.Name, N''), l.ReceivedAt, l.UserType, l.PersonID
+            var takeColumn = await TakeColumnReadyAsync(con, tx, ct);
+            await using var cmd = new SqlCommand($"""
+SELECT TOP (@Take) l.SchoolTime, l.Pin, l.Result, l.Reason, ISNULL(d.Name, N''), l.ReceivedAt, l.UserType, l.PersonID,
+       l.LogID, l.RecordID, d.DeviceID, {(takeColumn ? "d.TakeAttendance" : "CAST(1 AS bit)")}
 FROM dbo.Hybrid_DevicePush_Log AS l
-LEFT JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID
+LEFT JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID AND d.SchoolID = l.SchoolID
 WHERE l.SchoolID = @School ORDER BY l.LogID DESC
 """, con, tx);
             cmd.Parameters.Add("@Take", SqlDbType.Int).Value = Math.Clamp(take, 1, 200);
@@ -330,8 +332,13 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
                     page.Items.Add(new DevicePushRecentDto
                     {
                         SchoolTime = reader.GetDateTime(0), Pin = reader.GetInt32(1), Result = reader.GetString(2),
-                        Reason = reader.IsDBNull(3) ? null : reader.GetString(3), DeviceName = reader.GetString(4)
+                        Reason = reader.IsDBNull(3) ? null : reader.GetString(3), DeviceName = reader.GetString(4),
+                        LogId = reader.GetInt64(8), DeviceDeleted = reader.IsDBNull(10),
+                        IsProtected = DevicePushResults.IsProtected(reader.GetString(2)) || !reader.IsDBNull(9)
                     });
+                    var last = page.Items[^1];
+                    var switchOff = !reader.IsDBNull(10) && !reader.GetBoolean(11) && last.Result == DevicePushResults.Disabled;
+                    last.CanProcess = DevicePushResults.IsProcessable(last.Result) && reader.IsDBNull(9) && !switchOff;
                     facts.Add((reader.GetDateTime(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? 0 : reader.GetInt32(7)));
                 }
             }
@@ -422,8 +429,19 @@ WHERE s.SchoolID = @School AND s.StudentID IN ({string.Join(",", students)})
     /// back on (Disabled: the device's push switch was off = DeviceOff, or the student / employee switch). Same decision and notification code as a new push (old punches: attendance only, no SMS / push outside the window).
     /// <paramref name="shared"/> / <paramref name="tx"/> are for tests.
     /// </summary>
-    internal async Task<DevicePushResult> ReprocessAsync(
-        SessionSnapshot session, DateTime now, CancellationToken ct, SqlConnection? shared = null, SqlTransaction? outer = null)
+    internal Task<DevicePushResult> ReprocessAsync(
+        SessionSnapshot session, DateTime now, CancellationToken ct, SqlConnection? shared = null, SqlTransaction? outer = null) =>
+        ReprocessCoreAsync(session, now, null, ct, shared, outer);
+
+    /// <summary>
+    /// Process chosen stored punches (the per-row button): only rows of the session's school that are still stuck and processable; the rest is ignored.
+    /// </summary>
+    internal Task<DevicePushResult> ProcessAsync(
+        SessionSnapshot session, IReadOnlyCollection<long> logIds, DateTime now, CancellationToken ct, SqlConnection? shared = null, SqlTransaction? outer = null) =>
+        logIds.Count == 0 ? Task.FromResult(new DevicePushResult { Succeeded = true }) : ReprocessCoreAsync(session, now, logIds, ct, shared, outer);
+
+    private async Task<DevicePushResult> ReprocessCoreAsync(
+        SessionSnapshot session, DateTime now, IReadOnlyCollection<long>? only, CancellationToken ct, SqlConnection? shared, SqlTransaction? outer)
     {
         shared ??= TestConnection;
         outer ??= TestTransaction;
@@ -440,25 +458,30 @@ WHERE s.SchoolID = @School AND s.StudentID IN ({string.Join(",", students)})
             if (!await SchemaReadyAsync(con, outer, ct))
                 return Fail("dp.err.noSchema");
             var takeColumn = await TakeColumnReadyAsync(con, outer, ct);
-            var rows = new List<(long LogId, int Pin, DateTime DeviceTime, int Offset, bool Take)>();
+            // The punch row belongs to the SCHOOL (SchoolID): a deleted device (no device row left) does not stop it. Its switch and clock offset are gone, so it counts as
+            // "takes attendance" and its stored school time is used as it is (it already had the offset applied). Everything else is the same decision as a new push:
+            // PIN of this school, student / employee switches, BackfillDays (TooOld), future check, dedupe, SMS time window (no SMS / push outside it).
+            var rows = new List<(long LogId, int Pin, DateTime SchoolTime, bool Take)>();
+            var idFilter = only is null ? "" : $" AND l.LogID IN ({string.Join(",", only.Distinct().Take(500))})";
             await using (var cmd = new SqlCommand($"""
-SELECT TOP (2000) l.LogID, l.Pin, l.DeviceTime, d.ClockOffsetMin, {(takeColumn ? "d.TakeAttendance" : "CAST(1 AS bit)")}
+SELECT TOP (2000) l.LogID, l.Pin, CASE WHEN d.DeviceID IS NULL THEN ISNULL(l.SchoolTime, l.DeviceTime) ELSE DATEADD(MINUTE, -d.ClockOffsetMin, l.DeviceTime) END,
+       CASE WHEN d.DeviceID IS NULL THEN CAST(1 AS bit) ELSE {(takeColumn ? "d.TakeAttendance" : "CAST(1 AS bit)")} END
 FROM dbo.Hybrid_DevicePush_Log AS l
-INNER JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID
-WHERE l.SchoolID = @School AND l.Result IN (N'Unmapped', N'Future', N'Disabled'){(takeColumn ? " AND (d.TakeAttendance = 1 OR l.Result <> N'Disabled')" : "")}
-ORDER BY l.DeviceTime, l.LogID
+LEFT JOIN dbo.Hybrid_DevicePush_Device AS d ON d.DeviceID = l.DeviceID AND d.SchoolID = l.SchoolID
+WHERE l.SchoolID = @School AND l.RecordID IS NULL AND l.Result IN (N'Unmapped', N'Future', N'Disabled', N'Rejected'){(takeColumn ? " AND (d.DeviceID IS NULL OR d.TakeAttendance = 1 OR l.Result <> N'Disabled')" : "")}{idFilter}
+ORDER BY 3, l.LogID
 """, con, outer))
             {
                 cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
                 await using var reader = await cmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
-                    rows.Add((reader.GetInt64(0), reader.GetInt32(1), reader.GetDateTime(2), reader.GetInt16(3), reader.GetBoolean(4)));
+                    rows.Add((reader.GetInt64(0), reader.GetInt32(1), reader.GetDateTime(2), reader.GetBoolean(3)));
             }
 
             var applied = 0;
             foreach (var row in rows)
             {
-                var schoolTime = row.DeviceTime.AddMinutes(-row.Offset);
+                var schoolTime = row.SchoolTime;
                 var tx = outer ?? (SqlTransaction)await con.BeginTransactionAsync(ct);
                 try
                 {

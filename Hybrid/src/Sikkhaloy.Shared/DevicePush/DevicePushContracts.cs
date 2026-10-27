@@ -19,6 +19,15 @@ public static class DevicePushResults
     public const string Disabled = "Disabled";
     public const string TooOld = "TooOld";
     public const string Future = "Future";
+
+    /// <summary>Punches that were kept but are not attendance (no RecordID): the ones the office may process again or delete in bulk. Applied and Duplicate are never in it.</summary>
+    public static readonly string[] Stuck = [Unmapped, Future, Disabled, TooOld, Rejected];
+
+    /// <summary>Stuck punches a reprocess can still turn into attendance (TooOld never can: the school day is outside the allowed days).</summary>
+    public static bool IsProcessable(string? result) => result is Unmapped or Future or Disabled or Rejected;
+
+    /// <summary>A punch that already is (or equals) attendance: its log line is only removed on an explicit confirmation, the attendance record is never touched.</summary>
+    public static bool IsProtected(string? result) => result is Applied or Duplicate;
 }
 
 /// <summary>When a device counts as connected. The device polls every ~30 s (Delay=30 in the handshake); the server notes a contact at most every 30 s,
@@ -50,8 +59,10 @@ public sealed class DevicePushResult
 {
     public bool Succeeded { get; set; }
     public string? Error { get; set; }
-    /// <summary>How many punches a reprocess applied.</summary>
+    /// <summary>How many punches a reprocess applied / a delete removed.</summary>
     public int Count { get; set; }
+    /// <summary>Delete: rows left alone (applied, or not of this school).</summary>
+    public int Skipped { get; set; }
 }
 
 public sealed class DevicePushDeviceDto
@@ -170,6 +181,53 @@ public sealed class DevicePushRecentDto
     public string DeviceName { get; set; } = "";
     /// <summary>Why no message went to the family, when that can be told from the punch and the school settings: ClockWrong | TimeoutZero | TooLate | NoNumber | SmsOff. Null = nothing to report.</summary>
     public string? NoMessage { get; set; }
+    public long LogId { get; set; }
+    /// <summary>The device row was deleted (the punch belongs to the school, not to a device any more).</summary>
+    public bool DeviceDeleted { get; set; }
+    /// <summary>Process can still apply this punch (false: applied already, too old, or its device's attendance switch is off).</summary>
+    public bool CanProcess { get; set; }
+    /// <summary>Applied / Duplicate or it points at an attendance record: deleting only removes this log line, after an explicit confirmation.</summary>
+    public bool IsProtected { get; set; }
+}
+
+/// <summary>Per-row delete / process of stored punches (ids of the session's school only; others are ignored).</summary>
+public sealed class DevicePushLogIdsRequest
+{
+    public List<long> LogIds { get; set; } = [];
+    /// <summary>Delete only: also remove the log line of an applied punch (attendance records stay). Off = applied punches are skipped.</summary>
+    public bool IncludeApplied { get; set; }
+}
+
+/// <summary>Bulk delete of stuck punches (never applied ones). Every filter is optional; none = all stuck punches of the school.</summary>
+public sealed class DevicePushPurgeRequest
+{
+    public string? Result { get; set; }
+    public string? Reason { get; set; }
+    /// <summary>Only the punches that have no reason text (a group whose Reason is empty), instead of "any reason".</summary>
+    public bool EmptyReason { get; set; }
+    public int? DeviceId { get; set; }
+    public bool OnlyDeletedDevices { get; set; }
+}
+
+/// <summary>Stuck punches of the school grouped by result, reason and device (for the bulk dialog counts).</summary>
+public sealed class DevicePushStuckGroupDto
+{
+    public string Result { get; set; } = "";
+    public string? Reason { get; set; }
+    public int DeviceId { get; set; }
+    public string DeviceName { get; set; } = "";
+    public bool DeviceDeleted { get; set; }
+    public int Count { get; set; }
+    public bool CanProcess { get; set; }
+}
+
+public sealed class DevicePushStuckDto
+{
+    public string? LoadError { get; set; }
+    public List<DevicePushStuckGroupDto> Groups { get; set; } = [];
+    public int Total => Groups.Sum(g => g.Count);
+    public int ProcessableTotal => Groups.Where(g => g.CanProcess).Sum(g => g.Count);
+    public int DeletedDeviceTotal => Groups.Where(g => g.DeviceDeleted).Sum(g => g.Count);
 }
 
 public sealed class DevicePushRecentPageDto

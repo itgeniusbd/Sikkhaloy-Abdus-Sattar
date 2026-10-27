@@ -36,3 +36,13 @@
 .dp-page .fc-check > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .dp-page .fc-check br { display: none; }
 .dp-page .fc-check small { margin-top: 0.1rem; }
+
+/* stored punches: row actions (process, delete) and the confirm line */
+.dp-row .dp-row-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.dp-row .dp-hint { flex: 1 1 100%; font-size: 0.82rem; }
+.dp-row .dp-ask { flex: 1 1 100%; }
+.dp-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; border-radius: 10px; border: 1px solid #fecaca; background: #fff; color: #b91c1c; cursor: pointer; }
+.dp-icon-btn:hover:not(:disabled) { background: #fef2f2; }
+.dp-icon-btn:disabled { opacity: 0.5; cursor: default; }
+.dp-page .dp-danger { color: #b91c1c; border-color: #fecaca; }
+.dp-page .dp-danger-solid { background: #b91c1c; border-color: #b91c1c; color: #fff; }
