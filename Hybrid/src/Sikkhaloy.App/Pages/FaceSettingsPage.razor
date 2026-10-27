@@ -135,6 +135,10 @@
                     <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || voiceBusy)" @onclick="TestVoiceAsync">@Locale.T(voiceBusy ? "face.voice.testing" : "face.voice.test")</button>
                     @if (!string.IsNullOrEmpty(voiceNote)) { <span class="@(voiceOk ? "fc-ok" : "fc-bad")">@voiceNote</span> }
                 </div>
+                @if (VoiceProviderValue == "voicestudio")
+                {
+                    <small class="fc-credit">@Locale.T("face.voice.credit")</small>
+                }
             }
         </section>
 
