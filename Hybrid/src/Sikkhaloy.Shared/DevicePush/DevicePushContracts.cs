@@ -78,6 +78,11 @@ public sealed class DevicePushDeviceDto
     public int UnmappedCount { get; set; }
     /// <summary>Newest punch of the last push minus the server clock, seconds; far from 0 = the device clock is wrong.</summary>
     public int? ClockSkewSeconds { get; set; }
+    /// <summary>Pushed punches of this device become attendance (default). Off = they are only kept in the log with the status Disabled / DeviceOff.
+    /// Independent of the desktop switch 'Is_Device_Attendance_Enable' of the attendance settings.</summary>
+    public bool TakeAttendance { get; set; } = true;
+    /// <summary>Punches of this device that were kept as Disabled (attendance switched off); the office can reprocess them after switching it on.</summary>
+    public int DisabledCount { get; set; }
 }
 
 /// <summary>What to type into the device's cloud-server / ADMS settings.</summary>
@@ -95,6 +100,8 @@ public sealed class DevicePushSetupDto
 public sealed class DevicePushPageDto
 {
     public bool SchemaReady { get; set; } = true;
+    /// <summary>False until Device_Push_Migration.sql item 7 (column TakeAttendance) was run: every device takes attendance, the per-device switch is hidden.</summary>
+    public bool PushToggleReady { get; set; } = true;
     public string? LoadError { get; set; }
     public int BackfillDays { get; set; }
     /// <summary>The server clock when the list was made.</summary>
@@ -133,6 +140,8 @@ public sealed class DevicePushUpdateRequest
     public int ClockOffsetMinutes { get; set; }
     public string AuthMode { get; set; } = DevicePushAuth.Token;
     public string? AllowedIps { get; set; }
+    /// <summary>Pushed punches of this device become attendance. Default on (an older page that does not send it keeps the device on).</summary>
+    public bool TakeAttendance { get; set; } = true;
 }
 
 /// <summary>A device user number nobody has yet: give the student / teacher this number as "Device ID" (or register the number on the device).</summary>

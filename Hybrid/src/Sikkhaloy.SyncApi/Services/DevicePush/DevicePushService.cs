@@ -59,7 +59,7 @@ public sealed class DevicePushOptions
 /// <summary>A registered device as the push endpoints need it (resolved from its serial number).</summary>
 internal sealed record PushDevice(
     int DeviceID, int SchoolID, string Serial, string Name, bool IsActive, bool TokenRequired, byte[]? TokenHash,
-    string? AllowedIps, int ClockOffsetMinutes, string? AttStamp);
+    string? AllowedIps, int ClockOffsetMinutes, string? AttStamp, bool TakeAttendance = true);
 
 /// <summary>What happened to one pushed punch.</summary>
 internal sealed record LineOutcome(string Result, string? Reason, string? UserType, int PersonId, int RecordId, FaceEvent? Notice);
@@ -77,6 +77,7 @@ internal sealed record PushBatchResult(int Received, int New, int Replays, int B
 public sealed partial class DevicePushService
 {
     private static volatile bool _schemaOk;
+    private static volatile bool _takeColumnOk;
 
     private readonly EduConnectionFactory _connections;
     private readonly FaceAttendanceService _face;
@@ -151,6 +152,21 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NOT NULL AN
         return ok;
     }
 
+    /// <summary>
+    /// True when Hybrid_DevicePush_Device has the per-device TakeAttendance column (Device_Push_Migration.sql item 7). Without it every device takes
+    /// attendance, so the server keeps working before the script is run. Cached only for a plain connection (a test adds the column in a rolled back transaction).
+    /// </summary>
+    internal static async Task<bool> TakeColumnReadyAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_takeColumnOk)
+            return true;
+        await using var cmd = new SqlCommand("SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'TakeAttendance') IS NOT NULL THEN 1 ELSE 0 END", con, tx);
+        var ok = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        if (ok && tx is null && Transaction.Current is null)
+            _takeColumnOk = true;
+        return ok;
+    }
+
     // ------------------------------------------------------------------ who is calling
 
     internal enum AuthError { None, NoSchema, BadSerial, Unknown, Disabled, TokenRequired, IpNotAllowed }
@@ -178,8 +194,9 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NOT NULL AN
             }
             if (!await SchemaReadyAsync(con, tx, ct))
                 return (null, AuthError.NoSchema);
-            await using var cmd = new SqlCommand("""
-SELECT DeviceID, SchoolID, SerialNumber, Name, IsActive, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, AttStamp
+            var takeColumn = await TakeColumnReadyAsync(con, tx, ct);
+            await using var cmd = new SqlCommand($"""
+SELECT DeviceID, SchoolID, SerialNumber, Name, IsActive, AuthMode, TokenHash, AllowedIps, ClockOffsetMin, AttStamp, {(takeColumn ? "TakeAttendance" : "CAST(1 AS bit)")}
 FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = @Sn
 """, con, tx);
             cmd.Parameters.Add("@Sn", SqlDbType.NVarChar, 50).Value = serial!;
@@ -192,7 +209,8 @@ FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = @Sn
                 TokenHash: reader.IsDBNull(6) ? null : (byte[])reader[6],
                 AllowedIps: reader.IsDBNull(7) ? null : reader.GetString(7),
                 ClockOffsetMinutes: reader.GetInt16(8),
-                AttStamp: reader.IsDBNull(9) ? null : reader.GetString(9));
+                AttStamp: reader.IsDBNull(9) ? null : reader.GetString(9),
+                TakeAttendance: reader.GetBoolean(10));
             if (!device.IsActive)
                 return (null, AuthError.Disabled);
             if (device.TokenRequired && !DevicePushProtocol.TokenMatches(device.TokenHash, token))
@@ -340,7 +358,7 @@ WHERE DeviceID = @Id
                 }
             }
 
-            var outcome = await EvaluateAsync(con, tx, device.SchoolID, line.Pin, schoolTime, now, ct);
+            var outcome = await EvaluateAsync(con, tx, device.SchoolID, device.TakeAttendance, line.Pin, schoolTime, now, ct);
             await using (var insert = new SqlCommand("""
 INSERT INTO dbo.Hybrid_DevicePush_Log
     (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, VerifyType, InOut, ReceivedAt, Result, Reason, UserType, PersonID, RecordID)
@@ -387,19 +405,25 @@ VALUES (@School, @D, @P, @T, @ST, @Verify, @InOut, @Now, @Result, @Reason, @User
     /// <summary>
     /// What a punch of <paramref name="pin"/> at <paramref name="schoolTime"/> (school clock) does. Runs inside <paramref name="tx"/>; the caller writes the log
     /// row and commits. Used for a new push and for reprocessing rows that could not be applied before (PIN not mapped yet, clock offset fixed, ...).
+    /// <para>
+    /// <paramref name="deviceTakesAttendance"/> is the push switch of the DEVICE (Hybrid_DevicePush_Device.TakeAttendance, default on). The desktop switch
+    /// 'Is_Device_Attendance_Enable' of the attendance settings is about the desktop software and is NOT looked at here: a school can keep desktop
+    /// attendance off (the desktop software only manages users / cards / fingerprints) and still take attendance from pushed punches.
+    /// The student / employee switches still apply.
+    /// </para>
     /// </summary>
     internal async Task<LineOutcome> EvaluateAsync(
-        SqlConnection con, SqlTransaction tx, int schoolId, int pin, DateTime schoolTime, DateTime now, CancellationToken ct)
+        SqlConnection con, SqlTransaction tx, int schoolId, bool deviceTakesAttendance, int pin, DateTime schoolTime, DateTime now, CancellationToken ct)
     {
         if (schoolTime > now.AddMinutes(Options.FutureToleranceMinutes))
             return new LineOutcome(DevicePushResults.Future, "Future", null, 0, 0, null);
         if (schoolTime.Date < now.Date.AddDays(-Options.BackfillDays))
             return new LineOutcome(DevicePushResults.TooOld, "TooOld", null, 0, 0, null);
 
-        bool deviceOn = true, studentOn = true, employeeOn = true;
+        bool studentOn = true, employeeOn = true;
         var timeoutMinutes = 0;
         await using (var cmd = new SqlCommand("""
-SELECT TOP (1) ISNULL(Is_Device_Attendance_Enable, 1), ISNULL(Is_Student_Attendance_Enable, 1), ISNULL(Is_Employee_Attendance_Enable, 1), ISNULL(SMS_TimeOut_Minute, 0)
+SELECT TOP (1) ISNULL(Is_Student_Attendance_Enable, 1), ISNULL(Is_Employee_Attendance_Enable, 1), ISNULL(SMS_TimeOut_Minute, 0)
 FROM dbo.Attendance_Device_Setting WHERE SchoolID = @School ORDER BY AttendanceSettingID DESC
 """, con, tx))
         {
@@ -407,13 +431,12 @@ FROM dbo.Attendance_Device_Setting WHERE SchoolID = @School ORDER BY AttendanceS
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (await reader.ReadAsync(ct))
             {
-                deviceOn = reader.GetBoolean(0);
-                studentOn = reader.GetBoolean(1);
-                employeeOn = reader.GetBoolean(2);
-                timeoutMinutes = reader.GetInt32(3);
+                studentOn = reader.GetBoolean(0);
+                employeeOn = reader.GetBoolean(1);
+                timeoutMinutes = reader.GetInt32(2);
             }
         }
-        if (!deviceOn)
+        if (!deviceTakesAttendance)
             return new LineOutcome(DevicePushResults.Disabled, "DeviceOff", null, 0, 0, null);
 
         // the device user number is the person's "Device ID" (Student.DeviceID / Employee_Info.DeviceID), the same number the desktop software uses

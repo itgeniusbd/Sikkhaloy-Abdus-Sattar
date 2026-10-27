@@ -1,10 +1,16 @@
 /* =====================================================================================================================
    Device_Push_Migration.sql  -  tables for the THIRD attendance path: devices that push punches straight to the server
 
-   WHAT   Two new tables (nothing existing is altered, nothing is deleted):
+   WHAT   Two tables (nothing in the old / desktop tables is altered, nothing is deleted):
             dbo.Hybrid_DevicePush_Device  one row per registered device: serial number (SN) -> school, hashed secret, clock offset, last seen
             dbo.Hybrid_DevicePush_Log     raw log of every punch a device pushed (nothing is lost; also the replay / duplicate guard)
           The old V2 table dbo.Device_Institution_Mapping is NOT used or changed (see Hybrid\docs\device-push-design.md).
+          Item 7 (added later) adds ONE column to dbo.Hybrid_DevicePush_Device: TakeAttendance (per device: 1 = pushed punches become attendance, 0 = kept in
+          the log only, status Disabled / DeviceOff). Default 1. It is independent of the desktop switch 'Is_Device_Attendance_Enable' (attendance settings page),
+          so a school can keep desktop-software attendance OFF and still take attendance from pushed punches. The server works without this column (all
+          devices then take attendance); run this script only to be able to switch a single device's attendance off on the Device push page.
+          Deleting a device on the Device push page needs NO SQL: the device row is removed (its serial number is free for another school at once), the raw punch
+          log rows stay (they carry SchoolID, so the history of the school is intact).
 
    WHY    Attendance devices (ZKTeco ADMS / "cloud server" push) send punches to SyncApi (/iclock/cdata) without the tablet kiosk and
           without the desktop software. The punch then goes through the same decision, attendance rows, push + SMS code as the
@@ -14,6 +20,7 @@
      1. Leave @Apply = 0 and execute: PREVIEW only (prints what is missing, creates nothing).
      2. Set @Apply = 1 and execute: creates the missing tables / indexes. Safe to run more than once.
      To undo: DROP TABLE dbo.Hybrid_DevicePush_Log; DROP TABLE dbo.Hybrid_DevicePush_Device;  (only these two, in this order)
+              (only the new column: ALTER TABLE dbo.Hybrid_DevicePush_Device DROP CONSTRAINT DF_Hybrid_DevicePush_Device_Take; ALTER TABLE dbo.Hybrid_DevicePush_Device DROP COLUMN TakeAttendance;)
 
    PRIVACY  The log holds the device user number (PIN) and the times only: no names, no photos, no fingerprints.
    ===================================================================================================================== */
@@ -79,7 +86,10 @@ INSERT INTO @Plan (Seq, Item, Missing, Ddl) VALUES
  N'CREATE UNIQUE NONCLUSTERED INDEX UX_Hybrid_DevicePush_Log_Dedupe ON dbo.Hybrid_DevicePush_Log (DeviceID, Pin, DeviceTime);'),
 (6, N'index IX_Hybrid_DevicePush_Log_School',
  CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Log', N'U') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Hybrid_DevicePush_Log') AND name = N'IX_Hybrid_DevicePush_Log_School') THEN 1 ELSE 0 END,
- N'CREATE NONCLUSTERED INDEX IX_Hybrid_DevicePush_Log_School ON dbo.Hybrid_DevicePush_Log (SchoolID, Result, Pin) INCLUDE (DeviceID, SchoolTime);');
+ N'CREATE NONCLUSTERED INDEX IX_Hybrid_DevicePush_Log_School ON dbo.Hybrid_DevicePush_Log (SchoolID, Result, Pin) INCLUDE (DeviceID, SchoolTime);'),
+(7, N'column Hybrid_DevicePush_Device.TakeAttendance',
+ CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Device', N'U') IS NULL OR COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'TakeAttendance') IS NULL THEN 1 ELSE 0 END,
+ N'ALTER TABLE dbo.Hybrid_DevicePush_Device ADD TakeAttendance bit NOT NULL CONSTRAINT DF_Hybrid_DevicePush_Device_Take DEFAULT (1);');
 
 PRINT N'--- Device push tables (' + DB_NAME() + N') ---';
 SELECT Seq, Item, CASE WHEN Missing = 1 THEN N'MISSING - will be created with @Apply = 1' ELSE N'OK' END AS State FROM @Plan ORDER BY Seq;

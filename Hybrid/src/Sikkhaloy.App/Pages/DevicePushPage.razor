@@ -40,6 +40,11 @@
         {
             <div class="sms-ui-alert is-warn">@Locale.T("dp.httpWarn")</div>
         }
+        <div class="sms-ui-alert is-info">@Locale.T("dp.desktopNote")</div>
+        @if (model.SchemaReady && !model.PushToggleReady)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("dp.takeNeedsSql")</div>
+        }
 
         <section class="sms-ui-card">
             <div class="sms-ui-card-head"><h2>@Locale.T("dp.setup.title")</h2><span>@Locale.T("dp.setup.sub")</span></div>
@@ -116,6 +121,8 @@
         <section class="sms-ui-card">
             <div class="sms-ui-card-head"><h2>@Locale.T("dp.list.title")</h2><span>@Locale.T("dp.list.count", model.Devices.Count(d => d.IsActive))</span></div>
             <p class="fc-muted">@Locale.T("dp.live", ClockText.Format(model.ServerNow))</p>
+            @if (!string.IsNullOrEmpty(deleteMsg)) { <p class="fc-ok">@deleteMsg</p> }
+            @if (!string.IsNullOrEmpty(listError)) { <p class="fc-bad">@listError</p> }
             @if (model.Devices.Count == 0)
             {
                 <p class="fc-muted">@Locale.T("dp.none")</p>
@@ -129,6 +136,7 @@
                         <h3>@d.Name</h3>
                         @if (d.IsActive) { <span class="fc-pill is-ok">@Locale.T("dp.active")</span> } else { <span class="fc-pill">@Locale.T("dp.off")</span> }
                         <span class="fc-pill @(d.AuthMode == DevicePushAuth.Token ? "" : "is-warn")">@(d.AuthMode == DevicePushAuth.Token ? Locale.T("dp.mode.token") : Locale.T("dp.mode.serial"))</span>
+                        @if (!d.TakeAttendance) { <span class="fc-pill is-warn">@Locale.T("dp.takeOff")</span> }
                         @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
                     </div>
                     <div class="dp-sn">SN @d.SerialNumber@(string.IsNullOrWhiteSpace(d.Location) ? "" : " · " + d.Location)</div>
@@ -140,6 +148,10 @@
                         <div class="dp-kv"><span>@Locale.T("dp.s.today")</span><b>@d.TodayPushed</b></div>
                         <div class="dp-kv"><span>@Locale.T("dp.s.total")</span><b>@d.TotalPushed</b></div>
                     </div>
+                    @if (!d.TakeAttendance)
+                    {
+                        <div class="sms-ui-alert is-warn">@Locale.T("dp.takeOffWarn", d.DisabledCount)</div>
+                    }
                     @if (d.ClockSkewSeconds is int skew && Math.Abs(skew) > 120)
                     {
                         <div class="sms-ui-alert is-warn">@Locale.T("dp.skew", (skew / 60).ToString("+#;-#;0"), DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skew))
@@ -171,6 +183,10 @@
                                     <small>@Locale.T("dp.f.ipsHint")</small></label>
                             </div>
                             <label class="fc-check"><input type="checkbox" @bind="editActive" /><span><b>@Locale.T("dp.f.active")</b></span></label>
+                            @if (model.PushToggleReady)
+                            {
+                                <label class="fc-check"><input type="checkbox" @bind="editTake" /><span><b>@Locale.T("dp.f.take")</b><br /><small>@Locale.T("dp.f.takeHint")</small></span></label>
+                            }
                             @if (editAuth == DevicePushAuth.SerialOnly)
                             {
                                 <div class="sms-ui-alert is-warn">@Locale.T("dp.auth.serialWarn")</div>
@@ -221,8 +237,9 @@
                     <div class="dp-row">@Locale.T("dp.unm.row", u.Pin, u.Count, When(u.LastAt), u.DeviceName)</div>
                 }
             }
-            @if ((unmapped is { Items.Count: > 0 }) || (recent is not null && recent.Items.Any(x => x.Result == DevicePushResults.Future)))
+            @if ((unmapped is { Items.Count: > 0 }) || (recent is not null && recent.Items.Any(x => x.Result is DevicePushResults.Future or DevicePushResults.Disabled)) || model.Devices.Any(x => x.DisabledCount > 0))
             {
+                <p class="fc-muted">@Locale.T("dp.reprocessHint")</p>
                 <div class="fc-actions">
                     <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="ReprocessAsync">@Locale.T("dp.reprocess")</button>
                     @if (!string.IsNullOrEmpty(reprocessMsg)) { <span class="fc-ok">@reprocessMsg</span> }
@@ -248,9 +265,9 @@
                         <span class="dp-time">@When(r.SchoolTime)</span>
                         <span>@Locale.T("dp.recent.row", r.Pin)</span>
                         <span class="fc-pill @(r.Result == DevicePushResults.Applied ? "is-ok" : r.Result == DevicePushResults.Duplicate ? "" : "is-warn")">@ResultText(r.Result)</span>
-                        @if (!string.IsNullOrEmpty(r.Reason) && r.Reason != "OK") { <span class="fc-muted">@FaceText.ReasonText(Locale, r.Reason, r.Reason)</span> }
+                        @if (!string.IsNullOrEmpty(r.Reason) && r.Reason != "OK") { <span class="fc-muted">@ReasonText(r.Reason)</span> }
                         @if (!string.IsNullOrEmpty(r.NoMessage)) { <span class="fc-pill is-warn">@Locale.T("dp.nomsg." + r.NoMessage)</span> }
-                        <span class="fc-muted">@r.DeviceName</span>
+                        <span class="fc-muted">@(string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName)</span>
                     </div>
                 }
             }
@@ -279,7 +296,8 @@
     private int editId, askTokenId, askDeleteId;
     private string editName = "", editLocation = "", editIps = "", editAuth = DevicePushAuth.Token;
     private int editOffset;
-    private bool editActive = true;
+    private bool editActive = true, editTake = true;
+    private string? deleteMsg, listError;      // listError: edit / new secret / delete of a device (shown above the list, not under the register form)
 
     private const int AutoRefreshSeconds = 30;   // the device polls about every 30 s; the badge itself is decided by the server clock (DevicePushOnline)
     private System.Threading.Timer? refreshTimer;
@@ -341,6 +359,14 @@
         code is not null && code.StartsWith("dp.err.", StringComparison.Ordinal)
             ? Locale.T(code)
             : FaceText.ErrorText(Locale, code);
+
+    /// <summary>Why a punch was kept / not applied: this page's own wording first (device switch, student / employee switch, PIN), the face texts otherwise.</summary>
+    private string ReasonText(string reason)
+    {
+        var key = "dp.reason." + reason;
+        var text = Locale.T(key);
+        return text == key ? FaceText.ReasonText(Locale, reason, reason) : text;
+    }
 
     private string When(DateTime? value) => value is null ? Locale.T("dp.never") : ClockText.Stamp(value.Value);
 
@@ -416,7 +442,7 @@
 
     private void BeginEdit(DevicePushDeviceDto d)
     {
-        error = null;
+        listError = deleteMsg = null;
         askTokenId = askDeleteId = 0;
         editId = d.DeviceID;
         editName = d.Name;
@@ -425,6 +451,7 @@
         editAuth = d.AuthMode;
         editIps = d.AllowedIps ?? "";
         editActive = d.IsActive;
+        editTake = d.TakeAttendance;
     }
 
     private void CancelEdit() => editId = 0;
@@ -435,20 +462,21 @@
         editOffset = DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skewSeconds);
     }
 
-    private void AskToken(DevicePushDeviceDto d) { error = null; editId = askDeleteId = 0; askTokenId = d.DeviceID; }
+    private void AskToken(DevicePushDeviceDto d) { listError = deleteMsg = null; editId = askDeleteId = 0; askTokenId = d.DeviceID; }
 
-    private void AskDelete(DevicePushDeviceDto d) { error = null; editId = askTokenId = 0; askDeleteId = d.DeviceID; }
+    private void AskDelete(DevicePushDeviceDto d) { listError = deleteMsg = null; editId = askTokenId = 0; askDeleteId = d.DeviceID; }
 
     private async Task SaveAsync()
     {
         busy = true;
-        error = null;
+        listError = null;
         var result = await DevicePushApi.UpdateAsync(Session.AccessToken, new DevicePushUpdateRequest
         {
             DeviceID = editId,
             Name = editName.Trim(),
             Location = string.IsNullOrWhiteSpace(editLocation) ? null : editLocation.Trim(),
             IsActive = editActive,
+            TakeAttendance = editTake,
             ClockOffsetMinutes = editOffset,
             AuthMode = editAuth,
             AllowedIps = string.IsNullOrWhiteSpace(editIps) ? null : editIps.Trim()
@@ -461,7 +489,7 @@
         }
         else
         {
-            error = Err(result.Error);
+            listError = Err(result.Error);
         }
         busy = false;
     }
@@ -469,7 +497,7 @@
     private async Task NewTokenAsync(DevicePushDeviceDto d)
     {
         busy = true;
-        error = null;
+        listError = null;
         copied = null;
         var result = await DevicePushApi.NewTokenAsync(Session.AccessToken, d.DeviceID);
         askTokenId = 0;
@@ -481,7 +509,7 @@
         }
         else
         {
-            error = Err(result.Error);
+            listError = Err(result.Error);
         }
         busy = false;
     }
@@ -489,26 +517,30 @@
     private async Task DeleteAsync(DevicePushDeviceDto d)
     {
         busy = true;
-        error = null;
+        listError = null;
+        deleteMsg = null;
         var result = await DevicePushApi.DeleteAsync(Session.AccessToken, d.DeviceID);
         askDeleteId = 0;
         if (result.Succeeded)
+        {
+            deleteMsg = Locale.T("dp.deleted");
             await LoadAsync();
+        }
         else
-            error = Err(result.Error);
+            listError = Err(result.Error);
         busy = false;
     }
 
     private async Task ReprocessAsync()
     {
         busy = true;
-        error = null;
+        listError = null;
         reprocessMsg = null;
         var result = await DevicePushApi.ReprocessAsync(Session.AccessToken);
         if (result.Succeeded)
             reprocessMsg = Locale.T("dp.reprocessed", result.Count);
         else
-            error = Err(result.Error);
+            listError = Err(result.Error);
         await LoadAsync();
         busy = false;
     }

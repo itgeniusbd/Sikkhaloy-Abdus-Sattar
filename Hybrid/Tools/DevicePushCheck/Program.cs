@@ -249,7 +249,12 @@ var devA = reg.DeviceID;
     Check("register: only the SHA-256 is stored (not the secret)", hash.Length == 32 && !Encoding.UTF8.GetString(hash).Contains(token) && hash.SequenceEqual(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token))));
 }
 var dup = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900001", Name = "again" }, setup, ct);
-Check("register: the same serial number twice is refused", !dup.Succeeded && dup.Error == "dp.err.snTaken");
+Check("register: the same serial number twice in the same school is refused (own-school message)", !dup.Succeeded && dup.Error == "dp.err.snOwn");
+{
+    var rival = new SessionSnapshot { SchoolID = 1013, UserName = "rival", Role = "Admin" };
+    var steal = await svc.CreateAsync(rival, new DevicePushCreateRequest { SerialNumber = "CKLT900001", Name = "mine now" }, setup, ct);
+    Check("register: a serial number of ANOTHER school is refused with the neutral message (no school named, no secret)", !steal.Succeeded && steal.Error == "dp.err.snTaken" && steal.Token is null && steal.DeviceID == 0);
+}
 Check("register: bad serial / name / ip list refused",
     (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "x y", Name = "n" }, setup, ct)).Error == "dp.err.badSerial"
     && (await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT900002", Name = " " }, setup, ct)).Error == "dp.err.badName"
@@ -527,6 +532,9 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
 // clock offset saved on the page: refused (Future) punches are applied at once; why a message did not go
 {
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1, ClockOffsetMin = 0 WHERE DeviceID = @d", ("@d", dev.DeviceID));      // the auto absent cases above switched the devices off
+    // student 11 may already have a row from the live-clock punch sent over the protocol above (real time of day: applied inside the school hours,
+    // refused outside them). This case is about the fixed clock below, so it starts from a clean day for that student.
+    await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", students[11]), ("@d", today));
     var r = await Push("CKLT910001", "08:30", (StuPin(11), At("10:28")));
     var before = await svc.RecentAsync(session, 5, ct);
     Check("device 2 h ahead, offset not set yet: the punch is Future, nothing applied, the page row says the clock is wrong",
@@ -553,10 +561,152 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
         && DevicePushService.NoMessageReason("Applied", "S", t8, t8.AddSeconds(20), true, 30, true) == null);
 }
 
+// ---- desktop 'Device attendance' switch (attendance settings) versus the push switch of the device (Device push page)
+{
+    async Task ClearToday(int studentIdx) =>
+        await Exec("DELETE FROM dbo.Attendance_Record WHERE SchoolID = @s AND StudentID = @i AND AttendanceDate = @d", ("@s", School), ("@i", students[studentIdx]), ("@d", today));
+    async Task<int> Count(string sql, params (string, object)[] p) => Convert.ToInt32(await Scalar(sql, p));
+    async Task<DevicePushResult> SavePush(bool take, DateTime? now = null) =>
+        await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = dev.DeviceID, Name = "Test device 1", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, ClockOffsetMinutes = 0, TakeAttendance = take }, ct, now);
+    async Task<string?> LogReason(int pin, DateTime deviceTime) =>
+        await Scalar("SELECT Reason FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p AND DeviceTime = @t", ("@d", dev.DeviceID), ("@p", pin), ("@t", deviceTime)) as string;
+    async Task<string?> LogResult(int pin, DateTime deviceTime) =>
+        await Scalar("SELECT Result FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Pin = @p AND DeviceTime = @t", ("@d", dev.DeviceID), ("@p", pin), ("@t", deviceTime)) as string;
+    var deviceOffBefore = await Count("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Reason = N'DeviceOff'", ("@d", dev.DeviceID));
+    Check("push switch: a device starts with attendance ON (column default) and the page says the column is there",
+        deviceOffBefore == 0 && (await svc.ListAsync(session, setup, ct)).PushToggleReady && (await svc.ListAsync(session, setup, ct)).Devices.First(d => d.DeviceID == dev.DeviceID).TakeAttendance);
+
+    // 1. desktop switch OFF, push switch ON -> pushed punches are attendance (this was the reported problem: they were all DeviceOff)
+    await ClearToday(7);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Device_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    var r = await Push("CKLT910001", "08:30", (StuPin(7), At("08:20")));
+    var rows7 = await StuRows(students[7], today);
+    Check("desktop 'Device attendance' OFF + device push ON: the pushed punch becomes attendance (Late, schedule rules)", r.Applied == 1 && rows7.Length == 1 && rows7[0].Status == "Late" && rows7[0].Entry == TimeSpan.Parse("08:20:00"));
+    Check("desktop 'Device attendance' OFF: family notice is handed over exactly like a live punch (Late, student)", events.Count == 1 && events[0].Type == "Late" && events[0].PersonId == students[7] && events[0].Student);
+    Check("desktop 'Device attendance' OFF: no DeviceOff anywhere, the log row is Applied", await LogResult(StuPin(7), At("08:20")) == "Applied" && await Count("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Reason = N'DeviceOff'", ("@d", dev.DeviceID)) == deviceOffBefore);
+
+    // student / employee switches still apply, whatever the desktop switch says
+    await ClearToday(4);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    r = await Push("CKLT910001", "08:30", (StuPin(4), At("08:09")));
+    Check("student attendance OFF: still Disabled / StudentOff (not DeviceOff), no row, no notice", r.Applied == 0 && await LogResult(StuPin(4), At("08:09")) == "Disabled" && await LogReason(StuPin(4), At("08:09")) == "StudentOff" && (await StuRows(students[4], today)).Length == 0 && events.Count == 0);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Employee_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    r = await Push("CKLT910001", "08:30", (EmpPin(2), At("08:11")));
+    Check("employee attendance OFF: Disabled / EmployeeOff", r.Applied == 0 && await LogResult(EmpPin(2), At("08:11")) == "Disabled" && await LogReason(EmpPin(2), At("08:11")) == "EmployeeOff");
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Student_Attendance_Enable = 1, Is_Employee_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+
+    // 2. push switch OFF -> DeviceOff, whatever the desktop switch says
+    var off = await SavePush(false, At("08:31"));
+    var listed = (await svc.ListAsync(session, setup, ct)).Devices.First(d => d.DeviceID == dev.DeviceID);
+    Check("push switch OFF saved; the page list shows it off", off.Succeeded && !listed.TakeAttendance);
+    await ClearToday(6); await ClearToday(8); await ClearToday(5);
+    events.Clear();
+    var p1 = await Push("CKLT910001", "08:40", (StuPin(8), At("08:35")));
+    var p2 = await Push("CKLT910001", "08:40", (StuPin(6), At("08:05")));
+    Check("device push OFF (desktop switch still OFF): Disabled / DeviceOff, nothing written, no notice",
+        p1.Applied == 0 && p2.Applied == 0 && await LogResult(StuPin(8), At("08:35")) == "Disabled" && await LogReason(StuPin(8), At("08:35")) == "DeviceOff"
+        && (await StuRows(students[8], today)).Length == 0 && (await StuRows(students[6], today)).Length == 0 && events.Count == 0);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Device_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+    var p3 = await Push("CKLT910001", "08:41", (StuPin(5), At("08:07")));
+    Check("device push OFF: the desktop switch being ON changes nothing (DeviceOff comes only from the push switch)", p3.Applied == 0 && await LogReason(StuPin(5), At("08:07")) == "DeviceOff" && (await StuRows(students[5], today)).Length == 0);
+    var pageOff = (await svc.ListAsync(session, setup, ct)).Devices.First(d => d.DeviceID == dev.DeviceID);
+    var recentOff = await svc.RecentAsync(session, 5, ct);
+    Check("page: DisabledCount of the device counts the kept punches; recent list says Disabled / DeviceOff", pageOff.DisabledCount >= 3 && recentOff.Items[0].Result == "Disabled" && recentOff.Items[0].Reason == "DeviceOff");
+    var still = await svc.ReprocessAsync(session, At("08:45"), ct, con, tx);
+    Check("reprocess while the device push switch is still OFF: nothing is applied, the rows stay DeviceOff", still.Succeeded && still.Count == 0 && await LogReason(StuPin(8), At("08:35")) == "DeviceOff" && (await StuRows(students[8], today)).Length == 0);
+
+    // 3. switched back on -> the kept punches are evaluated at once (SMS timeout guard: only the punch still inside the window is announced)
+    events.Clear();
+    fakePush.Reset();
+    var on = await SavePush(true, At("08:50"));
+    var rows8 = await StuRows(students[8], today);
+    var rows6 = await StuRows(students[6], today);
+    Check("push switched back ON: the kept DeviceOff punches become attendance (08:35 Late, 08:05 Late: Pre is only before the 08:00 start) and the log rows are Applied",
+        on.Succeeded && on.Count >= 3 && rows8.Length == 1 && rows8[0].Status == "Late" && rows8[0].Entry == TimeSpan.Parse("08:35:00") && rows6.Length == 1 && rows6[0].Status == "Late" && rows6[0].Entry == TimeSpan.Parse("08:05:00")
+        && await LogResult(StuPin(8), At("08:35")) == "Applied" && await LogResult(StuPin(6), At("08:05")) == "Applied",
+        $"on {on.Succeeded}/{on.Count} rows8 {rows8.Length} rows6 {rows6.Length}");
+    Check("reprocess honours the SMS timeout guard (30 min window, reprocessed at 08:50): the 08:35 punch is announced, the 08:05 and 08:07 ones are not",
+        events.Any(e => e.PersonId == students[8]) && !events.Any(e => e.PersonId == students[6]) && !events.Any(e => e.PersonId == students[5]), string.Join(",", events.Select(e => e.PersonId + ":" + e.Type)));
+    Check("no DeviceOff rows are left after the reprocess", await Count("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND Reason = N'DeviceOff'", ("@d", dev.DeviceID)) == 0);
+
+    // stored DeviceOff rows from before this fix (written when the desktop switch was off): the manual 'reprocess' button picks them up
+    await ClearToday(1);      // (student 3 got another device id in the unmapped-PIN case above, so student 1 is used)
+    await Exec("INSERT INTO dbo.Hybrid_DevicePush_Log (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, VerifyType, InOut, ReceivedAt, Result, Reason) VALUES (@s, @d, @p, @t, @t, 15, 0, @t, N'Disabled', N'DeviceOff')",
+        ("@s", School), ("@d", dev.DeviceID), ("@p", StuPin(1)), ("@t", At("08:12")));
+    events.Clear();
+    var manual = await svc.ReprocessAsync(session, At("08:20"), ct, con, tx);
+    var rows3 = await StuRows(students[1], today);
+    Check("manual reprocess of an old stored DeviceOff row: applied at its own time (08:12 Late), announced (inside the window at 08:20)", manual.Succeeded && manual.Count == 1 && rows3.Length == 1 && rows3[0].Entry == TimeSpan.Parse("08:12:00") && rows3[0].Status == "Late" && events.Count == 1 && events[0].PersonId == students[1], $"ok {manual.Succeeded} count {manual.Count} rows {rows3.Length} {(rows3.Length > 0 ? rows3[0].Entry + "/" + rows3[0].Status : "")} events {events.Count}");
+    await ClearToday(2);
+    await Exec("INSERT INTO dbo.Hybrid_DevicePush_Log (SchoolID, DeviceID, Pin, DeviceTime, SchoolTime, VerifyType, InOut, ReceivedAt, Result, Reason) VALUES (@s, @d, @p, @t, @t, 15, 0, @t, N'Disabled', N'DeviceOff')",
+        ("@s", School), ("@d", dev.DeviceID), ("@p", StuPin(2)), ("@t", At("08:03")));
+    events.Clear();
+    manual = await svc.ReprocessAsync(session, At("11:00"), ct, con, tx);
+    Check("manual reprocess hours later: attendance row yes, SMS / push no (outside the SMS time window)", manual.Count == 1 && (await StuRows(students[2], today)).Length == 1 && events.Count == 0);
+    Check("the earlier Disabled / StudentOff punch (student switch was off) is applied by the same reprocess once the student switch is on again", await LogResult(StuPin(4), At("08:09")) == "Applied");
+
+    // the column is optional: a database that did not get Device_Push_Migration.sql item 7 yet keeps working (every device takes attendance)
+    await Exec("ALTER TABLE dbo.Hybrid_DevicePush_Device DROP CONSTRAINT DF_Hybrid_DevicePush_Device_Take; ALTER TABLE dbo.Hybrid_DevicePush_Device DROP COLUMN TakeAttendance");
+    await ClearToday(1);
+    var legacy = await Push("CKLT910001", "08:30", (StuPin(1), At("08:25")));
+    var legacyList = await svc.ListAsync(session, setup, ct);
+    var legacyOff = await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = dev.DeviceID, Name = "Test device 1", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, TakeAttendance = false }, ct);
+    var legacyOn = await svc.UpdateAsync(session, new DevicePushUpdateRequest { DeviceID = dev.DeviceID, Name = "Test device 1", IsActive = true, AuthMode = DevicePushAuth.SerialOnly, TakeAttendance = true }, ct);
+    Check("column not there yet: pushes still become attendance, the list works (PushToggleReady false), switching a device OFF asks for the SQL script, other edits still save",
+        legacy.Applied == 1 && !legacyList.PushToggleReady && legacyList.Devices.Any(d => d.DeviceID == dev.DeviceID && d.TakeAttendance) && !legacyOff.Succeeded && legacyOff.Error == "dp.err.noSchema" && legacyOn.Succeeded);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Device_Attendance_Enable = 0 WHERE SchoolID = @s", ("@s", School));
+    await ClearToday(0);
+    var legacyDesk = await Push("CKLT910001", "08:31", (StuPin(0), At("08:26")));
+    Check("column not there yet + desktop switch OFF: pushed punches are still attendance", legacyDesk.Applied == 1 && (await StuRows(students[0], today)).Length == 1);
+    await Exec("UPDATE dbo.Attendance_Device_Setting SET Is_Device_Attendance_Enable = 1 WHERE SchoolID = @s", ("@s", School));
+    await Exec(script);      // the real migration script adds the column again to the existing table (item 7), then it is idempotent
+    await Exec("SET XACT_ABORT OFF; SET NOCOUNT OFF");
+    Check("migration script item 7 adds the column to an existing table (default 1 = on) and a second run changes nothing",
+        await Count("SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Hybrid_DevicePush_Device') AND name = N'TakeAttendance'") == 1
+        && await Count("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Device WHERE TakeAttendance = 0") == 0 && (await svc.ListAsync(session, setup, ct)).PushToggleReady);
+}
+
+// ---- delete a device (the owning school) and register the same serial number in another school
+{
+    var other = new SessionSnapshot { SchoolID = 1013, UserName = "other school", Role = "Admin" };
+    var made = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "Moves to another school", AuthMode = DevicePushAuth.SerialOnly }, setup, ct);
+    var oldId = made.DeviceID;
+    var sent = await svc.IngestAsync(await Auth("CKLT990002"), Attlog((989002, At("08:22"))), null, "10.0.0.5", At("08:30"), ct);
+    var logsBefore = await LogCount(oldId);
+    Check("delete: the device has history (a pushed punch, TotalPushed > 0), which used to block the delete", made.Succeeded && sent.New == 1 && logsBefore == 1
+        && (await ListAsync()).Count == 1 && (await Scalar("SELECT TotalPushed FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", oldId))) is long t && t > 0);
+
+    var tooSoon = await svc.CreateAsync(other, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "wants it" }, setup, ct);
+    Check("another school cannot register it while it belongs to this school (neutral message)", !tooSoon.Succeeded && tooSoon.Error == "dp.err.snTaken");
+    var foreignDelete = await svc.DeleteAsync(other, oldId, ct);
+    Check("another school cannot delete this school's device", !foreignDelete.Succeeded && foreignDelete.Error == "dp.err.notFound" && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", oldId)) is 1);
+
+    var gone = await svc.DeleteAsync(session, oldId, ct);
+    Check("the owning school can delete a device WITH history", gone.Succeeded && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", oldId)) is 0);
+    Check("delete: the punch history stays (log row kept with its school), the list no longer shows the device", await LogCount(oldId) == logsBefore
+        && await Scalar("SELECT SchoolID FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d", ("@d", oldId)) is School && (await svc.ListAsync(session, setup, ct)).Devices.All(d => d.DeviceID != oldId));
+    var recentAfter = await svc.RecentAsync(session, 200, ct);
+    Check("delete: the recent list still shows the old punch of the deleted device (empty device name)", recentAfter.Items.Any(i => i.Pin == 989002 && i.DeviceName == ""));
+    Check("delete: the deleted device is refused by the server at once (unknown serial)", (await svc.AuthenticateAsync("CKLT990002", null, IPAddress.Loopback, ct, con, tx)).Error == DevicePushService.AuthError.Unknown
+        && Reply(await Controller(svc).Handshake("CKLT990002", null, ct)).Status == 403);
+    Check("delete: deleting it again says not found", (await svc.DeleteAsync(session, oldId, ct)).Error == "dp.err.notFound");
+
+    var moved = await svc.CreateAsync(other, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "New home" }, setup, ct);
+    var newOwner = (int?)await Scalar("SELECT SchoolID FROM dbo.Hybrid_DevicePush_Device WHERE SerialNumber = N'CKLT990002'");
+    Check("after the delete: the same serial number is registered by another school", moved.Succeeded && moved.DeviceID > 0 && moved.DeviceID != oldId && newOwner == 1013);
+    Check("after the delete: this school's old history is untouched by the new registration (still school 1012, old device id)", await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d AND SchoolID = @s", ("@d", oldId), ("@s", School)) is 1
+        && await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Log WHERE DeviceID = @d", ("@d", moved.DeviceID)) is 0);
+    var back = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "wants it back" }, setup, ct);
+    Check("and now this school is the one that gets the neutral message", !back.Succeeded && back.Error == "dp.err.snTaken");
+    Check("the old school can delete its own devices only: the other school's device is not touched by it", !(await svc.DeleteAsync(session, moved.DeviceID, ct)).Succeeded && (await svc.DeleteAsync(other, moved.DeviceID, ct)).Succeeded);
+    var reborn = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990002", Name = "home again" }, setup, ct);
+    Check("a serial number can go back and forth (delete frees it every time)", reborn.Succeeded);
+    await svc.DeleteAsync(session, reborn.DeviceID, ct);
+}
 // clean-up of devices
 {
     var fresh = await svc.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT990001", Name = "typo" }, setup, ct);
-    Check("office: a device that never sent anything can be deleted, one with history cannot", (await svc.DeleteAsync(session, fresh.DeviceID, ct)).Succeeded && !(await svc.DeleteAsync(session, dev.DeviceID, ct)).Succeeded);
+    Check("office: a device that never sent anything can be deleted (a wrong serial number)", (await svc.DeleteAsync(session, fresh.DeviceID, ct)).Succeeded);
     await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET IsActive = 1 WHERE DeviceID = @d", ("@d", devA));      // the auto absent case above switched all devices off
     var again = await svc.NewTokenAsync(session, devA, setup, ct);
     Check("office: a new secret replaces the old one at once", again.Succeeded && again.Token != token && Reply(await Controller(svc).Handshake("CKLT900001", token, ct)).Status == 403 && Reply(await Controller(svc, ip: "10.0.1.1").Handshake("CKLT900001", again.Token, ct)).Status == 200);

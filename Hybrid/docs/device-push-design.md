@@ -105,7 +105,13 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
 ### Same behaviour on all paths
 
 * Same person lookup the desktop uses (device id). A PIN shared by a student and a staff member is `Rejected / Ambiguous`, never guessed.
-* Same flags the desktop and auto absent use: `Is_Device_Attendance_Enable`, `Is_Student_Attendance_Enable`, `Is_Employee_Attendance_Enable` (off = `Disabled`, kept, applied by Reprocess when switched on).
+* Same student / employee flags the desktop and auto absent use: `Is_Student_Attendance_Enable`, `Is_Employee_Attendance_Enable` (off = `Disabled` / `StudentOff` or `EmployeeOff`, kept, applied by Reprocess when switched on).
+* The desktop switch `Is_Device_Attendance_Enable` ("ডিভাইস থেকে হাজিরা" in the attendance settings) is about the **desktop software** and is NOT read by the push path. A school can keep desktop attendance off (the desktop software then only
+  manages users / cards / fingerprints) and still take attendance from pushed punches. The push path has its own switch per device: `Hybrid_DevicePush_Device.TakeAttendance` (default 1; edit the device on the Device push page;
+  Device_Push_Migration.sql item 7). Off = `Disabled` / `DeviceOff`, kept in the log. Switching it back on re-evaluates the kept punches at once (and the **Reprocess** button does the same, also for rows stored before this switch existed);
+  old punches only become attendance (SMS timeout window rule, no SMS / push outside it). Until item 7 is run the column is missing and every device takes attendance.
+* Deleting a device (owning school only) removes the device row and frees its serial number for any school; the raw log rows stay (they carry `SchoolID`; device ids are never reused). Another school that tries to register a taken SN
+  gets a neutral "registered to another school, the previous school must delete it" message (never which school).
 * Same notice: the outcome's `FaceEvent` goes to `FaceAttendanceNotifier`. A punch that **waited** in the device (more than 5 minutes, the face path's `LateArrivedAfter`)
   is announced only while the school's SMS timeout window (`FaceSmsWindow.IsWithin`) is still open (then no push and no SMS); a live punch behaves exactly like a face punch.
   Past-date punches therefore update attendance and never send anything.
@@ -116,7 +122,7 @@ Office page API: `api/devicepush/admin/{devices, devices/update, devices/{id}/to
 ### Office page (`/attendance/device-push`, EN / BN)
 
 Register a device (serial number, label, location, clock offset, secret or serial-only), setup card (server address, port, HTTPS, the URL with the secret, shown once),
-device table (last seen, last push, new punches in the last push, today, unmapped, clock skew warning), switch on/off, new secret, delete (only a device that never sent),
+device table (last seen, last push, new punches in the last push, today, unmapped, clock skew warning), switch on/off, new secret, delete (also a device with history: the serial number is freed, the log stays),
 unmapped PIN list with a Reprocess button, recent punches (PIN and result only).
 
 ## 5. Deploy and device setup
