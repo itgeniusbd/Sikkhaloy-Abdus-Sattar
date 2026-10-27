@@ -164,9 +164,14 @@ The recent list and the "stuck punches" card (punches with no attendance record:
 Attendance records are never deleted by any of them. Process (and the bulk "Reprocess") now also covers punches of a **deleted device**: the log row carries the school, so the PIN is looked up in that school and the normal rules apply (student / employee switch, `BackfillDays`, future check, duplicate guard, SMS time window, push first then SMS). The device's own switch and clock offset are gone, so such a punch counts as "takes attendance" and its stored school time is used as it is. A punch of an existing device whose attendance switch is off is not processed (switch it on, or delete it); a too old punch is never processed (delete it). `Rejected` punches (e.g. off day) are evaluated again too.
 ### Office page (`/attendance/device-push`, EN / BN)
 
-Register a device (serial number, label, location, clock offset, secret or serial-only), setup card (server address, port, HTTPS, the URL with the secret, shown once),
-device table (last seen, last push, new punches in the last push, today, unmapped, clock skew warning), switch on/off, new secret, delete (also a device with history: the serial number is freed, the log stays),
-unmapped PIN list with a Reprocess button, recent punches (PIN and result only).
+One view, no inner page scrollbars on a desktop (checked at 1366x768 and 1920x1080 with a few devices); on a phone it stacks and the page scrolls normally.
+
+* **Top bar:** title with the connection summary ("2 of 2 connected"), the server address / port / HTTPS as small copy chips, and buttons: New device (opens a form popup), What to type on the device, Serial-only way, Short code way, Clock and time zone, Help. The long instruction texts live only in these popups (Esc, backdrop click or the close button closes; focus stays inside; full screen on a phone).
+* **Middle:** one compact card per device (name, SN and place, connected / mode / unmapped / attendance-off pills, last contact, last push, today, total, clock-skew hint with a one-click offset, edit / new secret / delete). Many devices: the row scrolls sideways (arrows, drag, swipe).
+* **Bottom:** the recent punches as a horizontal slider of photo cards like the attendance display: photo (or the default avatar), status badge, 12-hour time, name (or "ID n"), device and the reason, delete and process icon buttons with a confirmation on the card. Filter chips: All / Applied / Stuck / Deleted device, with counts; bulk process / delete of stuck punches and the unmapped PIN list open as popups.
+* The secret and short code are still shown once (popup with copy) and are cleared from the page when the popup closes.
+
+`DevicePushRecentDto` also carries `PersonType`, `PersonId`, `PersonName`, `PhotoPath`. They are read-only and worked out at request time with two batch queries (students: `Student`; staff: `VW_Emp_Info`, both `WHERE SchoolID = session school`), at most the 60 newest punches. Names are never written to `Hybrid_DevicePush_Log`. `PhotoPath` is `/api/public/website/{school}/students|teachers/{id}/photo` (the same public photo route the attendance display uses; the page prepends the API base address) and is empty for an unknown ID or a deleted person.
 
 ## 5. Deploy and device setup
 
@@ -197,5 +202,5 @@ unmapped PIN list with a Reprocess button, recent punches (PIN and result only).
 * Whether the device accepts a path prefix in its server address (token mode) and whether it does HTTPS with the school's certificate chain.
 * Retry behaviour after a 403 / 429 / 500, and the stamp logic when the server answers `ATTLOGStamp=None` (the device may resend its whole history once; replay protection and `BackfillDays` bound the effect).
 * Face / palm / card verify type codes beyond the stored value; live load with hundreds of devices.
-* The office page was compiled (Web and Client build) but not opened in a browser or on a phone; its calls are the same ones `DevicePushCheck` exercises.
+* The office page was compiled (Web and Client build) and its layout measured in headless Edge with sample data (1366x768, 1920x1080, tablet and phone widths, EN and BN, every popup), but not yet opened in the real app or on a phone; its calls are the same ones `DevicePushCheck` exercises.
 The simulated device client in `DevicePushCheck` speaks the protocol to the real controller, which proves the server side, not the device side.

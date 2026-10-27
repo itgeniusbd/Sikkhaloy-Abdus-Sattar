@@ -977,7 +977,18 @@ async Task<int> StuRowsFresh(int n) => (await StuRows(students[n], today)).Lengt
     var again = await svc.NewTokenAsync(session, devA, setup, ct);
     Check("office: a new secret replaces the old one at once", again.Succeeded && again.Token != token && Reply(await Controller(svc).Handshake("CKLT900001", token, ct)).Status == 403 && Reply(await Controller(svc, ip: "10.0.1.1").Handshake("CKLT900001", again.Token, ct)).Status == 200);
     var recent = await svc.RecentAsync(session, 10, ct);
-    Check("office: recent list shows PIN / result, never names", recent.Items.Count > 0 && recent.Items.All(i => i.Pin > 0 && i.Result.Length > 0));
+    Check("office: recent list shows PIN / result for every row", recent.Items.Count > 0 && recent.Items.All(i => i.Pin > 0 && i.Result.Length > 0));
+    // slider cards: the name and the photo path are worked out for the page at request time (the log itself keeps no names)
+    var many = await svc.RecentAsync(session, 500, ct);
+    var stuRow = many.Items.FirstOrDefault(i => i.PersonId == students[0] && i.PersonType == "S");
+    var empRow = many.Items.FirstOrDefault(i => i.PersonType == "E" && employees.Contains(i.PersonId));
+    var stuName = (string?)await Scalar("SELECT StudentsName FROM dbo.Student WHERE StudentID = @i AND SchoolID = @s", ("@i", students[0]), ("@s", School));
+    Check("recent: a student punch carries the student's name and a school-scoped photo path", stuRow != null && stuRow.PersonName == (stuName ?? "") && stuRow.PhotoPath == $"/api/public/website/{School}/students/{students[0]}/photo", $"{stuRow?.PersonName} {stuRow?.PhotoPath}");
+    Check("recent: a staff punch carries a name and a teachers photo path", empRow != null && !string.IsNullOrWhiteSpace(empRow.PersonName) && empRow.PhotoPath == $"/api/public/website/{School}/teachers/{empRow.PersonId}/photo", $"{empRow?.PersonName} {empRow?.PhotoPath}");
+    var strangers = many.Items.Where(i => i.PersonId == 0).ToList();
+    Check("recent: a punch of nobody known has no name and no photo path (the card shows the PIN)", strangers.Count > 0 && strangers.All(i => string.IsNullOrEmpty(i.PersonName) && string.IsNullOrEmpty(i.PhotoPath)), $"{strangers.Count} rows");
+    var capped = await svc.RecentAsync(session, 3, ct);
+    Check("recent: the cap still holds with names resolved", capped.Items.Count <= 3 && capped.Items.All(i => i.PersonId == 0 || !string.IsNullOrEmpty(i.PersonName) || i.PhotoPath == null));
 }
 
 Console.WriteLine();

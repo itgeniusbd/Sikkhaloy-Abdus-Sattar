@@ -183,7 +183,7 @@ public sealed class DevicePushUnmappedPageDto
     public List<DevicePushUnmappedDto> Items { get; set; } = [];
 }
 
-/// <summary>One line of the recent punches list. Only the device user number, never a name.</summary>
+/// <summary>One line of the recent punches list: the device user number, and (read at request time, never stored in the log) the name and photo path of the matched person.</summary>
 public sealed class DevicePushRecentDto
 {
     public DateTime SchoolTime { get; set; }
@@ -200,6 +200,13 @@ public sealed class DevicePushRecentDto
     public bool CanProcess { get; set; }
     /// <summary>Applied / Duplicate or it points at an attendance record: deleting only removes this log line, after an explicit confirmation.</summary>
     public bool IsProtected { get; set; }
+    /// <summary>"S" (student) / "E" (employee) when the PIN was matched to a person of this school; null for an unknown ID.</summary>
+    public string? PersonType { get; set; }
+    public int PersonId { get; set; }
+    /// <summary>Read at request time from Student / Employee (never stored in the punch log). Null for an unknown ID or a person that was deleted.</summary>
+    public string? PersonName { get; set; }
+    /// <summary>Server-relative public photo path of that person (the page adds the API base address); null when there is no person.</summary>
+    public string? PhotoPath { get; set; }
 }
 
 /// <summary>Per-row delete / process of stored punches (ids of the session's school only; others are ignored).</summary>

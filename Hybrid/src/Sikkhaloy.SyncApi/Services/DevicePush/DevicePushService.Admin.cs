@@ -401,6 +401,14 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             }
             try
             {
+                await FillPeopleAsync(con, tx, session.SchoolID, page.Items, facts, ct);
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Device push: could not read the names of the recent punches for school {School}.", session.SchoolID);   // cards fall back to "ID n"
+            }
+            try
+            {
                 await FillNoMessageAsync(con, tx, session.SchoolID, page.Items, facts, ct);
             }
             catch (SqlException ex)
@@ -414,6 +422,59 @@ WHERE l.SchoolID = @School ORDER BY l.LogID DESC
             page.LoadError = "dp.err.dbError";
         }
         return page;
+    }
+
+    /// <summary>
+    /// Name and photo path of the person behind each recent punch (read only, two batch queries for the whole list, never more than the school's own rows;
+    /// the punch log itself holds no names). A punch whose ID matched nobody, or a person deleted since, keeps no name.
+    /// </summary>
+    internal static async Task FillPeopleAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, List<DevicePushRecentDto> items,
+        List<(DateTime Received, string? UserType, int PersonId)> facts, CancellationToken ct)
+    {
+        var students = new HashSet<int>();
+        var employees = new HashSet<int>();
+        for (var i = 0; i < items.Count && i < facts.Count; i++)
+        {
+            if (facts[i].PersonId <= 0)
+                continue;
+            if (facts[i].UserType == "S") students.Add(facts[i].PersonId);
+            else if (facts[i].UserType == "E") employees.Add(facts[i].PersonId);
+        }
+        var studentNames = await ReadNamesAsync(con, tx, schoolId, students,
+            "SELECT StudentID, ISNULL(StudentsName, N'') FROM dbo.Student WHERE SchoolID = @School AND StudentID IN ({0})", ct);
+        var employeeNames = await ReadNamesAsync(con, tx, schoolId, employees,
+            "SELECT EmployeeID, LTRIM(RTRIM(ISNULL(FirstName, N'') + N' ' + ISNULL(LastName, N''))) FROM dbo.VW_Emp_Info WHERE SchoolID = @School AND EmployeeID IN ({0})", ct);
+        for (var i = 0; i < items.Count && i < facts.Count; i++)
+        {
+            var id = facts[i].PersonId;
+            if (id <= 0)
+                continue;
+            if (facts[i].UserType == "S" && studentNames.TryGetValue(id, out var sn))
+            {
+                items[i].PersonType = "S"; items[i].PersonId = id; items[i].PersonName = sn;
+                items[i].PhotoPath = $"/api/public/website/{schoolId}/students/{id}/photo";
+            }
+            else if (facts[i].UserType == "E" && employeeNames.TryGetValue(id, out var en))
+            {
+                items[i].PersonType = "E"; items[i].PersonId = id; items[i].PersonName = en;
+                items[i].PhotoPath = $"/api/public/website/{schoolId}/teachers/{id}/photo";
+            }
+        }
+    }
+
+    private static async Task<Dictionary<int, string>> ReadNamesAsync(
+        SqlConnection con, SqlTransaction? tx, int schoolId, HashSet<int> ids, string sqlWithList, CancellationToken ct)
+    {
+        var names = new Dictionary<int, string>();
+        if (ids.Count == 0)
+            return names;
+        await using var cmd = new SqlCommand(string.Format(sqlWithList, string.Join(",", ids)), con, tx);   // ints only: nothing user typed reaches the text
+        cmd.Parameters.Add("@School", SqlDbType.Int).Value = schoolId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            names[r.GetInt32(0)] = r.IsDBNull(1) ? "" : r.GetString(1);
+        return names;
     }
 
     /// <summary>
