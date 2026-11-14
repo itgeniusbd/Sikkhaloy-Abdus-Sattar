@@ -122,6 +122,7 @@ public static class AppPush
 	public static void ShowIncomingCall(Context context, IncomingCallRequest request)
 	{
 		EnsureChannels(context);
+		PullBridge.MuteWebRingtone();
 		var intent = new Intent(context, typeof(IncomingCallService));
 		intent.SetAction(IncomingCallService.ActionStart);
 		PutCallExtras(intent, request);
@@ -338,7 +339,10 @@ public static class AppPush
 
 		// Sound lives only in IncomingCallService (the phone's default ringtone).
 		// A new channel id is required: Android will not change an existing channel's sound.
-		try { manager.DeleteNotificationChannel("school_incoming_call"); } catch { }
+		foreach (var stale in new[] { "school_incoming_call", "school_incoming_call_v1", "hybrid_incoming_call", "incoming_call" })
+		{
+			try { manager.DeleteNotificationChannel(stale); } catch { }
+		}
 		if (manager.GetNotificationChannel(CallChannelId) is null)
 		{
 			var call = new NotificationChannel(CallChannelId, "ইনকামিং ভয়েস কল", NotificationImportance.Max)

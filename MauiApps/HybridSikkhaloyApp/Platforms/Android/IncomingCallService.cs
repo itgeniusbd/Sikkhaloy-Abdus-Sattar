@@ -48,6 +48,7 @@ public sealed class IncomingCallService : Service
 		}
 
 		StartRingtone();
+		PullBridge.MuteWebRingtone();
 		ScheduleTimeout();
 
 		try

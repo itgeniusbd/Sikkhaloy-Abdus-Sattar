@@ -74,6 +74,26 @@ public sealed class PullBridge : Java.Lang.Object
 			catch { }
 		});
 	}
+
+	/// <summary>
+	/// The live portal in the WebView also rings (sikkhaloyVoice.ringTone / ringFile, and WatchVoiceAsync).
+	/// Stub those so only IncomingCallService plays the phone system ringtone.
+	/// </summary>
+	internal const string MuteWebRingScript =
+		"window.sikkhaloyNativeCallUi=true;window.sikkhaloyNativePushHandlesCall=function(){return true;}" +
+		";(function(){function mute(){try{var v=window.sikkhaloyVoice;if(!v||v.__nativeMuted)return;v.__nativeMuted=true;" +
+		"v.ringTone=function(){return Promise.resolve(false);};v.ringFile=function(){return Promise.resolve(false);};" +
+		"try{if(v.stop)v.stop();}catch(e){}}catch(e){}}mute();if(!window.__hsMuteRing){window.__hsMuteRing=setInterval(mute,300);}})();";
+
+	public static void MuteWebRingtone()
+	{
+		if (_web is null || !_web.TryGetTarget(out var view))
+			return;
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			try { view.EvaluateJavascript(MuteWebRingScript, null); } catch { }
+		});
+	}
 }
 
 /// <summary>RefreshView handler that uses <see cref="WebSwipeRefreshLayout"/> (native SwipeRefreshLayout).</summary>

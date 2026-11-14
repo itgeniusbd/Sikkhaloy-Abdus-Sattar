@@ -1,4 +1,4 @@
-# Hybrid Sikkhaloy signed Release APK + Play AAB (versionName 1.1.0, versionCode 8).
+# Hybrid Sikkhaloy signed Release APK + Play AAB (versionName 1.1.1, versionCode 9).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # Run (PowerShell):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\A.SATTAR-PC\Downloads\Hybrid-Build-Release.ps1"
@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 $project = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\HybridSikkhaloyApp.csproj"
 $keystore = "F:\Keystores\HybridSikkhaloyApp\hybridsikkhaloy.keystore"
 $alias = "hybridsikkhaloy"
-$versionName = "1.1.0"
+$versionName = "1.1.1"
 $destApk = "C:\Users\A.SATTAR-PC\Downloads\SikkhaloyHybrid-v$versionName.apk"
 $destAab = "C:\Users\A.SATTAR-PC\Downloads\SikkhaloyHybrid-v$versionName-play.aab"
 $googleServices = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\Platforms\Android\google-services.json"
