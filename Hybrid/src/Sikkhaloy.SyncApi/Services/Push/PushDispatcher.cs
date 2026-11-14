@@ -146,7 +146,7 @@ public sealed class PushDispatcher : BackgroundService
                 catch (Exception ex)
                 {
                     _log.LogError(ex, "Push job {Kind} (log {LogId}) failed.", job.Kind, job.LogId);
-                    await _store.UpdateLogAsync(job.LogId, 0, 0, 0, 0, "error", true, CancellationToken.None);
+                    await _store.UpdateLogAsync(job.LogId, 0, 0, 0, 0, ErrorStatus(ex), true, CancellationToken.None);
                 }
             }
         }
@@ -207,7 +207,16 @@ public sealed class PushDispatcher : BackgroundService
                 .GroupBy(t => t.Endpoint.Trim(), StringComparer.Ordinal)
                 .Select(g => (Target: g.First(), Ids: g.Select(x => x.Id).Distinct().ToList()))
                 .ToList();
-            var apps = _fcm.IsConfigured ? await _store.LoadFcmAsync(job.Audience, ct) : [];
+            var apps = new List<PushStore.FcmDevice>();
+            try
+            {
+                if (_fcm.IsConfigured)
+                    apps = await _store.LoadFcmAsync(job.Audience, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Push: FCM token list could not be loaded for log {LogId}.", job.LogId);
+            }
             if (devices.Count == 0 && apps.Count == 0)
             {
                 await _store.UpdateLogAsync(job.LogId, 0, 0, 0, 0, doneStatus, true, CancellationToken.None);
@@ -248,40 +257,78 @@ public sealed class PushDispatcher : BackgroundService
                     }
                 });
 
+            string? schoolName = null;
+            var schoolId = job.Audience.SchoolID;
+            if (schoolId > 0)
+            {
+                try
+                {
+                    schoolName = await _store.SchoolNameAsync(schoolId, null, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _log.LogWarning(ex, "Push: school name could not be read for school {SchoolID}.", schoolId);
+                }
+            }
+
             var goneApps = new List<long>();
             if (apps.Count > 0)
             {
                 await Parallel.ForEachAsync(apps, new ParallelOptions { MaxDegreeOfParallelism = ParallelSends, CancellationToken = ct },
                     async (app, token) =>
                     {
-                        var voiceCall = payload.Call || payload.Voiced || job.Kind == PushKinds.Voice;
-                        var schoolId = job.Audience.SchoolID;
-                        var logoUrl = schoolId > 0 ? $"api/public/institutes/{schoolId}/logo" : null;
-                        var photoUrl = PhotoFor(app, schoolId, logoUrl);
-                        var schoolName = schoolId > 0
-                            ? await _store.SchoolNameAsync(schoolId, null, token)
-                            : null;
-                        var heardUser = new PushUser(schoolId, app.UserType, app.RegistrationID, app.StudentID, app.TeacherID);
-                        var outcome = await _fcm.SendAsync(app.Token, new FcmSender.FcmMessage
+                        try
                         {
-                            Title = payload.Title,
-                            Body = payload.ShownBody,
-                            Url = appUrl,
-                            CollapseKey = payload.Tag,
-                            Call = voiceCall,
-                            Type = voiceCall ? "voice_call" : "text",
-                            AudioUrl = payload.AudioUrl,
-                            RingtoneUrl = payload.RingtoneUrl,
-                            LogId = job.LogId > 0 ? job.LogId.ToString() : null,
-                            SchoolName = schoolName,
-                            PhotoUrl = photoUrl,
-                            LogoUrl = logoUrl,
-                            HeardUrl = voiceCall && job.LogId > 0 ? _heard.Create(heardUser, job.LogId) : null
-                        }, token);
-                        if (outcome.Status == PushSendStatus.Sent)
-                            Interlocked.Increment(ref sentDevices);
-                        else if (outcome.Status == PushSendStatus.Gone)
-                            lock (goneApps) goneApps.Add(app.Id);
+                            var voiceCall = payload.Call || payload.Voiced || job.Kind == PushKinds.Voice;
+                            var logoUrl = schoolId > 0 ? $"api/public/institutes/{schoolId}/logo" : null;
+                            string? photoUrl;
+                            try
+                            {
+                                photoUrl = PhotoFor(app, schoolId, logoUrl);
+                            }
+                            catch (Exception ex)
+                            {
+                                _log.LogWarning(ex, "Push: photo URL skipped for FCM {Id}.", app.Id);
+                                photoUrl = logoUrl;
+                            }
+                            string? heardUrl = null;
+                            try
+                            {
+                                if (voiceCall && job.LogId > 0)
+                                {
+                                    var heardUser = new PushUser(schoolId, app.UserType, app.RegistrationID, app.StudentID, app.TeacherID);
+                                    heardUrl = _heard.Create(heardUser, job.LogId);
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                _log.LogWarning(ex, "Push: heard URL skipped for FCM {Id}.", app.Id);
+                            }
+                            var outcome = await _fcm.SendAsync(app.Token, new FcmSender.FcmMessage
+                            {
+                                Title = payload.Title,
+                                Body = payload.ShownBody,
+                                Url = appUrl,
+                                CollapseKey = payload.Tag,
+                                Call = voiceCall,
+                                Type = voiceCall ? "voice_call" : "text",
+                                AudioUrl = payload.AudioUrl,
+                                RingtoneUrl = payload.RingtoneUrl,
+                                LogId = job.LogId > 0 ? job.LogId.ToString() : null,
+                                SchoolName = schoolName,
+                                PhotoUrl = photoUrl,
+                                LogoUrl = logoUrl,
+                                HeardUrl = heardUrl
+                            }, token);
+                            if (outcome.Status == PushSendStatus.Sent)
+                                Interlocked.Increment(ref sentDevices);
+                            else if (outcome.Status == PushSendStatus.Gone)
+                                lock (goneApps) goneApps.Add(app.Id);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _log.LogWarning(ex, "Push: FCM send failed for token {Id} (log {LogId}).", app.Id, job.LogId);
+                        }
                     });
                 await _store.DeactivateFcmAsync(goneApps, CancellationToken.None);
             }
@@ -309,6 +356,15 @@ public sealed class PushDispatcher : BackgroundService
         _queue.Writer.TryComplete();
         await base.StopAsync(cancellationToken);
     }
+
+
+    /// <summary>Hybrid_Push_Log.Status is nvarchar(20). Keep these codes short; the UI maps them to Bangla.</summary>
+    private static string ErrorStatus(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException or IOException or DirectoryNotFoundException => "error:appdata",
+        Microsoft.Data.SqlClient.SqlException => "error:db",
+        _ => "error:server"
+    };
 
     private static string? PhotoFor(PushStore.FcmDevice app, int schoolId, string? logoUrl)
     {

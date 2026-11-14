@@ -2,7 +2,10 @@
 @implements IDisposable
 @inject AppSession Session
 @inject IPushApiClient PushApi
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
 @using Sikkhaloy.Shared.Push
+@using Sikkhaloy.Shared.Face
 
 @* Free Web Push (VAPID) to guardians / teachers / office: compose + send with sent / failed counts, per-school
    settings (events, "পুশ গেলে SMS পাঠাবে না"), recent sends. Needs the internet (desktop: online only). *@
@@ -19,9 +22,9 @@
         </div>
         @if (model is not null && model.SchemaReady)
         {
-            <div class="sms-ui-bal push-devices">
-                <small>নোটিফিকেশন চালু আছে</small>
-                <span><strong>@model.Devices.Students</strong> শিক্ষার্থী/অভিভাবক</span>
+            <div class="sms-ui-bal push-devices" title="ফোন বা ব্রাউজার। এক অ্যাকাউন্ট একাধিক জায়গায় চালু থাকলে আলাদা গোনা হয়। অ্যাপ আর ওয়েবসাইট দুটোই।">
+                <small>নোটিফিকেশন চালু (ডিভাইস)</small>
+                <span><strong>@model.Devices.StudentDevices</strong> শিক্ষার্থী/অভিভাবক</span>
                 <span><strong>@model.Devices.Teachers</strong> শিক্ষক · <strong>@model.Devices.Office</strong> অফিস</span>
             </div>
         }
@@ -46,51 +49,182 @@
             <div class="sms-ui-alert is-warn">ডাটাবেসে পুশ নোটিফিকেশনের টেবিল নেই। Hybrid\Database\Push_Notification_Migration.sql চালাতে হবে (@@Apply = 1)।</div>
         }
         <div class="sms-ui-alert is-info">
-            <span>অভিভাবক/শিক্ষক একবার hybrid.sikkhaloy.com-এ লগইন করে উপরের "নোটিফিকেশন চালু করুন" চাপলে তবেই তার ফোনে যাবে। iPhone-এ আগে Safari থেকে "Add to Home Screen" করতে হয় (iOS 16.4+)।</span>
+            <span>ফোনে পেতে অভিভাবক বা শিক্ষক একবার লগইন করে “নোটিফিকেশন চালু করুন” চাপবেন।</span>
         </div>
 
         <section class="sms-ui-card">
             <div class="sms-ui-card-head">
-                <h2>নোটিফিকেশন পাঠান</h2>
-                <span>সর্বোচ্চ ৩০০ অক্ষর</span>
+                <h2>@(voiceMode ? "ভয়েস ঘোষণা" : "নোটিফিকেশন পাঠান")</h2>
+                <span>সর্বোচ্চ @(voiceMode ? 500 : 300) অক্ষর</span>
             </div>
             <div class="sms-ui-modes no-print">
-                @foreach (var (key, label) in Audiences)
-                {
-                    <label class="@(audience == key ? "is-on" : null)">
-                        <input type="radio" name="push-audience" checked="@(audience == key)" disabled="@busy" @onchange="() => SetAudience(key)" />
-                        <span>@label</span>
-                    </label>
-                }
+                <label class="@(!voiceMode ? "is-on" : null)">
+                    <input type="radio" name="push-mode" checked="@(!voiceMode)" disabled="@busy" @onchange="() => voiceMode = false" />
+                    <span>টেক্সট নোটিফিকেশন</span>
+                </label>
+                <label class="@(voiceMode ? "is-on" : null)">
+                    <input type="radio" name="push-mode" checked="@voiceMode" disabled="@busy" @onchange="() => voiceMode = true" />
+                    <span>ভয়েস ঘোষণা</span>
+                </label>
             </div>
-            @if (audience == PushAudience.Classes)
-            {
-                <div class="push-classes">
-                    @if (model.Classes.Count == 0)
+            <div class="push-block">
+                <h3>কাকে পাঠাবেন</h3>
+                <div class="sms-ui-modes no-print">
+                    @foreach (var (key, label) in Audiences)
                     {
-                        <em>কোনো শ্রেণি পাওয়া যায়নি।</em>
-                    }
-                    @foreach (var cls in model.Classes)
-                    {
-                        <label class="push-class @(classIds.Contains(cls.ClassID) ? "is-on" : null)">
-                            <input type="checkbox" checked="@classIds.Contains(cls.ClassID)" disabled="@busy" @onchange="e => ToggleClass(cls.ClassID, e)" />
-                            <span>@cls.Name</span>
-                            <small title="নোটিফিকেশন চালু থাকা শিক্ষার্থী">@cls.Subscribed</small>
+                        <label class="@(audience == key ? "is-on" : null)">
+                            <input type="radio" name="push-audience" checked="@(audience == key)" disabled="@busy" @onchange="() => SetAudience(key)" />
+                            <span>@label</span>
                         </label>
                     }
                 </div>
+                @if (audience == PushAudience.Classes)
+                {
+                    <div class="push-classes">
+                        @if (model.Classes.Count == 0)
+                        {
+                            <em>কোনো শ্রেণি পাওয়া যায়নি।</em>
+                        }
+                        @foreach (var cls in model.Classes)
+                        {
+                            <label class="push-class @(classIds.Contains(cls.ClassID) ? "is-on" : null)">
+                                <input type="checkbox" checked="@classIds.Contains(cls.ClassID)" disabled="@busy" @onchange="e => ToggleClass(cls.ClassID, e)" />
+                                <span>@cls.Name</span>
+                                <small title="নোটিফিকেশন চালু থাকা শিক্ষার্থী">@cls.Subscribed</small>
+                            </label>
+                        }
+                    </div>
+                }
+                @if (audience == PushAudience.Student)
+                {
+                    <div class="push-student">
+                        <p class="push-hint">নাম, আইডি বা রোল লিখে তালিকা থেকে যতজন দরকার ততজন যোগ করুন। তারপর নিচের “পাঠান” চাপলে শুধু ওই শিক্ষার্থীদের ফোনে ভয়েস বা টেক্সট যাবে।</p>
+                        @if (pickedStudents.Count > 0)
+                        {
+                            <div class="push-picked">
+                                @foreach (var picked in pickedStudents)
+                                {
+                                    <span>
+                                        @picked.Name (@picked.StudentCode)
+                                        <button type="button" disabled="@busy" title="বাদ দিন" @onclick="() => RemoveStudent(picked.StudentID)">×</button>
+                                    </span>
+                                }
+                            </div>
+                            <p class="push-hint">@pickedStudents.Count জন বেছে নেওয়া হয়েছে। আরও যোগ করতে আবার খুঁজুন।</p>
+                        }
+                        <input value="@studentQuery" @oninput="OnStudentQuery" disabled="@busy" placeholder="নাম, আইডি বা রোল" autocomplete="off" />
+                        @if (studentHits.Count > 0)
+                        {
+                            <ul class="push-hits">
+                                @foreach (var hit in studentHits)
+                                {
+                                    var on = pickedStudents.Any(x => x.StudentID == hit.StudentID);
+                                    <li>
+                                        <button type="button" class="@(on ? "is-on" : null)" disabled="@busy" @onclick="() => ToggleStudent(hit)">
+                                            <strong>@hit.Name</strong>
+                                            <small>@hit.StudentCode · @hit.ClassName@(string.IsNullOrWhiteSpace(hit.RollNo) ? "" : " · রোল " + hit.RollNo)@(on ? " · যোগ হয়েছে" : "")</small>
+                                        </button>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else if (studentSearched && studentQuery.Trim().Length > 0)
+                        {
+                            <em>এই সেশনে কাউকে পাওয়া যায়নি।</em>
+                        }
+                    </div>
+                }
+            </div>
+            @if (voiceMode)
+            {
+                <div class="push-block">
+                    <h3>সেভ করা ভয়েস কল</h3>
+                    <p class="push-hint">একবার সেভ করলে ভয়েস থেকে যায়। যতবার খুশি “পাঠান” চাপলে সেই ভয়েসই যাবে। নতুন ফাইল দিয়ে আবার সেভ করলে বদলে যাবে।</p>
+                    <div class="push-cards">
+                        @foreach (var preset in ButtonPresets)
+                        {
+                            var staging = stagingKey == preset.Key && stageAudio is { Length: > 0 };
+                            <article class="push-card is-@preset.Key @(preset.HasAudio ? "has-voice" : null)">
+                                <div class="push-card-top">
+                                    <strong>@preset.Label</strong>
+                                    <em>@(preset.HasAudio ? "সেভ আছে" : "ভয়েস নেই")</em>
+                                </div>
+                                <p>@(staging ? stageAudioName : preset.Title)</p>
+                                <div class="push-card-row">
+                                    <button type="button" class="is-go" disabled="@(busy || !CanSend || !preset.HasAudio)" @onclick="() => SendPresetAsync(preset)">পাঠান</button>
+                                    <button type="button" disabled="@(busy || (!staging && !preset.HasAudio))" @onclick="() => staging ? PreviewFileAsync(stageAudio) : PreviewSavedAsync(preset.AudioUrl)">শুনুন</button>
+                                    <label class="push-pick">
+                                        ফাইল দিন
+                                        <InputFile OnChange="e => StageForAsync(preset.Key, e)" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
+                                    </label>
+                                    @if (staging)
+                                    {
+                                        <button type="button" class="is-go" disabled="@busy" @onclick="() => SavePresetAsync(preset)">সেভ করুন</button>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    </div>
+                </div>
+                <div class="push-tools">
+                    <article class="push-tool">
+                        <h3>রিংটোন</h3>
+                        <p>সব সেভ করা কলে এই রিং বাজবে। একবার সেভ করলে থেকে যায়। না দিলে সাধারণ ফোন রিং।</p>
+                        <div class="push-card-row">
+                            <label class="push-pick">
+                                রিংটোন দিন
+                                <InputFile OnChange="StageRingAsync" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
+                            </label>
+                            <button type="button" disabled="@(busy || !CanPreviewRing)" @onclick="PreviewRingAsync">শুনুন</button>
+                            @if (HasRingPick)
+                            {
+                                <button type="button" class="is-go" disabled="@busy" @onclick="SaveRingAsync">সেভ করুন</button>
+                            }
+                        </div>
+                        <small>@(ringPickName ?? (RingPreset.HasAudio ? "রিংটোন সেভ আছে" : "এখনো সেভ হয়নি"))</small>
+                    </article>
+                    <article class="push-tool">
+                        <h3>অস্থায়ী নোটিশ</h3>
+                        <p>একবারের ভয়েস। বাটনে সেভ হবে না। ফাইল দিয়ে পাঠান।</p>
+                        <input maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="ঘোষণার নাম" />
+                        <div class="push-card-row">
+                            <label class="push-pick">
+                                ফাইল দিন
+                                <InputFile OnChange="OnNoticeFile" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
+                            </label>
+                            <button type="button" disabled="@(busy || !HasNoticeFile)" @onclick="() => PreviewFileAsync(noticeAudio)">শুনুন</button>
+                            <button type="button" class="is-go" disabled="@(busy || !CanSend || !HasNoticeFile)" @onclick="SendAsync">পাঠান</button>
+                        </div>
+                        <small>@(noticeAudioName ?? "ফাইল বাছুন")</small>
+                    </article>
+                </div>
             }
-            <div class="sms-ui-compose push-compose">
-                <label for="push-title">শিরোনাম (খালি রাখলে প্রতিষ্ঠানের নাম)</label>
-                <input id="push-title" maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="@SchoolTitle" />
-                <label for="push-body">মেসেজ</label>
-                <textarea id="push-body" maxlength="300" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
-                <p class="sms-ui-counter">@((body ?? "").Length)/300</p>
-            </div>
-            <div class="push-actions">
-                <button type="button" class="sms-ui-btn" disabled="@(busy || !CanSend)" @onclick="SendAsync">পুশ নোটিফিকেশন পাঠান</button>
-                <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !CanSend)" title="এই অ্যাকাউন্টের নিজের ডিভাইসে একটি টেস্ট নোটিফিকেশন" @onclick="TestAsync">নিজের ডিভাইসে টেস্ট (@model.MyDevices)</button>
-            </div>
+            else
+            {
+                <div class="sms-ui-compose push-compose">
+                    <label for="push-title">শিরোনাম (খালি রাখলে প্রতিষ্ঠানের নাম)</label>
+                    <input id="push-title" maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="@SchoolTitle" />
+                    <label for="push-body">মেসেজ</label>
+                    <textarea id="push-body" maxlength="300" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
+                    <p class="sms-ui-counter">@((body ?? "").Length)/300</p>
+                    <label class="push-mode">
+                        <span>কীভাবে যাবে</span>
+                        <select @bind="manualTts" disabled="@busy">
+                            <option value="@PushModes.Text">শুধু টেক্সট</option>
+                            <option value="@PushModes.Voice" disabled="@(!model.VoiceReady)">শুধু ভয়েস (লেখাটা ভয়েসে পড়া হবে)</option>
+                        </select>
+                    </label>
+                    @CreditHint
+                    @if (!model.VoiceReady)
+                    {
+                        <small class="push-mode-warn">সার্ভারে বাংলা ভয়েস (TTS) এখনো সেট করা নেই।</small>
+                    }
+                </div>
+                <div class="push-actions">
+                    <button type="button" class="sms-ui-btn" disabled="@(busy || !CanSend)" @onclick="SendAsync">পুশ নোটিফিকেশন পাঠান</button>
+                    <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || !CanSend)" title="এই অ্যাকাউন্টের নিজের ডিভাইসে একটি টেস্ট নোটিফিকেশন" @onclick="TestAsync">নিজের ডিভাইসে টেস্ট (@model.MyDevices)</button>
+                </div>
+            }
             @if (!string.IsNullOrWhiteSpace(sendMessage))
             {
                 <div class="sms-ui-alert @(sendOk ? "is-info" : "is-warn") push-progress">@sendMessage</div>
@@ -120,14 +254,46 @@
                         <legend>কোন কোন ঘটনায় অভিভাবকের কাছে যাবে</legend>
                         <label class="push-check"><input type="checkbox" @bind="settings.Notice" /><span>নোটিশ প্রকাশ</span></label>
                         <label class="push-check"><input type="checkbox" @bind="settings.Homework" /><span>হোমওয়ার্ক</span></label>
-                        <label class="push-check"><input type="checkbox" @bind="settings.Attendance" /><span>অনুপস্থিত / দেরি (হাজিরার SMS যাদের যায়)</span></label>
-                        <label class="push-check"><input type="checkbox" @bind="settings.Payment" /><span>ফি জমার রসিদ</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Attendance" /><span>হাজিরা: এন্ট্রি, এক্সিট, লেট, লেট অ্যাবসেন্ট, অ্যাবসেন্ট — এই একটি সুইচে সব চালু বা বন্ধ</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.Payment" /><span>পেমেন্ট: ফি জমা, ইনভেন্টরি সেল, কমিটির জমা ও বকেয়া</span></label>
                         <label class="push-check"><input type="checkbox" @bind="settings.Result" /><span>রেজাল্ট প্রকাশ</span></label>
+                    </fieldset>
+                    <fieldset disabled="@(!settings.Enabled || busy)">
+                        <legend>হাজিরা ও পেমেন্ট নোটিফিকেশন: টেক্সট নাকি ভয়েস</legend>
+                        <label class="push-mode">
+                            <span>হাজিরা (এন্ট্রি, এক্সিট, লেট, অ্যাবসেন্ট)</span>
+                            <select @bind="settings.AttendanceMode">
+                                <option value="@PushModes.Text">শুধু টেক্সট</option>
+                                <option value="@PushModes.Voice">শুধু ভয়েস</option>
+                            </select>
+                        </label>
+                        <label class="push-mode">
+                            <span>পেমেন্ট (ফি জমা, ইনভেন্টরি সেল, বকেয়া)</span>
+                            <select @bind="settings.PaymentMode">
+                                <option value="@PushModes.Text">শুধু টেক্সট</option>
+                                <option value="@PushModes.Voice">শুধু ভয়েস</option>
+                            </select>
+                        </label>
+                        <small>&#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9ae;&#x9be;&#x9a8;&#x9c7; SMS-&#x98f;&#x9b0; &#x9ae;&#x9a4;&#x9cb; &#x9aa;&#x9c1;&#x9b0;&#x9cb; &#x9b2;&#x9c7;&#x996;&#x9be;&#x987; (&#x9a8;&#x9be;&#x9ae;, &#x996;&#x9be;&#x9a4;, &#x9ae;&#x9be;&#x9b8;, &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be;&#x9b0; &#x99f;&#x9be;&#x995;&#x9be; &#x9b8;&#x9b9;) &#x9ac;&#x9be;&#x982;&#x9b2;&#x9be; &#x9aa;&#x9cd;&#x9b0;&#x9be;&#x995;&#x9c3;&#x9a4;&#x9bf;&#x995; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7; &#x9aa;&#x9a1;&#x9bc;&#x9c7; &#x9b6;&#x9cb;&#x9a8;&#x9be;&#x9a8;&#x9cb; &#x9b9;&#x9ac;&#x9c7;, &#x99f;&#x9be;&#x995;&#x9be;&#x9b0; &#x985;&#x999;&#x9cd;&#x995; &#x995;&#x9a5;&#x9be;&#x9af;&#x9bc; (&#x9af;&#x9c7;&#x9ae;&#x9a8; &#x98f;&#x995; &#x9b9;&#x9be;&#x99c;&#x9be;&#x9b0;, &#x9a6;&#x9c1;&#x987; &#x9b9;&#x9be;&#x99c;&#x9be;&#x9b0;)&#x964; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7; &#x9aa;&#x9be;&#x9a0;&#x9be;&#x9b2;&#x9c7; &#x9ab;&#x9cb;&#x9a8;&#x9c7; &#x995;&#x9b2; &#x98f;&#x9b2;&#x9be;&#x9b0;&#x9cd;&#x99f; &#x993; &#x986;&#x9aa;&#x9a8;&#x9be;&#x9b0; &#x9b8;&#x9c7;&#x9ad; &#x995;&#x9b0;&#x9be; &#x9b0;&#x9bf;&#x982;&#x99f;&#x9cb;&#x9a8; &#x9ac;&#x9be;&#x99c;&#x9ac;&#x9c7;, &#x9a7;&#x9b0;&#x9b2;&#x9c7; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x99a;&#x9b2;&#x9ac;&#x9c7;, &#x986;&#x9b0; &#x9aa;&#x9c1;&#x9b0;&#x9cb; &#x9b2;&#x9c7;&#x996;&#x9be;&#x99f;&#x9bf;&#x993; &#x9a8;&#x9cb;&#x99f;&#x9bf;&#x9ab;&#x9bf;&#x995;&#x9c7;&#x9b6;&#x9a8; &#x9a4;&#x9be;&#x9b2;&#x9bf;&#x995;&#x9be;&#x9af;&#x9bc; &#x99c;&#x9ae;&#x9be; &#x9a5;&#x9be;&#x995;&#x9ac;&#x9c7;&#x964; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9ac;&#x9be;&#x9a8;&#x9be;&#x9a8;&#x9cb; &#x9a8;&#x9be; &#x997;&#x9c7;&#x9b2;&#x9c7; &#x9b2;&#x9c7;&#x996;&#x9be;&#x99f;&#x9be; &#x99f;&#x9c7;&#x995;&#x9cd;&#x9b8;&#x99f;&#x9c7;&#x987; &#x9af;&#x9be;&#x9ac;&#x9c7;&#x964;</small>
+                        @if (!model.VoiceReady)
+                        {
+                            <small class="push-mode-warn">সার্ভারে বাংলা ভয়েস (TTS) এখনো সেট করা নেই, তাই ভয়েস বেছে নিলেও এখন টেক্সটই যাবে।</small>
+                        }
+                        @CreditHint
+                        <label class="push-check"><input type="checkbox" @bind="settings.AutoDue" /><span><b>&#x9ae;&#x9be;&#x9b8;&#x9c7;&#x9b0; &#x9b6;&#x9c7;&#x9b7; &#x9a4;&#x9be;&#x9b0;&#x9bf;&#x996; &#x9aa;&#x9c7;&#x9b0;&#x9cb;&#x9b2;&#x9c7; &#x9b8;&#x9cd;&#x9ac;&#x9af;&#x9bc;&#x982;&#x995;&#x9cd;&#x9b0;&#x9bf;&#x9af;&#x9bc; &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be; &#x9aa;&#x9c1;&#x9b6;</b> (&#x9b8;&#x995;&#x9be;&#x9b2; &#x9e7;&#x9e6;&#x99f;&#x9be;&#x9b0; &#x9aa;&#x9b0;, &#x9ab;&#x9bf;-&#x98f;&#x9b0; &#x9b6;&#x9c7;&#x9b7; &#x9a4;&#x9be;&#x9b0;&#x9bf;&#x996; &#x9aa;&#x9c7;&#x9b0;&#x9cb;&#x9b2;&#x9c7; &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be;&#x9a6;&#x9be;&#x9b0;&#x9c7;&#x9b0; &#x985;&#x9ad;&#x9bf;&#x9ad;&#x9be;&#x9ac;&#x995;&#x995;&#x9c7; &#x98f;&#x995;&#x9ac;&#x9be;&#x9b0; &#x995;&#x9b0;&#x9c7; &#x9aa;&#x9c1;&#x9b6; &#x9af;&#x9be;&#x9ac;&#x9c7;; &#x99f;&#x9c7;&#x995;&#x9cd;&#x9b8;&#x99f;/&#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9aa;&#x9c7;&#x9ae;&#x9c7;&#x9a8;&#x9cd;&#x99f;&#x9c7;&#x9b0; &#x9a7;&#x9b0;&#x9a8; &#x985;&#x9a8;&#x9c1;&#x9af;&#x9be;&#x9af;&#x9bc;&#x9c0;)</span></label>
+                        @if (!model.AutoDueSchemaReady)
+                        {
+                            <small class="push-mode-warn">&#x9b8;&#x9cd;&#x9ac;&#x9af;&#x9bc;&#x982;&#x995;&#x9cd;&#x9b0;&#x9bf;&#x9af;&#x9bc; &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be; &#x9aa;&#x9c1;&#x9b6; &#x9b8;&#x9c7;&#x9ad; &#x995;&#x9b0;&#x9a4;&#x9c7; &#x986;&#x997;&#x9c7; &#x9a1;&#x9be;&#x99f;&#x9be;&#x9ac;&#x9c7;&#x9b8;&#x9c7; Push_Auto_Due_Migration.sql &#x99a;&#x9be;&#x9b2;&#x9be;&#x9a4;&#x9c7; &#x9b9;&#x9ac;&#x9c7;&#x964;</small>
+                        }
+                        @if (!model.VoiceModeSchemaReady)
+                        {
+                            <small class="push-mode-warn">ভয়েস সেটিং সেভ করতে আগে ডাটাবেসে Push_Voice_Mode_Migration.sql চালাতে হবে।</small>
+                        }
                     </fieldset>
                     <fieldset disabled="@(!settings.Enabled || busy)">
                         <legend>SMS খরচ কমানো</legend>
                         <label class="push-check"><input type="checkbox" @bind="settings.SkipSmsWhenPushed" /><span>পুশ গেলে SMS পাঠাবে না (ফি জমার রসিদ): অভিভাবকের অন্তত একটি ডিভাইসে পুশ পৌঁছালে রসিদের SMS যাবে না।</span></label>
-                        <label class="push-check"><input type="checkbox" @bind="settings.SkipAttendanceSms" /><span>হাজিরার (অনুপস্থিত/দেরি) SMS-ও বাদ দেবে, যদি পুশ পৌঁছায়। বন্ধ থাকলে হাজিরার SMS সবসময় যাবে।</span></label>
+                        <label class="push-check"><input type="checkbox" @bind="settings.SkipAttendanceSms" /><span>হাজিরার SMS বাদ দেবে, যদি পুশ পৌঁছায়। বন্ধ থাকলে হাজিরার SMS সবসময় যাবে।</span></label>
                         <small>পুশ না পৌঁছালে (নোটিফিকেশন চালু নেই, ফোনে নেট নেই) আগের মতোই SMS যাবে।</small>
                     </fieldset>
                     <div class="push-actions">
@@ -146,7 +312,7 @@
                     <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">রিফ্রেশ</button>
                 </div>
                 <div class="sms-ui-table-wrap">
-                    <table class="sms-ui-table">
+                    <table class="sms-ui-table tbl-cards">
                         <thead>
                             <tr><th>সময়</th><th>ধরন</th><th>মেসেজ</th><th>কাকে</th><th>ডিভাইস</th><th>সফল</th><th>ব্যর্থ</th><th>মেয়াদ শেষ</th><th>পাঠিয়েছেন</th></tr>
                         </thead>
@@ -158,15 +324,15 @@
                             @foreach (var row in model.Logs)
                             {
                                 <tr>
-                                    <td>@row.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")</td>
-                                    <td>@KindText(row.Kind)</td>
-                                    <td class="push-log-body"><strong>@row.Title</strong><br />@row.Body</td>
-                                    <td>@AudienceText(row.Audience)</td>
-                                    <td>@row.Targets</td>
-                                    <td class="push-ok">@row.Sent</td>
-                                    <td class="push-bad">@row.Failed</td>
-                                    <td>@row.Expired</td>
-                                    <td>@(row.CreatedBy ?? "—")</td>
+                                    <td data-label="সময়">@row.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")</td>
+                                    <td data-label="ধরন">@KindText(row.Kind)</td>
+                                    <td data-label="মেসেজ" class="push-log-body"><strong>@row.Title</strong><br />@row.Body</td>
+                                    <td data-label="কাকে">@AudienceText(row.Audience)</td>
+                                    <td data-label="ডিভাইস">@row.Targets</td>
+                                    <td data-label="সফল" class="push-ok">@row.Sent</td>
+                                    <td data-label="ব্যর্থ" class="push-bad">@row.Failed</td>
+                                    <td data-label="মেয়াদ শেষ">@row.Expired</td>
+                                    <td data-label="পাঠিয়েছেন">@(row.CreatedBy ?? "—")</td>
                                 </tr>
                             }
                         </tbody>
@@ -177,13 +343,17 @@
     }
 </div>
 
+<ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
+
 @code {
     private static readonly (string Key, string Label)[] Audiences =
     [
         (PushAudience.Guardians, "সকল অভিভাবক/শিক্ষার্থী"),
+        (PushAudience.Student, "নির্দিষ্ট শিক্ষার্থী"),
         (PushAudience.Classes, "নির্দিষ্ট শ্রেণি"),
         (PushAudience.Teachers, "শিক্ষক"),
         (PushAudience.Office, "অফিস (অ্যাডমিন/সাব-অ্যাডমিন)"),
+        (PushAudience.Donors, "কমিটি / দাতা"),
         (PushAudience.Everyone, "সবাই")
     ];
 
@@ -195,11 +365,36 @@
     private bool sendOk;
     private bool settingsOk;
     private string audience = PushAudience.Guardians;
+    private bool voiceMode;
+    private byte[]? noticeAudio;
+    private string? noticeAudioName;
+    private byte[]? stageAudio;
+    private string? stageAudioName;
+    private string? stagingKey;
+    private byte[]? ringPick;
+    private string? ringPickName;
+    private List<PushPresetDto> presets = PushPresets.Defaults.ToList();
+    private IEnumerable<PushPresetDto> ButtonPresets => presets.Where(x => x.Key != PushPresets.RingKey);
+    private PushPresetDto RingPreset => presets.FirstOrDefault(x => x.Key == PushPresets.RingKey) ?? new PushPresetDto { Key = PushPresets.RingKey };
+    private string? SavedRingUrl => RingPreset.HasAudio ? RingPreset.AudioUrl : null;
+    private bool HasRingPick => ringPick is { Length: > 0 };
+    private bool CanPreviewRing => HasRingPick || RingPreset.HasAudio;
+    private bool HasNoticeFile => noticeAudio is { Length: > 0 };
     private readonly HashSet<int> classIds = [];
+    private readonly List<PushStudentHitDto> pickedStudents = [];
+    private string studentQuery = "";
+    private List<PushStudentHitDto> studentHits = [];
+    private bool studentSearched;
+    private int studentSearchGen;
     private string? title;
     private string? body;
+    private string manualTts = PushModes.Text;
     private string? sendMessage;
     private string? settingsMessage;
+    private string? popupText;
+    private bool popupError;
+    private long popupLogId;
+    private string popupWho = "";
     private CancellationTokenSource? poll;
 
     private bool CanSend => model is { Configured: true, SchemaReady: true } && settings.Enabled;
@@ -207,11 +402,32 @@
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
+    // ElevenLabs voice is paid with the school's AI credits: a hint when they are low or finished (the voice then falls back to the normal voice)
+    private FaceVoiceCreditsDto? voiceCredits;
+    private bool CreditActive => voiceCredits is { Ready: true, Applies: true, ElevenReady: true } && voiceCredits.PerThousand > 0;
+    private bool CreditZero => CreditActive && voiceCredits!.Zero;
+    private bool CreditLow => CreditActive && voiceCredits!.Low;
+    private RenderFragment CreditHint => @<text>
+        @if (CreditZero)
+        {
+            <small class="push-mode-warn">ElevenLabs &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7;&#x9b0; AI &#x995;&#x9cd;&#x9b0;&#x9c7;&#x9a1;&#x9bf;&#x99f; &#x9b6;&#x9c7;&#x9b7;&#x964; &#x9b0;&#x9bf;&#x99a;&#x9be;&#x9b0;&#x9cd;&#x99c; &#x9a8;&#x9be; &#x995;&#x9b0;&#x9be; &#x9aa;&#x9b0;&#x9cd;&#x9af;&#x9a8;&#x9cd;&#x9a4; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9aa;&#x9c1;&#x9b6; &#x9b8;&#x9be;&#x9a7;&#x9be;&#x9b0;&#x9a3; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7; (&#x9a8;&#x9be; &#x9a5;&#x9be;&#x995;&#x9b2;&#x9c7; &#x99f;&#x9c7;&#x995;&#x9cd;&#x9b8;&#x99f;&#x9c7;) &#x9af;&#x9be;&#x9ac;&#x9c7;&#x964; <a href="ai/billing">&#x9b0;&#x9bf;&#x99a;&#x9be;&#x9b0;&#x9cd;&#x99c; &#x995;&#x9b0;&#x9c1;&#x9a8;</a></small>
+        }
+        else if (CreditLow)
+        {
+            <small class="push-mode-warn">ElevenLabs &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7;&#x9b0; AI &#x995;&#x9cd;&#x9b0;&#x9c7;&#x9a1;&#x9bf;&#x99f; &#x995;&#x9ae;&#x9c7; &#x98f;&#x9b8;&#x9c7;&#x99b;&#x9c7;&#x964; &#x9ac;&#x9be;&#x995;&#x9bf; &#x986;&#x99b;&#x9c7; @voiceCredits!.Balance <a href="ai/billing">&#x9b0;&#x9bf;&#x99a;&#x9be;&#x9b0;&#x9cd;&#x99c; &#x995;&#x9b0;&#x9c1;&#x9a8;</a></small>
+        }
+    </text>;
+
     private async Task LoadAsync()
     {
         loading = model is null;
         model = await PushApi.GetAdminAsync(Session.AccessToken);
         settings = model.Settings ?? new PushSettingsDto();
+        try { voiceCredits = await FaceApi.GetVoiceCreditsAsync(Session.AccessToken); }
+        catch (Exception) { voiceCredits = null; }       // the hint is optional: never block the push page
+        var presetPage = await PushApi.GetPresetsAsync(Session.AccessToken);
+        if (presetPage.Items.Count > 0)
+            presets = presetPage.Items;
         loading = false;
     }
 
@@ -231,10 +447,11 @@
 
     private async Task SendAsync()
     {
-        if (string.IsNullOrWhiteSpace(body))
+        if (!ReadyAudience())
+            return;
+        if (string.IsNullOrWhiteSpace(body) && !(voiceMode && noticeAudio is { Length: > 0 }))
         {
-            sendOk = false;
-            sendMessage = PushDeviceService.ErrorText("push.needBody");
+            ShowPopup(PushDeviceService.ErrorText("push.needBody"), true);
             return;
         }
         busy = true;
@@ -242,27 +459,287 @@
         progress = null;
         try
         {
-            var result = await PushApi.SendAsync(Session.AccessToken, new PushSendRequest
+            string? audioUrl = null;
+            string? ringtoneUrl = null;
+            if (voiceMode && noticeAudio is { Length: > 0 })
             {
-                Audience = audience,
-                ClassIds = classIds.ToList(),
-                Title = title,
-                Body = body ?? ""
-            });
-            sendOk = result.Succeeded;
-            if (!result.Succeeded)
-            {
-                sendMessage = PushDeviceService.ErrorText(result.Error);
-                return;
+                var uploaded = await PushApi.UploadAudioAsync(Session.AccessToken, noticeAudio, noticeAudioName ?? "notice.mp3");
+                if (!uploaded.Succeeded || string.IsNullOrWhiteSpace(uploaded.AudioUrl))
+                {
+                    ShowPopup(PushDeviceService.ErrorText(uploaded.Error ?? "push.badAudio"), true);
+                    return;
+                }
+                audioUrl = uploaded.AudioUrl;
             }
-            sendMessage = "পাঠানো শুরু হয়েছে। নিচে ফলাফল দেখুন।";
-            body = "";
-            title = "";
-            StartPolling(result.LogId);
+            if (voiceMode && string.IsNullOrWhiteSpace(ringtoneUrl))
+                ringtoneUrl = SavedRingUrl;
+            await DispatchAsync(title, body, voiceMode, audioUrl, ringtoneUrl, clearAfter: true);
         }
         finally
         {
             busy = false;
+        }
+    }
+
+    private async Task SavePresetAsync(PushPresetDto preset)
+    {
+        if (stageAudio is not { Length: > 0 } || stagingKey != preset.Key)
+        {
+            sendOk = false;
+            sendMessage = PushDeviceService.ErrorText("push.needVoice");
+            return;
+        }
+        busy = true;
+        sendMessage = null;
+        try
+        {
+            var uploaded = await PushApi.UploadAudioAsync(Session.AccessToken, stageAudio, stageAudioName ?? "notice.mp3");
+            if (!uploaded.Succeeded || string.IsNullOrWhiteSpace(uploaded.AudioUrl))
+            {
+                sendOk = false;
+                sendMessage = PushDeviceService.ErrorText(uploaded.Error ?? "push.badAudio");
+                return;
+            }
+            var saved = await PushApi.SavePresetAsync(Session.AccessToken, new PushPresetSaveRequest
+            {
+                Key = preset.Key,
+                Title = preset.Title,
+                Body = preset.Body,
+                AudioUrl = uploaded.AudioUrl
+            });
+            sendOk = saved.Succeeded;
+            sendMessage = saved.Succeeded
+                ? $"{preset.Label}-এর ভয়েস সেভ হয়েছে। যতবার খুশি পাঠাতে পারবেন।"
+                : PushDeviceService.ErrorText(saved.Error ?? "push.badAudio");
+            if (saved.Succeeded)
+            {
+                var presetPage = await PushApi.GetPresetsAsync(Session.AccessToken);
+                if (presetPage.Items.Count > 0)
+                    presets = presetPage.Items;
+                stageAudio = null;
+                stageAudioName = null;
+                stagingKey = null;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task StageRingAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null)
+            return;
+        if (file.Size > 4_000_000)
+        {
+            sendOk = false;
+            sendMessage = "ফাইল ৪ মেগাবাইটের ছোট হতে হবে।";
+            return;
+        }
+        await using var stream = file.OpenReadStream(4_000_000);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        ringPick = buffer.ToArray();
+        ringPickName = file.Name;
+    }
+
+    private async Task SaveRingAsync()
+    {
+        if (ringPick is not { Length: > 0 })
+        {
+            sendOk = false;
+            sendMessage = "আগে রিংটোনের ফাইল দিন।";
+            return;
+        }
+        busy = true;
+        sendMessage = null;
+        try
+        {
+            var uploaded = await PushApi.UploadAudioAsync(Session.AccessToken, ringPick, ringPickName ?? "ring.mp3");
+            if (!uploaded.Succeeded || string.IsNullOrWhiteSpace(uploaded.AudioUrl))
+            {
+                sendOk = false;
+                sendMessage = PushDeviceService.ErrorText(uploaded.Error ?? "push.badAudio");
+                return;
+            }
+            var saved = await PushApi.SavePresetAsync(Session.AccessToken, new PushPresetSaveRequest
+            {
+                Key = PushPresets.RingKey,
+                Title = "রিংটোন",
+                Body = "রিংটোন",
+                AudioUrl = uploaded.AudioUrl
+            });
+            sendOk = saved.Succeeded;
+            sendMessage = saved.Succeeded
+                ? "রিংটোন সেভ হয়েছে। সব সেভ করা কলে এই রিং বাজবে।"
+                : PushDeviceService.ErrorText(saved.Error ?? "push.badAudio");
+            if (saved.Succeeded)
+            {
+                var presetPage = await PushApi.GetPresetsAsync(Session.AccessToken);
+                if (presetPage.Items.Count > 0)
+                    presets = presetPage.Items;
+                ringPick = null;
+                ringPickName = null;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task PreviewRingAsync() =>
+        ringPick is { Length: > 0 } ? PreviewFileAsync(ringPick) : PreviewSavedAsync(RingPreset.AudioUrl);
+
+    private Task StageForAsync(string key, InputFileChangeEventArgs e)
+    {
+        stagingKey = key;
+        return TakeAudioAsync(e, notice: false);
+    }
+
+    private async Task SendPresetAsync(PushPresetDto preset)
+    {
+        if (!ReadyAudience())
+            return;
+        if (!preset.HasAudio || string.IsNullOrWhiteSpace(preset.AudioUrl))
+        {
+            ShowPopup("এই বাটনের ভয়েস এখনো সেট হয়নি। mp3 বেছে নিয়ে সেভ করুন।", true);
+            return;
+        }
+        busy = true;
+        sendMessage = null;
+        progress = null;
+        try
+        {
+            await DispatchAsync(preset.Title, preset.Body, true, preset.AudioUrl, SavedRingUrl ?? preset.RingtoneUrl, clearAfter: false);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task DispatchAsync(string? titleText, string? bodyText, bool voice, string? audioUrl, string? ringtoneUrl, bool clearAfter)
+    {
+        popupWho = AudienceLabel();
+        var result = await PushApi.SendAsync(Session.AccessToken, new PushSendRequest
+        {
+            Audience = audience,
+            ClassIds = classIds.ToList(),
+            StudentIds = audience == PushAudience.Student ? pickedStudents.Select(x => x.StudentID).ToList() : [],
+            Title = titleText,
+            Body = bodyText ?? "",
+            Voice = voice,
+            AudioUrl = audioUrl,
+            RingtoneUrl = ringtoneUrl,
+            Tts = voice ? null : manualTts
+        });
+        if (!result.Succeeded)
+        {
+            ShowPopup(PushDeviceService.ErrorText(result.Error), true);
+            return;
+        }
+        var started = voice
+            ? $"{popupWho} — ভয়েস পাঠানো শুরু হয়েছে। ফল একটু পর এই বক্সে আসবে।"
+            : $"{popupWho} — পাঠানো শুরু হয়েছে। ফল একটু পর এই বক্সে আসবে।";
+        ShowPopup(started, false, result.LogId);
+        if (clearAfter)
+        {
+            body = "";
+            title = "";
+            noticeAudio = null;
+            noticeAudioName = null;
+        }
+        StartPolling(result.LogId);
+    }
+
+    private async Task PreviewSavedAsync(string? url)
+    {
+        var file = Playable(url);
+        if (file.Length == 0)
+            return;
+        try
+        {
+            await Js.InvokeAsync<bool>("sikkhaloyVoice.playFile", file);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            sendOk = false;
+            sendMessage = "এই ব্রাউজারে অডিও বাজানো যায়নি।";
+        }
+    }
+
+    private static string Playable(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return "";
+        const string prefix = "api/push/audio/";
+        var at = url.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        return at >= 0 ? "/push-audio/" + url[(at + prefix.Length)..] : "";
+    }
+
+    private async Task OnNoticeFile(InputFileChangeEventArgs e) => await TakeAudioAsync(e, notice: true);
+
+    private async Task TakeAudioAsync(InputFileChangeEventArgs e, bool notice)
+    {
+        var file = e.File;
+        if (file is null)
+            return;
+        if (file.Size > 4_000_000)
+        {
+            sendOk = false;
+            sendMessage = "ফাইল ৪ মেগাবাইটের ছোট হতে হবে।";
+            return;
+        }
+        await using var stream = file.OpenReadStream(4_000_000);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        if (notice)
+        {
+            noticeAudio = buffer.ToArray();
+            noticeAudioName = file.Name;
+        }
+        else
+        {
+            stageAudio = buffer.ToArray();
+            stageAudioName = file.Name;
+        }
+    }
+
+    private async Task PreviewFileAsync(byte[]? bytes)
+    {
+        if (bytes is not { Length: > 0 })
+            return;
+        try
+        {
+            await Js.InvokeAsync<bool>("sikkhaloyVoice.previewBytes", Convert.ToBase64String(bytes), "audio/mpeg");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            sendOk = false;
+            sendMessage = "এই ব্রাউজারে অডিও বাজানো যায়নি।";
+        }
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return;
+        try
+        {
+            var heard = await Js.InvokeAsync<bool>("sikkhaloyVoice.speak", body, "bn-BD");
+            if (!heard)
+            {
+                sendOk = false;
+                sendMessage = "এই ব্রাউজারে কথা বলানো যায়নি। লেখা ঠিক থাকলেও পাঠানো যাবে — ফোনে শোনা যাবে।";
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            sendOk = false;
+            sendMessage = "এই ব্রাউজারে কথা বলানো যায়নি। লেখা ঠিক থাকলেও পাঠানো যাবে — ফোনে শোনা যাবে।";
         }
     }
 
@@ -273,12 +750,14 @@
         try
         {
             var result = await PushApi.TestAsync(Session.AccessToken);
-            sendOk = result.Succeeded;
-            sendMessage = result.Succeeded
-                ? $"টেস্ট নোটিফিকেশন পাঠানো হচ্ছে ({result.Targets}টি ডিভাইসে)।"
-                : PushDeviceService.ErrorText(result.Error);
-            if (result.Succeeded)
-                StartPolling(result.LogId);
+            if (!result.Succeeded)
+            {
+                ShowPopup(PushDeviceService.ErrorText(result.Error), true);
+                return;
+            }
+            popupWho = "নিজের ডিভাইস";
+            ShowPopup($"নিজের ডিভাইসে টেস্ট পাঠানো হচ্ছে ({result.Targets}টি)। ফল একটু পর এই বক্সে আসবে।", false, result.LogId);
+            StartPolling(result.LogId);
         }
         finally
         {
@@ -310,6 +789,16 @@
                 if (row is not null)
                 {
                     progress = row;
+                    if (popupLogId == row.Id && popupText is not null)
+                    {
+                        var done = row.Status is not ("queued" or "sending");
+                        popupError = done && row.Sent == 0;
+                        popupText = done
+                            ? DoneText(popupWho, row)
+                            : $"{popupWho} — পাঠানো হচ্ছে। সফল {row.Sent}, ব্যর্থ {row.Failed}।";
+                        sendOk = !popupError;
+                        sendMessage = popupText;
+                    }
                     StateHasChanged();
                     if (row.Status is not ("queued" or "sending"))
                         break;
@@ -339,17 +828,142 @@
         }
     }
 
-    private static string StatusText(string? status) => status switch
+    private bool ReadyAudience()
     {
-        "queued" => "অপেক্ষায়…",
-        "sending" => "পাঠানো হচ্ছে…",
-        "done" => "শেষ হয়েছে",
-        "skipped" => "পাঠানো হয়নি (সার্ভারে কী নেই)",
-        "dropped" => "পাঠানো যায়নি (লাইন পূর্ণ)",
-        "timeout" => "সময় শেষ",
-        "error" => "ত্রুটি",
-        _ => status ?? ""
+        if (audience == PushAudience.Classes && classIds.Count == 0)
+        {
+            ShowPopup(PushDeviceService.ErrorText("push.needClass"), true);
+            return false;
+        }
+        if (audience == PushAudience.Student && pickedStudents.Count == 0)
+        {
+            ShowPopup(PushDeviceService.ErrorText("push.needStudent"), true);
+            return false;
+        }
+        return true;
+    }
+
+    private string AudienceLabel() => audience switch
+    {
+        PushAudience.Guardians => "সকল অভিভাবক/শিক্ষার্থী",
+        PushAudience.Classes => "নির্বাচিত শ্রেণি",
+        PushAudience.Teachers => "শিক্ষক",
+        PushAudience.Office => "অফিস",
+        PushAudience.Donors => "কমিটি / দাতা",
+        PushAudience.Everyone => "সবাই",
+        PushAudience.Student => StudentAudienceLabel(),
+        _ => "নির্বাচিতদের কাছে"
     };
+
+    private static string DoneText(string who, PushLogDto row)
+    {
+        if (IsFailedStatus(row.Status))
+            return $"{who} — পাঠানো শেষ হয়নি ({StatusText(row.Status)})।";
+        if (row.Targets <= 0 || (row.Sent == 0 && row.Failed == 0))
+            return $"{who} — কোনো ডিভাইসে অ্যাপ/নোটিফিকেশন চালু নেই। শিক্ষার্থীকে অ্যাপে লগইন করে নোটিফিকেশন চালু রাখতে বলুন।";
+        if (row.Sent == 0)
+            return $"{who} — {row.Targets}টি ডিভাইসে পাঠানো হয়েছিল, কিন্তু পৌঁছায়নি।";
+        return row.Failed > 0
+            ? $"{who} — {row.Sent}টি ডিভাইসে পৌঁছেছে, {row.Failed}টিতে যায়নি।"
+            : $"{who} — {row.Sent}টি ডিভাইসে পৌঁছেছে।";
+    }
+
+    private void ShowPopup(string text, bool error, long logId = 0)
+    {
+        popupText = text;
+        popupError = error;
+        popupLogId = logId;
+        sendOk = !error;
+        sendMessage = text;
+    }
+
+    private void ClosePopup() => popupText = null;
+
+    private async Task OnStudentQuery(ChangeEventArgs e)
+    {
+        studentQuery = e.Value?.ToString() ?? "";
+        var gen = ++studentSearchGen;
+        studentSearched = false;
+        var q = studentQuery.Trim();
+        if (q.Length < 1)
+        {
+            studentHits = [];
+            return;
+        }
+        await Task.Delay(280);
+        if (gen != studentSearchGen)
+            return;
+        studentHits = await PushApi.SearchStudentsAsync(Session.AccessToken, q);
+        if (gen != studentSearchGen)
+            return;
+        studentSearched = true;
+    }
+
+    private string StudentAudienceLabel()
+    {
+        if (pickedStudents.Count == 0)
+            return "নির্দিষ্ট শিক্ষার্থী";
+        if (pickedStudents.Count == 1)
+            return StudentChip(pickedStudents[0]);
+        if (pickedStudents.Count <= 4)
+            return string.Join(", ", pickedStudents.Select(StudentChip));
+        return pickedStudents.Count + " জন শিক্ষার্থী";
+    }
+
+    private static string StudentChip(PushStudentHitDto hit) =>
+        string.IsNullOrWhiteSpace(hit.StudentCode) ? hit.Name : $"{hit.Name} ({hit.StudentCode})";
+
+    private void ToggleStudent(PushStudentHitDto hit)
+    {
+        var at = pickedStudents.FindIndex(x => x.StudentID == hit.StudentID);
+        if (at >= 0)
+        {
+            pickedStudents.RemoveAt(at);
+            return;
+        }
+        if (pickedStudents.Count >= 50)
+        {
+            ShowPopup("একবারে ৫০ জনের বেশি বেছে নেওয়া যায় না।", true);
+            return;
+        }
+        pickedStudents.Add(hit);
+        audience = PushAudience.Student;
+    }
+
+    private void RemoveStudent(int id)
+    {
+        var at = pickedStudents.FindIndex(x => x.StudentID == id);
+        if (at >= 0)
+            pickedStudents.RemoveAt(at);
+    }
+
+    private static bool IsFailedStatus(string? status)
+    {
+        var s = status ?? "";
+        return s is "dropped" or "timeout" or "skipped" or "error"
+            || s.StartsWith("error:", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StatusText(string? status)
+    {
+        var s = (status ?? "").Trim();
+        if (s.StartsWith("novoice:", StringComparison.OrdinalIgnoreCase))
+            return "ভয়েস তৈরি হয়নি, টেক্সট পাঠানো হয়েছে";
+        return s.ToLowerInvariant() switch
+        {
+            "queued" => "অপেক্ষায়…",
+            "sending" => "পাঠানো হচ্ছে…",
+            "done" => "শেষ হয়েছে",
+            "skipped" => "FCM/ওয়েব-পুশ কনফিগ নেই",
+            "dropped" => "পাঠানো যায়নি (লাইন পূর্ণ)",
+            "timeout" => "সময় শেষ",
+            "error" or "error:server" => "সার্ভারে ত্রুটি",
+            "error:appdata" or "error:heard-key" => "সার্ভারে App_Data লেখার অনুমতি নেই",
+            "error:db" or "error:fcm-query" => "ডাটাবেস/FCM টোকেন পড়া যায়নি",
+            _ when s.StartsWith("error:", StringComparison.OrdinalIgnoreCase) => "সার্ভারে ত্রুটি (" + s[6..] + ")",
+            _ => string.IsNullOrEmpty(s) ? "অজানা অবস্থা" : s
+        };
+    }
 
     private static string KindText(string kind) => kind switch
     {
@@ -360,6 +974,7 @@
         PushKinds.Result => "রেজাল্ট",
         PushKinds.Attendance => "হাজিরা",
         PushKinds.Payment => "ফি রসিদ",
+        PushKinds.Voice => "ভয়েস ঘোষণা",
         _ => kind
     };
 
@@ -375,11 +990,19 @@
             var text = string.Join(", ", names);
             return text.Length == 0 ? "শ্রেণি" : text;
         }
+        if (value.StartsWith("students:", StringComparison.Ordinal))
+        {
+            var n = value[(value.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries).Length;
+            return n + " জন শিক্ষার্থী";
+        }
+        if (value.StartsWith("student:", StringComparison.Ordinal))
+            return "নির্দিষ্ট শিক্ষার্থী";
         return value switch
         {
             PushAudience.Guardians => "সকল অভিভাবক",
             PushAudience.Teachers => "শিক্ষক",
             PushAudience.Office => "অফিস",
+            PushAudience.Donors => "কমিটি / দাতা",
             PushAudience.Everyone => "সবাই",
             "self" => "নিজের ডিভাইস",
             _ => value

@@ -58,7 +58,7 @@ IF @@ROWCOUNT = 0
         await using var cmd = new SqlCommand { Connection = con, CommandTimeout = 60 };
         cmd.Parameters.AddWithValue("@S", spec.SchoolID);
         cmd.Parameters.AddWithValue("@Y", spec.EducationYearID);
-        const string cols = "f.FcmID, f.Token, f.UserType, f.RegistrationID, f.StudentID, f.TeacherID, ISNULL((SELECT TOP 1 t.EmployeeID FROM dbo.Teacher AS t WHERE t.TeacherID = f.TeacherID AND f.TeacherID <> 0), 0) AS EmployeeID";
+        const string cols = "f.FcmID, f.Token, f.UserType, f.RegistrationID, f.StudentID, f.TeacherID";
         const string active = "f.SchoolID = @S AND f.IsActive = 1";
         if (spec.AllStudents)
         {
@@ -133,7 +133,7 @@ WHERE {active} AND f.UserType = @FmT AND f.RegistrationID = @FmR AND f.StudentID
                     reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
                     reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
                     reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
-                    reader.IsDBNull(6) ? 0 : reader.GetInt32(6)));
+                    0));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
