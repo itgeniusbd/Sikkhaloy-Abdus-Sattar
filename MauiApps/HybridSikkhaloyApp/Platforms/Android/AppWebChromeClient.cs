@@ -305,7 +305,7 @@ public class AppWebChromeClient : MauiWebChromeClient
 		try
 		{
 			var status = await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>();
-			if (status != PermissionStatus.Granted)
+			if (status != PermissionStatus.Granted && await LocationDisclosure.EnsureAcceptedAsync())
 				status = await MainThread.InvokeOnMainThreadAsync(() => Permissions.RequestAsync<Permissions.LocationWhenInUse>());
 			granted = status == PermissionStatus.Granted;
 		}

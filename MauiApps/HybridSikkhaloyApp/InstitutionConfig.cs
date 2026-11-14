@@ -7,6 +7,10 @@ public static class InstitutionConfig
 	public const string HomeUrl = "https://hybrid.sikkhaloy.com/";
 	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
 	public const string Website = "https://sikkhaloy.com/";
+	public const string BrandDark = "#075A24";
+	public const string BrandGold = "#D4C07A";
+	public const string ApiBaseUrl = "https://hybridapi.sikkhaloy.com";
+
 
 	// Support numbers from hybrid.sikkhaloy.com/#contact (IT Genius)
 	public const string SupportBrand = "IT GENIUS";
@@ -40,6 +44,31 @@ public static class InstitutionConfig
 		new("আমাদের গ্রাহক", "https://hybrid.sikkhaloy.com/#customers"),
 		new("যোগাযোগ", "app:contact"), // special: opens the Contact tab
 	];
+
+	public static bool IsTrustedHost(string? host) =>
+		!string.IsNullOrEmpty(host)
+		&& (host.Equals("sikkhaloy.com", StringComparison.OrdinalIgnoreCase)
+			|| host.EndsWith(".sikkhaloy.com", StringComparison.OrdinalIgnoreCase));
+
+	public static bool IsTrustedUrl(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var u)
+		&& string.Equals(u.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+		&& IsTrustedHost(u.Host);
+
+
+	public static string? AbsoluteMediaUrl(string? url)
+	{
+		if (string.IsNullOrWhiteSpace(url)) return null;
+		url = url.Trim();
+		if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+			return url;
+		return ApiBaseUrl.TrimEnd('/') + "/" + url.TrimStart('/');
+	}
+
+	public static bool IsHybridUrl(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var u)
+		&& u.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+		&& u.Host.Equals("hybrid.sikkhaloy.com", StringComparison.OrdinalIgnoreCase);
 
 	public static bool IsAllowedHost(string? host)
 	{

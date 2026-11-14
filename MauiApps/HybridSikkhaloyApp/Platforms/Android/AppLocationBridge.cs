@@ -40,10 +40,10 @@ public sealed class AppLocationBridge : Java.Lang.Object
 			if (manager is null)
 				return false;
 
-			Location? newest = null;
+			Android.Locations.Location? newest = null;
 			foreach (var provider in new[] { LocationManager.GpsProvider, LocationManager.NetworkProvider, LocationManager.PassiveProvider })
 			{
-				Location? fix = null;
+				Android.Locations.Location? fix = null;
 				try { fix = manager.GetLastKnownLocation(provider); }
 				catch (Java.Lang.SecurityException) { }
 				if (fix is not null && (newest is null || fix.Time > newest.Time))
@@ -53,7 +53,7 @@ public sealed class AppLocationBridge : Java.Lang.Object
 			if (newest is null || Java.Lang.JavaSystem.CurrentTimeMillis() - newest.Time > MaxFixAgeMs)
 				return false;
 #pragma warning disable CA1416, CS0618
-			return OperatingSystem.IsAndroidVersionAtLeast(31) ? newest.IsMock : newest.IsFromMockProvider;
+			return newest.IsFromMockProvider; // deprecated in API 31 but still reports mock fixes
 #pragma warning restore CA1416, CS0618
 		}
 		catch (Exception)

@@ -42,12 +42,17 @@ public static class MauiProgram
 					st.DomStorageEnabled = true;
 					st.LoadsImagesAutomatically = true;
 					st.MediaPlaybackRequiresUserGesture = false;
+					st.SetGeolocationEnabled(true);
 					st.SetSupportMultipleWindows(false);
 					st.MixedContentMode = Android.Webkit.MixedContentHandling.CompatibilityMode;
 				});
 				Try(() => Android.Webkit.CookieManager.Instance?.SetAcceptThirdPartyCookies(webView, true));
 				// lets the page tell pull-to-refresh whether a pull may start (top of page, no popup/inner scroll)
-				Try(() => webView.AddJavascriptInterface(new PullBridge(), PullBridge.Name));
+				Try(() =>
+				{
+					webView.AddJavascriptInterface(new PullBridge(), PullBridge.Name);
+					PullBridge.AttachWebView(webView);
+				});
 
 				if (handler is Microsoft.Maui.Handlers.WebViewHandler webViewHandler)
 				{

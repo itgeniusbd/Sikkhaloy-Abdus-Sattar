@@ -27,6 +27,35 @@ public class MainActivity : MauiAppCompatActivity
 		catch
 		{
 		}
+
+		try
+		{
+			AppPush.Start(this);
+			AppPush.OpenFrom(Intent);
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("HYBRID", "Push startup: " + ex.Message);
+		}
+	}
+
+	protected override void OnNewIntent(Intent? intent)
+	{
+		base.OnNewIntent(intent);
+		if (intent is not null)
+		{
+			Intent = intent;
+			AppPush.OpenFrom(intent);
+		}
+	}
+
+	protected override void OnResume()
+	{
+		base.OnResume();
+		try { AppPush.ClearBadge(this); }
+		catch (Exception ex) { Android.Util.Log.Warn("HYBRID", "Clear badge: " + ex.Message); }
+		try { AppPush.OpenFrom(Intent); }
+		catch (Exception ex) { Android.Util.Log.Warn("HYBRID", "Open push: " + ex.Message); }
 	}
 
 	protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)

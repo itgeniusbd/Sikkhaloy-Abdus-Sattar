@@ -32,6 +32,10 @@ public sealed class PullBridge : Java.Lang.Object
 {
 	public const string Name = "HybridApp";
 
+	static WeakReference<AWebView>? _web;
+
+	public static void AttachWebView(AWebView webView) => _web = new WeakReference<AWebView>(webView);
+
 	[JavascriptInterface]
 	[Export("set")]
 	public void Set(string? allow) => PullState.PageAllows = allow == "1";
@@ -44,6 +48,32 @@ public sealed class PullBridge : Java.Lang.Object
 	[JavascriptInterface]
 	[Export("print")]
 	public void Print() => MainThread.BeginInvokeOnMainThread(() => AppPrint.PrintCurrentWebView());
+
+	[JavascriptInterface]
+	[Export("pushToken")]
+	public string PushToken() => AppPush.Token ?? "";
+
+	public static bool TryOpen(string? url)
+	{
+		if (!InstitutionConfig.IsTrustedUrl(url) || _web is null || !_web.TryGetTarget(out var view))
+			return false;
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			try { view.LoadUrl(url!); } catch { }
+		});
+		return true;
+	}
+
+	public static void AnnounceToken()
+	{
+		if (_web is null || !_web.TryGetTarget(out var view))
+			return;
+		MainThread.BeginInvokeOnMainThread(() =>
+		{
+			try { view.EvaluateJavascript("try{window.dispatchEvent(new Event('sikkhaloy-native-push'));}catch(e){}", null); }
+			catch { }
+		});
+	}
 }
 
 /// <summary>RefreshView handler that uses <see cref="WebSwipeRefreshLayout"/> (native SwipeRefreshLayout).</summary>

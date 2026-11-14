@@ -65,6 +65,8 @@ public partial class MainPage : ContentPage
 		"window.addEventListener('popstate',report);window.addEventListener('hashchange',report);setInterval(report,800);" +
 		// Print: route window.print to the native PrintManager
 		"try{window.print=function(){try{B.print();}catch(e){}};}catch(e){}" +
+		"window.sikkhaloyNativePush={platform:'fcm',token:function(){try{return B.pushToken()||'';}catch(e){return '';}}};" +
+		"try{window.dispatchEvent(new Event('sikkhaloy-native-push'));}catch(e){}" +
 		"report();})();";
 
 	public MainPage()
@@ -112,6 +114,14 @@ public partial class MainPage : ContentPage
 		_loaded = true;
 		// Always try to load: the network state can be misreported (VPN, Chromebook, captive Wi-Fi...).
 		// A real failure shows the retry page (Navigated failure or the 15 s failsafe).
+#if ANDROID
+		if (AppPush.PendingUrl is string pending && InstitutionConfig.IsTrustedUrl(pending))
+		{
+			AppPush.PendingUrl = null;
+			Load(pending);
+			return;
+		}
+#endif
 		Load(InstitutionConfig.HomeUrl);
 	}
 
