@@ -11,12 +11,14 @@ public sealed class AuthController : ControllerBase
     private readonly AuthService _auth;
     private readonly JwtTokenService _tokens;
     private readonly RefreshTokenStore _refresh;
+    private readonly ILogger<AuthController> _log;
 
-    public AuthController(AuthService auth, JwtTokenService tokens, RefreshTokenStore refresh)
+    public AuthController(AuthService auth, JwtTokenService tokens, RefreshTokenStore refresh, ILogger<AuthController> log)
     {
         _auth = auth;
         _tokens = tokens;
         _refresh = refresh;
+        _log = log;
     }
 
     [HttpPost("login")]
@@ -31,8 +33,9 @@ public sealed class AuthController : ControllerBase
             await AttachTokensAsync(result, authTime: null, existingRefresh: null, cancellationToken);
             return Ok(result);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _log.LogError(ex, "Login failed after the account check for {UserName}", request?.UserName);
             return Ok(new LoginResponse { Succeeded = false, Error = "login.failed" });
         }
     }
@@ -163,7 +166,16 @@ public sealed class AuthController : ControllerBase
         if (result.Session is null)
             return;
 
-        var stamp = await _auth.GetPasswordStampAsync(result.Session.UserName, cancellationToken);
+        string? stamp = null;
+        try
+        {
+            stamp = await _auth.GetPasswordStampAsync(result.Session.UserName, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Password stamp could not be read for {UserName}; issuing a token without it", result.Session.UserName);
+        }
+
         var (token, expires) = _tokens.Create(result.Session, authTime, stamp);
         result.AccessToken = token;
         result.ExpiresAt = expires;
@@ -171,13 +183,22 @@ public sealed class AuthController : ControllerBase
         if (!AuthSessionPolicy.IsPersistentRole(result.Session.Role))
             return;
 
-        if (!string.IsNullOrWhiteSpace(existingRefresh))
-            _refresh.Revoke(existingRefresh);
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(existingRefresh))
+                _refresh.Revoke(existingRefresh);
 
-        result.RefreshToken = await _refresh.IssueAsync(
-            result.Session.UserName,
-            result.Session.DeviceId,
-            _tokens.PersistentRefreshLifetime,
-            cancellationToken);
+            result.RefreshToken = await _refresh.IssueAsync(
+                result.Session.UserName,
+                result.Session.DeviceId,
+                _tokens.PersistentRefreshLifetime,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Student/Teacher must still get a normal access token if App_Data\\auth-refresh is not writable.
+            _log.LogError(ex, "Refresh token could not be stored for {UserName}; continuing with a normal login", result.Session.UserName);
+            result.RefreshToken = null;
+        }
     }
 }

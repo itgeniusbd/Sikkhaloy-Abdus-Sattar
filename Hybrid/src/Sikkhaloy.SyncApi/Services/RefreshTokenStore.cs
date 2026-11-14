@@ -22,23 +22,31 @@ public sealed class RefreshTokenStore
         _log = log;
     }
 
-    public async Task<string> IssueAsync(string userName, string? deviceId, TimeSpan lifetime, CancellationToken cancellationToken)
+    public async Task<string?> IssueAsync(string userName, string? deviceId, TimeSpan lifetime, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(userName))
-            throw new ArgumentException("User name is required.", nameof(userName));
+            return null;
 
-        Directory.CreateDirectory(_directory);
-        var raw = "rt_" + ToBase64Url(RandomNumberGenerator.GetBytes(32));
-        var record = new RefreshRecord
+        try
         {
-            UserName = userName.Trim(),
-            DeviceId = (deviceId ?? "").Trim(),
-            ExpiresAt = DateTimeOffset.UtcNow.Add(lifetime),
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-        var path = PathFor(raw);
-        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(record, Json), cancellationToken);
-        return raw;
+            Directory.CreateDirectory(_directory);
+            var raw = "rt_" + ToBase64Url(RandomNumberGenerator.GetBytes(32));
+            var record = new RefreshRecord
+            {
+                UserName = userName.Trim(),
+                DeviceId = (deviceId ?? "").Trim(),
+                ExpiresAt = DateTimeOffset.UtcNow.Add(lifetime),
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+            var path = PathFor(raw);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(record, Json), cancellationToken);
+            return raw;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Could not persist a refresh token for {UserName} under {Directory}", userName, _directory);
+            return null;
+        }
     }
 
     public async Task<RefreshRecord?> TryReadAsync(string? raw, CancellationToken cancellationToken)
