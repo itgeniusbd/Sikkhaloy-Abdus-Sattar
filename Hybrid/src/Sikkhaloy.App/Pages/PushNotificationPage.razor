@@ -55,7 +55,7 @@
         <section class="sms-ui-card">
             <div class="sms-ui-card-head">
                 <h2>@(voiceMode ? "ভয়েস ঘোষণা" : "নোটিফিকেশন পাঠান")</h2>
-                <span>সর্বোচ্চ @(voiceMode ? 500 : 300) অক্ষর</span>
+                <span>সর্বোচ্চ @(voiceMode ? 2000 : 300) অক্ষর</span>
             </div>
             <div class="sms-ui-modes no-print">
                 <label class="@(!voiceMode ? "is-on" : null)">
@@ -205,7 +205,7 @@
                     <label for="push-title">শিরোনাম (খালি রাখলে প্রতিষ্ঠানের নাম)</label>
                     <input id="push-title" maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="@SchoolTitle" />
                     <label for="push-body">মেসেজ</label>
-                    <textarea id="push-body" maxlength="300" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
+                    <textarea id="push-body" maxlength="@(voiceMode ? 2000 : 300)" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
                     <p class="sms-ui-counter">@((body ?? "").Length)/300</p>
                     <label class="push-mode">
                         <span>কীভাবে যাবে</span>
@@ -603,7 +603,10 @@
     {
         if (!ReadyAudience())
             return;
-        if (!preset.HasAudio || string.IsNullOrWhiteSpace(preset.AudioUrl))
+        var customBody = (body ?? "").Trim();
+        var presetBody = (preset.Body ?? "").Trim();
+        var useCustom = customBody.Length > 0 && !string.Equals(customBody, presetBody, StringComparison.Ordinal);
+        if (!useCustom && (!preset.HasAudio || string.IsNullOrWhiteSpace(preset.AudioUrl)))
         {
             ShowPopup("এই বাটনের ভয়েস এখনো সেট হয়নি। mp3 বেছে নিয়ে সেভ করুন।", true);
             return;
@@ -613,7 +616,10 @@
         progress = null;
         try
         {
-            await DispatchAsync(preset.Title, preset.Body, true, preset.AudioUrl, SavedRingUrl ?? preset.RingtoneUrl, clearAfter: false);
+            if (useCustom)
+                await DispatchAsync(string.IsNullOrWhiteSpace(title) ? preset.Title : title, customBody, true, null, SavedRingUrl ?? preset.RingtoneUrl, clearAfter: false);
+            else
+                await DispatchAsync(preset.Title, preset.Body, true, preset.AudioUrl, SavedRingUrl ?? preset.RingtoneUrl, clearAfter: false);
         }
         finally
         {

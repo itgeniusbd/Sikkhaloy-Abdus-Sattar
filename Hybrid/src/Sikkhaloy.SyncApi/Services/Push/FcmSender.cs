@@ -31,6 +31,8 @@ public sealed class FcmSender
         public string? PhotoUrl { get; init; }
         public string? LogoUrl { get; init; }
         public string? HeardUrl { get; init; }
+        /// <summary>Full notice text for on-device TTS if audio cannot be played. May be longer than Body.</summary>
+        public string? Speech { get; init; }
     }
 
     private readonly IConfiguration _config;
@@ -105,6 +107,9 @@ public sealed class FcmSender
             Add("photoUrl", message.PhotoUrl);
             Add("logoUrl", message.LogoUrl);
             Add("heardUrl", message.HeardUrl);
+            if (!string.IsNullOrWhiteSpace(message.Speech))
+                data["speech"] = message.Speech!;
+            FitData(data, 4096);
 
             var android = new Dictionary<string, object?> { ["priority"] = "HIGH" };
             if (!string.IsNullOrWhiteSpace(message.CollapseKey))
@@ -144,6 +149,41 @@ public sealed class FcmSender
         }
     }
 
+    /// <summary>Keep an FCM data payload under 4 KB, preferring audio and speech over decorative URLs.</summary>
+    private static void FitData(Dictionary<string, string> data, int limit)
+    {
+        int Size()
+        {
+            var n = 0;
+            foreach (var kv in data)
+                n += Encoding.UTF8.GetByteCount(kv.Key) + Encoding.UTF8.GetByteCount(kv.Value);
+            return n;
+        }
+
+        static string Cut(string text, int keep)
+        {
+            if (keep < 8) keep = 8;
+            if (text.Length <= keep) return text;
+            return text[..keep].TrimEnd() + "…";
+        }
+
+        foreach (var field in new[] { "speech", "body" })
+        {
+            while (Size() > limit && data.TryGetValue(field, out var text) && text.Length > 8)
+            {
+                var overflow = Size() - limit;
+                var keep = Math.Max(8, text.Length - Math.Max(16, overflow));
+                data[field] = Cut(text, keep);
+            }
+        }
+        foreach (var field in new[] { "ringtoneUrl", "logoUrl", "photoUrl" })
+        {
+            if (Size() <= limit)
+                break;
+            data.Remove(field);
+        }
+    }
+
     private string? Absolutize(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -153,7 +193,7 @@ public sealed class FcmSender
             return url;
         var root = (_config["Firebase:PublicApiBaseUrl"] ?? "").Trim().TrimEnd('/');
         if (root.Length == 0)
-            return url;
+            root = "https://hybridapi.sikkhaloy.com";
         return root + "/" + url.TrimStart('/');
     }
 

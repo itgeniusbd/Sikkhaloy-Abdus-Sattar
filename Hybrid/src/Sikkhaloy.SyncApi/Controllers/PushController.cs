@@ -268,7 +268,7 @@ public sealed class PushController : ControllerBase
         var ringtoneUrl = await OwnAudioAsync(session.SchoolID, request?.RingtoneUrl, ct);
         if (voice && ((request?.AudioUrl is { Length: > 0 } && audioUrl is null) || (request?.RingtoneUrl is { Length: > 0 } && ringtoneUrl is null)))
             return Ok(Fail("push.badAudio"));
-        var body = PushNotifier.Clean(request?.Body, voice ? 500 : 300);
+        var body = PushNotifier.Clean(request?.Body, voice ? 2000 : 300);
         if (body.Length == 0)
             body = voice && audioUrl is not null ? "ভয়েস ঘোষণা" : "";
         if (body.Length == 0)
@@ -332,8 +332,11 @@ public sealed class PushController : ControllerBase
             TtlSeconds = 3 * 24 * 3600,
             Urgent = voice,
             Call = voice,
-            // typed text spoken by the server's natural voice (voice); text only when it cannot be made
-            VoiceMode = voice ? PushModes.Text : PushModes.Normalize(request.Tts),
+            // Voice call with no uploaded clip: synthesize the typed body. A preset/uploaded
+            // audio file is left as-is so a recorded announcement still plays.
+            VoiceMode = voice
+                ? (string.IsNullOrWhiteSpace(audioUrl) ? PushModes.Voice : PushModes.Text)
+                : PushModes.Normalize(request.Tts),
             AudioUrl = voice ? audioUrl : null,
             RingtoneUrl = voice ? ringtoneUrl : null
         };
@@ -424,7 +427,7 @@ public sealed class PushController : ControllerBase
         var file = await Store.ReadAudioAsync(schoolId, name.ToLowerInvariant(), ct);
         if (file is null)
             return NotFound();
-        return File(file.Value.Bytes, file.Value.Type);
+        return File(file.Value.Bytes, file.Value.Type, enableRangeProcessing: true);
     }
 
     /// <summary>

@@ -308,6 +308,7 @@ public sealed class PushDispatcher : BackgroundService
                             {
                                 Title = payload.Title,
                                 Body = payload.ShownBody,
+                                Speech = payload.Body,
                                 Url = appUrl,
                                 CollapseKey = payload.Tag,
                                 Call = voiceCall,
