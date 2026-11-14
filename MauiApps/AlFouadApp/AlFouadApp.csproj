@@ -4,6 +4,12 @@
 <ApplicationTitle>AL-FOUAD</ApplicationTitle><ApplicationId>com.sikkhaloy.alfouad</ApplicationId><ApplicationDisplayVersion>1.2.4</ApplicationDisplayVersion><ApplicationVersion>7</ApplicationVersion><SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
 <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk><AndroidUseSharedRuntime>false</AndroidUseSharedRuntime><AndroidPackageFormats>apk</AndroidPackageFormats>
 </PropertyGroup>
+<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+  <AndroidLinkTool>r8</AndroidLinkTool>
+</PropertyGroup>
+<ItemGroup>
+  <ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+</ItemGroup>
 <ItemGroup>
   <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
   <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />
