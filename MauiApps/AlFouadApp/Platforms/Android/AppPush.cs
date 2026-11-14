@@ -16,7 +16,10 @@ public sealed record IncomingCallRequest(
 	string? AudioUrl,
 	string? RingtoneUrl,
 	string? LogId,
-	string? SchoolName);
+	string? SchoolName,
+	string? PhotoUrl = null,
+	string? LogoUrl = null,
+	string? HeardUrl = null);
 
 /// <summary>
 /// Reusable Firebase + incoming-call helper for a branded school WebView app.
@@ -131,6 +134,8 @@ public static class AppPush
 		}
 	}
 
+	public static void StopRingtone(Context context) => DismissIncomingCall(context);
+
 	public static void DismissIncomingCall(Context context)
 	{
 		try
@@ -217,6 +222,9 @@ public static class AppPush
 		intent.PutExtra("ringtoneUrl", request.RingtoneUrl ?? "");
 		intent.PutExtra("logId", request.LogId ?? "");
 		intent.PutExtra("schoolName", request.SchoolName ?? "");
+		intent.PutExtra("photoUrl", request.PhotoUrl ?? "");
+		intent.PutExtra("logoUrl", request.LogoUrl ?? "");
+		intent.PutExtra("heardUrl", request.HeardUrl ?? "");
 	}
 
 	public static IncomingCallRequest FromIntent(Intent? intent)
@@ -229,7 +237,10 @@ public static class AppPush
 			Read("audioUrl"),
 			Read("ringtoneUrl"),
 			Read("logId"),
-			Read("schoolName"));
+			Read("schoolName"),
+			Read("photoUrl"),
+			Read("logoUrl"),
+			Read("heardUrl"));
 	}
 
 	public static bool CanUseFullScreenIntent(Context context)

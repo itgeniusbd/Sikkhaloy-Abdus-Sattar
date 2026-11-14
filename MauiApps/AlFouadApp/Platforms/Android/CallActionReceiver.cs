@@ -3,7 +3,7 @@ using Android.Content;
 
 namespace AlFouadApp;
 
-/// <summary>Accept / Decline actions from the heads-up notification when the full-screen UI is not shown.</summary>
+/// <summary>Accept / Decline from the heads-up notification. Accept stays on the lock screen.</summary>
 [BroadcastReceiver(Enabled = true, Exported = false)]
 public sealed class CallActionReceiver : BroadcastReceiver
 {
@@ -23,12 +23,11 @@ public sealed class CallActionReceiver : BroadcastReceiver
 		if (intent.Action != ActionAccept)
 			return;
 
-		var url = AppPush.AnswerUrl(request.Url);
-		AppPush.DismissIncomingCall(context);
-		var launch = new Intent(context, typeof(MainActivity));
-		launch.SetFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop);
-		if (InstitutionConfig.IsTrustedUrl(url))
-			launch.PutExtra(AppPush.UrlExtra, url);
-		context.StartActivity(launch);
+		AppPush.StopRingtone(context);
+		var screen = new Intent(context, typeof(IncomingCallActivity));
+		screen.SetFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop);
+		AppPush.PutCallExtras(screen, request);
+		screen.PutExtra(IncomingCallActivity.AutoAnswerExtra, true);
+		context.StartActivity(screen);
 	}
 }
