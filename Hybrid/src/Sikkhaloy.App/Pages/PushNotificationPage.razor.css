@@ -6,8 +6,9 @@
     padding: 0.6rem; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafc;
 }
 .push-class {
-    display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;
-    padding: 0.32rem 0.65rem; border-radius: 999px; border: 1px solid #cfe8e4; background: #fff;
+    display: inline-flex !important; flex-direction: row !important; align-items: center !important;
+    gap: 0.4rem; cursor: pointer; white-space: nowrap;
+    padding: 0.32rem 0.7rem; border-radius: 999px; border: 1px solid #cfe8e4; background: #fff;
     font-weight: 700; font-size: 0.84rem; color: #0f2744;
 }
 .push-class.is-on { background: #ecfdf5; border-color: #10b981; }
@@ -15,7 +16,74 @@
     min-width: 1.4rem; text-align: center; border-radius: 999px; padding: 0 0.35rem;
     background: #e0f2fe; color: #075985; font-weight: 800;
 }
-.push-class input { accent-color: #0f766e; margin: 0; }
+.push-class input {
+    width: 16px !important; height: 16px !important; min-width: 16px; padding: 0 !important;
+    margin: 0 !important; flex: 0 0 auto; accent-color: #0f766e; border-radius: 4px;
+}
+.push-class span { white-space: nowrap; line-height: 1.2; }
+.push-block { margin: 0.2rem 0 1rem; }
+.push-block h3 { margin: 0 0 0.45rem; font-size: 0.95rem; color: #0f2744; }
+.push-hint { margin: 0 0 0.75rem; color: #475569; font-size: 0.88rem; line-height: 1.45; }
+.push-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.push-card {
+    display: flex; flex-direction: column; gap: 0.45rem;
+    border: 1px solid #e2e8f0; border-radius: 16px; padding: 0.85rem 0.9rem 0.9rem;
+    background: #fff; box-shadow: 0 8px 20px rgba(15, 39, 68, 0.05);
+    border-top: 4px solid #94a3b8;
+}
+.push-card.is-holiday { border-top-color: #f97316; }
+.push-card.is-fee { border-top-color: #3b82f6; }
+.push-card.is-urgent { border-top-color: #7c3aed; }
+.push-card.is-invite { border-top-color: #0d9488; }
+.push-card-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.push-card-top strong { font-size: 1rem; color: #0f2744; }
+.push-card-top em {
+    font-style: normal; font-size: 0.75rem; font-weight: 800; color: #64748b;
+    background: #f1f5f9; border-radius: 999px; padding: 0.15rem 0.5rem;
+}
+.push-card.has-voice .push-card-top em { background: #ecfdf5; color: #047857; }
+.push-card > p { margin: 0; color: #64748b; font-size: 0.84rem; }
+.push-card-row, .push-stage div { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.push-card-row button, .push-stage button, .push-pick {
+    border: 1px solid #cbd5e1; background: #fff; color: #0f2744; border-radius: 10px;
+    padding: 0.42rem 0.7rem; font: inherit; font-weight: 800; font-size: 0.84rem; cursor: pointer;
+}
+.push-card-row .is-go, .push-stage .is-go {
+    background: #0f3d2e; border-color: #0f3d2e; color: #fff;
+}
+.push-card-row button:disabled, .push-stage button:disabled { opacity: 0.5; cursor: default; }
+.push-drop, .push-pick { position: relative; overflow: hidden; }
+.push-drop {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem;
+    border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 0.75rem 0.8rem; background: #f8fafc;
+    cursor: pointer;
+}
+.push-drop strong { color: #0f2744; }
+.push-drop small, .push-stage span { color: #64748b; font-size: 0.78rem; font-weight: 600; }
+.push-drop.is-inline { margin-bottom: 0.7rem; }
+.push-drop input, .push-pick input {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100% !important; height: 100% !important;
+    padding: 0 !important; border: 0;
+}
+.push-stage {
+    display: flex; flex-direction: column; gap: 0.4rem;
+    background: #f8fafc; border-radius: 12px; padding: 0.65rem 0.7rem;
+}
+.push-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.2rem; }
+.push-tool {
+    border: 1px solid #e2e8f0; border-radius: 16px; padding: 0.85rem 0.9rem; background: #f8fafc;
+    display: flex; flex-direction: column; gap: 0.45rem;
+}
+.push-tool h3 { margin: 0; font-size: 0.95rem; color: #0f2744; }
+.push-tool p, .push-tool small { margin: 0; color: #64748b; font-size: 0.82rem; }
+.push-tool input[type="text"], .push-tool > input, .push-tool textarea {
+    width: 100%; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.5rem 0.7rem; font: inherit;
+}
+.push-tool textarea { min-height: 5.5rem; resize: vertical; }
+.push-tool label { display: block; font-size: 0.85rem; color: #334155; }
+@media (max-width: 800px) {
+    .push-cards, .push-tools { grid-template-columns: 1fr; }
+}
 .push-compose input {
     display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: 10px;
     padding: 0.55rem 0.8rem; font: inherit; margin-bottom: 0.6rem;
@@ -43,4 +111,35 @@
 .push-saved { font-weight: 800; }
 .push-saved.is-ok, .push-ok { color: #047857; font-weight: 800; }
 .push-saved.is-bad, .push-bad { color: #b91c1c; font-weight: 800; }
-.push-log-body { min-width: 220px; max-width: 420px; white-space: pre-line; }
+.push-student { margin: 0.35rem 0 0.2rem; }
+.push-student > input {
+    display: block; width: 100%; max-width: 420px; border: 1px solid #cbd5e1; border-radius: 10px;
+    padding: 0.55rem 0.8rem; font: inherit;
+}
+.push-picked { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.15rem 0 0.35rem; }
+.push-picked span {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    background: #ecfdf5; border: 1px solid #10b981; color: #065f46;
+    border-radius: 999px; padding: 0.28rem 0.45rem 0.28rem 0.7rem; font-weight: 800; font-size: 0.84rem;
+}
+.push-picked button {
+    border: 0; background: transparent; color: #047857; font: inherit; font-weight: 800;
+    font-size: 1rem; line-height: 1; cursor: pointer; padding: 0 0.2rem;
+}
+.push-hits button.is-on { background: #ecfdf5; }
+.push-hits {
+    list-style: none; margin: 0.45rem 0 0; padding: 0; max-width: 520px;
+    border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; overflow: hidden;
+}
+.push-hits li + li { border-top: 1px solid #f1f5f9; }
+.push-hits button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; width: 100%;
+    text-align: left; border: 0; background: #fff; padding: 0.55rem 0.75rem; font: inherit; cursor: pointer;
+}
+.push-hits button:hover { background: #f0fdfa; }
+.push-hits strong { color: #0f2744; }
+.push-hits small { color: #64748b; font-weight: 700; }
+.push-student > em { display: block; margin-top: 0.4rem; color: #64748b; }
+.push-mode { display: flex !important; flex-direction: column !important; gap: 0.3rem; font-weight: 700; }
+.push-mode select { padding: 0.5rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-weight: 600; max-width: 26rem; }
+.push-settings small.push-mode-warn, .push-mode-warn { color: #b45309; font-weight: 700; font-size: 0.82rem; }

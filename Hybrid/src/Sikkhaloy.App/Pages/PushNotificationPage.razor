@@ -185,17 +185,20 @@
                     </article>
                     <article class="push-tool">
                         <h3>অস্থায়ী নোটিশ</h3>
-                        <p>একবারের ভয়েস। বাটনে সেভ হবে না। ফাইল দিয়ে পাঠান।</p>
+                        <p>লেখা লিখলে সেটা ভয়েসে পড়া হবে। চাইলে নিজের ভয়েস ফাইলও দিতে পারেন। বাটনে সেভ হবে না।</p>
                         <input maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="ঘোষণার নাম" />
+                        <label for="push-body">মেসেজ</label>
+                        <textarea id="push-body" maxlength="2000" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
+                        <p class="sms-ui-counter">@((body ?? "").Length)/2000</p>
                         <div class="push-card-row">
                             <label class="push-pick">
                                 ফাইল দিন
                                 <InputFile OnChange="OnNoticeFile" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
                             </label>
                             <button type="button" disabled="@(busy || !HasNoticeFile)" @onclick="() => PreviewFileAsync(noticeAudio)">শুনুন</button>
-                            <button type="button" class="is-go" disabled="@(busy || !CanSend || !HasNoticeFile)" @onclick="SendAsync">পাঠান</button>
+                            <button type="button" class="is-go" disabled="@(busy || !CanSend || !CanSendTypedVoice)" @onclick="SendAsync">পাঠান</button>
                         </div>
-                        <small>@(noticeAudioName ?? "ফাইল বাছুন")</small>
+                        <small>@(noticeAudioName ?? "ফাইল বাছুন, অথবা উপরে লেখা লিখুন")</small>
                     </article>
                 </div>
             }
@@ -206,7 +209,7 @@
                     <input id="push-title" maxlength="80" @bind="title" @bind:event="oninput" disabled="@busy" placeholder="@SchoolTitle" />
                     <label for="push-body">মেসেজ</label>
                     <textarea id="push-body" maxlength="@(voiceMode ? 2000 : 300)" @bind="body" @bind:event="oninput" disabled="@busy" placeholder="যেমন: আগামীকাল প্রতিষ্ঠান বন্ধ থাকবে।"></textarea>
-                    <p class="sms-ui-counter">@((body ?? "").Length)/300</p>
+                    <p class="sms-ui-counter">@((body ?? "").Length)/@(voiceMode ? 2000 : 300)</p>
                     <label class="push-mode">
                         <span>কীভাবে যাবে</span>
                         <select @bind="manualTts" disabled="@busy">
@@ -380,6 +383,23 @@
     private bool HasRingPick => ringPick is { Length: > 0 };
     private bool CanPreviewRing => HasRingPick || RingPreset.HasAudio;
     private bool HasNoticeFile => noticeAudio is { Length: > 0 };
+    private bool CanSendTypedVoice => HasNoticeFile || !string.IsNullOrWhiteSpace(body);
+
+    /// <summary>Blazor can miss the last IME keystrokes (Bangla keyboard) if Send is clicked immediately. Read the live textarea.</summary>
+    private async Task FlushTypedBodyAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(body))
+            return;
+        try
+        {
+            var typed = (await Js.InvokeAsync<string>("sikkhaloyVoice.readField", "push-body") ?? "").Trim();
+            if (typed.Length > 0)
+                body = typed;
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+        }
+    }
     private readonly HashSet<int> classIds = [];
     private readonly List<PushStudentHitDto> pickedStudents = [];
     private string studentQuery = "";
@@ -449,6 +469,7 @@
     {
         if (!ReadyAudience())
             return;
+        await FlushTypedBodyAsync();
         if (string.IsNullOrWhiteSpace(body) && !(voiceMode && noticeAudio is { Length: > 0 }))
         {
             ShowPopup(PushDeviceService.ErrorText("push.needBody"), true);
@@ -950,11 +971,31 @@
             || s.StartsWith("error:", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static string VoiceFailText(string? code)
+    {
+        var reason = (code ?? "").Trim().ToLowerInvariant();
+        var detail = reason switch
+        {
+            "off" => "সার্ভারে TTS বন্ধ আছে",
+            "noprovider" => "TTS প্রোভাইডার সেট করা নেই",
+            "emptytext" => "পড়ার মতো লেখা পাওয়া যায়নি",
+            "toolong" => "লেখাটা ভয়েসের জন্য খুব বড়",
+            "nocredit" => "AI ক্রেডিট শেষ, বিকল্প ভয়েসও নেই",
+            "timeout" => "ভয়েস তৈরির সময় শেষ হয়ে গেছে",
+            "save" => "ভয়েস ফাইল ডাটাবেসে সেভ হয়নি",
+            "merge" => "অডিও জোড়া লাগানো যায়নি",
+            "error" => "সার্ভারে ভয়েস তৈরির ত্রুটি",
+            "" => "কারণ জানা যায়নি",
+            _ => "কারণ: " + reason
+        };
+        return "ভয়েস তৈরি হয়নি (" + detail + "), টেক্সট পাঠানো হয়েছে";
+    }
+
     private static string StatusText(string? status)
     {
         var s = (status ?? "").Trim();
         if (s.StartsWith("novoice:", StringComparison.OrdinalIgnoreCase))
-            return "ভয়েস তৈরি হয়নি, টেক্সট পাঠানো হয়েছে";
+            return VoiceFailText(s["novoice:".Length..]);
         return s.ToLowerInvariant() switch
         {
             "queued" => "অপেক্ষায়…",

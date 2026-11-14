@@ -36,6 +36,25 @@ public sealed class PushPayload
     /// <summary>What the phone notification shows.</summary>
     public string ShownBody => string.IsNullOrWhiteSpace(NoticeBody) ? Body : NoticeBody;
 
+    /// <summary>Full notice/receipt text to speak. Never the "tap to listen" tray placeholder.</summary>
+    public string SpokenText
+    {
+        get
+        {
+            var text = (Body ?? "").Trim();
+            return IsListenPlaceholder(text) ? "" : text;
+        }
+    }
+
+    public static bool IsListenPlaceholder(string? text)
+    {
+        var t = (text ?? "").Trim();
+        if (t.Length == 0)
+            return false;
+        return t.Contains("ভয়েস বার্তা", StringComparison.Ordinal)
+            && (t.Contains("ট্যাপ করুন", StringComparison.Ordinal) || t.Contains("টেপ করুন", StringComparison.Ordinal));
+    }
+
     private PushPayload Copy(string? audioUrl, bool voiced, string voiceMode, string? noticeBody, bool call, bool urgent, string? ringtoneUrl) => new()
     {
         Title = Title, Body = Body, Url = Url, Tag = Tag, TtlSeconds = TtlSeconds, Urgent = urgent, Call = call, Topic = Topic,
@@ -307,8 +326,8 @@ public sealed class PushDispatcher : BackgroundService
                             var outcome = await _fcm.SendAsync(app.Token, new FcmSender.FcmMessage
                             {
                                 Title = payload.Title,
-                                Body = payload.ShownBody,
-                                Speech = payload.Body,
+                                Body = voiceCall && payload.SpokenText.Length > 0 ? payload.SpokenText : payload.ShownBody,
+                                Speech = payload.SpokenText,
                                 Url = appUrl,
                                 CollapseKey = payload.Tag,
                                 Call = voiceCall,
