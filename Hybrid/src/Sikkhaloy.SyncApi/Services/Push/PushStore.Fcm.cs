@@ -7,7 +7,7 @@ namespace Sikkhaloy.SyncApi.Services.Push;
 
 public sealed partial class PushStore
 {
-    public sealed record FcmDevice(long Id, string Token);
+    public sealed record FcmDevice(long Id, string Token, string UserType, int RegistrationID, int StudentID, int TeacherID, int EmployeeID);
 
     public async Task<bool> SaveFcmAsync(PushUser user, string token, CancellationToken ct)
     {
@@ -58,7 +58,7 @@ IF @@ROWCOUNT = 0
         await using var cmd = new SqlCommand { Connection = con, CommandTimeout = 60 };
         cmd.Parameters.AddWithValue("@S", spec.SchoolID);
         cmd.Parameters.AddWithValue("@Y", spec.EducationYearID);
-        const string cols = "f.FcmID, f.Token";
+        const string cols = "f.FcmID, f.Token, f.UserType, f.RegistrationID, f.StudentID, f.TeacherID, ISNULL((SELECT TOP 1 t.EmployeeID FROM dbo.Teacher AS t WHERE t.TeacherID = f.TeacherID AND f.TeacherID <> 0), 0) AS EmployeeID";
         const string active = "f.SchoolID = @S AND f.IsActive = 1";
         if (spec.AllStudents)
         {
@@ -126,7 +126,14 @@ WHERE {active} AND f.UserType = @FmT AND f.RegistrationID = @FmR AND f.StudentID
         {
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                list.Add(new FcmDevice(reader.GetInt64(0), reader.GetString(1)));
+                list.Add(new FcmDevice(
+                    reader.GetInt64(0),
+                    reader.GetString(1),
+                    reader.IsDBNull(2) ? "" : reader.GetString(2),
+                    reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
+                    reader.IsDBNull(4) ? 0 : reader.GetInt32(4),
+                    reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
+                    reader.IsDBNull(6) ? 0 : reader.GetInt32(6)));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

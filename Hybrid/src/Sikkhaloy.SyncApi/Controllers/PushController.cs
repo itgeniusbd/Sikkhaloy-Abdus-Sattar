@@ -38,14 +38,16 @@ public sealed class PushController : ControllerBase
     private readonly PushVoiceMaker _voice;
     private readonly MasterDataService _masters;
     private readonly ILogger<PushController> _log;
+    private readonly PushHeardLink _heard;
 
-    public PushController(PushNotifier push, FcmSender fcm, PushVoiceMaker voice, MasterDataService masters, ILogger<PushController> log)
+    public PushController(PushNotifier push, FcmSender fcm, PushVoiceMaker voice, MasterDataService masters, ILogger<PushController> log, PushHeardLink heard)
     {
         _push = push;
         _fcm = fcm;
         _voice = voice;
         _masters = masters;
         _log = log;
+        _heard = heard;
     }
 
     private PushStore Store => _push.Store;
@@ -423,6 +425,21 @@ public sealed class PushController : ControllerBase
         if (file is null)
             return NotFound();
         return File(file.Value.Bytes, file.Value.Type);
+    }
+
+    /// <summary>
+    /// Lock-screen school apps report that the voice was answered / listened to.
+    /// Same inbox write as POST api/push/inbox/{id}/read, but signed so no login cookie is needed.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpGet("call/heard")]
+    [HttpPost("call/heard")]
+    public async Task<IActionResult> Heard([FromQuery] string? p, [FromQuery] string? s, CancellationToken ct)
+    {
+        if (!_heard.TryOpen(p, s, out var user, out var logId))
+            return Unauthorized();
+        var ok = await Store.MarkInboxReadByLogAsync(user, logId, ct);
+        return ok ? Ok() : NotFound();
     }
 
     // ------------------------------------------------------------------ helpers

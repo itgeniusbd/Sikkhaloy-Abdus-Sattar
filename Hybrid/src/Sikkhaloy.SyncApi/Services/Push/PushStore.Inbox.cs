@@ -194,6 +194,24 @@ WHERE i.InboxID = @Id AND {UserFilter(user)}
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
 
+    /// <summary>Same write as <see cref="MarkInboxReadAsync"/>, keyed by send-log for the lock-screen heard URL.</summary>
+    public async Task<bool> MarkInboxReadByLogAsync(PushUser user, long logId, CancellationToken ct)
+    {
+        if (logId <= 0 || !await InboxReadyAsync(ct))
+            return false;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand($"""
+UPDATE i
+SET ReadAt = COALESCE(i.ReadAt, GETDATE())
+FROM dbo.Hybrid_Push_Inbox AS i
+WHERE i.LogID = @Log AND {UserFilter(user)}
+""", con);
+        cmd.Parameters.AddWithValue("@Log", logId);
+        AddUser(cmd, user);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
     public async Task<int> MarkInboxAllReadAsync(PushUser user, CancellationToken ct)
     {
         if (!await InboxReadyAsync(ct))

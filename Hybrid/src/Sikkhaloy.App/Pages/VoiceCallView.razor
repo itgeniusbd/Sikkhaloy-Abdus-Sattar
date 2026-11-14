@@ -1,0 +1,290 @@
+@using Sikkhaloy.Shared.Push
+@inherits LocaleAwareComponent
+@implements IDisposable
+@inject PushInbox Inbox
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+@inject AppSession Session
+@inject SyncEngine Sync
+
+<div class="vc-screen @(speaking ? "is-speaking" : ringing ? "is-ringing" : "")">
+    @if (loading)
+    {
+        <p class="vc-sub">@Locale.T("stu.loading")</p>
+    }
+    else if (item is null)
+    {
+        <div class="vc-stage">
+            <p class="vc-sub">@Locale.T("vc.missing")</p>
+            <button type="button" class="vc-text" @onclick="Close">@Locale.T("vc.close")</button>
+        </div>
+    }
+    else
+    {
+        <div class="vc-stage">
+            <p class="vc-status">@(speaking ? "Speaking..." : Locale.T("vc.incoming"))</p>
+            <div class="vc-avatar-wrap is-ring" aria-hidden="true">
+                <span class="vc-ripple r1"></span>
+                <span class="vc-ripple r2"></span>
+                <span class="vc-ripple r3"></span>
+                <div class="vc-spin-ring"></div>
+                <div class="vc-avatar">
+                    @if (!string.IsNullOrWhiteSpace(photoSrc))
+                    {
+                        <img src="@photoSrc" alt="" @onerror="OnPhotoError" />
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.5h2.2l1.2 3-1.6 1a12 12 0 0 0 5.7 5.7l1-1.6 3 1.2V16a2 2 0 0 1-2.2 2A16 16 0 0 1 6 6.7 2 2 0 0 1 8 4.5Z"/></svg>
+                    }
+                </div>
+            </div>
+            <h1 class="vc-title">@(string.IsNullOrWhiteSpace(item.Title) ? Locale.T("vc.title") : item.Title)</h1>
+            <p class="vc-sub">@Locale.T("vc.listen")</p>
+            @if (!string.IsNullOrWhiteSpace(schoolName))
+            {
+                <p class="vc-school">@schoolName</p>
+            }
+            @if (speaking)
+            {
+                <div class="vc-wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            }
+            @if (!string.IsNullOrWhiteSpace(note))
+            {
+                <small class="vc-note">@note</small>
+            }
+            <div class="vc-actions @(speaking ? "is-single" : null)">
+                @if (speaking)
+                {
+                    <div class="vc-act">
+                        <button type="button" class="vc-no" title="@Locale.T("vc.stop")" @onclick="StopAsync">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.62.72v3.1c0 .39-.23.74-.6.89C5.68 14.16 4.81 14.72 4 15.4c-.39.33-.96.29-1.3-.09L.5 13.11C.18 12.79.13 12.28.36 11.9 1.97 8.83 6.65 7 12 7s10.03 1.83 11.64 4.9c.23.38.18.89-.14 1.21l-2.2 2.2c-.34.38-.91.42-1.3.09-.81-.68-1.68-1.24-2.78-1.69-.37-.15-.6-.5-.6-.89v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+                        </button>
+                        <span>@Locale.T("vc.stop")</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="vc-act">
+                        <button type="button" class="vc-no" title="@Locale.T("vc.decline")" @onclick="Close">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.62.72v3.1c0 .39-.23.74-.6.89C5.68 14.16 4.81 14.72 4 15.4c-.39.33-.96.29-1.3-.09L.5 13.11C.18 12.79.13 12.28.36 11.9 1.97 8.83 6.65 7 12 7s10.03 1.83 11.64 4.9c.23.38.18.89-.14 1.21l-2.2 2.2c-.34.38-.91.42-1.3.09-.81-.68-1.68-1.24-2.78-1.69-.37-.15-.6-.5-.6-.89v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+                        </button>
+                        <span>@Locale.T("vc.decline")</span>
+                    </div>
+                    <div class="vc-act vc-accept-wrap">
+                        <span class="vc-btn-ripple r1"></span>
+                        <span class="vc-btn-ripple r2"></span>
+                        <button type="button" class="vc-yes is-pulse" title="@Locale.T("vc.answer")" @onclick="AnswerAsync">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                        </button>
+                        <span>@Locale.T("vc.answer")</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string HomeHref { get; set; } = "student";
+
+    private const string PublicApi = "https://hybridapi.sikkhaloy.com";
+
+    private bool loading = true;
+    private bool speaking;
+    private bool ringing;
+    private string? note;
+    private string? photoSrc;
+    private string? schoolName;
+    private readonly List<string> photoFallbacks = [];
+    private int photoIndex;
+    private PushInboxItemDto? item;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Inbox.Changed += OnInbox;
+        ResolveFace();
+    }
+
+    private void ResolveFace()
+    {
+        var snap = Session.Current;
+        var schoolId = snap?.SchoolID ?? 0;
+        schoolName = string.IsNullOrWhiteSpace(snap?.SchoolName) ? null : snap!.SchoolName.Trim();
+        photoFallbacks.Clear();
+        photoIndex = 0;
+        if (schoolId <= 0)
+            return;
+
+        if (Session.IsStudent && (snap?.StudentID ?? 0) > 0)
+        {
+            var cached = Sync.GetStudentPhotoDataUrl(schoolId, snap!.StudentID);
+            if (!string.IsNullOrWhiteSpace(cached))
+                photoFallbacks.Add(cached!);
+            photoFallbacks.Add($"{PublicApi}/api/public/website/{schoolId}/students/{snap.StudentID}/photo");
+        }
+        else if (Session.IsTeacher)
+        {
+            var emp = (snap?.EmployeeID ?? 0) > 0 ? snap!.EmployeeID : snap?.TeacherID ?? 0;
+            if (emp > 0)
+                photoFallbacks.Add($"{PublicApi}/api/public/website/{schoolId}/teachers/{emp}/photo");
+        }
+
+        var logoData = Sync.GetSchoolLogoDataUrl(schoolId);
+        photoFallbacks.Add($"{PublicApi}/api/public/institutes/{schoolId}/logo");
+        if (!string.IsNullOrWhiteSpace(logoData))
+            photoFallbacks.Add(logoData!);
+
+        photoSrc = photoFallbacks.FirstOrDefault();
+    }
+
+    private void OnPhotoError()
+    {
+        photoIndex++;
+        photoSrc = photoIndex < photoFallbacks.Count ? photoFallbacks[photoIndex] : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        await Inbox.RefreshAsync();
+        Pick();
+        loading = false;
+        if (item is not null && ReadFlag(Nav.Uri, "answer"))
+            await AnswerAsync();
+        else if (item is { Unread: true })
+            await StartRingAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StartRingAsync()
+    {
+        ringing = true;
+        var file = Playable(item?.RingtoneUrl);
+        try
+        {
+            var heard = file.Length > 0
+                ? await Js.InvokeAsync<bool>("sikkhaloyVoice.ringFile", file)
+                : await Js.InvokeAsync<bool>("sikkhaloyVoice.ringTone");
+            if (!heard)
+                ringing = true;
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task StopRingAsync()
+    {
+        ringing = false;
+        try { await Js.InvokeVoidAsync("sikkhaloyVoice.stop"); }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
+    }
+
+    private void Pick()
+    {
+        var logId = ReadLog(Nav.Uri);
+        item = logId <= 0
+            ? null
+            : Inbox.Items.FirstOrDefault(x => x.LogId == logId && string.Equals(x.Kind, PushKinds.Voice, StringComparison.OrdinalIgnoreCase))
+              ?? Inbox.Items.FirstOrDefault(x => x.LogId == logId);
+    }
+
+    private async Task AnswerAsync()
+    {
+        if (item is null || speaking)
+            return;
+        note = null;
+        await StopRingAsync();
+        speaking = true;
+        await InvokeAsync(StateHasChanged);
+        if (item.Unread)
+            await Inbox.MarkReadAsync(item.Id);
+        bool heard;
+        var file = Playable(item.AudioUrl);
+        try
+        {
+            heard = file.Length > 0
+                ? await Js.InvokeAsync<bool>("sikkhaloyVoice.playFile", file)
+                : await Js.InvokeAsync<bool>("sikkhaloyVoice.speak", item.Body, "bn-BD");
+        }
+        catch (JSException)
+        {
+            heard = false;
+        }
+        catch (InvalidOperationException)
+        {
+            heard = false;
+        }
+        speaking = false;
+        if (!heard)
+            note = Locale.T("vc.noVoice");
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StopAsync()
+    {
+        ringing = false;
+        speaking = false;
+        try { await Js.InvokeVoidAsync("sikkhaloyVoice.stop"); }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task Close()
+    {
+        await StopRingAsync();
+        Nav.NavigateTo(HomeHref, replace: true);
+    }
+
+    private static string Playable(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return "";
+        const string prefix = "api/push/audio/";
+        var at = url.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        return at >= 0 ? "/push-audio/" + url[(at + prefix.Length)..] : "";
+    }
+
+    private void OnInbox()
+    {
+        if (item is null)
+            Pick();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private static bool ReadFlag(string uri, string name)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return false;
+        foreach (var part in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == name && kv[1] == "1")
+                return true;
+        }
+        return false;
+    }
+
+    private static long ReadLog(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return 0;
+        foreach (var part in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == "log" && long.TryParse(Uri.UnescapeDataString(kv[1]), out var id))
+                return id;
+        }
+        return 0;
+    }
+
+    public override void Dispose()
+    {
+        Inbox.Changed -= OnInbox;
+        _ = StopRingAsync();
+        base.Dispose();
+    }
+}

@@ -103,15 +103,17 @@ public sealed class PushDispatcher : BackgroundService
     private readonly PushStore _store;
     private readonly WebPushSender _sender;
     private readonly FcmSender _fcm;
+    private readonly PushHeardLink _heard;
     private readonly PushVoiceMaker _voice;
     private readonly ILogger<PushDispatcher> _log;
     private readonly ConcurrentDictionary<long, byte> _running = new();
 
-    public PushDispatcher(PushStore store, WebPushSender sender, FcmSender fcm, PushVoiceMaker voice, ILogger<PushDispatcher> log)
+    public PushDispatcher(PushStore store, WebPushSender sender, FcmSender fcm, PushHeardLink heard, PushVoiceMaker voice, ILogger<PushDispatcher> log)
     {
         _store = store;
         _sender = sender;
         _fcm = fcm;
+        _heard = heard;
         _voice = voice;
         _log = log;
     }
@@ -253,6 +255,13 @@ public sealed class PushDispatcher : BackgroundService
                     async (app, token) =>
                     {
                         var voiceCall = payload.Call || payload.Voiced || job.Kind == PushKinds.Voice;
+                        var schoolId = job.Audience.SchoolID;
+                        var logoUrl = schoolId > 0 ? $"api/public/institutes/{schoolId}/logo" : null;
+                        var photoUrl = PhotoFor(app, schoolId, logoUrl);
+                        var schoolName = schoolId > 0
+                            ? await _store.SchoolNameAsync(schoolId, null, token)
+                            : null;
+                        var heardUser = new PushUser(schoolId, app.UserType, app.RegistrationID, app.StudentID, app.TeacherID);
                         var outcome = await _fcm.SendAsync(app.Token, new FcmSender.FcmMessage
                         {
                             Title = payload.Title,
@@ -263,7 +272,11 @@ public sealed class PushDispatcher : BackgroundService
                             Type = voiceCall ? "voice_call" : "text",
                             AudioUrl = payload.AudioUrl,
                             RingtoneUrl = payload.RingtoneUrl,
-                            LogId = job.LogId > 0 ? job.LogId.ToString() : null
+                            LogId = job.LogId > 0 ? job.LogId.ToString() : null,
+                            SchoolName = schoolName,
+                            PhotoUrl = photoUrl,
+                            LogoUrl = logoUrl,
+                            HeardUrl = voiceCall && job.LogId > 0 ? _heard.Create(heardUser, job.LogId) : null
                         }, token);
                         if (outcome.Status == PushSendStatus.Sent)
                             Interlocked.Increment(ref sentDevices);
@@ -295,5 +308,17 @@ public sealed class PushDispatcher : BackgroundService
     {
         _queue.Writer.TryComplete();
         await base.StopAsync(cancellationToken);
+    }
+
+    private static string? PhotoFor(PushStore.FcmDevice app, int schoolId, string? logoUrl)
+    {
+        if (schoolId <= 0)
+            return logoUrl;
+        if (string.Equals(app.UserType, "Student", StringComparison.OrdinalIgnoreCase) && app.StudentID > 0)
+            return $"api/public/website/{schoolId}/students/{app.StudentID}/photo";
+        var employeeId = app.EmployeeID > 0 ? app.EmployeeID : 0;
+        if (string.Equals(app.UserType, "Teacher", StringComparison.OrdinalIgnoreCase) && employeeId > 0)
+            return $"api/public/website/{schoolId}/teachers/{employeeId}/photo";
+        return logoUrl;
     }
 }

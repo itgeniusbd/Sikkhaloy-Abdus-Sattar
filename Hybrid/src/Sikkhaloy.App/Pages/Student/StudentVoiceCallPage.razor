@@ -1,0 +1,20 @@
+@page "/student/voice"
+@layout BlankLayout
+@inject AppSession Session
+@inject NavigationManager Nav
+
+@if (allowed)
+{
+    <VoiceCallView HomeHref="student" />
+}
+
+@code {
+    private bool allowed;
+
+    protected override void OnInitialized()
+    {
+        allowed = Session.IsAuthenticated && Session.IsStudent;
+        if (!allowed)
+            Nav.NavigateTo(Session.IsAuthenticated ? Session.HomePath : "/login", replace: true);
+    }
+}

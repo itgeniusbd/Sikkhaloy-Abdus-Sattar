@@ -28,6 +28,9 @@ public sealed class FcmSender
         public string? RingtoneUrl { get; init; }
         public string? LogId { get; init; }
         public string? SchoolName { get; init; }
+        public string? PhotoUrl { get; init; }
+        public string? LogoUrl { get; init; }
+        public string? HeardUrl { get; init; }
     }
 
     private readonly IConfiguration _config;
@@ -99,6 +102,9 @@ public sealed class FcmSender
                 data["logId"] = message.LogId!;
             if (!string.IsNullOrWhiteSpace(message.SchoolName))
                 data["schoolName"] = message.SchoolName!;
+            Add("photoUrl", message.PhotoUrl);
+            Add("logoUrl", message.LogoUrl);
+            Add("heardUrl", message.HeardUrl);
 
             var android = new Dictionary<string, object?> { ["priority"] = "HIGH" };
             if (!string.IsNullOrWhiteSpace(message.CollapseKey))
