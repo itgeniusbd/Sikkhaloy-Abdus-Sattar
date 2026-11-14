@@ -6,6 +6,9 @@ using Android.Content.PM;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Media;
+using AndroidX.Media3.Common;
+using AndroidX.Media3.ExoPlayer;
+using Media3Audio = AndroidX.Media3.Common.AudioAttributes;
 using Android.OS;
 using Android.Speech.Tts;
 using Android.Views;
@@ -49,6 +52,7 @@ public sealed class IncomingCallActivity : Activity
 	bool _speakerOn = true;
 	bool _heardSent;
 	MediaPlayer? _player;
+	IExoPlayer? _exo;
 	Tts? _tts;
 	Handler? _timer;
 	Java.Lang.Runnable? _tick;
@@ -512,6 +516,51 @@ public sealed class IncomingCallActivity : Activity
 
 	void PlayLocal(string path)
 	{
+		if (TryPlayExo(path))
+			return;
+		PlayWithMediaPlayer(path);
+	}
+
+	bool TryPlayExo(string path)
+	{
+		try
+		{
+			ReleaseExo();
+			var player = new ExoPlayerBuilder(this).Build();
+			if (player is null)
+				return false;
+			_exo = player;
+			var usage = _speakerOn
+				? AndroidX.Media3.Common.C.UsageMedia
+				: AndroidX.Media3.Common.C.UsageVoiceCommunication;
+			var attrs = new Media3Audio.Builder()
+				.SetUsage(usage)
+				.SetContentType(AndroidX.Media3.Common.C.AudioContentTypeSpeech)
+				.Build();
+			player.SetAudioAttributes(attrs, true);
+			player.SetMediaItem(MediaItem.FromUri(Android.Net.Uri.FromFile(new Java.IO.File(path))));
+			player.AddListener(new ExoHook(
+				() => RunOnUiThread(HangUp),
+				() => RunOnUiThread(() =>
+				{
+					ReleaseExo();
+					PlayWithMediaPlayer(path);
+				})));
+			ApplySpeakerRoute();
+			player.Prepare();
+			player.Play();
+			return true;
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "ExoPlayer: " + ex.Message);
+			ReleaseExo();
+			return false;
+		}
+	}
+
+	void PlayWithMediaPlayer(string path)
+	{
 		try
 		{
 			_player = new MediaPlayer();
@@ -541,13 +590,52 @@ public sealed class IncomingCallActivity : Activity
 		}
 	}
 
+	void ReleaseExo()
+	{
+		try { _exo?.Stop(); } catch { }
+		try { _exo?.Release(); } catch { }
+		try { _exo?.Dispose(); } catch { }
+		_exo = null;
+	}
+
+	sealed class ExoHook : Java.Lang.Object, IPlayerListener
+	{
+		readonly Action _done;
+		readonly Action _fail;
+		bool _started;
+		public ExoHook(Action done, Action fail) { _done = done; _fail = fail; }
+		public void OnPlaybackStateChanged(int state)
+		{
+			if (state == BasePlayer.InterfaceConsts.StateReady)
+				_started = true;
+			else if (state == BasePlayer.InterfaceConsts.StateEnded)
+				_done();
+		}
+		public void OnPlayerError(PlaybackException? error)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "ExoPlayer error: " + error.Message);
+			if (_started)
+				_done();
+			else
+				_fail();
+		}
+	}
+
 	string SpeechText()
 	{
-		var speech = (_request.Speech ?? "").Trim();
-		if (speech.Length > 0)
-			return speech;
-		return (_request.Body ?? "").Trim();
+		foreach (var candidate in new[] { _request.Speech, _request.Body })
+		{
+			var text = (candidate ?? "").Trim();
+			if (text.Length == 0 || IsListenPlaceholder(text))
+				continue;
+			return text;
+		}
+		return "";
 	}
+
+	static bool IsListenPlaceholder(string text) =>
+		text.Contains("ভয়েস বার্তা", StringComparison.Ordinal)
+		&& (text.Contains("ট্যাপ করুন", StringComparison.Ordinal) || text.Contains("টেপ করুন", StringComparison.Ordinal));
 
 	void StartTts()
 	{
@@ -584,8 +672,8 @@ public sealed class IncomingCallActivity : Activity
 		}
 	}
 
-	AudioAttributes PlaybackAttrs() =>
-		new AudioAttributes.Builder()
+	Android.Media.AudioAttributes PlaybackAttrs() =>
+		new Android.Media.AudioAttributes.Builder()
 			.SetUsage(_speakerOn ? AudioUsageKind.Media : AudioUsageKind.VoiceCommunication)
 			.SetContentType(AudioContentType.Speech)
 			.Build()!;
@@ -667,6 +755,7 @@ public sealed class IncomingCallActivity : Activity
 		catch { }
 		try { _player?.Release(); } catch { }
 		_player = null;
+		ReleaseExo();
 		try { _tts?.Stop(); } catch { }
 		try { _tts?.Shutdown(); } catch { }
 		_tts = null;
