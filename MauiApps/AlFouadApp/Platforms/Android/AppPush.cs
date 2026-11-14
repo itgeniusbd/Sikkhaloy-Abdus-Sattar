@@ -19,7 +19,8 @@ public sealed record IncomingCallRequest(
 	string? SchoolName,
 	string? PhotoUrl = null,
 	string? LogoUrl = null,
-	string? HeardUrl = null);
+	string? HeardUrl = null,
+	string? Speech = null);
 
 /// <summary>
 /// Reusable Firebase + incoming-call helper for a branded school WebView app.
@@ -31,7 +32,7 @@ public static class AppPush
 	public const string CallNotifyIdKey = "callNotifyId";
 	public const int IncomingCallNotifyId = 71001;
 	public const string TextChannelId = "school_push";
-	public const string CallChannelId = "school_incoming_call";
+	public const string CallChannelId = "school_incoming_call_v2";
 	const string PrefsName = "school_push";
 	const string AskedBatteryKey = "asked_battery";
 	const string AskedFullScreenKey = "asked_fullscreen";
@@ -170,7 +171,8 @@ public static class AppPush
 			.SetCategory(NotificationCompat.CategoryCall!)
 			.SetVisibility(NotificationCompat.VisibilityPublic)
 			.SetPriority((int)NotificationPriority.Max)
-			.SetDefaults((int)NotificationDefaults.All)
+			.SetSilent(false)
+			.SetVibrate(new long[] { 0, 400, 200, 400 })
 			.SetOngoing(true)
 			.SetAutoCancel(false)
 			.SetColorized(true)
@@ -225,6 +227,7 @@ public static class AppPush
 		intent.PutExtra("photoUrl", request.PhotoUrl ?? "");
 		intent.PutExtra("logoUrl", request.LogoUrl ?? "");
 		intent.PutExtra("heardUrl", request.HeardUrl ?? "");
+		intent.PutExtra("speech", request.Speech ?? "");
 	}
 
 	public static IncomingCallRequest FromIntent(Intent? intent)
@@ -240,7 +243,8 @@ public static class AppPush
 			Read("schoolName"),
 			Read("photoUrl"),
 			Read("logoUrl"),
-			Read("heardUrl"));
+			Read("heardUrl"),
+			Read("speech"));
 	}
 
 	public static bool CanUseFullScreenIntent(Context context)
@@ -327,6 +331,9 @@ public static class AppPush
 			manager.CreateNotificationChannel(text);
 		}
 
+		// Sound lives only in IncomingCallService (the phone's default ringtone).
+		// A new channel id is required: Android will not change an existing channel's sound.
+		try { manager.DeleteNotificationChannel("school_incoming_call"); } catch { }
 		if (manager.GetNotificationChannel(CallChannelId) is null)
 		{
 			var call = new NotificationChannel(CallChannelId, "ইনকামিং ভয়েস কল", NotificationImportance.Max)
@@ -338,16 +345,7 @@ public static class AppPush
 			call.EnableLights(true);
 			call.SetShowBadge(true);
 			call.SetBypassDnd(true);
-			try
-			{
-				var ringtone = Android.Media.RingtoneManager.GetDefaultUri(Android.Media.RingtoneType.Ringtone);
-				var attrs = new Android.Media.AudioAttributes.Builder()
-					.SetUsage(Android.Media.AudioUsageKind.NotificationRingtone)
-					.SetContentType(Android.Media.AudioContentType.Sonification)
-					.Build();
-				call.SetSound(ringtone, attrs);
-			}
-			catch { }
+			try { call.SetSound(null, null); } catch { }
 			manager.CreateNotificationChannel(call);
 		}
 	}

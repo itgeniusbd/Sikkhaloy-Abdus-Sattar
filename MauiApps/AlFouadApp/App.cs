@@ -6,7 +6,16 @@ public static class InstitutionConfig {
  public const string BrandGold="#D0BE78";
  public const string HomeUrl="https://al-fouadacademy.com/";
  public const string LoginUrl="https://hybrid.sikkhaloy.com/login";
+ public const string ApiBaseUrl="https://hybridapi.sikkhaloy.com";
  public static bool IsTrustedUrl(string? url) => Uri.TryCreate(url,UriKind.Absolute,out var u) && u.Scheme=="https" && u.Port==443 && (u.Host=="al-fouadacademy.com" || u.Host=="www.al-fouadacademy.com" || u.Host=="hybrid.sikkhaloy.com");
+ public static string? AbsoluteMediaUrl(string? url)
+ {
+  if (string.IsNullOrWhiteSpace(url)) return null;
+  url = url.Trim();
+  if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+   return url;
+  return ApiBaseUrl.TrimEnd('/') + "/" + url.TrimStart('/');
+ }
  public static bool IsHybridUrl(string? url) => Uri.TryCreate(url,UriKind.Absolute,out var u) && u.Scheme=="https" && u.Host.Equals("hybrid.sikkhaloy.com",StringComparison.OrdinalIgnoreCase);
 }
 public static class MauiProgram {

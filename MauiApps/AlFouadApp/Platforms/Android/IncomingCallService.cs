@@ -47,7 +47,7 @@ public sealed class IncomingCallService : Service
 			Android.Util.Log.Warn("SCHOOLPUSH", "StartForeground: " + ex.Message);
 		}
 
-		StartRingtone(request.RingtoneUrl);
+		StartRingtone();
 		ScheduleTimeout();
 
 		try
@@ -65,17 +65,14 @@ public sealed class IncomingCallService : Service
 		return StartCommandResult.Sticky;
 	}
 
-	void StartRingtone(string? customUrl)
+	void StartRingtone()
 	{
 		StopPlayer();
 		try
 		{
-			Android.Net.Uri? uri = null;
-			if (!string.IsNullOrWhiteSpace(customUrl) && customUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-			{
-				try { uri = Android.Net.Uri.Parse(customUrl); } catch { }
-			}
-			uri ??= RingtoneManager.GetDefaultUri(RingtoneType.Ringtone);
+			// Phone's own default ringtone only, looping until accept/decline.
+			// The notification channel is silent so this does not double up.
+			var uri = RingtoneManager.GetDefaultUri(RingtoneType.Ringtone);
 			_ringtone = RingtoneManager.GetRingtone(this, uri);
 			if (_ringtone is null)
 				return;

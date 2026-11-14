@@ -40,6 +40,9 @@ public sealed class IncomingCallActivity : Activity
 
 	IncomingCallRequest _request = new("", null, null, null, null, null, null);
 	CancellationTokenSource? _photoLoad;
+	CancellationTokenSource? _playLoad;
+	string? _audioCache;
+	Java.Lang.Runnable? _maxHang;
 	ImageView? _avatar;
 	Bitmap? _avatarBmp;
 	bool _speaking;
@@ -435,46 +438,125 @@ public sealed class IncomingCallActivity : Activity
 	void StartPlayback()
 	{
 		StopPlayback(keepTimer: true);
-		var url = (_request.AudioUrl ?? "").Trim();
-		if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-			|| url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+		_playLoad?.Cancel();
+		_playLoad = new CancellationTokenSource();
+		var ct = _playLoad.Token;
+		_ = PlayAsync(ct);
+	}
+
+	async Task PlayAsync(CancellationToken ct)
+	{
+		var url = InstitutionConfig.AbsoluteMediaUrl(_request.AudioUrl);
+		if (url is not null)
 		{
 			try
 			{
-				_player = new MediaPlayer();
-				_player.SetAudioAttributes(PlaybackAttrs());
-				_player.SetDataSource(this, Android.Net.Uri.Parse(url)!);
-				_player.Prepared += (_, _) =>
+				var path = await DownloadAudioAsync(url, ct).ConfigureAwait(false);
+				if (path is not null && !ct.IsCancellationRequested)
 				{
-					try
+					RunOnUiThread(() =>
 					{
-						ApplySpeakerRoute();
-						_player?.Start();
-					}
-					catch (Exception ex) { Android.Util.Log.Warn("SCHOOLPUSH", "Play: " + ex.Message); }
-				};
-				_player.Completion += (_, _) => RunOnUiThread(HangUp);
-				_player.Error += (_, e) =>
-				{
-					Android.Util.Log.Warn("SCHOOLPUSH", "MediaPlayer error: " + e.What);
-					RunOnUiThread(StartTts);
-				};
-				_player.PrepareAsync();
-				return;
+						if (!ct.IsCancellationRequested)
+							PlayLocal(path);
+					});
+					return;
+				}
 			}
+			catch (System.OperationCanceledException) { return; }
 			catch (Exception ex)
 			{
-				Android.Util.Log.Warn("SCHOOLPUSH", "Audio: " + ex.Message);
+				Android.Util.Log.Warn("SCHOOLPUSH", "Audio download: " + ex.Message);
 			}
 		}
-		StartTts();
+		if (!ct.IsCancellationRequested)
+			RunOnUiThread(StartTts);
+	}
+
+	async Task<string?> DownloadAudioAsync(string url, CancellationToken ct)
+	{
+		using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+		using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
+		if (!response.IsSuccessStatusCode)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "Audio HTTP " + (int)response.StatusCode);
+			return null;
+		}
+		var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+		if (bytes is null || bytes.Length < 32)
+			return null;
+		var ext = ".bin";
+		var type = response.Content.Headers.ContentType?.MediaType ?? "";
+		if (type.Contains("mpeg", StringComparison.OrdinalIgnoreCase) || type.Contains("mp3", StringComparison.OrdinalIgnoreCase))
+			ext = ".mp3";
+		else if (type.Contains("wav", StringComparison.OrdinalIgnoreCase))
+			ext = ".wav";
+		else if (type.Contains("mp4", StringComparison.OrdinalIgnoreCase) || type.Contains("aac", StringComparison.OrdinalIgnoreCase) || type.Contains("m4a", StringComparison.OrdinalIgnoreCase))
+			ext = ".m4a";
+		else
+		{
+			var pathPart = url.Split('?')[0];
+			foreach (var e in new[] { ".mp3", ".wav", ".m4a", ".ogg" })
+			{
+				if (pathPart.EndsWith(e, StringComparison.OrdinalIgnoreCase))
+				{
+					ext = e;
+					break;
+				}
+			}
+		}
+		var path = System.IO.Path.Combine(CacheDir!.AbsolutePath, "voice-call-" + Guid.NewGuid().ToString("N") + ext);
+		await System.IO.File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
+		_audioCache = path;
+		return path;
+	}
+
+	void PlayLocal(string path)
+	{
+		try
+		{
+			_player = new MediaPlayer();
+			_player.SetAudioAttributes(PlaybackAttrs());
+			_player.SetDataSource(path);
+			_player.Prepared += (_, _) =>
+			{
+				try
+				{
+					ApplySpeakerRoute();
+					_player?.Start();
+				}
+				catch (Exception ex) { Android.Util.Log.Warn("SCHOOLPUSH", "Play: " + ex.Message); }
+			};
+			_player.Completion += (_, _) => RunOnUiThread(HangUp);
+			_player.Error += (_, e) =>
+			{
+				Android.Util.Log.Warn("SCHOOLPUSH", "MediaPlayer error: " + e.What);
+				RunOnUiThread(StartTts);
+			};
+			_player.PrepareAsync();
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "Audio: " + ex.Message);
+			StartTts();
+		}
+	}
+
+	string SpeechText()
+	{
+		var speech = (_request.Speech ?? "").Trim();
+		if (speech.Length > 0)
+			return speech;
+		return (_request.Body ?? "").Trim();
 	}
 
 	void StartTts()
 	{
-		var body = (_request.Body ?? "").Trim();
+		var body = SpeechText();
 		if (body.Length == 0)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "No speech text; waiting for hang up");
 			return;
+		}
 		try
 		{
 			_tts = new Tts(this, new TtsReady(status =>
@@ -554,6 +636,8 @@ public sealed class IncomingCallActivity : Activity
 		if (_elapsedView is not null)
 			_elapsedView.Text = "0:00";
 		_timer.PostDelayed(_tick, 1000);
+		_maxHang = new Java.Lang.Runnable(HangUp);
+		_timer.PostDelayed(_maxHang, 15 * 60 * 1000);
 	}
 
 	void StopTimer()
@@ -563,12 +647,18 @@ public sealed class IncomingCallActivity : Activity
 			try { _timer?.RemoveCallbacks(_tick); } catch { }
 			_tick = null;
 		}
+		if (_maxHang is not null)
+		{
+			try { _timer?.RemoveCallbacks(_maxHang); } catch { }
+			_maxHang = null;
+		}
 	}
 
 	void StopPlayback(bool keepTimer = false)
 	{
 		if (!keepTimer)
 			StopTimer();
+		try { _playLoad?.Cancel(); } catch { }
 		try
 		{
 			if (_player is { IsPlaying: true })
@@ -580,6 +670,13 @@ public sealed class IncomingCallActivity : Activity
 		try { _tts?.Stop(); } catch { }
 		try { _tts?.Shutdown(); } catch { }
 		_tts = null;
+		try
+		{
+			if (!string.IsNullOrEmpty(_audioCache) && System.IO.File.Exists(_audioCache))
+				System.IO.File.Delete(_audioCache);
+		}
+		catch { }
+		_audioCache = null;
 	}
 
 	void ReportHeard()
@@ -619,9 +716,8 @@ public sealed class IncomingCallActivity : Activity
 			return;
 		}
 		var urls = new[] { _request.PhotoUrl, _request.LogoUrl }
-			.Where(u => !string.IsNullOrWhiteSpace(u) &&
-				(u!.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-				 || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+			.Select(InstitutionConfig.AbsoluteMediaUrl)
+			.Where(u => !string.IsNullOrWhiteSpace(u))
 			.Select(u => u!)
 			.Distinct(StringComparer.OrdinalIgnoreCase)
 			.ToList();

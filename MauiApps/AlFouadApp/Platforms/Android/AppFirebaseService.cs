@@ -43,7 +43,8 @@ public sealed class AppFirebaseService : FirebaseMessagingService
 				Get("schoolName"),
 				Get("photoUrl"),
 				Get("logoUrl"),
-				Get("heardUrl")));
+				Get("heardUrl"),
+				Get("speech")));
 			return;
 		}
 
