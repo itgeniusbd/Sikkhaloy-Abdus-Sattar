@@ -4,8 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     x:Class="MissionEducationApp.MainPage"
     Title="মিশন শিক্ষা পরিবার"
-    BackgroundColor="#F7F2F3"
-    FontFamily="HindSiliguri">
+    BackgroundColor="#F7F2F3">
 
     <Grid RowDefinitions="*,Auto">
 

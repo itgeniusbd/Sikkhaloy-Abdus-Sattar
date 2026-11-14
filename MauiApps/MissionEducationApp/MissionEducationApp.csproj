@@ -11,6 +11,9 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 
+		<!-- Debug SDK default is Runtime inflation, which hid the FontFamily crash until launch. -->
+		<MauiXamlInflator>XamlC</MauiXamlInflator>
+
 		<ApplicationTitle>মিশন শিক্ষা পরিবার</ApplicationTitle>
 		<ApplicationId>com.sikkhaloy.missionschool</ApplicationId>
 		<ApplicationIdGuid>b7e4c19a-6d2f-4a8e-9c31-5f0a8d24e6b1</ApplicationIdGuid>
@@ -33,8 +36,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<MauiIcon Include="Resources\AppIcon\appicon.png" Color="#FFFFFF" ForegroundScale="0.92" />
-		<MauiSplashScreen Include="Resources\Splash\splash.png" Color="#7A0E1E" BaseSize="256,256" />
+		<MauiIcon Include="Resources\AppIcon\appicon.png" Color="#FFFFFF" ForegroundScale="1.0" />
+		<MauiSplashScreen Include="Resources\Splash\splash.png" Color="#FFFFFF" BaseSize="256,256" />
 		<MauiImage Include="Resources\Images\*" />
 		<MauiFont Include="Resources\Fonts\*" />
 		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
