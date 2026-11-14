@@ -22,12 +22,14 @@ public sealed partial class SmsOfficeService
     private readonly EduConnectionFactory _connections;
     private readonly LocalOfficeMode _local;
     private readonly OfficeSmsGateway _gateway;
+    private readonly Push.PushNotifier? _push;
 
-    public SmsOfficeService(EduConnectionFactory connections, LocalOfficeMode local, OfficeSmsGateway gateway)
+    public SmsOfficeService(EduConnectionFactory connections, LocalOfficeMode local, OfficeSmsGateway gateway, Push.PushNotifier? push = null)
     {
         _connections = connections;
         _local = local;
         _gateway = gateway;
+        _push = push;
     }
 
     public bool IsLocal => _local.IsLocal;

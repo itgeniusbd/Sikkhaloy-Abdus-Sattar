@@ -78,7 +78,8 @@ public sealed class PushVoiceMaker
             failure = "error";
             Note(schoolId, failure, $"mode={mode} {ex.GetType().Name}: {ex.Message}", true);
         }
-        return new VoiceResult(payload.AsText(), failure);
+        // Keep it a voice call: the phone speaks payload.Body. The failure code still goes on the log (novoice:...).
+        return new VoiceResult(payload.AsSpokenCall(), failure);
     }
 
     /// <summary>Saved voice path for the text, or the reason there is none.</summary>

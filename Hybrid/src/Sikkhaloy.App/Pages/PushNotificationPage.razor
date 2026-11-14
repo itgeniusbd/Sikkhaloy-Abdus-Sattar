@@ -262,7 +262,7 @@
                         <label class="push-check"><input type="checkbox" @bind="settings.Result" /><span>রেজাল্ট প্রকাশ</span></label>
                     </fieldset>
                     <fieldset disabled="@(!settings.Enabled || busy)">
-                        <legend>হাজিরা ও পেমেন্ট নোটিফিকেশন: টেক্সট নাকি ভয়েস</legend>
+                        <legend>হাজিরা, পেমেন্ট ও রেজাল্ট নোটিফিকেশন: টেক্সট নাকি ভয়েস</legend>
                         <label class="push-mode">
                             <span>হাজিরা (এন্ট্রি, এক্সিট, লেট, অ্যাবসেন্ট)</span>
                             <select @bind="settings.AttendanceMode">
@@ -277,10 +277,17 @@
                                 <option value="@PushModes.Voice">শুধু ভয়েস</option>
                             </select>
                         </label>
+                        <label class="push-mode">
+                            <span>রেজাল্ট (প্রকাশ ও মেরিট তালিকা থেকে পুশ)</span>
+                            <select @bind="settings.ResultMode">
+                                <option value="@PushModes.Text">শুধু টেক্সট</option>
+                                <option value="@PushModes.Voice">শুধু ভয়েস</option>
+                            </select>
+                        </label>
                         <small>&#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9ae;&#x9be;&#x9a8;&#x9c7; SMS-&#x98f;&#x9b0; &#x9ae;&#x9a4;&#x9cb; &#x9aa;&#x9c1;&#x9b0;&#x9cb; &#x9b2;&#x9c7;&#x996;&#x9be;&#x987; (&#x9a8;&#x9be;&#x9ae;, &#x996;&#x9be;&#x9a4;, &#x9ae;&#x9be;&#x9b8;, &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be;&#x9b0; &#x99f;&#x9be;&#x995;&#x9be; &#x9b8;&#x9b9;) &#x9ac;&#x9be;&#x982;&#x9b2;&#x9be; &#x9aa;&#x9cd;&#x9b0;&#x9be;&#x995;&#x9c3;&#x9a4;&#x9bf;&#x995; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7; &#x9aa;&#x9a1;&#x9bc;&#x9c7; &#x9b6;&#x9cb;&#x9a8;&#x9be;&#x9a8;&#x9cb; &#x9b9;&#x9ac;&#x9c7;, &#x99f;&#x9be;&#x995;&#x9be;&#x9b0; &#x985;&#x999;&#x9cd;&#x995; &#x995;&#x9a5;&#x9be;&#x9af;&#x9bc; (&#x9af;&#x9c7;&#x9ae;&#x9a8; &#x98f;&#x995; &#x9b9;&#x9be;&#x99c;&#x9be;&#x9b0;, &#x9a6;&#x9c1;&#x987; &#x9b9;&#x9be;&#x99c;&#x9be;&#x9b0;)&#x964; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8;&#x9c7; &#x9aa;&#x9be;&#x9a0;&#x9be;&#x9b2;&#x9c7; &#x9ab;&#x9cb;&#x9a8;&#x9c7; &#x995;&#x9b2; &#x98f;&#x9b2;&#x9be;&#x9b0;&#x9cd;&#x99f; &#x993; &#x986;&#x9aa;&#x9a8;&#x9be;&#x9b0; &#x9b8;&#x9c7;&#x9ad; &#x995;&#x9b0;&#x9be; &#x9b0;&#x9bf;&#x982;&#x99f;&#x9cb;&#x9a8; &#x9ac;&#x9be;&#x99c;&#x9ac;&#x9c7;, &#x9a7;&#x9b0;&#x9b2;&#x9c7; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x99a;&#x9b2;&#x9ac;&#x9c7;, &#x986;&#x9b0; &#x9aa;&#x9c1;&#x9b0;&#x9cb; &#x9b2;&#x9c7;&#x996;&#x9be;&#x99f;&#x9bf;&#x993; &#x9a8;&#x9cb;&#x99f;&#x9bf;&#x9ab;&#x9bf;&#x995;&#x9c7;&#x9b6;&#x9a8; &#x9a4;&#x9be;&#x9b2;&#x9bf;&#x995;&#x9be;&#x9af;&#x9bc; &#x99c;&#x9ae;&#x9be; &#x9a5;&#x9be;&#x995;&#x9ac;&#x9c7;&#x964; &#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9ac;&#x9be;&#x9a8;&#x9be;&#x9a8;&#x9cb; &#x9a8;&#x9be; &#x997;&#x9c7;&#x9b2;&#x9c7; &#x9b2;&#x9c7;&#x996;&#x9be;&#x99f;&#x9be; &#x99f;&#x9c7;&#x995;&#x9cd;&#x9b8;&#x99f;&#x9c7;&#x987; &#x9af;&#x9be;&#x9ac;&#x9c7;&#x964;</small>
                         @if (!model.VoiceReady)
                         {
-                            <small class="push-mode-warn">সার্ভারে বাংলা ভয়েস (TTS) এখনো সেট করা নেই, তাই ভয়েস বেছে নিলেও এখন টেক্সটই যাবে।</small>
+                            <small class="push-mode-warn">সার্ভারে বাংলা ভয়েস (TTS) সেট না থাকলেও ভয়েস কল যাবে; ফোন নিজেই লেখাটা পড়বে। কারণটা সাম্প্রতিক পাঠানো তালিকায় দেখা যাবে।</small>
                         }
                         @CreditHint
                         <label class="push-check"><input type="checkbox" @bind="settings.AutoDue" /><span><b>&#x9ae;&#x9be;&#x9b8;&#x9c7;&#x9b0; &#x9b6;&#x9c7;&#x9b7; &#x9a4;&#x9be;&#x9b0;&#x9bf;&#x996; &#x9aa;&#x9c7;&#x9b0;&#x9cb;&#x9b2;&#x9c7; &#x9b8;&#x9cd;&#x9ac;&#x9af;&#x9bc;&#x982;&#x995;&#x9cd;&#x9b0;&#x9bf;&#x9af;&#x9bc; &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be; &#x9aa;&#x9c1;&#x9b6;</b> (&#x9b8;&#x995;&#x9be;&#x9b2; &#x9e7;&#x9e6;&#x99f;&#x9be;&#x9b0; &#x9aa;&#x9b0;, &#x9ab;&#x9bf;-&#x98f;&#x9b0; &#x9b6;&#x9c7;&#x9b7; &#x9a4;&#x9be;&#x9b0;&#x9bf;&#x996; &#x9aa;&#x9c7;&#x9b0;&#x9cb;&#x9b2;&#x9c7; &#x9ac;&#x995;&#x9c7;&#x9af;&#x9bc;&#x9be;&#x9a6;&#x9be;&#x9b0;&#x9c7;&#x9b0; &#x985;&#x9ad;&#x9bf;&#x9ad;&#x9be;&#x9ac;&#x995;&#x995;&#x9c7; &#x98f;&#x995;&#x9ac;&#x9be;&#x9b0; &#x995;&#x9b0;&#x9c7; &#x9aa;&#x9c1;&#x9b6; &#x9af;&#x9be;&#x9ac;&#x9c7;; &#x99f;&#x9c7;&#x995;&#x9cd;&#x9b8;&#x99f;/&#x9ad;&#x9af;&#x9bc;&#x9c7;&#x9b8; &#x9aa;&#x9c7;&#x9ae;&#x9c7;&#x9a8;&#x9cd;&#x99f;&#x9c7;&#x9b0; &#x9a7;&#x9b0;&#x9a8; &#x985;&#x9a8;&#x9c1;&#x9af;&#x9be;&#x9af;&#x9bc;&#x9c0;)</span></label>
@@ -291,6 +298,10 @@
                         @if (!model.VoiceModeSchemaReady)
                         {
                             <small class="push-mode-warn">ভয়েস সেটিং সেভ করতে আগে ডাটাবেসে Push_Voice_Mode_Migration.sql চালাতে হবে।</small>
+                        }
+                        @if (!model.ResultModeSchemaReady)
+                        {
+                            <small class="push-mode-warn">রেজাল্টের ভয়েস সেটিং সেভ করতে আগে ডাটাবেসে Push_Result_Mode_Migration.sql চালাতে হবে।</small>
                         }
                     </fieldset>
                     <fieldset disabled="@(!settings.Enabled || busy)">

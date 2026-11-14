@@ -208,6 +208,7 @@ public sealed class PushController : ControllerBase
         {
             dto.Settings = await Store.GetSettingsAsync(session.SchoolID, ct);
             dto.VoiceModeSchemaReady = await Store.ModeColumnsAsync(ct);
+            dto.ResultModeSchemaReady = await Store.ResultModeColumnAsync(ct);
             dto.AutoDueSchemaReady = await Store.AutoDueColumnAsync(ct);
             dto.Devices = await Store.DeviceCountsAsync(session.SchoolID, ct);
             dto.Logs = await Store.ListLogsAsync(session.SchoolID, 30, ct);
@@ -227,14 +228,17 @@ public sealed class PushController : ControllerBase
             return BadRequest(Fail("push.bad"));
         request.AttendanceMode = PushModes.Normalize(request.AttendanceMode);
         request.PaymentMode = PushModes.Normalize(request.PaymentMode);
+        request.ResultMode = PushModes.Normalize(request.ResultMode);
         if (!await Store.SaveSettingsAsync(session.SchoolID, session.RegistrationID, request, ct))
             return Ok(Fail("push.noSchema"));
-        _log.LogInformation("Push settings of school {SchoolID} saved by {User}: enabled={Enabled}, skipSms={Skip}, skipAttendanceSms={SkipAtt}, attendanceMode={AttMode}, paymentMode={PayMode}.",
+        _log.LogInformation("Push settings of school {SchoolID} saved by {User}: enabled={Enabled}, skipSms={Skip}, skipAttendanceSms={SkipAtt}, attendanceMode={AttMode}, paymentMode={PayMode}, resultMode={ResMode}.",
             session.SchoolID, session.UserName, request.Enabled, request.SkipSmsWhenPushed, request.SkipAttendanceSms,
-            request.AttendanceMode, request.PaymentMode);
+            request.AttendanceMode, request.PaymentMode, request.ResultMode);
         // The other settings are saved; the voice choice needs Push_Voice_Mode_Migration.sql.
         if ((PushModes.WantsVoice(request.AttendanceMode) || PushModes.WantsVoice(request.PaymentMode)) && !await Store.ModeColumnsAsync(ct))
             return Ok(Fail("push.noVoiceColumns"));
+        if (PushModes.WantsVoice(request.ResultMode) && !await Store.ResultModeColumnAsync(ct))
+            return Ok(Fail("push.noResultModeColumn"));
         if (request.AutoDue && !await Store.AutoDueColumnAsync(ct))
             return Ok(Fail("push.noAutoDueColumn"));
         return Ok(new PushResult { Succeeded = true });

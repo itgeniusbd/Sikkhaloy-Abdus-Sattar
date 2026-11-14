@@ -344,9 +344,10 @@ public interface ISyncApiClient
     Task<AccountsResult> UpdateAssignedRoleAsync(string accessToken, UpdateAssignedRoleRequest request, CancellationToken cancellationToken = default);
     Task<AccountsResult> DeleteAssignedRoleAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, string? ids, CancellationToken cancellationToken = default);
     Task<AccountsResult> CreatePayOrdersAsync(string accessToken, CreatePayOrdersRequest request, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default);
-    Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default, string? ids = null);
+    Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default, Func<RemovePayOrderProgress, Task>? onProgress = null);
     Task<AccountsResult> ChangePayOrderDateAsync(string accessToken, ChangePayOrderDateRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CashAccountDto>> GetCashAccountsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AccountsResult> CreateCashAccountAsync(string accessToken, SaveCashAccountRequest request, CancellationToken cancellationToken = default);
@@ -528,6 +529,7 @@ public interface ISyncApiClient
     Task<ExamResult> DeleteExamResultAsync(string accessToken, ExamDeleteResultRequest request, CancellationToken cancellationToken = default);
     Task<ExamMeritListDto> GetExamMeritAsync(string accessToken, int classId, int examId, string? groupId, string? sectionId, string? shiftId, string? passStatus, CancellationToken cancellationToken = default);
     Task<SmsResult> SendExamMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
+    Task<ExamMeritPushResult> SendExamMeritPushAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
     Task<SmsResult> SendExamCumulativeMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
     Task<ExamTopMeritSheetDto> GetExamTopMeritAsync(string accessToken, int examId, string? mode, CancellationToken cancellationToken = default);
     Task<ExamMeritListDto> GetExamMeritSubjectAsync(string accessToken, int classId, int examId, int subjectId, string? groupId, string? sectionId, string? shiftId, CancellationToken cancellationToken = default);
@@ -751,6 +753,9 @@ public interface ISyncApiClient
     Task<AuthorityResult> DeleteAuthorityNoticeAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<SchoolLinkSearchDto> SearchSchoolLinkSchoolsAsync(string accessToken, string? q, CancellationToken cancellationToken = default);
+    Task<SchoolLinkPageDto> GetSchoolLinksAsync(string accessToken, int schoolId, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> SaveSchoolLinksAsync(string accessToken, SchoolLinkSaveRequest request, CancellationToken cancellationToken = default);
     Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
@@ -3046,23 +3051,40 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<AccountsResult> DeleteAssignedRoleAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
         PostAccountsAsync(accessToken, $"api/sync/accounts/assigned/{id}/delete", new { }, cancellationToken);
 
-    public async Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default) =>
+        GetPayOrderStudentsAsync(accessToken, classId, null, cancellationToken);
+
+    public async Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, string? ids, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<PayOrderStudentDto> remote = [];
+        var url = $"api/sync/accounts/payorder/students?classId={classId}";
+        if (!string.IsNullOrWhiteSpace(ids))
+            url += "&ids=" + Uri.EscapeDataString(ids);
         try
         {
-            remote = await GetListAsync<PayOrderStudentDto>(
-                accessToken, $"api/sync/accounts/payorder/students?classId={classId}", cancellationToken);
+            remote = await GetListAsync<PayOrderStudentDto>(accessToken, url, cancellationToken);
         }
         catch (Exception ex) when (OfflineApiStore.IsOffline(ex))
         {
         }
 
         var local = await _offline.LocalPayOrderStudentsAsync(classId, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(ids))
+            local = local.Where(x => IdListed(x.ID, ids)).ToList();
         if (local.Count == 0)
             return remote;
         var seen = new HashSet<string>(remote.Select(x => x.ID), StringComparer.OrdinalIgnoreCase);
         return remote.Concat(local.Where(x => seen.Add(x.ID))).ToList();
+    }
+
+    private static bool IdListed(string studentId, string ids)
+    {
+        foreach (var part in ids.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (string.Equals(studentId, part, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public async Task<AccountsResult> CreatePayOrdersAsync(string accessToken, CreatePayOrdersRequest request, CancellationToken cancellationToken = default)
@@ -3093,16 +3115,94 @@ public sealed class SyncApiClient : ISyncApiClient
         return await PostAccountsAsync(accessToken, "api/sync/accounts/payorder", body, cancellationToken);
     }
 
-    public Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default, string? ids = null)
     {
         var qs = $"classId={classId}&roleId={roleId}";
         if (endDate is not null)
             qs += $"&endDate={endDate:yyyy-MM-dd}";
+        if (!string.IsNullOrWhiteSpace(ids))
+            qs += "&ids=" + Uri.EscapeDataString(ids);
         return GetListAsync<UnpaidPayOrderDto>(accessToken, $"api/sync/accounts/payorder/unpaid?{qs}", cancellationToken);
     }
 
-    public Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default) =>
-        PostAccountsAsync(accessToken, "api/sync/accounts/payorder/remove", request, cancellationToken);
+    public async Task<AccountsResult> RemovePayOrdersAsync(
+        string accessToken,
+        RemovePayOrderRequest request,
+        CancellationToken cancellationToken = default,
+        Func<RemovePayOrderProgress, Task>? onProgress = null)
+    {
+        const string url = "api/sync/accounts/payorder/remove";
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = JsonContent.Create(request)
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream);
+            AccountsResult? final = null;
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken);
+                if (line is null)
+                    break;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                RemovePayOrderProgress? row;
+                try
+                {
+                    row = JsonSerializer.Deserialize<RemovePayOrderProgress>(line, JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+                if (row is null)
+                    continue;
+
+                var legacy = !row.Finished && row.Total <= 0 && row.Done <= 0 && (row.Succeeded || !string.IsNullOrEmpty(row.Error));
+                if (row.Finished || legacy)
+                {
+                    var done = row.Done > 0 ? row.Done : row.Saved;
+                    var total = row.Total > 0 ? row.Total : done;
+                    final = new AccountsResult
+                    {
+                        Succeeded = row.Succeeded,
+                        Error = row.Error,
+                        Saved = row.Saved,
+                        Count = row.Saved
+                    };
+                    if (onProgress is not null)
+                    {
+                        await onProgress(new RemovePayOrderProgress
+                        {
+                            Done = done,
+                            Total = total,
+                            Saved = row.Saved,
+                            Finished = true,
+                            Succeeded = row.Succeeded,
+                            Error = row.Error
+                        });
+                    }
+                    if (row.Finished)
+                        break;
+                }
+                else if (onProgress is not null)
+                {
+                    await onProgress(row);
+                }
+            }
+
+            return final ?? new AccountsResult { Error = "acc.failed" };
+        }
+        catch (Exception ex) when (OfflineApiStore.IsOffline(ex) && OfflineApiStore.CanQueue(url))
+        {
+            var queued = await QueueWriteAsync(url, "accounts", request, cancellationToken);
+            return new AccountsResult { Succeeded = true, Queued = true, Saved = request.PayOrderIDs.Count, ReceiptNo = queued.ReceiptNo };
+        }
+    }
 
     public Task<AccountsResult> ChangePayOrderDateAsync(string accessToken, ChangePayOrderDateRequest request, CancellationToken cancellationToken = default) =>
         PostAccountsAsync(accessToken, "api/sync/accounts/payorder/dates", request, cancellationToken);
@@ -4042,6 +4142,9 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<SmsResult> SendExamMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
         PostSmsAsync(accessToken, "api/sync/exam/merit/sms", request, cancellationToken);
 
+    public Task<ExamMeritPushResult> SendExamMeritPushAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<ExamMeritSmsRequest, ExamMeritPushResult>(accessToken, "api/sync/exam/merit/push", request, cancellationToken);
+
     public Task<SmsResult> SendExamCumulativeMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
         PostSmsAsync(accessToken, "api/sync/exam/cumulative-merit/sms", request, cancellationToken);
 
@@ -4829,6 +4932,15 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
     public Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthUnreadDto>(accessToken, "api/sync/authority/messages/unread", cancellationToken);
 
+    public Task<SchoolLinkSearchDto> SearchSchoolLinkSchoolsAsync(string accessToken, string? q, CancellationToken cancellationToken = default) =>
+        GetItemAsync<SchoolLinkSearchDto>(accessToken, $"api/sync/authority/school-links/schools?q={Uri.EscapeDataString(q ?? "")}", cancellationToken);
+
+    public Task<SchoolLinkPageDto> GetSchoolLinksAsync(string accessToken, int schoolId, CancellationToken cancellationToken = default) =>
+        GetItemAsync<SchoolLinkPageDto>(accessToken, $"api/sync/authority/school-links/{schoolId}", cancellationToken);
+
+    public Task<AuthorityResult> SaveSchoolLinksAsync(string accessToken, SchoolLinkSaveRequest request, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/school-links", request, cancellationToken);
+
     public Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthorityMyPagesDto>(accessToken, "api/sync/authority/my-pages", cancellationToken);
 
@@ -5287,6 +5399,35 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
         if (target.CopyToExams.Count == 0) target.CopyToExams = extra.CopyToExams;
         if (target.CumulativeExams.Count == 0) target.CumulativeExams = extra.CumulativeExams;
         if (target.Schedules.Count == 0) target.Schedules = extra.Schedules;
+    }
+
+    private async Task<TRes> PostForAsync<TReq, TRes>(string accessToken, string url, TReq request, CancellationToken cancellationToken)
+        where TRes : new()
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(request)
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        TRes? parsed = default;
+        try
+        {
+            parsed = string.IsNullOrWhiteSpace(body) || body == "null"
+                ? new TRes()
+                : JsonSerializer.Deserialize<TRes>(body, JsonOptions);
+        }
+        catch (JsonException)
+        {
+        }
+        if (parsed is not null)
+            return parsed;
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(
+                ExtractApiError(body) ?? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).",
+                null, response.StatusCode);
+        return new TRes();
     }
 
     private async Task<T> GetItemAsync<T>(string accessToken, string url, CancellationToken cancellationToken) where T : new()

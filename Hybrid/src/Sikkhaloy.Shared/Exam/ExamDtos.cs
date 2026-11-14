@@ -345,6 +345,21 @@ public sealed class ExamMeritSmsRequest
     public List<int> StudentResultIDs { get; set; } = [];
 }
 
+/// <summary>POST api/sync/exam/merit/push: one push (text or voice call) per selected student.</summary>
+public sealed class ExamMeritPushResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
+    public int Students { get; set; }
+    public int Targets { get; set; }
+    public int Sent { get; set; }
+    public int Failed { get; set; }
+    public int NoDevice { get; set; }
+    public string Mode { get; set; } = "text";
+    public string? VoiceFailure { get; set; }
+}
+
 public sealed class ExamTopMeritStudentDto
 {
     public int Position { get; set; }

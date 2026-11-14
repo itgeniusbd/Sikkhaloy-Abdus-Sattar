@@ -23,7 +23,7 @@ public sealed partial class SmsOfficeService
 
             var examName = await ScalarTextAsync(con, """
 SELECT ExamName FROM dbo.Exam_Name
-WHERE ExamID = @ExamID AND SchoolID = @SchoolID AND EducationYearID = @EducationYearID
+WHERE ExamID = @ExamID AND SchoolID = @SchoolID
 """, session, request.ExamID, ct) ?? "";
             if (string.IsNullOrWhiteSpace(examName))
                 return Fail("exam.selectExam");
@@ -271,7 +271,8 @@ SELECT ecs.Cumulative_StudentID AS StudentResultID, sc.StudentID, ISNULL(s.ID, N
        ISNULL(ecs.Student_Grade, N'') AS Grade, ISNULL(ecs.Student_Point, 0) AS Point,
        ISNULL(CAST(ecs.Position_InExam_Class AS nvarchar(20)), N'') AS PositionClass,
        ISNULL(CAST(ecs.Position_InExam_Subsection AS nvarchar(20)), N'') AS PositionSection,
-       ISNULL(ecs.PassStatus_InSubject, N'') AS PassStatus
+       ISNULL(ecs.PassStatus_InSubject, N'') AS PassStatus,
+       ISNULL((SELECT TOP 1 c.Class FROM dbo.CreateClass AS c WHERE c.ClassID = sc.ClassID), N'') AS ClassName
 FROM dbo.Exam_Cumulative_Student AS ecs
 INNER JOIN dbo.StudentsClass AS sc ON ecs.StudentClassID = sc.StudentClassID
 INNER JOIN dbo.Student AS s ON sc.StudentID = s.StudentID
@@ -302,7 +303,8 @@ WHERE ecs.SchoolID = @SchoolID AND ecs.EducationYearID = @EducationYearID AND ec
                 Convert.ToDecimal(reader["Point"]),
                 reader["PositionClass"]?.ToString() ?? "",
                 reader["PositionSection"]?.ToString() ?? "",
-                reader["PassStatus"]?.ToString() ?? ""));
+                reader["PassStatus"]?.ToString() ?? "",
+                reader["ClassName"]?.ToString() ?? ""));
         }
         return rows;
     }
@@ -315,11 +317,13 @@ SELECT ers.StudentResultID, sc.StudentID, ISNULL(s.ID, N'') AS ID, ISNULL(s.Stud
        ISNULL(ers.Student_Grade, N'') AS Grade, ISNULL(ers.Student_Point, 0) AS Point,
        ISNULL(CAST(ers.Position_InExam_Class AS nvarchar(20)), N'') AS PositionClass,
        ISNULL(CAST(ers.Position_InExam_Subsection AS nvarchar(20)), N'') AS PositionSection,
-       ISNULL(ers.PassStatus_InSubject, N'') AS PassStatus
+       ISNULL(ers.PassStatus_InSubject, N'') AS PassStatus,
+       ISNULL((SELECT TOP 1 c.Class FROM dbo.CreateClass AS c WHERE c.ClassID = sc.ClassID), N'') AS ClassName
 FROM dbo.Exam_Result_of_Student AS ers
 INNER JOIN dbo.StudentsClass AS sc ON ers.StudentClassID = sc.StudentClassID
 INNER JOIN dbo.Student AS s ON sc.StudentID = s.StudentID
-WHERE ers.SchoolID = @SchoolID AND ers.EducationYearID = @EducationYearID AND ers.ExamID = @ExamID
+WHERE ers.SchoolID = @SchoolID AND ers.ExamID = @ExamID
+  AND sc.EducationYearID = @EducationYearID
   AND ers.StudentPublishStatus = N'Pub'
   AND ers.StudentResultID IN ({string.Join(",", resultIds.Select((_, i) => "@R" + i))})
 """;
@@ -345,7 +349,8 @@ WHERE ers.SchoolID = @SchoolID AND ers.EducationYearID = @EducationYearID AND er
                 Convert.ToDecimal(reader["Point"]),
                 reader["PositionClass"]?.ToString() ?? "",
                 reader["PositionSection"]?.ToString() ?? "",
-                reader["PassStatus"]?.ToString() ?? ""));
+                reader["PassStatus"]?.ToString() ?? "",
+                reader["ClassName"]?.ToString() ?? ""));
         }
         return rows;
     }
@@ -436,5 +441,6 @@ ORDER BY TemplateID DESC
         decimal Point,
         string PositionClass,
         string PositionSection,
-        string PassStatus);
+        string PassStatus,
+        string ClassName = "");
 }

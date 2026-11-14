@@ -118,6 +118,8 @@ public sealed class PushSettingsDto
     public string AttendanceMode { get; set; } = PushModes.Text;
     /// <summary>Fee receipt / sale / due push: <see cref="PushModes.Text"/> or <see cref="PushModes.Voice"/>.</summary>
     public string PaymentMode { get; set; } = PushModes.Text;
+    /// <summary>Exam result push (publish notice or merit send-push): <see cref="PushModes.Text"/> or <see cref="PushModes.Voice"/>.</summary>
+    public string ResultMode { get; set; } = PushModes.Text;
     /// <summary>
     /// Automatic due push: after a fee's end date has passed, the guardian of every student who still owes gets the due push once per end date
     /// (text or voice by <see cref="PaymentMode"/>). Default off. Needs Push_Auto_Due_Migration.sql.
@@ -188,6 +190,8 @@ public sealed class PushAdminPageDto
     public bool VoiceReady { get; set; }
     /// <summary>The database has the voice-mode columns (Push_Voice_Mode_Migration.sql was run).</summary>
     public bool VoiceModeSchemaReady { get; set; }
+    /// <summary>True when Push_Result_Mode_Migration.sql was run (ResultMode exists).</summary>
+    public bool ResultModeSchemaReady { get; set; }
     /// <summary>The database has the AutoDueOn column (Push_Auto_Due_Migration.sql was run).</summary>
     public bool AutoDueSchemaReady { get; set; }
     public string? LoadError { get; set; }

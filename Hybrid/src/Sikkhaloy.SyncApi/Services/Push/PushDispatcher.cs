@@ -71,6 +71,11 @@ public sealed class PushPayload
     /// <summary>The same push without a voice (the voice could not be made).</summary>
     public PushPayload AsText() => Copy(AudioUrl, false, PushModes.Text, null, Call, Urgent, RingtoneUrl);
 
+    /// <summary>
+    /// Voice was wanted but no audio file could be made. Still ring as a voice call so the phone can speak the full text.
+    /// </summary>
+    public PushPayload AsSpokenCall() => Copy(null, true, PushModes.Voice, null, true, Urgent, RingtoneUrl);
+
     public string ToJson(string? urlOverride = null)
     {
         var url = string.IsNullOrWhiteSpace(urlOverride) ? Url : urlOverride;
@@ -88,7 +93,7 @@ public sealed class PushPayload
     }
 }
 
-public sealed record PushJobResult(int Targets, int Sent, int Failed, int Expired, bool Skipped = false)
+public sealed record PushJobResult(int Targets, int Sent, int Failed, int Expired, bool Skipped = false, string? VoiceFailure = null)
 {
     public static readonly PushJobResult None = new(0, 0, 0, 0, true);
 }
@@ -239,7 +244,7 @@ public sealed class PushDispatcher : BackgroundService
             if (devices.Count == 0 && apps.Count == 0)
             {
                 await _store.UpdateLogAsync(job.LogId, 0, 0, 0, 0, doneStatus, true, CancellationToken.None);
-                return new PushJobResult(0, 0, 0, 0);
+                return new PushJobResult(0, 0, 0, 0, VoiceFailure: voiced.Failure);
             }
             await _store.UpdateLogAsync(job.LogId, devices.Count + apps.Count, 0, 0, 0, "sending", false, CancellationToken.None);
 
@@ -362,7 +367,7 @@ public sealed class PushDispatcher : BackgroundService
             if (failedDevices > 0)
                 _log.LogInformation("Push {Kind} school {SchoolID}: {Sent}/{Total} sent, {Failed} failed, {Gone} gone.",
                     job.Kind, job.Audience.SchoolID, sentDevices, total, failedDevices, goneDevices);
-            return new PushJobResult(total, sentDevices, failedDevices, goneDevices);
+            return new PushJobResult(total, sentDevices, failedDevices, goneDevices, VoiceFailure: voiced.Failure);
         }
         finally
         {

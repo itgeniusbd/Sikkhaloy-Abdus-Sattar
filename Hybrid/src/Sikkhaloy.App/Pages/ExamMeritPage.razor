@@ -71,6 +71,11 @@
             <span class="exam-sms-bal">@Locale.T("exam.smsBalance", smsBalance.ToString())</span>
             <a class="exam-link" href="sms/templates">@Locale.T("exam.smsTemplates")</a>
             <button type="button" class="acc-btn" disabled="@(busy || selected.Count == 0)" @onclick="SendMeritSmsAsync">@Locale.T("exam.smsSend")</button>
+            <button type="button" class="acc-btn acc-btn-primary" disabled="@(busy || selected.Count == 0)" @onclick="SendMeritPushAsync">@Locale.T("exam.pushSend")</button>
+            @if (selected.Count == 0)
+            {
+                <small class="exam-sms-hint">@Locale.T("exam.pushHint")</small>
+            }
         </div>
         <PrintHeader Centered="true" ShowDate="false" ShowInstitutionId="false" />
         <h2 class="exam-merit-title">@ReportTitle</h2>
@@ -423,6 +428,58 @@
             popupError = true;
         }
         finally { busy = false; }
+    }
+
+    private async Task SendMeritPushAsync()
+    {
+        if (selected.Count == 0)
+        {
+            popupText = Locale.T("exam.smsNeedSelect");
+            popupError = true;
+            return;
+        }
+        if (!await JS.InvokeAsync<bool>("confirm", Locale.T("exam.pushConfirm")))
+            return;
+        if (!await OnlineAsync()) { popupError = true; return; }
+        busy = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var result = await Api.SendExamMeritPushAsync(Session.AccessToken!, new ExamMeritSmsRequest
+            {
+                ExamID = examId,
+                StudentResultIDs = selected.ToList()
+            });
+            if (result.Succeeded)
+            {
+                var note = string.IsNullOrWhiteSpace(result.VoiceFailure) ? "" : Locale.T("exam.pushVoiceNote", result.VoiceFailure);
+                popupText = Locale.T("exam.pushOk", result.Students.ToString(), result.Targets.ToString(),
+                    result.Sent.ToString(), result.Failed.ToString(), result.NoDevice.ToString(), note);
+                popupError = false;
+            }
+            else
+            {
+                popupText = PushFailText(result.Error, result.Message);
+                popupError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            popupText = ex.Message;
+            popupError = true;
+        }
+        finally { busy = false; }
+    }
+
+    private string PushFailText(string? error, string? message)
+    {
+        if (string.IsNullOrWhiteSpace(error))
+            return Locale.T("exam.pushFail");
+        if (error.StartsWith("exam.", StringComparison.OrdinalIgnoreCase)
+            || error.StartsWith("push.", StringComparison.OrdinalIgnoreCase)
+            || error.StartsWith("sms.", StringComparison.OrdinalIgnoreCase))
+            return Locale.T(error);
+        return string.IsNullOrWhiteSpace(message) ? error : error + " — " + message;
     }
 
     private Task PrintAsync() => JS.InvokeVoidAsync("sikkhaloyPrintMerit").AsTask();

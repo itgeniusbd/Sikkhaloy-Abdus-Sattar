@@ -176,6 +176,22 @@ FROM dbo.Hybrid_Push_Setting WHERE SchoolID = @S
                 _log.LogWarning(ex, "Push: reading the voice modes of school {SchoolID} failed (text is used).", schoolId);
             }
         }
+        if (await ResultModeColumnAsync(ct))
+        {
+            try
+            {
+                await using var con = _connections.Create();
+                await con.OpenAsync(ct);
+                await using var cmd = new SqlCommand("SELECT ResultMode FROM dbo.Hybrid_Push_Setting WHERE SchoolID = @S", con);
+                cmd.Parameters.AddWithValue("@S", schoolId);
+                var value = await cmd.ExecuteScalarAsync(ct);
+                dto.ResultMode = PushModes.Normalize(value as string);
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Push: reading the result voice mode of school {SchoolID} failed (text is used).", schoolId);
+            }
+        }
         if (await AutoDueColumnAsync(ct))
         {
             try
@@ -226,6 +242,34 @@ SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Push_Setting', N'AttendanceMode') IS NO
         return _modeColumns;
     }
 
+    private bool _resultModeColumn;
+    private DateTime _resultModeColumnCheckedAt;
+
+    /// <summary>True when Push_Result_Mode_Migration.sql was run (ResultMode exists). A "no" is re-checked every minute.</summary>
+    public async Task<bool> ResultModeColumnAsync(CancellationToken ct)
+    {
+        if (_resultModeColumn)
+            return true;
+        if (DateTime.UtcNow - _resultModeColumnCheckedAt < TimeSpan.FromSeconds(60))
+            return false;
+        if (!await SchemaReadyAsync(ct))
+            return false;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand(
+                "SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Push_Setting', N'ResultMode') IS NOT NULL THEN 1 ELSE 0 END", con);
+            _resultModeColumn = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Push: could not check the ResultMode column.");
+        }
+        _resultModeColumnCheckedAt = DateTime.UtcNow;
+        return _resultModeColumn;
+    }
+
     public async Task<bool> SaveSettingsAsync(int schoolId, int registrationId, PushSettingsDto dto, CancellationToken ct)
     {
         if (!await SchemaReadyAsync(ct))
@@ -262,6 +306,14 @@ IF @@ROWCOUNT = 0
             modes.Parameters.Add("@Pm", System.Data.SqlDbType.NVarChar, 10).Value = PushModes.Normalize(dto.PaymentMode);
             await modes.ExecuteNonQueryAsync(ct);
         }
+        if (await ResultModeColumnAsync(ct))
+        {
+            await using var resultMode = new SqlCommand(
+                "UPDATE dbo.Hybrid_Push_Setting SET ResultMode = @Rm WHERE SchoolID = @S", con);
+            resultMode.Parameters.AddWithValue("@S", schoolId);
+            resultMode.Parameters.Add("@Rm", System.Data.SqlDbType.NVarChar, 10).Value = PushModes.Normalize(dto.ResultMode);
+            await resultMode.ExecuteNonQueryAsync(ct);
+        }
         if (await AutoDueColumnAsync(ct))
         {
             await using var auto = new SqlCommand("UPDATE dbo.Hybrid_Push_Setting SET AutoDueOn = @A WHERE SchoolID = @S", con);
@@ -277,7 +329,7 @@ IF @@ROWCOUNT = 0
     {
         Enabled = s.Enabled, Notice = s.Notice, Homework = s.Homework, Attendance = s.Attendance,
         Payment = s.Payment, Result = s.Result, SkipSmsWhenPushed = s.SkipSmsWhenPushed, SkipAttendanceSms = s.SkipAttendanceSms,
-        AttendanceMode = s.AttendanceMode, PaymentMode = s.PaymentMode, AutoDue = s.AutoDue
+        AttendanceMode = s.AttendanceMode, PaymentMode = s.PaymentMode, ResultMode = s.ResultMode, AutoDue = s.AutoDue
     };
 
     public async Task<string> SchoolNameAsync(int schoolId, string? known, CancellationToken ct)

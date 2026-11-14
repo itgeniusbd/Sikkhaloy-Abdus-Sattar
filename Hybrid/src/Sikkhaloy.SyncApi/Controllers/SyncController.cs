@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Sikkhaloy.Shared.Accounts;
 using Sikkhaloy.Shared.Access;
@@ -61,6 +63,7 @@ public sealed class SyncController : ControllerBase
     private readonly AuthorityBasicService _authorityBasic;
     private readonly AuthorityInvoiceService _authorityInvoice;
     private readonly AuthorityAdminService _authorityAdmin;
+    private static readonly JsonSerializerOptions Ndjson = new(JsonSerializerDefaults.Web);
 
     public SyncController(
         StudentSyncService students,
@@ -1572,10 +1575,10 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/payorder/students")]
-    public async Task<ActionResult<IReadOnlyList<PayOrderStudentDto>>> AccPayOrderStudents(int classId, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<PayOrderStudentDto>>> AccPayOrderStudents(int classId, string? ids, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.ListPayOrderStudentsAsync(session, classId, cancellationToken));
+        return Ok(await _accounts.ListPayOrderStudentsAsync(session, classId, ids, cancellationToken));
     }
 
     [HttpPost("accounts/payorder")]
@@ -1586,17 +1589,71 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/payorder/unpaid")]
-    public async Task<ActionResult<IReadOnlyList<UnpaidPayOrderDto>>> AccUnpaid(int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<UnpaidPayOrderDto>>> AccUnpaid(int classId, int roleId, DateTime? endDate, string? ids, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.ListUnpaidAsync(session, classId, roleId, endDate, cancellationToken));
+        return Ok(await _accounts.ListUnpaidAsync(session, classId, roleId, endDate, ids, cancellationToken));
     }
 
     [HttpPost("accounts/payorder/remove")]
-    public async Task<ActionResult<AccountsResult>> AccRemovePayOrders([FromBody] RemovePayOrderRequest request, CancellationToken cancellationToken)
+    public async Task AccRemovePayOrders([FromBody] RemovePayOrderRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.RemovePayOrdersAsync(session, request, cancellationToken));
+        Response.ContentType = "application/x-ndjson; charset=utf-8";
+        Response.Headers.CacheControl = "no-store";
+        HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+
+        try
+        {
+            await Response.StartAsync(cancellationToken);
+            var result = await _accounts.RemovePayOrdersAsync(session, request, async (done, total, saved, ct) =>
+            {
+                await WriteRemoveProgressAsync(new RemovePayOrderProgress
+                {
+                    Done = done,
+                    Total = total,
+                    Saved = saved
+                }, ct);
+            }, cancellationToken);
+
+            var totalIds = request is null ? 0 : request.PayOrderIDs.Where(id => id > 0).Distinct().Count();
+            await WriteRemoveProgressAsync(new RemovePayOrderProgress
+            {
+                Done = result.Succeeded ? totalIds : result.Count,
+                Total = totalIds,
+                Saved = result.Saved,
+                Finished = true,
+                Succeeded = result.Succeeded,
+                Error = result.Error
+            }, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            if (!Response.HasStarted)
+                throw;
+            try
+            {
+                await WriteRemoveProgressAsync(new RemovePayOrderProgress
+                {
+                    Finished = true,
+                    Succeeded = false,
+                    Error = "acc.failed"
+                }, CancellationToken.None);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private async Task WriteRemoveProgressAsync(RemovePayOrderProgress row, CancellationToken cancellationToken)
+    {
+        await Response.WriteAsync(JsonSerializer.Serialize(row, Ndjson) + "\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
     }
 
     [HttpPost("accounts/payorder/dates")]
@@ -1697,11 +1754,12 @@ public sealed class SyncController : ControllerBase
     /// </summary>
     private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken cancellationToken)
     {
-        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
-            return true;
         if (session.SchoolID <= 0 || session.RegistrationID <= 0)
             return false;
         var menu = await _masters.GetMenuAsync(session, cancellationToken);
+        // Admin: every page except those the Authority hid for the school
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return !menu.IsHiddenRoute(route);
         return menu.ContainsRoute(route);
     }
 
@@ -2426,6 +2484,13 @@ public sealed class SyncController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         return Ok(await _officeSms.SendExamMeritSmsAsync(session, request, cancellationToken));
+    }
+
+    [HttpPost("exam/merit/push")]
+    public async Task<ActionResult<ExamMeritPushResult>> ExamMeritPush([FromBody] ExamMeritSmsRequest? request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _officeSms.SendExamMeritPushAsync(session, request, cancellationToken));
     }
 
     
@@ -3242,8 +3307,8 @@ public sealed class SyncController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         var result = await _inventory.SaveSaleAsync(session, request, cancellationToken);
-        if (result.Succeeded && request.SendSms && result.Id > 0)
-            _ = _sms.SendInventorySaleAsync(session, result.Id, cancellationToken);
+        if (result.Succeeded && result.Id > 0)
+            _ = _sms.SendInventorySaleAsync(session, result.Id, CancellationToken.None, request.SendSms);
         return Ok(result);
     }
 
