@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFrameworks>net10.0-android</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+
+		<OutputType>Exe</OutputType>
+		<RootNamespace>MissionEducationApp</RootNamespace>
+		<UseMaui>true</UseMaui>
+		<SingleProject>true</SingleProject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+
+		<ApplicationTitle>মিশন শিক্ষা পরিবার</ApplicationTitle>
+		<ApplicationId>com.sikkhaloy.missionschool</ApplicationId>
+		<ApplicationIdGuid>b7e4c19a-6d2f-4a8e-9c31-5f0a8d24e6b1</ApplicationIdGuid>
+		<ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+
+		<WindowsPackageType>None</WindowsPackageType>
+		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
+		<AndroidUseSharedRuntime Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</AndroidUseSharedRuntime>
+
+		<!-- Firebase Cloud Messaging requires Android 6 (API 23). Include 32-bit phones; the default publish is 64-bit only. -->
+		<RuntimeIdentifiers Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Release' And $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<AndroidLinkTool>r8</AndroidLinkTool>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<MauiIcon Include="Resources\AppIcon\appicon.png" Color="#FFFFFF" ForegroundScale="0.92" />
+		<MauiSplashScreen Include="Resources\Splash\splash.png" Color="#7A0E1E" BaseSize="256,256" />
+		<MauiImage Include="Resources\Images\*" />
+		<MauiFont Include="Resources\Fonts\*" />
+		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Remove="PlayStore\**;Release\**;Branding\**" />
+	</ItemGroup>
+
+	<ItemGroup Condition="Exists('Platforms\Android\google-services.json')">
+		<GoogleServicesJson Include="Platforms\Android\google-services.json" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+	</ItemGroup>
+
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.0" />
+		<PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />
+		<ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+	</ItemGroup>
+<Target Name="DeduplicateDownloadedAars" AfterTargets="_XamarinBuildDownload">
+		<RemoveDuplicates Inputs="@(XamarinBuildDownloadAndroidAarLibrary)">
+			<Output TaskParameter="Filtered" ItemName="_UniqueDownloadedAar" />
+		</RemoveDuplicates>
+		<ItemGroup>
+			<XamarinBuildDownloadAndroidAarLibrary Remove="@(XamarinBuildDownloadAndroidAarLibrary)" />
+			<XamarinBuildDownloadAndroidAarLibrary Include="@(_UniqueDownloadedAar)" />
+		</ItemGroup>
+	</Target>
+
+	<Target Name="EnsureSavedStateAndroidAar" BeforeTargets="_ResolveLibraryProjectImports">
+		<ItemGroup>
+			<_SavedStateAndroidExisting Include="@(AndroidAarLibrary)"
+				Condition="'%(Filename)' == 'androidx.lifecycle.lifecycle-viewmodel-savedstate-android'" />
+			<_SavedStateFacade Include="@(AndroidAarLibrary)"
+				Condition="'%(Filename)' == 'androidx.lifecycle.lifecycle-viewmodel-savedstate'" />
+		</ItemGroup>
+		<PropertyGroup Condition="'@(_SavedStateAndroidExisting)' == '' and '@(_SavedStateFacade)' != ''">
+			<_SavedStateFacadePath>@(_SavedStateFacade)</_SavedStateFacadePath>
+			<_SavedStateAndroidAarPath>$([System.IO.Path]::GetFullPath($(_SavedStateFacadePath.Replace('viewmodelsavedstate\', 'viewmodelsavedstate.android\').Replace('-viewmodel-savedstate.aar', '-viewmodel-savedstate-android.aar'))))</_SavedStateAndroidAarPath>
+		</PropertyGroup>
+		<ItemGroup Condition="'$(_SavedStateAndroidAarPath)' != '' and Exists('$(_SavedStateAndroidAarPath)')">
+			<AndroidAarLibrary Include="$(_SavedStateAndroidAarPath)">
+				<AndroidXSkipAndroidXMigration>true</AndroidXSkipAndroidXMigration>
+			</AndroidAarLibrary>
+		</ItemGroup>
+	</Target>
+</Project>
