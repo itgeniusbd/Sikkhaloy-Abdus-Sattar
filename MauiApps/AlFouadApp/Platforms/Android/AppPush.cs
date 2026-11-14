@@ -169,7 +169,7 @@ public static class AppPush
 			.SetOngoing(true)
 			.SetAutoCancel(false)
 			.SetColorized(true)
-			.SetColor(0xFF56191B)
+			.SetColor(unchecked((int)0xFF56191B))
 			.SetContentIntent(content)
 			.SetFullScreenIntent(fullScreen, true)
 			.SetForegroundServiceBehavior(NotificationCompat.ForegroundServiceImmediate)

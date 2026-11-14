@@ -5,6 +5,9 @@ using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using AView = Android.Views.View;
+using AColor = Android.Graphics.Color;
+using AButton = Android.Widget.Button;
 
 namespace AlFouadApp;
 
@@ -59,10 +62,10 @@ public sealed class IncomingCallActivity : Activity
 		catch { }
 	}
 
-	View BuildView()
+	AView BuildView()
 	{
-		var maroon = Color.ParseColor(InstitutionConfig.BrandDark);
-		var gold = Color.ParseColor(InstitutionConfig.BrandGold);
+		var maroon = AColor.ParseColor(InstitutionConfig.BrandDark);
+		var gold = AColor.ParseColor(InstitutionConfig.BrandGold);
 		var school = string.IsNullOrWhiteSpace(_request.SchoolName) ? InstitutionConfig.AppName : _request.SchoolName!;
 		var title = string.IsNullOrWhiteSpace(_request.Title) ? school : _request.Title;
 		var body = string.IsNullOrWhiteSpace(_request.Body) ? "একটি ভয়েস বার্তা এসেছে" : _request.Body;
@@ -87,8 +90,8 @@ public sealed class IncomingCallActivity : Activity
 			TextSize = 28f,
 			Gravity = GravityFlags.Center
 		};
-		name.SetTypeface(Typeface.DefaultBold);
-		name.SetTextColor(Color.White);
+		name.SetTypeface(Typeface.Default, TypefaceStyle.Bold);
+		name.SetTextColor(AColor.White);
 		name.SetPadding(0, Dp(18), 0, Dp(8));
 		root.AddView(name, Match());
 
@@ -107,7 +110,7 @@ public sealed class IncomingCallActivity : Activity
 			TextSize = 15f,
 			Gravity = GravityFlags.Center
 		};
-		message.SetTextColor(Color.ParseColor("#F3E6C3"));
+		message.SetTextColor(AColor.ParseColor("#F3E6C3"));
 		message.SetPadding(0, Dp(20), 0, Dp(40));
 		root.AddView(message, Match());
 
@@ -122,23 +125,23 @@ public sealed class IncomingCallActivity : Activity
 		return root;
 	}
 
-	View CircleButton(string color, string label, EventHandler click)
+	AView CircleButton(string color, string label, EventHandler click)
 	{
 		var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };
 		wrap.SetGravity(GravityFlags.CenterHorizontal);
-		var button = new Button(this)
+		var button = new AButton(this)
 		{
 			Text = label.Length > 0 ? label[..1] : "•",
 			TextSize = 20f
 		};
-		button.SetTextColor(Color.White);
-		button.SetBackgroundColor(Color.ParseColor(color));
+		button.SetTextColor(AColor.White);
+		button.SetBackgroundColor(AColor.ParseColor(color));
 		var size = Dp(72);
 		var lp = new LinearLayout.LayoutParams(size, size) { Gravity = GravityFlags.CenterHorizontal };
 		button.SetOnClickListener(new Click(click));
 		wrap.AddView(button, lp);
 		var text = new TextView(this) { Text = label, TextSize = 14f, Gravity = GravityFlags.Center };
-		text.SetTextColor(Color.White);
+		text.SetTextColor(AColor.White);
 		text.SetPadding(0, Dp(8), 0, 0);
 		wrap.AddView(text, Match());
 		return wrap;
@@ -180,10 +183,10 @@ public sealed class IncomingCallActivity : Activity
 	static LinearLayout.LayoutParams Match() =>
 		new(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
 
-	sealed class Click : Java.Lang.Object, View.IOnClickListener
+	sealed class Click : Java.Lang.Object, AView.IOnClickListener
 	{
 		readonly EventHandler _handler;
 		public Click(EventHandler handler) => _handler = handler;
-		public void OnClick(View? v) => _handler(v, EventArgs.Empty);
+		public void OnClick(AView? v) => _handler(v, EventArgs.Empty);
 	}
 }
