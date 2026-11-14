@@ -761,6 +761,26 @@ WHERE SchoolID = @SchoolID AND RegistrationID = @RegistrationID";
     private static int Int(SqlDataReader reader, string name) =>
         Int(reader, reader.GetOrdinal(name));
 
+    public async Task<string?> GetPasswordStampAsync(string? userName, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(userName))
+            return null;
+
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+        var membership = await ReadMembershipAsync(con, userName, cancellationToken);
+        if (membership is null)
+            return null;
+        return PasswordStamp(membership.Value.Password, membership.Value.Salt);
+    }
+
+    public static string PasswordStamp(string? passwordHash, string? salt)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes((passwordHash ?? "") + ":" + (salt ?? "")));
+        return Convert.ToHexString(bytes)[..32];
+    }
+
     private static bool Flag(SqlDataReader reader, int ordinal, bool whenNull)
     {
         if (reader.IsDBNull(ordinal))

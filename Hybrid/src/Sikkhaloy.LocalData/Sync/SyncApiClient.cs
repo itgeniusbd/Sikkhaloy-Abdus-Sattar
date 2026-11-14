@@ -74,7 +74,8 @@ public interface ISyncApiClient
     /// Renews a still-valid token (api/auth/refresh; the server re-checks that the user is approved, not locked and
     /// valid). Null when the server does not offer it (older server); a failed LoginResponse when it refused.
     /// </summary>
-    Task<LoginResponse?> RefreshTokenAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<LoginResponse?> RefreshTokenAsync(string accessToken, string? refreshToken = null, CancellationToken cancellationToken = default);
+    Task LogoutAsync(string? accessToken, string? refreshToken, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SubAdminDto>> GetSubAdminsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<PageAccessDto> GetPageAccessAsync(string accessToken, string userName, CancellationToken cancellationToken = default);
     Task<SavePageAccessResult> SavePageAccessAsync(string accessToken, SavePageAccessRequest request, CancellationToken cancellationToken = default);
@@ -1494,15 +1495,16 @@ public sealed class SyncApiClient : ISyncApiClient
         return payload ?? new LoginResponse { Succeeded = false, Error = "login.failed" };
     }
 
-    public async Task<LoginResponse?> RefreshTokenAsync(string accessToken, CancellationToken cancellationToken = default)
+    public async Task<LoginResponse?> RefreshTokenAsync(string accessToken, string? refreshToken = null, CancellationToken cancellationToken = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(30));
         using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/refresh")
         {
-            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            Content = JsonContent.Create(new RefreshRequest { RefreshToken = refreshToken })
         };
-        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        if (!string.IsNullOrWhiteSpace(accessToken))
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await Http().SendAsync(message, cts.Token);
         if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
             return null;
@@ -1512,6 +1514,27 @@ public sealed class SyncApiClient : ISyncApiClient
             return new LoginResponse { Succeeded = false, Error = $"sync.failed ({(int)response.StatusCode})" };
         return await response.Content.ReadFromJsonAsync<LoginResponse>(JsonOptions, cts.Token)
                ?? new LoginResponse { Succeeded = false, Error = "login.failed" };
+    }
+
+    public async Task LogoutAsync(string? accessToken, string? refreshToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken) && string.IsNullOrWhiteSpace(refreshToken))
+            return;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
+            using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout")
+            {
+                Content = JsonContent.Create(new RefreshRequest { RefreshToken = refreshToken })
+            };
+            if (!string.IsNullOrWhiteSpace(accessToken))
+                message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            await Http().SendAsync(message, cts.Token);
+        }
+        catch
+        {
+        }
     }
 
     public async Task<IReadOnlyList<SubAdminDto>> GetSubAdminsAsync(string accessToken, CancellationToken cancellationToken = default)

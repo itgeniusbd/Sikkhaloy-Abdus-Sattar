@@ -25,6 +25,8 @@ public sealed class JwtTokenService
     public const string EmployeeIdClaim = "employee_id";
     /// <summary>When the user last typed the password (unix seconds); carried over when a token is renewed.</summary>
     public const string AuthTimeClaim = "auth_time";
+    /// <summary>SHA-256 prefix of the membership password hash + salt, so a password change can refuse old tokens on refresh.</summary>
+    public const string PasswordStampClaim = "pwd_stamp";
 
     /// <summary>Token lifetime when <c>Jwt:LifetimeHours</c> is not set (or not a positive number).</summary>
     public const int DefaultLifetimeHours = 24;
@@ -48,6 +50,24 @@ public sealed class JwtTokenService
 
     public TimeSpan Lifetime => TimeSpan.FromHours(ReadPositive("Jwt:LifetimeHours", DefaultLifetimeHours));
 
+    public TimeSpan LifetimeFor(string? role) =>
+        AuthSessionPolicy.IsPersistentRole(role)
+            ? TimeSpan.FromHours(ReadPositive("Jwt:PersistentLifetimeHours", AuthSessionPolicy.DefaultPersistentLifetimeHours))
+            : Lifetime;
+
+    public TimeSpan RefreshGraceFor(string? role) =>
+        AuthSessionPolicy.IsPersistentRole(role)
+            ? TimeSpan.FromHours(ReadNonNegative("Jwt:PersistentRefreshGraceHours", AuthSessionPolicy.DefaultPersistentRefreshGraceHours))
+            : TimeSpan.FromHours(ReadNonNegative("Jwt:RefreshGraceHours", DefaultRefreshGraceHours));
+
+    public int MaxSessionDaysFor(string? role) =>
+        AuthSessionPolicy.IsPersistentRole(role)
+            ? ReadNonNegative("Jwt:PersistentMaxSessionDays", AuthSessionPolicy.DefaultPersistentMaxSessionDays)
+            : ReadNonNegative("Jwt:MaxSessionDays", DefaultMaxSessionDays);
+
+    public TimeSpan PersistentRefreshLifetime =>
+        TimeSpan.FromDays(ReadPositive("Jwt:PersistentRefreshDays", AuthSessionPolicy.DefaultPersistentRefreshDays));
+
     private int ReadPositive(string key, int fallback) =>
         int.TryParse(_configuration[key], out var value) && value > 0 ? value : fallback;
 
@@ -55,15 +75,17 @@ public sealed class JwtTokenService
         int.TryParse(_configuration[key], out var value) && value >= 0 ? value : fallback;
 
     /// <param name="authTime">When the password was last checked; null = now (a password login).</param>
-    public (string Token, DateTimeOffset ExpiresAt) Create(SessionSnapshot session, DateTimeOffset? authTime = null)
+    /// <param name="authTime">When the password was last checked; null = now (a password login).</param>
+    /// <param name="passwordStamp">Membership stamp so a later password change can refuse this token on refresh.</param>
+    public (string Token, DateTimeOffset ExpiresAt) Create(SessionSnapshot session, DateTimeOffset? authTime = null, string? passwordStamp = null)
     {
         var key = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is missing.");
         var issuer = _configuration["Jwt:Issuer"] ?? "sikkhaloy-hybrid";
         var now = DateTimeOffset.UtcNow;
-        var expires = now.Add(Lifetime);
+        var expires = now.Add(LifetimeFor(session.Role));
         var signedIn = authTime is { } given && given <= now ? given : now;
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, session.UserName),
             new Claim(ClaimTypes.Name, session.UserName),
@@ -84,6 +106,8 @@ public sealed class JwtTokenService
             new Claim(EmployeeIdClaim, session.EmployeeID.ToString()),
             new Claim(AuthTimeClaim, signedIn.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
+        if (!string.IsNullOrWhiteSpace(passwordStamp))
+            claims.Add(new Claim(PasswordStampClaim, passwordStamp.Trim()));
 
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
@@ -108,11 +132,22 @@ public sealed class JwtTokenService
             : null;
     }
 
+    public static string? PasswordStampOf(ClaimsPrincipal user) =>
+        user.FindFirstValue(PasswordStampClaim);
+
+    public static bool StampMatches(string? issued, string? current)
+    {
+        if (string.IsNullOrWhiteSpace(issued) || string.IsNullOrWhiteSpace(current))
+            return true;
+        return string.Equals(issued.Trim(), current.Trim(), StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Checks a token sent to api/auth/refresh. The signature, issuer and audience must be valid exactly as for every
-    /// other call; only the expiry is relaxed: a token that ran out at most <c>Jwt:RefreshGraceHours</c> ago is still
-    /// accepted (desktop background sync after the PC was switched off for a while). Renewal ends
-    /// <c>Jwt:MaxSessionDays</c> after the last password login. The caller must still re-check the account.
+    /// other call; only the expiry is relaxed. Admin / Sub-Admin use <c>Jwt:RefreshGraceHours</c> and
+    /// <c>Jwt:MaxSessionDays</c>. Student and Teacher use the persistent grace (default one year) and have no
+    /// session-day cap, so they stay signed in until they log out, the password changes, or the account is locked.
+    /// The caller must still re-check the account.
     /// </summary>
     public RefreshCheck CheckForRefresh(string? accessToken)
     {
@@ -152,7 +187,8 @@ public sealed class JwtTokenService
 
         var now = DateTimeOffset.UtcNow;
         var expires = new DateTimeOffset(DateTime.SpecifyKind(validated.ValidTo, DateTimeKind.Utc));
-        var grace = TimeSpan.FromHours(ReadNonNegative("Jwt:RefreshGraceHours", DefaultRefreshGraceHours));
+        var role = ClaimValue(principal, RoleClaim, ClaimTypes.Role, "role");
+        var grace = RefreshGraceFor(role);
         if (expires.Add(grace) < now)
             return RefreshCheck.Refused("login.expired");
 
@@ -160,12 +196,12 @@ public sealed class JwtTokenService
         var signedIn = AuthTimeOf(principal)
                        ?? (validated.ValidFrom > DateTime.MinValue
                            ? new DateTimeOffset(DateTime.SpecifyKind(validated.ValidFrom, DateTimeKind.Utc))
-                           : expires.Subtract(Lifetime));
-        var maxDays = ReadNonNegative("Jwt:MaxSessionDays", DefaultMaxSessionDays);
+                           : expires.Subtract(LifetimeFor(role)));
+        var maxDays = MaxSessionDaysFor(role);
         if (maxDays > 0 && signedIn.AddDays(maxDays) < now)
             return RefreshCheck.Refused("login.expired");
 
-        return new RefreshCheck(true, null, principal, signedIn);
+        return new RefreshCheck(true, null, principal, signedIn, PasswordStampOf(principal));
     }
 
     public static SessionSnapshot FromPrincipal(ClaimsPrincipal user)
@@ -267,7 +303,7 @@ public sealed class JwtTokenService
 }
 
 /// <summary>Result of <see cref="JwtTokenService.CheckForRefresh"/>.</summary>
-public sealed record RefreshCheck(bool Ok, string? Error, ClaimsPrincipal? Principal, DateTimeOffset AuthTime)
+public sealed record RefreshCheck(bool Ok, string? Error, ClaimsPrincipal? Principal, DateTimeOffset AuthTime, string? PasswordStamp = null)
 {
-    public static RefreshCheck Refused(string error) => new(false, error, null, default);
+    public static RefreshCheck Refused(string error) => new(false, error, null, default, null);
 }

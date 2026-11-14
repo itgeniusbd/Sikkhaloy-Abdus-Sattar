@@ -9,9 +9,17 @@ public sealed class MasterDataService
 {
     private readonly EduConnectionFactory _connections;
 
-    public MasterDataService(EduConnectionFactory connections)
+    private readonly JwtTokenService? _tokens;
+    private readonly RefreshTokenStore? _refreshTokens;
+
+    public MasterDataService(
+        EduConnectionFactory connections,
+        JwtTokenService? tokens = null,
+        RefreshTokenStore? refreshTokens = null)
     {
         _connections = connections;
+        _tokens = tokens;
+        _refreshTokens = refreshTokens;
     }
 
     public async Task<IReadOnlyList<SchoolClassDto>> GetClassesAsync(SessionSnapshot session, CancellationToken cancellationToken)
@@ -466,7 +474,24 @@ IF OBJECT_ID(N'dbo.AST', N'U') IS NOT NULL
         {
         }
 
-        return new ProfileResult { Succeeded = true };
+        _refreshTokens?.RevokeUser(session.UserName);
+
+        var result = new ProfileResult { Succeeded = true };
+        if (_tokens is not null && _refreshTokens is not null
+            && AuthSessionPolicy.IsPersistentRole(session.Role))
+        {
+            var stamp = AuthService.PasswordStamp(hashed, format == 0 ? storedSalt : salt);
+            var (token, expires) = _tokens.Create(session, DateTimeOffset.UtcNow, stamp);
+            result.AccessToken = token;
+            result.ExpiresAt = expires;
+            result.RefreshToken = await _refreshTokens.IssueAsync(
+                session.UserName,
+                session.DeviceId,
+                _tokens.PersistentRefreshLifetime,
+                cancellationToken);
+        }
+
+        return result;
     }
 
     private static string? NullText(object? value)

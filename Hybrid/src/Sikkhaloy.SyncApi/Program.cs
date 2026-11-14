@@ -18,6 +18,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<EduConnectionFactory>();
 builder.Services.AddSingleton<LocalOfficeMode>();
 builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<RefreshTokenStore>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<StudentSyncService>();
 builder.Services.AddScoped<ClassStructureService>();

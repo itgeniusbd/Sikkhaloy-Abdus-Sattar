@@ -12,6 +12,7 @@ public sealed class LoginResponse
     public bool Succeeded { get; set; }
     public string? Error { get; set; }
     public string? AccessToken { get; set; }
+    public string? RefreshToken { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public SessionSnapshot? Session { get; set; }
 }
@@ -44,4 +45,12 @@ public sealed class SessionSnapshot
 
     public bool IsTeacher =>
         string.Equals(Role, "Teacher", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Student and Teacher keep a long-lived login; office roles do not.</summary>
+    public bool IsPersistentLogin => AuthSessionPolicy.IsPersistentRole(Role);
+}
+
+public sealed class RefreshRequest
+{
+    public string? RefreshToken { get; set; }
 }

@@ -1113,30 +1113,34 @@ window.sikkhaloyOpenUrl = function (url) {
     }
 };
 
-window.sikkhaloySessionSave = function (json) {
+window.sikkhaloySessionSave = function (json, days) {
     try {
         localStorage.setItem("sikkhaloy.session", json || "");
-        document.cookie = "sikkhaloy.alive=1; path=/; SameSite=Lax";
+        var max = (typeof days === "number" && days > 0) ? ("; max-age=" + Math.floor(days * 86400)) : "";
+        var secure = (typeof location !== "undefined" && location.protocol === "https:") ? "; Secure" : "";
+        document.cookie = "sikkhaloy.alive=1; path=/; SameSite=Lax" + max + secure;
     } catch (e) { }
 };
 
 window.sikkhaloySessionLoad = function () {
     try {
-        var alive = document.cookie.split(";").some(function (part) {
-            return part.trim().indexOf("sikkhaloy.alive=") === 0;
-        });
-        if (!alive) {
-            localStorage.removeItem("sikkhaloy.session");
-            return "";
-        }
         return localStorage.getItem("sikkhaloy.session") || "";
     } catch (e) { return ""; }
+};
+
+window.sikkhaloySessionAlive = function () {
+    try {
+        return document.cookie.split(";").some(function (part) {
+            return part.trim().indexOf("sikkhaloy.alive=") === 0;
+        });
+    } catch (e) { return false; }
 };
 
 window.sikkhaloySessionClear = function () {
     try {
         localStorage.removeItem("sikkhaloy.session");
-        document.cookie = "sikkhaloy.alive=; path=/; max-age=0; SameSite=Lax";
+        var secure = (typeof location !== "undefined" && location.protocol === "https:") ? "; Secure" : "";
+        document.cookie = "sikkhaloy.alive=; path=/; max-age=0; SameSite=Lax" + secure;
     } catch (e) { }
 };
 

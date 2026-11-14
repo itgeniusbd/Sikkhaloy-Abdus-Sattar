@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Sikkhaloy.App.Services;
 using Sikkhaloy.LocalData;
@@ -9,6 +10,12 @@ using Sikkhaloy.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var dataProtectionKeys = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "DataProtection-Keys");
+Directory.CreateDirectory(dataProtectionKeys);
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeys))
+    .SetApplicationName("Sikkhaloy.Web");
+
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddHubOptions(options => options.MaximumReceiveMessageSize = 2 * 1024 * 1024);
@@ -18,6 +25,7 @@ var baseUrl = SyncApiClient.NormalizeBaseUrl(builder.Configuration["SyncApi:Base
 builder.Services.AddSingleton(AppHostInfo.Web);
 builder.Services.AddScoped<AppSession>();
 builder.Services.AddScoped<SessionPersist>();
+builder.Services.AddScoped<SessionTokenRefresh>();
 builder.Services.AddScoped<AppLocale>();
 builder.Services.AddScoped<StudentNoticeInbox>();
 builder.Services.AddScoped<AdminFeedbackInbox>();

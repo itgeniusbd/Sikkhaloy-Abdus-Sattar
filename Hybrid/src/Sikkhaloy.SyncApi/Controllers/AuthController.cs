@@ -10,11 +10,13 @@ public sealed class AuthController : ControllerBase
 {
     private readonly AuthService _auth;
     private readonly JwtTokenService _tokens;
+    private readonly RefreshTokenStore _refresh;
 
-    public AuthController(AuthService auth, JwtTokenService tokens)
+    public AuthController(AuthService auth, JwtTokenService tokens, RefreshTokenStore refresh)
     {
         _auth = auth;
         _tokens = tokens;
+        _refresh = refresh;
     }
 
     [HttpPost("login")]
@@ -26,9 +28,7 @@ public sealed class AuthController : ControllerBase
             if (!result.Succeeded || result.Session is null)
                 return Ok(result);
 
-            var (token, expires) = _tokens.Create(result.Session);
-            result.AccessToken = token;
-            result.ExpiresAt = expires;
+            await AttachTokensAsync(result, authTime: null, existingRefresh: null, cancellationToken);
             return Ok(result);
         }
         catch (Exception)
@@ -46,37 +46,99 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded || result.Session is null)
             return Ok(result);
 
-        var (token, expires) = _tokens.Create(result.Session, JwtTokenService.AuthTimeOf(User));
+        // Enter-school becomes an office (Admin) session: keep the short office token policy, no long-lived refresh.
+        var stamp = await _auth.GetPasswordStampAsync(result.Session.UserName, cancellationToken);
+        var (token, expires) = _tokens.Create(result.Session, JwtTokenService.AuthTimeOf(User), stamp);
         result.AccessToken = token;
         result.ExpiresAt = expires;
         return Ok(result);
     }
 
     /// <summary>
-    /// Renews a token for the same session (desktop background sync keeps its saved login alive while the PC is on).
-    /// The token must be correctly signed; it may have run out at most Jwt:RefreshGraceHours ago, and renewals end
-    /// Jwt:MaxSessionDays after the last password login. Read-only: the user must still exist, be approved, not locked
-    /// out and have a valid registration.
+    /// Renews a token for the same session. Admin / Sub-Admin still use the short access token and the 12-hour grace /
+    /// 30-day cap. Student and Teacher can send a long-lived refresh token (or, for older logins, the access token
+    /// itself within the persistent grace window). The account is re-checked, and a password change refuses the old stamp.
     /// </summary>
     [HttpPost("refresh")]
     [Microsoft.AspNetCore.Authorization.AllowAnonymous]
-    public async Task<ActionResult<LoginResponse>> Refresh(CancellationToken cancellationToken)
+    public async Task<ActionResult<LoginResponse>> Refresh([FromBody] RefreshRequest? request, CancellationToken cancellationToken)
     {
         var header = Request.Headers.Authorization.ToString();
         var bearer = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
-        var check = _tokens.CheckForRefresh(bearer);
-        if (!check.Ok || check.Principal is null)
-            return Ok(new LoginResponse { Succeeded = false, Error = check.Error ?? "login.expired" });
+        var refreshToken = request?.RefreshToken;
 
-        var session = JwtTokenService.FromPrincipal(check.Principal);
-        var result = await _auth.RefreshAsync(session, cancellationToken);
-        if (!result.Succeeded || result.Session is null)
+        if (!string.IsNullOrWhiteSpace(refreshToken))
+        {
+            var stored = await _refresh.TryReadAsync(refreshToken, cancellationToken);
+            if (stored is null)
+                return Ok(new LoginResponse { Succeeded = false, Error = "login.expired" });
+
+            SessionSnapshot session;
+            DateTimeOffset? authTime = null;
+            if (!string.IsNullOrWhiteSpace(bearer))
+            {
+                var check = _tokens.CheckForRefresh(bearer);
+                session = check.Ok && check.Principal is not null
+                    ? JwtTokenService.FromPrincipal(check.Principal)
+                    : new SessionSnapshot { UserName = stored.UserName, DeviceId = stored.DeviceId };
+                if (check.Ok)
+                    authTime = check.AuthTime;
+                if (!string.IsNullOrWhiteSpace(check.PasswordStamp))
+                {
+                    var stamp = await _auth.GetPasswordStampAsync(stored.UserName, cancellationToken);
+                    if (!JwtTokenService.StampMatches(check.PasswordStamp, stamp))
+                    {
+                        _refresh.Revoke(refreshToken);
+                        return Ok(new LoginResponse { Succeeded = false, Error = "login.expired" });
+                    }
+                }
+            }
+            else
+            {
+                session = new SessionSnapshot { UserName = stored.UserName, DeviceId = stored.DeviceId };
+            }
+
+            if (string.IsNullOrWhiteSpace(session.UserName))
+                session.UserName = stored.UserName;
+
+            var result = await _auth.RefreshAsync(session, cancellationToken);
+            if (!result.Succeeded || result.Session is null)
+            {
+                if (result.Error is "login.userNotFound" or "login.notApproved" or "login.locked")
+                    _refresh.Revoke(refreshToken);
+                return Ok(result);
+            }
+
+            _refresh.Revoke(refreshToken);
+            await AttachTokensAsync(result, authTime, existingRefresh: null, cancellationToken);
             return Ok(result);
+        }
 
-        var (token, expires) = _tokens.Create(result.Session, check.AuthTime);
-        result.AccessToken = token;
-        result.ExpiresAt = expires;
-        return Ok(result);
+        var accessCheck = _tokens.CheckForRefresh(bearer);
+        if (!accessCheck.Ok || accessCheck.Principal is null)
+            return Ok(new LoginResponse { Succeeded = false, Error = accessCheck.Error ?? "login.expired" });
+
+        var accessSession = JwtTokenService.FromPrincipal(accessCheck.Principal);
+        var currentStamp = await _auth.GetPasswordStampAsync(accessSession.UserName, cancellationToken);
+        if (!JwtTokenService.StampMatches(accessCheck.PasswordStamp, currentStamp))
+            return Ok(new LoginResponse { Succeeded = false, Error = "login.expired" });
+
+        var renewed = await _auth.RefreshAsync(accessSession, cancellationToken);
+        if (!renewed.Succeeded || renewed.Session is null)
+            return Ok(renewed);
+
+        await AttachTokensAsync(renewed, accessCheck.AuthTime, existingRefresh: null, cancellationToken);
+        return Ok(renewed);
+    }
+
+    [HttpPost("logout")]
+    [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+    public async Task<IActionResult> Logout([FromBody] RefreshRequest? request, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(request?.RefreshToken))
+            _refresh.Revoke(request.RefreshToken);
+        await Task.CompletedTask;
+        return Ok();
     }
 
     [HttpPost("switch-year")]
@@ -88,9 +150,34 @@ public sealed class AuthController : ControllerBase
         if (!result.Succeeded || result.Session is null)
             return Ok(result);
 
-        var (token, expires) = _tokens.Create(result.Session, JwtTokenService.AuthTimeOf(User));
+        await AttachTokensAsync(result, JwtTokenService.AuthTimeOf(User), existingRefresh: null, cancellationToken);
+        return Ok(result);
+    }
+
+    private async Task AttachTokensAsync(
+        LoginResponse result,
+        DateTimeOffset? authTime,
+        string? existingRefresh,
+        CancellationToken cancellationToken)
+    {
+        if (result.Session is null)
+            return;
+
+        var stamp = await _auth.GetPasswordStampAsync(result.Session.UserName, cancellationToken);
+        var (token, expires) = _tokens.Create(result.Session, authTime, stamp);
         result.AccessToken = token;
         result.ExpiresAt = expires;
-        return Ok(result);
+
+        if (!AuthSessionPolicy.IsPersistentRole(result.Session.Role))
+            return;
+
+        if (!string.IsNullOrWhiteSpace(existingRefresh))
+            _refresh.Revoke(existingRefresh);
+
+        result.RefreshToken = await _refresh.IssueAsync(
+            result.Session.UserName,
+            result.Session.DeviceId,
+            _tokens.PersistentRefreshLifetime,
+            cancellationToken);
     }
 }
