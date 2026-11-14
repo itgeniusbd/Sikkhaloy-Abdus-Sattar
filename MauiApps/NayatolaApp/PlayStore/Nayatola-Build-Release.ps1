@@ -32,6 +32,8 @@ if (-not (Test-Path -LiteralPath $googleServices)) {
     throw "google-services.json not found. FCM voice-call cannot be built without it."
 }
 
+$dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+
 Write-Host "Nayatola Madrasa Release APK + Play AAB"
 Write-Host "  project : $project"
 Write-Host "  keystore: $keystore"
@@ -51,8 +53,8 @@ try {
         throw "No password was entered."
     }
     Set-Item -Path "Env:$storeEnv" -Value $plain
-    Set-Item -Path "Env:$keyEnv" -Value $plain
     $plain = $null
+    Set-Item -Path "Env:$keyEnv" -Value (Get-Item -Path "Env:$storeEnv").Value
 }
 finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
@@ -62,52 +64,102 @@ finally {
 $publishRoot = "F:\SIKKHALOY-maui-webview\MauiApps\NayatolaApp\bin\Release\net10.0-android"
 $publishDir = Join-Path $publishRoot "publish"
 
-function Invoke-NayatolaPublish {
-    param([Parameter(Mandatory=$true)][ValidateSet("apk","aab")][string]$Format)
-    $started = Get-Date
-    Push-Location (Split-Path -Parent $project)
-    try {
-        & dotnet publish $project `
-            -c Release `
-            -f net10.0-android `
-            -p:AndroidPackageFormat=$Format `
-            -p:AndroidKeyStore=true `
-            -p:AndroidSigningKeyStore=$keystore `
-            -p:AndroidSigningKeyAlias=$alias `
-            -p:AndroidSigningStorePass=env:$storeEnv `
-            -p:AndroidSigningKeyPass=env:$keyEnv
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet publish ($Format) failed with exit code $LASTEXITCODE."
-        }
+function Write-LogTail {
+    param([string]$LogPath, [int]$Lines = 50)
+    if (-not (Test-Path -LiteralPath $LogPath)) {
+        Write-Host "No log file at $LogPath"
+        return
     }
-    finally {
-        Pop-Location
+    Write-Host ""
+    Write-Host "---- last $Lines lines of $LogPath ----"
+    Get-Content -LiteralPath $LogPath -Tail $Lines | ForEach-Object { Write-Host $_ }
+    Write-Host "---- end of log (full path: $LogPath) ----"
+}
+
+function Invoke-NayatolaPublish {
+    param([Parameter(Mandatory = $true)][ValidateSet("apk", "aab")][string]$Format)
+
+    # Return ONLY a FileInfo. dotnet stdout must not enter the function output stream,
+    # or StrictMode will break $result.FullName later.
+    $log = Join-Path $env:TEMP ("nayatola-publish-{0}-{1:yyyyMMdd-HHmmss}.log" -f $Format, (Get-Date))
+    $errLog = "$log.err"
+    $started = Get-Date
+    $argList = @(
+        "publish", $project,
+        "-c", "Release",
+        "-f", "net10.0-android",
+        "-p:AndroidPackageFormat=$Format",
+        "-p:AndroidKeyStore=true",
+        "-p:AndroidSigningKeyStore=$keystore",
+        "-p:AndroidSigningKeyAlias=$alias",
+        "-p:AndroidSigningStorePass=env:$storeEnv",
+        "-p:AndroidSigningKeyPass=env:$keyEnv"
+    )
+
+    Write-Host ""
+    Write-Host "Publishing $Format (log: $log) ..."
+    $p = Start-Process -FilePath $dotnet -ArgumentList $argList `
+        -WorkingDirectory (Split-Path -Parent $project) `
+        -Wait -PassThru -NoNewWindow `
+        -RedirectStandardOutput $log `
+        -RedirectStandardError $errLog
+
+    $code = 1
+    if ($null -ne $p) { $code = $p.ExitCode }
+    if ((Test-Path -LiteralPath $errLog) -and ((Get-Item -LiteralPath $errLog).Length -gt 0)) {
+        Add-Content -LiteralPath $log -Value "`n---- stderr ----`n"
+        Get-Content -LiteralPath $errLog | Add-Content -LiteralPath $log
+    }
+
+    if ($code -ne 0) {
+        Write-LogTail -LogPath $log
+        throw "dotnet publish ($Format) failed with exit code $code."
     }
 
     $filter = if ($Format -eq "apk") { "*-Signed.apk" } else { "*-Signed.aab" }
-    $signed = Get-ChildItem -Path $publishDir, $publishRoot -Filter $filter -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-    if (-not $signed) {
+    $cutoff = $started.AddMinutes(-1)
+    $candidates = @(
+        Get-ChildItem -Path $publishDir, $publishRoot -Filter $filter -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $cutoff } |
+            Sort-Object LastWriteTime -Descending
+    )
+    if ($candidates.Count -eq 0) {
         $fallback = if ($Format -eq "apk") { "*.apk" } else { "*.aab" }
-        $signed = Get-ChildItem -Path $publishDir, $publishRoot -Filter $fallback -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notmatch "idsig" } |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
+        $candidates = @(
+            Get-ChildItem -Path $publishDir, $publishRoot -Filter $fallback -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "idsig" -and $_.LastWriteTime -ge $cutoff } |
+                Sort-Object LastWriteTime -Descending
+        )
     }
-    if (-not $signed) {
-        throw "Publish finished but no .$Format was found under $publishDir"
+    if ($candidates.Count -eq 0) {
+        Write-LogTail -LogPath $log
+        throw "dotnet publish ($Format) exited 0 but no new .$Format was found under $publishDir (newer than $cutoff)."
     }
-    if ($signed.LastWriteTime -lt $started.AddMinutes(-1)) {
-        throw "Found $($signed.FullName) but it is older than this run. Not copying a stale $Format."
+
+    $signed = $candidates[0]
+    if ($signed -isnot [System.IO.FileInfo]) {
+        throw "Internal error: expected a file, got $($signed.GetType().FullName)."
     }
     return $signed
 }
 
+function Assert-BuiltFile {
+    param($File, [string]$Kind)
+    if ($null -eq $File -or $File -isnot [System.IO.FileInfo] -or [string]::IsNullOrWhiteSpace($File.FullName)) {
+        throw "Publish did not return a $Kind file object. Not copying."
+    }
+    if (-not (Test-Path -LiteralPath $File.FullName)) {
+        throw "Publish reported $Kind at $($File.FullName) but the file is missing. Not copying."
+    }
+}
+
 try {
     $apk = Invoke-NayatolaPublish -Format apk
+    Assert-BuiltFile -File $apk -Kind "APK"
     Copy-Item -LiteralPath $apk.FullName -Destination $destApk -Force
+
     $aab = Invoke-NayatolaPublish -Format aab
+    Assert-BuiltFile -File $aab -Kind "AAB"
     Copy-Item -LiteralPath $aab.FullName -Destination $destAab -Force
 }
 finally {
