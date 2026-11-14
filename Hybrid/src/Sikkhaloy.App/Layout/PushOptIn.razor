@@ -89,15 +89,23 @@
         try
         {
             var config = await PushApi.GetConfigAsync(Session.AccessToken);
-            if (!config.Enabled || string.IsNullOrWhiteSpace(config.PublicKey))
+            if (!config.Enabled)
             {
                 Hide();
                 return;
             }
             selfRef ??= DotNetObjectReference.Create(this);
-            var state = await JS.InvokeAsync<PushJsState?>("sikkhaloyPush.attach", selfRef, config.PublicKey);
-            if (state is null)
+            var state = await JS.InvokeAsync<PushJsState?>("sikkhaloyPush.attach", selfRef, config.PublicKey ?? "");
+            if (await SaveNativeAsync())
+            {
+                Hide();
                 return;
+            }
+            if (string.IsNullOrWhiteSpace(config.PublicKey) || state is null)
+            {
+                Hide();
+                return;
+            }
             canInstall = state.CanInstall;
             if (state.Subscription is { } current)
             {
@@ -139,6 +147,36 @@
             return;
         show = false;
         StateHasChanged();
+    }
+
+    /// <summary>The school Android app got its Firebase token after the page loaded.</summary>
+    [JSInvokable]
+    public Task OnNativeToken(string token) => InvokeAsync(async () =>
+    {
+        if (await SaveNativeTokenAsync(token))
+            Hide();
+    });
+
+    private async Task<bool> SaveNativeAsync()
+    {
+        try
+        {
+            var token = await JS.InvokeAsync<string?>("sikkhaloyPush.nativeToken");
+            return await SaveNativeTokenAsync(token);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException
+                                       or InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> SaveNativeTokenAsync(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return false;
+        var result = await PushApi.RegisterFcmAsync(Session.AccessToken, new PushFcmRequest { Token = token.Trim() });
+        return result.Succeeded;
     }
 
     /// <summary>Called by push.js after the "চালু করুন" tap.</summary>

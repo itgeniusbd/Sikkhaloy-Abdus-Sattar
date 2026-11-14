@@ -76,8 +76,12 @@ builder.Services.AddScoped<LegacyEndpointGuard>();
 // queue, so fee / attendance / notice requests never wait for the browser push services.
 builder.Services.AddHttpClient(Sikkhaloy.SyncApi.Services.Push.WebPushSender.HttpClientName,
     client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient(Sikkhaloy.SyncApi.Services.Push.FcmSender.HttpClientName,
+    client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.FcmSender>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.WebPushSender>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushStore>();
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushVoiceMaker>();
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>());
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();

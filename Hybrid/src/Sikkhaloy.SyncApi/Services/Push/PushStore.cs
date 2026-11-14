@@ -19,6 +19,10 @@ public sealed class PushAudienceSpec
     public bool AllStudents { get; init; }
     public bool Teachers { get; init; }
     public bool Office { get; init; }
+    /// <summary>Every donor login of the school.</summary>
+    public bool Donors { get; init; }
+    /// <summary>These donor registrations only.</summary>
+    public IReadOnlyList<int> RegistrationIds { get; init; } = [];
     /// <summary>Only the devices of this user (test send). UserType + id.</summary>
     public PushUser? Self { get; init; }
 }
@@ -30,6 +34,7 @@ public sealed record PushUser(int SchoolID, string UserType, int RegistrationID,
     public const string SubAdmin = "Sub-Admin";
     public const string Teacher = "Teacher";
     public const string Student = "Student";
+    public const string Donor = "Donor";
 
     /// <summary>Null for roles that cannot receive school pushes (Authority, unknown roles, no school).</summary>
     public static PushUser? From(SessionSnapshot s)
@@ -47,6 +52,8 @@ public sealed record PushUser(int SchoolID, string UserType, int RegistrationID,
             return s.RegistrationID > 0 ? new PushUser(s.SchoolID, Admin, s.RegistrationID, 0, 0) : null;
         if (role.Equals(SubAdmin, StringComparison.OrdinalIgnoreCase))
             return s.RegistrationID > 0 ? new PushUser(s.SchoolID, SubAdmin, s.RegistrationID, 0, 0) : null;
+        if (role.Equals(Donor, StringComparison.OrdinalIgnoreCase))
+            return s.RegistrationID > 0 ? new PushUser(s.SchoolID, Donor, s.RegistrationID, 0, 0) : null;
         return null;
     }
 }
@@ -55,7 +62,7 @@ public sealed record PushLogRef(long LogId, int Sent, string Status);
 
 /// <summary>dbo.Hybrid_Push_* access (Push_Notification_Migration.sql). Every call is scoped to one SchoolID.
 /// A database without the tables is "not ready": reads return empty, writes do nothing.</summary>
-public sealed class PushStore
+public sealed partial class PushStore
 {
     /// <summary>A browser endpoint may hold at most this many users (siblings on one guardian phone).</summary>
     public const int MaxUsersPerDevice = 10;
@@ -149,8 +156,74 @@ FROM dbo.Hybrid_Push_Setting WHERE SchoolID = @S
                 MarkSchemaMissing();
             }
         }
+        if (await ModeColumnsAsync(ct))
+        {
+            try
+            {
+                await using var con = _connections.Create();
+                await con.OpenAsync(ct);
+                await using var cmd = new SqlCommand("SELECT AttendanceMode, PaymentMode FROM dbo.Hybrid_Push_Setting WHERE SchoolID = @S", con);
+                cmd.Parameters.AddWithValue("@S", schoolId);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                if (await r.ReadAsync(ct))
+                {
+                    dto.AttendanceMode = PushModes.Normalize(r.IsDBNull(0) ? null : r.GetString(0));
+                    dto.PaymentMode = PushModes.Normalize(r.IsDBNull(1) ? null : r.GetString(1));
+                }
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Push: reading the voice modes of school {SchoolID} failed (text is used).", schoolId);
+            }
+        }
+        if (await AutoDueColumnAsync(ct))
+        {
+            try
+            {
+                await using var con = _connections.Create();
+                await con.OpenAsync(ct);
+                await using var cmd = new SqlCommand("SELECT AutoDueOn FROM dbo.Hybrid_Push_Setting WHERE SchoolID = @S", con);
+                cmd.Parameters.AddWithValue("@S", schoolId);
+                var value = await cmd.ExecuteScalarAsync(ct);
+                dto.AutoDue = value is not null and not DBNull && Convert.ToBoolean(value);
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Push: reading the automatic due switch of school {SchoolID} failed (off).", schoolId);
+            }
+        }
         _settings[schoolId] = (DateTime.UtcNow, dto);
         return Clone(dto);
+    }
+
+    private bool _modeColumns;
+    private DateTime _modeColumnsCheckedAt;
+
+    /// <summary>True when Push_Voice_Mode_Migration.sql was run (AttendanceMode / PaymentMode exist). A "no" is re-checked every minute.</summary>
+    public async Task<bool> ModeColumnsAsync(CancellationToken ct)
+    {
+        if (_modeColumns)
+            return true;
+        if (DateTime.UtcNow - _modeColumnsCheckedAt < TimeSpan.FromSeconds(60))
+            return false;
+        if (!await SchemaReadyAsync(ct))
+            return false;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand("""
+SELECT CASE WHEN COL_LENGTH(N'dbo.Hybrid_Push_Setting', N'AttendanceMode') IS NOT NULL
+             AND COL_LENGTH(N'dbo.Hybrid_Push_Setting', N'PaymentMode') IS NOT NULL THEN 1 ELSE 0 END
+""", con);
+            _modeColumns = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Push: could not check the voice mode columns.");
+        }
+        _modeColumnsCheckedAt = DateTime.UtcNow;
+        return _modeColumns;
     }
 
     public async Task<bool> SaveSettingsAsync(int schoolId, int registrationId, PushSettingsDto dto, CancellationToken ct)
@@ -180,6 +253,22 @@ IF @@ROWCOUNT = 0
         cmd.Parameters.AddWithValue("@Sa", dto.SkipAttendanceSms);
         cmd.Parameters.AddWithValue("@By", registrationId > 0 ? registrationId : DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
+        if (await ModeColumnsAsync(ct))
+        {
+            await using var modes = new SqlCommand(
+                "UPDATE dbo.Hybrid_Push_Setting SET AttendanceMode = @Am, PaymentMode = @Pm WHERE SchoolID = @S", con);
+            modes.Parameters.AddWithValue("@S", schoolId);
+            modes.Parameters.Add("@Am", System.Data.SqlDbType.NVarChar, 10).Value = PushModes.Normalize(dto.AttendanceMode);
+            modes.Parameters.Add("@Pm", System.Data.SqlDbType.NVarChar, 10).Value = PushModes.Normalize(dto.PaymentMode);
+            await modes.ExecuteNonQueryAsync(ct);
+        }
+        if (await AutoDueColumnAsync(ct))
+        {
+            await using var auto = new SqlCommand("UPDATE dbo.Hybrid_Push_Setting SET AutoDueOn = @A WHERE SchoolID = @S", con);
+            auto.Parameters.AddWithValue("@S", schoolId);
+            auto.Parameters.AddWithValue("@A", dto.AutoDue);
+            await auto.ExecuteNonQueryAsync(ct);
+        }
         _settings.TryRemove(schoolId, out _);
         return true;
     }
@@ -187,7 +276,8 @@ IF @@ROWCOUNT = 0
     private static PushSettingsDto Clone(PushSettingsDto s) => new()
     {
         Enabled = s.Enabled, Notice = s.Notice, Homework = s.Homework, Attendance = s.Attendance,
-        Payment = s.Payment, Result = s.Result, SkipSmsWhenPushed = s.SkipSmsWhenPushed, SkipAttendanceSms = s.SkipAttendanceSms
+        Payment = s.Payment, Result = s.Result, SkipSmsWhenPushed = s.SkipSmsWhenPushed, SkipAttendanceSms = s.SkipAttendanceSms,
+        AttendanceMode = s.AttendanceMode, PaymentMode = s.PaymentMode, AutoDue = s.AutoDue
     };
 
     public async Task<string> SchoolNameAsync(int schoolId, string? known, CancellationToken ct)
@@ -308,9 +398,18 @@ WHERE EndpointHash = @H AND SchoolID = @S AND UserType = @T
     {
         if (!await SchemaReadyAsync(ct))
             return 0;
+        var fcm = await FcmReadyAsync(ct);
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
-        await using var cmd = new SqlCommand("""
+        await using var cmd = new SqlCommand(fcm
+            ? """
+SELECT
+  (SELECT COUNT(*) FROM dbo.Hybrid_Push_Subscription
+   WHERE SchoolID = @S AND UserType = @T AND RegistrationID = @R AND StudentID = @St AND TeacherID = @Te AND IsActive = 1)
++ (SELECT COUNT(*) FROM dbo.Hybrid_Push_Fcm
+   WHERE SchoolID = @S AND UserType = @T AND RegistrationID = @R AND StudentID = @St AND TeacherID = @Te AND IsActive = 1)
+"""
+            : """
 SELECT COUNT(*) FROM dbo.Hybrid_Push_Subscription
 WHERE SchoolID = @S AND UserType = @T AND RegistrationID = @R AND StudentID = @St AND TeacherID = @Te AND IsActive = 1
 """, con);
@@ -375,6 +474,17 @@ WHERE {active} AND s.UserType = N'Student' AND s.StudentID IN ({string.Join(",",
             parts.Add($"SELECT {cols} FROM dbo.Hybrid_Push_Subscription AS s WHERE {active} AND s.UserType = N'Teacher'");
         if (spec.Office)
             parts.Add($"SELECT {cols} FROM dbo.Hybrid_Push_Subscription AS s WHERE {active} AND s.UserType IN (N'Admin', N'Sub-Admin')");
+        if (spec.Donors)
+            parts.Add($"SELECT {cols} FROM dbo.Hybrid_Push_Subscription AS s WHERE {active} AND s.UserType = N'Donor'");
+        var registrationIds = spec.RegistrationIds.Where(x => x > 0).Distinct().Take(1500).ToList();
+        if (registrationIds.Count > 0)
+        {
+            var names = registrationIds.Select((id, i) => { cmd.Parameters.AddWithValue("@Rg" + i, id); return "@Rg" + i; });
+            parts.Add($"""
+SELECT {cols} FROM dbo.Hybrid_Push_Subscription AS s
+WHERE {active} AND s.UserType = N'Donor' AND s.RegistrationID IN ({string.Join(",", names)})
+""");
+        }
         if (spec.Self is { } me)
         {
             cmd.Parameters.AddWithValue("@MeT", me.UserType);
@@ -596,14 +706,34 @@ ORDER BY LogID DESC
         var dto = new PushDeviceCountsDto();
         if (!await SchemaReadyAsync(ct))
             return dto;
+        var fcm = await FcmReadyAsync(ct);
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
-        await using var cmd = new SqlCommand("""
+        // One phone/browser each. The same login on three browsers is three, not one person.
+        // The school app (FCM) is a device too; counting only the website left those at 0.
+        await using var cmd = new SqlCommand(fcm
+            ? """
 SELECT
-  COUNT(DISTINCT CASE WHEN UserType = N'Student' THEN StudentID END),
-  COUNT(DISTINCT CASE WHEN UserType = N'Student' THEN EndpointHash END),
-  COUNT(DISTINCT CASE WHEN UserType = N'Teacher' THEN CONCAT(TeacherID, N':', RegistrationID) END),
-  COUNT(DISTINCT CASE WHEN UserType IN (N'Admin', N'Sub-Admin') THEN RegistrationID END)
+  COUNT(DISTINCT CASE WHEN UserType = N'Student' AND StudentID > 0 THEN CONCAT(N's', StudentID) END),
+  COUNT(DISTINCT CASE WHEN UserType = N'Student' THEN DeviceKey END),
+  COUNT(DISTINCT CASE WHEN UserType = N'Teacher' THEN DeviceKey END),
+  COUNT(DISTINCT CASE WHEN UserType IN (N'Admin', N'Sub-Admin') THEN DeviceKey END)
+FROM (
+  SELECT UserType, StudentID, N'w:' + CONVERT(varchar(64), EndpointHash, 2) AS DeviceKey
+  FROM dbo.Hybrid_Push_Subscription
+  WHERE SchoolID = @S AND IsActive = 1
+  UNION ALL
+  SELECT UserType, StudentID, N'a:' + CONVERT(varchar(64), TokenHash, 2)
+  FROM dbo.Hybrid_Push_Fcm
+  WHERE SchoolID = @S AND IsActive = 1
+) AS d
+"""
+            : """
+SELECT
+  COUNT(DISTINCT CASE WHEN UserType = N'Student' AND StudentID > 0 THEN StudentID END),
+  COUNT(DISTINCT CASE WHEN UserType = N'Student' THEN CONVERT(varchar(64), EndpointHash, 2) END),
+  COUNT(DISTINCT CASE WHEN UserType = N'Teacher' THEN CONVERT(varchar(64), EndpointHash, 2) END),
+  COUNT(DISTINCT CASE WHEN UserType IN (N'Admin', N'Sub-Admin') THEN CONVERT(varchar(64), EndpointHash, 2) END)
 FROM dbo.Hybrid_Push_Subscription
 WHERE SchoolID = @S AND IsActive = 1
 """, con);
@@ -623,17 +753,29 @@ WHERE SchoolID = @S AND IsActive = 1
     public async Task<List<PushClassOptionDto>> ClassOptionsAsync(int schoolId, int educationYearId, bool schemaReady, CancellationToken ct)
     {
         var list = new List<PushClassOptionDto>();
+        var fcm = schemaReady && await FcmReadyAsync(ct);
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
-        var sql = schemaReady
+        var turnedOn = fcm
             ? """
+SELECT StudentID FROM dbo.Hybrid_Push_Subscription
+WHERE SchoolID = @S AND IsActive = 1 AND UserType = N'Student' AND StudentID > 0
+UNION
+SELECT StudentID FROM dbo.Hybrid_Push_Fcm
+WHERE SchoolID = @S AND IsActive = 1 AND UserType = N'Student' AND StudentID > 0
+"""
+            : """
+SELECT StudentID FROM dbo.Hybrid_Push_Subscription
+WHERE SchoolID = @S AND IsActive = 1 AND UserType = N'Student' AND StudentID > 0
+""";
+        var sql = schemaReady
+            ? $"""
 SELECT c.ClassID, LTRIM(RTRIM(ISNULL(c.Class, N''))) AS Name,
        (SELECT COUNT(DISTINCT s.StudentID)
-        FROM dbo.Hybrid_Push_Subscription AS s
+        FROM ({turnedOn}) AS s
         INNER JOIN dbo.StudentsClass AS sc ON sc.StudentID = s.StudentID
         INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
-        WHERE s.SchoolID = @S AND s.IsActive = 1 AND s.UserType = N'Student'
-          AND sc.SchoolID = @S AND sc.EducationYearID = @Y AND sc.ClassID = c.ClassID AND st.Status = N'Active') AS Subscribed
+        WHERE sc.SchoolID = @S AND sc.EducationYearID = @Y AND sc.ClassID = c.ClassID AND st.Status = N'Active') AS Subscribed
 FROM dbo.CreateClass AS c
 WHERE c.SchoolID = @S
 ORDER BY c.SN, c.ClassID
@@ -689,6 +831,36 @@ FROM dbo.CreateClass AS c WHERE c.SchoolID = @S ORDER BY c.SN, c.ClassID
         }
     }
 
+    public async Task<List<int>> DonorRegistrationIdsAsync(int schoolId, IReadOnlyList<int> memberIds, CancellationToken ct)
+    {
+        var ids = memberIds.Where(x => x > 0).Distinct().Take(200).ToList();
+        if (schoolId <= 0 || ids.Count == 0)
+            return [];
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand { Connection = con };
+            cmd.Parameters.AddWithValue("@S", schoolId);
+            var names = ids.Select((id, i) => { cmd.Parameters.AddWithValue("@M" + i, id); return "@M" + i; });
+            cmd.CommandText = $"""
+SELECT RegistrationID
+FROM dbo.Registration
+WHERE SchoolID = @S AND Category = N'Donor' AND Validation = N'Valid'
+  AND CommitteeMemberId IN ({string.Join(",", names)})
+""";
+            var found = new List<int>();
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                found.Add(reader.GetInt32(0));
+            return found;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
     public async Task<(string Code, string Name)?> StudentAsync(int schoolId, int studentId, CancellationToken ct)
     {
         try
@@ -706,6 +878,119 @@ FROM dbo.CreateClass AS c WHERE c.SchoolID = @S ORDER BY c.SN, c.ClassID
         {
             return null;
         }
+    }
+
+    /// <summary>Active student of this school and education year (name, id, or roll).</summary>
+    public async Task<List<PushStudentHitDto>> SearchStudentsAsync(int schoolId, int yearId, string? query, CancellationToken ct)
+    {
+        var items = new List<PushStudentHitDto>();
+        var q = (query ?? "").Trim();
+        if (schoolId <= 0 || yearId <= 0 || q.Length < 1)
+            return items;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand("""
+SELECT TOP (20)
+    st.StudentID, ISNULL(st.ID, N'') AS StudentCode, ISNULL(st.StudentsName, N'') AS StudentsName,
+    ISNULL(cc.Class, N'') AS ClassName, ISNULL(CONVERT(nvarchar(20), sc.RollNo), N'') AS RollNo
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
+LEFT JOIN dbo.CreateClass AS cc ON cc.ClassID = sc.ClassID
+WHERE sc.SchoolID = @S AND sc.EducationYearID = @Y AND st.SchoolID = @S AND st.Status = N'Active'
+  AND (st.ID LIKE @Q OR st.StudentsName LIKE @Q OR CONVERT(nvarchar(20), sc.RollNo) LIKE @Q)
+ORDER BY cc.SN, st.StudentsName
+""", con);
+            cmd.Parameters.AddWithValue("@S", schoolId);
+            cmd.Parameters.AddWithValue("@Y", yearId);
+            cmd.Parameters.AddWithValue("@Q", "%" + q + "%");
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                items.Add(new PushStudentHitDto
+                {
+                    StudentID = Convert.ToInt32(reader.GetValue(0)),
+                    StudentCode = Convert.ToString(reader.GetValue(1))?.Trim() ?? "",
+                    Name = Convert.ToString(reader.GetValue(2))?.Trim() ?? "",
+                    ClassName = Convert.ToString(reader.GetValue(3))?.Trim() ?? "",
+                    RollNo = Convert.ToString(reader.GetValue(4))?.Trim() ?? ""
+                });
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Push: student search failed for school {SchoolID}.", schoolId);
+        }
+        return items;
+    }
+
+    /// <summary>True when this student is active in the school's current education year.</summary>
+    public async Task<bool> StudentInYearAsync(int schoolId, int yearId, int studentId, CancellationToken ct)
+    {
+        if (schoolId <= 0 || yearId <= 0 || studentId <= 0)
+            return false;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand("""
+SELECT 1
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
+WHERE sc.SchoolID = @S AND sc.EducationYearID = @Y AND sc.StudentID = @Id
+  AND st.SchoolID = @S AND st.Status = N'Active'
+""", con);
+            cmd.Parameters.AddWithValue("@S", schoolId);
+            cmd.Parameters.AddWithValue("@Y", yearId);
+            cmd.Parameters.AddWithValue("@Id", studentId);
+            var found = await cmd.ExecuteScalarAsync(ct);
+            return found is not null && found is not DBNull;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Push: student check failed for {StudentID}.", studentId);
+            return false;
+        }
+    }
+
+    /// <summary>Active students of this school and education year, in the requested order.</summary>
+    public async Task<List<int>> StudentsInYearAsync(int schoolId, int yearId, IReadOnlyList<int> studentIds, CancellationToken ct)
+    {
+        var wanted = studentIds.Where(x => x > 0).Distinct().Take(50).ToList();
+        var found = new List<int>();
+        if (schoolId <= 0 || yearId <= 0 || wanted.Count == 0)
+            return found;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using var cmd = new SqlCommand { Connection = con };
+            cmd.Parameters.AddWithValue("@S", schoolId);
+            cmd.Parameters.AddWithValue("@Y", yearId);
+            var names = wanted.Select((id, i) =>
+            {
+                cmd.Parameters.AddWithValue("@Id" + i, id);
+                return "@Id" + i;
+            });
+            cmd.CommandText = $"""
+SELECT DISTINCT sc.StudentID
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
+WHERE sc.SchoolID = @S AND sc.EducationYearID = @Y AND st.SchoolID = @S AND st.Status = N'Active'
+  AND sc.StudentID IN ({string.Join(",", names)})
+""";
+            var ok = new HashSet<int>();
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                ok.Add(Convert.ToInt32(reader.GetValue(0)));
+            found.AddRange(wanted.Where(ok.Contains));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Push: student list check failed for school {SchoolID}.", schoolId);
+        }
+        return found;
     }
 
     private static string? Cut(string? text, int max) =>
