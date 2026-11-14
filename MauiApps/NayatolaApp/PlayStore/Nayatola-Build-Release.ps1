@@ -25,10 +25,8 @@ if (-not (Test-Path -LiteralPath $keystore)) {
 if (-not (Test-Path -LiteralPath $googleServices)) {
     Write-Host "BLOCKER: Platforms\Android\google-services.json is missing."
     Write-Host "  Firebase project must be sikkhaloy, package com.sikkhaloy.nayatola."
-    Write-Host "  In Firebase Console add that Android app, download google-services.json,"
-    Write-Host "  and save it as:"
+    Write-Host "  Save the official download as:"
     Write-Host "  $googleServices"
-    Write-Host "  Do not invent or copy another school's file. Then run this script again."
     throw "google-services.json not found. FCM voice-call cannot be built without it."
 }
 
@@ -53,8 +51,8 @@ try {
         throw "No password was entered."
     }
     Set-Item -Path "Env:$storeEnv" -Value $plain
+    Set-Item -Path "Env:$keyEnv" -Value $plain
     $plain = $null
-    Set-Item -Path "Env:$keyEnv" -Value (Get-Item -Path "Env:$storeEnv").Value
 }
 finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
@@ -76,16 +74,31 @@ function Write-LogTail {
     Write-Host "---- end of log (full path: $LogPath) ----"
 }
 
-function Invoke-NayatolaPublish {
+function Stop-DotnetBuildServer {
+    $log = Join-Path $env:TEMP ("dotnet-build-server-shutdown-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
+    $err = "$log.err"
+    try {
+        $p = Start-Process -FilePath $dotnet -ArgumentList @("build-server", "shutdown") `
+            -Wait -PassThru -NoNewWindow `
+            -RedirectStandardOutput $log `
+            -RedirectStandardError $err
+        if ($null -ne $p -and $p.ExitCode -ne 0) {
+            Write-Host "dotnet build-server shutdown exited $($p.ExitCode) (continuing)."
+        }
+    }
+    catch {
+        Write-Host "dotnet build-server shutdown failed: $($_.Exception.Message) (continuing)."
+    }
+}
+
+function Invoke-SignedPublish {
     param([Parameter(Mandatory = $true)][ValidateSet("apk", "aab")][string]$Format)
 
-    # Return ONLY a FileInfo. dotnet stdout must not enter the function output stream,
-    # or StrictMode will break $result.FullName later.
-    $log = Join-Path $env:TEMP ("nayatola-publish-{0}-{1:yyyyMMdd-HHmmss}.log" -f $Format, (Get-Date))
+    $log = Join-Path $env:TEMP ("signed-publish-{0}-{1:yyyyMMdd-HHmmss}.log" -f $Format, (Get-Date))
     $errLog = "$log.err"
     $started = Get-Date
     $argList = @(
-        "publish", $project,
+        "publish", $project, "-nodeReuse:false", "-p:UseSharedCompilation=false",
         "-c", "Release",
         "-f", "net10.0-android",
         "-p:AndroidPackageFormat=$Format",
@@ -98,49 +111,54 @@ function Invoke-NayatolaPublish {
 
     Write-Host ""
     Write-Host "Publishing $Format (log: $log) ..."
-    $p = Start-Process -FilePath $dotnet -ArgumentList $argList `
-        -WorkingDirectory (Split-Path -Parent $project) `
-        -Wait -PassThru -NoNewWindow `
-        -RedirectStandardOutput $log `
-        -RedirectStandardError $errLog
+    try {
+        $p = Start-Process -FilePath $dotnet -ArgumentList $argList `
+            -WorkingDirectory (Split-Path -Parent $project) `
+            -Wait -PassThru -NoNewWindow `
+            -RedirectStandardOutput $log `
+            -RedirectStandardError $errLog
 
-    $code = 1
-    if ($null -ne $p) { $code = $p.ExitCode }
-    if ((Test-Path -LiteralPath $errLog) -and ((Get-Item -LiteralPath $errLog).Length -gt 0)) {
-        Add-Content -LiteralPath $log -Value "`n---- stderr ----`n"
-        Get-Content -LiteralPath $errLog | Add-Content -LiteralPath $log
-    }
+        $code = 1
+        if ($null -ne $p) { $code = $p.ExitCode }
+        if ((Test-Path -LiteralPath $errLog) -and ((Get-Item -LiteralPath $errLog).Length -gt 0)) {
+            Add-Content -LiteralPath $log -Value "`n---- stderr ----`n"
+            Get-Content -LiteralPath $errLog | Add-Content -LiteralPath $log
+        }
 
-    if ($code -ne 0) {
-        Write-LogTail -LogPath $log
-        throw "dotnet publish ($Format) failed with exit code $code."
-    }
+        if ($code -ne 0) {
+            Write-LogTail -LogPath $log
+            throw "dotnet publish ($Format) failed with exit code $code."
+        }
 
-    $filter = if ($Format -eq "apk") { "*-Signed.apk" } else { "*-Signed.aab" }
-    $cutoff = $started.AddMinutes(-1)
-    $candidates = @(
-        Get-ChildItem -Path $publishDir, $publishRoot -Filter $filter -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -ge $cutoff } |
-            Sort-Object LastWriteTime -Descending
-    )
-    if ($candidates.Count -eq 0) {
-        $fallback = if ($Format -eq "apk") { "*.apk" } else { "*.aab" }
+        $filter = if ($Format -eq "apk") { "*-Signed.apk" } else { "*-Signed.aab" }
+        $cutoff = $started.AddMinutes(-1)
         $candidates = @(
-            Get-ChildItem -Path $publishDir, $publishRoot -Filter $fallback -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -notmatch "idsig" -and $_.LastWriteTime -ge $cutoff } |
+            Get-ChildItem -Path $publishDir, $publishRoot -Filter $filter -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $cutoff } |
                 Sort-Object LastWriteTime -Descending
         )
-    }
-    if ($candidates.Count -eq 0) {
-        Write-LogTail -LogPath $log
-        throw "dotnet publish ($Format) exited 0 but no new .$Format was found under $publishDir (newer than $cutoff)."
-    }
+        if ($candidates.Count -eq 0) {
+            $fallback = if ($Format -eq "apk") { "*.apk" } else { "*.aab" }
+            $candidates = @(
+                Get-ChildItem -Path $publishDir, $publishRoot -Filter $fallback -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -notmatch "idsig" -and $_.LastWriteTime -ge $cutoff } |
+                    Sort-Object LastWriteTime -Descending
+            )
+        }
+        if ($candidates.Count -eq 0) {
+            Write-LogTail -LogPath $log
+            throw "dotnet publish ($Format) exited 0 but no new .$Format was found under $publishDir (newer than $cutoff)."
+        }
 
-    $signed = $candidates[0]
-    if ($signed -isnot [System.IO.FileInfo]) {
-        throw "Internal error: expected a file, got $($signed.GetType().FullName)."
+        $signed = $candidates[0]
+        if ($signed -isnot [System.IO.FileInfo]) {
+            throw "Internal error: expected a file, got $($signed.GetType().FullName)."
+        }
+        return $signed
     }
-    return $signed
+    finally {
+        Stop-DotnetBuildServer
+    }
 }
 
 function Assert-BuiltFile {
@@ -154,11 +172,11 @@ function Assert-BuiltFile {
 }
 
 try {
-    $apk = Invoke-NayatolaPublish -Format apk
+    $apk = Invoke-SignedPublish -Format apk
     Assert-BuiltFile -File $apk -Kind "APK"
     Copy-Item -LiteralPath $apk.FullName -Destination $destApk -Force
 
-    $aab = Invoke-NayatolaPublish -Format aab
+    $aab = Invoke-SignedPublish -Format aab
     Assert-BuiltFile -File $aab -Kind "AAB"
     Copy-Item -LiteralPath $aab.FullName -Destination $destAab -Force
 }
