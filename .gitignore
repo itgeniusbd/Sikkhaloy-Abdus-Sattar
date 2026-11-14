@@ -338,3 +338,5 @@ ASALocalRun/
 
 # BeatPulse healthcheck temp database
 healthchecksdb
+# Firebase client config (download per-app from Firebase Console; never commit)
+**/google-services.json
