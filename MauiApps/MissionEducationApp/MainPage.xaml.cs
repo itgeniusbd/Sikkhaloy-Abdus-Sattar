@@ -4,7 +4,7 @@ namespace MissionEducationApp;
 
 public partial class MainPage : ContentPage
 {
-	private enum Tab { Home, Login, About, Features }
+	private enum Tab { Home, Contact, Login, Features }
 
 	private const string HybridHost = "hybrid.sikkhaloy.com";
 
@@ -78,11 +78,12 @@ public partial class MainPage : ContentPage
 	public MainPage()
 	{
 		InitializeComponent();
-		BuildHomeBranches();
+		BuildHomeRows();
+		BuildContactCards();
 		BuildFeatureCards();
 		WireTab(TabHome, ShowHome);
+		WireTab(TabContact, ShowContact);
 		WireTab(TabLogin, ShowLogin);
-		WireTab(TabAbout, ShowAbout);
 		WireTab(TabFeatures, ShowFeatures);
 		ShowTab(Tab.Home);
 
@@ -235,9 +236,10 @@ public partial class MainPage : ContentPage
 	{
 		if (_panel)
 			return;
+		SharedHeader.IsVisible = true;
 		HomeView.IsVisible = true;
 		FeaturesView.IsVisible = false;
-		AboutView.IsVisible = false;
+		ContactView.IsVisible = false;
 		WebHost.IsVisible = false;
 		OfflineView.IsVisible = false;
 		ShowTab(Tab.Home);
@@ -247,24 +249,26 @@ public partial class MainPage : ContentPage
 	{
 		if (_panel)
 			return;
+		SharedHeader.IsVisible = true;
 		HomeView.IsVisible = false;
 		FeaturesView.IsVisible = true;
-		AboutView.IsVisible = false;
+		ContactView.IsVisible = false;
 		WebHost.IsVisible = false;
 		OfflineView.IsVisible = false;
 		ShowTab(Tab.Features);
 	}
 
-	private void ShowAbout()
+	private void ShowContact()
 	{
 		if (_panel)
 			return;
+		SharedHeader.IsVisible = true;
 		HomeView.IsVisible = false;
 		FeaturesView.IsVisible = false;
-		AboutView.IsVisible = true;
+		ContactView.IsVisible = true;
 		WebHost.IsVisible = false;
 		OfflineView.IsVisible = false;
-		ShowTab(Tab.About);
+		ShowTab(Tab.Contact);
 	}
 
 	private void ShowLogin()
@@ -279,9 +283,10 @@ public partial class MainPage : ContentPage
 
 	private void ShowWeb()
 	{
+		SharedHeader.IsVisible = false;
 		HomeView.IsVisible = false;
 		FeaturesView.IsVisible = false;
-		AboutView.IsVisible = false;
+		ContactView.IsVisible = false;
 		WebHost.IsVisible = true;
 	}
 
@@ -300,6 +305,7 @@ public partial class MainPage : ContentPage
 	}
 
 	private void OnCallBranch(string phone) => OpenExternal(new Uri("tel:" + phone));
+	private void OnSupportPhoneTapped(object? sender, TappedEventArgs e) => OnCallBranch("01911943839");
 
 	private static bool IsInApp(Uri uri) =>
 		(uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) && InstitutionConfig.IsAllowedHost(uri.Host);
@@ -606,8 +612,8 @@ public partial class MainPage : ContentPage
 
 	// Font Awesome glyphs (square vector icons — Size sets both axes, AspectFit, never stretched)
 	private const string GlyphHome = "\uf015";      // house
+	private const string GlyphContact = "\uf095";   // phone (যোগাযোগ)
 	private const string GlyphLogin = "\uf2f6";     // right-to-bracket
-	private const string GlyphAbout = "\uf19c";     // university / institution
 	private const string GlyphFeatures = "\uf03a";  // list
 
 	private void ShowTab(Tab tab)
@@ -615,7 +621,7 @@ public partial class MainPage : ContentPage
 		_tab = tab;
 		MarkTab(TabHome, LblHome, IconHome, GlyphHome, tab == Tab.Home);
 		MarkTab(TabLogin, LblLogin, IconLogin, GlyphLogin, tab == Tab.Login);
-		MarkTab(TabAbout, LblAbout, IconAbout, GlyphAbout, tab == Tab.About);
+		MarkTab(TabContact, LblContact, IconContact, GlyphContact, tab == Tab.Contact);
 		MarkTab(TabFeatures, LblFeatures, IconFeatures, GlyphFeatures, tab == Tab.Features);
 	}
 
@@ -650,57 +656,161 @@ public partial class MainPage : ContentPage
 		return Tab.Login;
 	}
 
-	void BuildHomeBranches()
+	static Border GoldBadge(string number)
 	{
-		BranchesHost.Children.Clear();
-		var icons = new[] { "\uf549", "\uf549", "\uf549" };
+		var badge = new Border
+		{
+			WidthRequest = 28,
+			HeightRequest = 28,
+			BackgroundColor = Color.FromArgb("#E8B84A"),
+			StrokeThickness = 0,
+			Padding = 0,
+			HorizontalOptions = LayoutOptions.Start,
+			VerticalOptions = LayoutOptions.Start
+		};
+		badge.StrokeShape = new RoundRectangle { CornerRadius = 14 };
+		badge.Content = new Label
+		{
+			Text = number,
+			FontFamily = "HindSiliguriBold",
+			FontSize = 13,
+			TextColor = Color.FromArgb("#7A0E1E"),
+			HorizontalTextAlignment = TextAlignment.Center,
+			VerticalTextAlignment = TextAlignment.Center
+		};
+		return badge;
+	}
+
+	static Border SoftCard()
+	{
+		var card = new Border
+		{
+			BackgroundColor = Color.FromArgb("#F7F5F2"),
+			Stroke = Color.FromArgb("#E4DCD0"),
+			StrokeThickness = 1,
+			Padding = new Thickness(12, 14, 12, 12)
+		};
+		card.StrokeShape = new RoundRectangle { CornerRadius = 16 };
+		card.Shadow = new Shadow { Brush = Color.FromArgb("#33000000"), Offset = new Point(0, 2), Radius = 8, Opacity = 0.3f };
+		return card;
+	}
+
+	void BuildHomeRows()
+	{
+		HomeBranchesHost.Children.Clear();
+		var numbers = new[] { "১", "২", "৩" };
+		foreach (var (branch, number) in InstitutionConfig.Branches.Zip(numbers))
+		{
+			var row = new Grid
+			{
+				ColumnDefinitions = new ColumnDefinitionCollection { new(36), new(GridLength.Star) },
+				ColumnSpacing = 10
+			};
+			var body = new HorizontalStackLayout { Spacing = 6, VerticalOptions = LayoutOptions.Center };
+			body.Children.Add(new Label
+			{
+				Text = branch.Name.TrimEnd('।') + " — " + branch.Address,
+				FontFamily = "HindSiliguri",
+				FontSize = 13.5,
+				TextColor = Color.FromArgb("#3A1E24"),
+				LineBreakMode = LineBreakMode.WordWrap,
+				VerticalOptions = LayoutOptions.Center
+			});
+			body.Children.Add(new Image
+			{
+				WidthRequest = 13,
+				HeightRequest = 13,
+				VerticalOptions = LayoutOptions.Center,
+				Source = new FontImageSource { FontFamily = "FASolid", Glyph = "\uf3c5", Size = 13, Color = Color.FromArgb("#7A0E1E") }
+			});
+			row.Add(GoldBadge(number), 0);
+			row.Add(body, 1);
+			HomeBranchesHost.Children.Add(row);
+		}
+	}
+
+	void BuildContactCards()
+	{
+		ContactHost.Children.Clear();
+		var numbers = new[] { "১", "২", "৩" };
+		var images = new[] { "school1.png", "school2.png", "school3.png" };
 		for (var i = 0; i < InstitutionConfig.Branches.Length; i++)
 		{
 			var branch = InstitutionConfig.Branches[i];
-			var card = new Border
+			var card = SoftCard();
+			var row = new Grid
 			{
-				BackgroundColor = Colors.White,
-				Stroke = Color.FromArgb("#F0E0C8"),
-				StrokeThickness = 1,
-				Padding = new Thickness(12, 12)
+				ColumnDefinitions = new ColumnDefinitionCollection { new(64), new(GridLength.Star) },
+				ColumnSpacing = 8,
+				Padding = new Thickness(2, 6, 2, 0)
 			};
-			card.StrokeShape = new RoundRectangle { CornerRadius = 16 };
-			var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection { new(60), new(GridLength.Star) }, ColumnSpacing = 10 };
-			var iconWrap = new Border
+			var school = new Image
 			{
-				BackgroundColor = Color.FromArgb("#FDF3DC"),
-				StrokeThickness = 0,
-				WidthRequest = 52,
-				HeightRequest = 52,
+				Source = images[i],
+				WidthRequest = 58,
+				HeightRequest = 58,
+				Aspect = Aspect.AspectFit,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center
 			};
-			iconWrap.StrokeShape = new RoundRectangle { CornerRadius = 26 };
-			iconWrap.Content = new Image
-			{
-				WidthRequest = 26,
-				HeightRequest = 26,
-				HorizontalOptions = LayoutOptions.Center,
-				VerticalOptions = LayoutOptions.Center,
-				Source = new FontImageSource { FontFamily = "FASolid", Glyph = icons[i], Size = 26, Color = Color.FromArgb("#7A0E1E") }
-			};
 			var body = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center };
-			body.Children.Add(new Label { Text = branch.Name, FontFamily = "HindSiliguriBold", FontSize = 14.5, TextColor = Color.FromArgb("#7A0E1E"), LineBreakMode = LineBreakMode.WordWrap });
+			body.Children.Add(new Label
+			{
+				Text = branch.Name,
+				FontFamily = "HindSiliguriBold",
+				FontSize = 14.5,
+				TextColor = Color.FromArgb("#7A0E1E"),
+				LineBreakMode = LineBreakMode.WordWrap
+			});
 			var addr = new HorizontalStackLayout { Spacing = 6 };
-			addr.Children.Add(new Image { WidthRequest = 13, HeightRequest = 13, VerticalOptions = LayoutOptions.Center, Source = new FontImageSource { FontFamily = "FASolid", Glyph = "\uf3c5", Size = 13, Color = Color.FromArgb("#7A0E1E") } });
-			addr.Children.Add(new Label { Text = "ঠিকানা : " + branch.Address, FontFamily = "HindSiliguri", FontSize = 12.5, TextColor = Color.FromArgb("#3A1E24"), LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center });
+			addr.Children.Add(new Image
+			{
+				WidthRequest = 13,
+				HeightRequest = 13,
+				VerticalOptions = LayoutOptions.Center,
+				Source = new FontImageSource { FontFamily = "FASolid", Glyph = "\uf3c5", Size = 13, Color = Color.FromArgb("#7A0E1E") }
+			});
+			addr.Children.Add(new Label
+			{
+				Text = "ঠিকানা : " + branch.Address,
+				FontFamily = "HindSiliguri",
+				FontSize = 12.5,
+				TextColor = Color.FromArgb("#3A1E24"),
+				LineBreakMode = LineBreakMode.WordWrap,
+				VerticalOptions = LayoutOptions.Center
+			});
 			var phone = new HorizontalStackLayout { Spacing = 6 };
-			phone.Children.Add(new Image { WidthRequest = 13, HeightRequest = 13, VerticalOptions = LayoutOptions.Center, Source = new FontImageSource { FontFamily = "FASolid", Glyph = "\uf095", Size = 13, Color = Color.FromArgb("#7A0E1E") } });
-			var phoneLbl = new Label { Text = "মোবাইল : " + branch.Phone, FontFamily = "HindSiliguriSemiBold", FontSize = 12.5, TextColor = Color.FromArgb("#7A0E1E"), VerticalOptions = LayoutOptions.Center, TextDecorations = TextDecorations.Underline };
+			phone.Children.Add(new Image
+			{
+				WidthRequest = 13,
+				HeightRequest = 13,
+				VerticalOptions = LayoutOptions.Center,
+				Source = new FontImageSource { FontFamily = "FASolid", Glyph = "\uf095", Size = 13, Color = Color.FromArgb("#7A0E1E") }
+			});
 			var captured = branch.Phone;
+			var phoneLbl = new Label
+			{
+				Text = "মোবাইল : " + branch.Phone,
+				FontFamily = "HindSiliguriSemiBold",
+				FontSize = 12.5,
+				TextColor = Color.FromArgb("#7A0E1E"),
+				VerticalOptions = LayoutOptions.Center,
+				TextDecorations = TextDecorations.Underline
+			};
 			phoneLbl.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => OnCallBranch(captured)) });
 			phone.Children.Add(phoneLbl);
 			body.Children.Add(addr);
 			body.Children.Add(phone);
-			row.Add(iconWrap, 0);
+			row.Add(school, 0);
 			row.Add(body, 1);
+
+			var wrap = new Grid();
 			card.Content = row;
-			BranchesHost.Children.Add(card);
+			wrap.Children.Add(card);
+			var badge = GoldBadge(numbers[i]);
+			badge.Margin = new Thickness(8, -6, 0, 0);
+			wrap.Children.Add(badge);
+			ContactHost.Children.Add(wrap);
 		}
 	}
 
@@ -727,19 +837,17 @@ public partial class MainPage : ContentPage
 		];
 		foreach (var (glyph, title, body) in items)
 		{
-			var card = new Border
+			var card = SoftCard();
+			var row = new Grid
 			{
-				BackgroundColor = Colors.White,
-				Stroke = Color.FromArgb("#F0E0C8"),
-				StrokeThickness = 1,
-				Padding = new Thickness(12, 12)
+				ColumnDefinitions = new ColumnDefinitionCollection { new(52), new(GridLength.Star) },
+				ColumnSpacing = 10
 			};
-			card.StrokeShape = new RoundRectangle { CornerRadius = 16 };
-			var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection { new(52), new(GridLength.Star) }, ColumnSpacing = 10 };
 			var iconWrap = new Border
 			{
-				BackgroundColor = Color.FromArgb("#FDF3DC"),
-				StrokeThickness = 0,
+				BackgroundColor = Color.FromArgb("#FBF6EC"),
+				Stroke = Color.FromArgb("#E8C547"),
+				StrokeThickness = 1,
 				WidthRequest = 44,
 				HeightRequest = 44,
 				HorizontalOptions = LayoutOptions.Center,
