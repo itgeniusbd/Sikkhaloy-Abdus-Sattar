@@ -143,3 +143,17 @@
 .push-mode { display: flex !important; flex-direction: column !important; gap: 0.3rem; font-weight: 700; }
 .push-mode select { padding: 0.5rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font: inherit; font-weight: 600; max-width: 26rem; }
 .push-settings small.push-mode-warn, .push-mode-warn { color: #b45309; font-weight: 700; font-size: 0.82rem; }
+
+/* in-browser voice recording */
+.push-card-row .push-rec { border-color: #0f766e; color: #0f766e; }
+.push-card-row .push-rec-stop { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.push-rec-live {
+    display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 800; font-size: 0.86rem;
+    color: #b91c1c; font-variant-numeric: tabular-nums;
+}
+.push-rec-live i {
+    width: 0.65rem; height: 0.65rem; border-radius: 50%; background: #dc2626;
+    animation: push-rec-blink 1s ease-in-out infinite;
+}
+.push-rec-hint { display: block; margin-top: 0.3rem; color: #64748b; font-size: 0.78rem; font-weight: 600; }
+@keyframes push-rec-blink { 50% { opacity: 0.25; } }

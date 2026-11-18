@@ -59,7 +59,7 @@
             </div>
             <div class="sms-ui-modes no-print">
                 <label class="@(!voiceMode ? "is-on" : null)">
-                    <input type="radio" name="push-mode" checked="@(!voiceMode)" disabled="@busy" @onchange="() => voiceMode = false" />
+                    <input type="radio" name="push-mode" checked="@(!voiceMode)" disabled="@busy" @onchange="async () => { await CancelRecordAsync(); voiceMode = false; }" />
                     <span>টেক্সট নোটিফিকেশন</span>
                 </label>
                 <label class="@(voiceMode ? "is-on" : null)">
@@ -144,24 +144,43 @@
                         @foreach (var preset in ButtonPresets)
                         {
                             var staging = stagingKey == preset.Key && stageAudio is { Length: > 0 };
+                            var recHere = recKey == preset.Key;
+                            var recBlocked = recKey is not null || recStarting;
                             <article class="push-card is-@preset.Key @(preset.HasAudio ? "has-voice" : null)">
                                 <div class="push-card-top">
                                     <strong>@preset.Label</strong>
                                     <em>@(preset.HasAudio ? "সেভ আছে" : "ভয়েস নেই")</em>
                                 </div>
-                                <p>@(staging ? stageAudioName : preset.Title)</p>
+                                <p>@(staging ? (stageFromRecording ? "🎙 রেকর্ডিং " + stageSecondsText : stageAudioName) : preset.Title)</p>
                                 <div class="push-card-row">
-                                    <button type="button" class="is-go" disabled="@(busy || !CanSend || !preset.HasAudio)" @onclick="() => SendPresetAsync(preset)">পাঠান</button>
-                                    <button type="button" disabled="@(busy || (!staging && !preset.HasAudio))" @onclick="() => staging ? PreviewFileAsync(stageAudio) : PreviewSavedAsync(preset.AudioUrl)">শুনুন</button>
+                                    <button type="button" class="is-go" disabled="@(busy || recBlocked || !CanSend || !preset.HasAudio)" @onclick="() => SendPresetAsync(preset)">পাঠান</button>
+                                    <button type="button" disabled="@(busy || recBlocked || (!staging && !preset.HasAudio))" @onclick="() => staging ? PreviewFileAsync(stageAudio) : PreviewSavedAsync(preset.AudioUrl)">শুনুন</button>
                                     <label class="push-pick">
                                         ফাইল দিন
-                                        <InputFile OnChange="e => StageForAsync(preset.Key, e)" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
+                                        <InputFile OnChange="e => StageForAsync(preset.Key, e)" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@(busy || recBlocked)" />
                                     </label>
-                                    @if (staging)
+                                    @if (recHere)
                                     {
-                                        <button type="button" class="is-go" disabled="@busy" @onclick="() => SavePresetAsync(preset)">সেভ করুন</button>
+                                        <span class="push-rec-live" role="status"><i aria-hidden="true"></i>@RecClock</span>
+                                        <button type="button" class="push-rec-stop" @onclick="StopRecordAsync">⏹ থামান</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="push-rec" disabled="@(busy || recBlocked)" @onclick="() => StartRecordAsync(preset.Key)">@(staging && stageFromRecording ? "🎙 আবার রেকর্ড" : "🎙 রেকর্ড")</button>
+                                    }
+                                    @if (staging && !recHere)
+                                    {
+                                        <button type="button" class="is-go" disabled="@(busy || recBlocked)" @onclick="() => SavePresetAsync(preset)">সেভ করুন</button>
+                                        @if (stageFromRecording)
+                                        {
+                                            <button type="button" class="is-go" disabled="@(busy || recBlocked || !CanSend)" @onclick="() => SaveAndSendPresetAsync(preset)">সেভ করে পাঠান</button>
+                                        }
                                     }
                                 </div>
+                                @if (recHere)
+                                {
+                                    <small class="push-rec-hint">রেকর্ড হচ্ছে… কথা শেষ হলে “থামান” চাপুন (সর্বোচ্চ ২ মিনিট)।</small>
+                                }
                             </article>
                         }
                     </div>
@@ -193,12 +212,21 @@
                         <div class="push-card-row">
                             <label class="push-pick">
                                 ফাইল দিন
-                                <InputFile OnChange="OnNoticeFile" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@busy" />
+                                <InputFile OnChange="OnNoticeFile" accept=".mp3,.m4a,.wav,.ogg,.webm,audio/*" disabled="@(busy || recKey is not null || recStarting)" />
                             </label>
-                            <button type="button" disabled="@(busy || !HasNoticeFile)" @onclick="() => PreviewFileAsync(noticeAudio)">শুনুন</button>
-                            <button type="button" class="is-go" disabled="@(busy || !CanSend || !CanSendTypedVoice)" @onclick="SendAsync">পাঠান</button>
+                            @if (recKey == NoticeRecKey)
+                            {
+                                <span class="push-rec-live" role="status"><i aria-hidden="true"></i>@RecClock</span>
+                                <button type="button" class="push-rec-stop" @onclick="StopRecordAsync">⏹ থামান</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="push-rec" disabled="@(busy || recKey is not null || recStarting)" @onclick="() => StartRecordAsync(NoticeRecKey)">@(HasNoticeFile && noticeFromRecording ? "🎙 আবার রেকর্ড" : "🎙 রেকর্ড")</button>
+                            }
+                            <button type="button" disabled="@(busy || recKey is not null || !HasNoticeFile)" @onclick="() => PreviewFileAsync(noticeAudio)">শুনুন</button>
+                            <button type="button" class="is-go" disabled="@(busy || recKey is not null || !CanSend || !CanSendTypedVoice)" @onclick="SendAsync">পাঠান</button>
                         </div>
-                        <small>@(noticeAudioName ?? "ফাইল বাছুন, অথবা উপরে লেখা লিখুন")</small>
+                        <small>@(noticeAudioName is null ? "ফাইল বাছুন, রেকর্ড করুন, অথবা উপরে লেখা লিখুন" : (noticeFromRecording ? "🎙 রেকর্ডিং " + noticeSecondsText : noticeAudioName))</small>
                     </article>
                 </div>
             }
@@ -513,13 +541,13 @@
         }
     }
 
-    private async Task SavePresetAsync(PushPresetDto preset)
+    private async Task<bool> SavePresetAsync(PushPresetDto preset)
     {
         if (stageAudio is not { Length: > 0 } || stagingKey != preset.Key)
         {
             sendOk = false;
             sendMessage = PushDeviceService.ErrorText("push.needVoice");
-            return;
+            return false;
         }
         busy = true;
         sendMessage = null;
@@ -530,7 +558,7 @@
             {
                 sendOk = false;
                 sendMessage = PushDeviceService.ErrorText(uploaded.Error ?? "push.badAudio");
-                return;
+                return false;
             }
             var saved = await PushApi.SavePresetAsync(Session.AccessToken, new PushPresetSaveRequest
             {
@@ -551,12 +579,27 @@
                 stageAudio = null;
                 stageAudioName = null;
                 stagingKey = null;
+                stageFromRecording = false;
             }
+            return saved.Succeeded;
         }
         finally
         {
             busy = false;
         }
+    }
+
+    /// <summary>Saves the recording as the card's voice (the same path as a picked file), then sends that voice to the selected audience.</summary>
+    private async Task SaveAndSendPresetAsync(PushPresetDto preset)
+    {
+        if (!ReadyAudience())
+            return;
+        if (!await SavePresetAsync(preset))
+            return;
+        var saved = presets.FirstOrDefault(x => x.Key == preset.Key);
+        if (saved is null || !saved.HasAudio)
+            return;
+        await SendPresetAsync(saved, ignoreCustomText: true);
     }
 
     private async Task StageRingAsync(InputFileChangeEventArgs e)
@@ -631,13 +674,13 @@
         return TakeAudioAsync(e, notice: false);
     }
 
-    private async Task SendPresetAsync(PushPresetDto preset)
+    private async Task SendPresetAsync(PushPresetDto preset, bool ignoreCustomText = false)
     {
         if (!ReadyAudience())
             return;
         var customBody = (body ?? "").Trim();
         var presetBody = (preset.Body ?? "").Trim();
-        var useCustom = customBody.Length > 0 && !string.Equals(customBody, presetBody, StringComparison.Ordinal);
+        var useCustom = !ignoreCustomText && customBody.Length > 0 && !string.Equals(customBody, presetBody, StringComparison.Ordinal);
         if (!useCustom && (!preset.HasAudio || string.IsNullOrWhiteSpace(preset.AudioUrl)))
         {
             ShowPopup("এই বাটনের ভয়েস এখনো সেট হয়নি। mp3 বেছে নিয়ে সেভ করুন।", true);
@@ -718,6 +761,194 @@
         return at >= 0 ? "/push-audio/" + url[(at + prefix.Length)..] : "";
     }
 
+    // ---- in-browser recording (MediaRecorder via voice-recorder.js; the result is a WAV that goes through the same upload as a picked file) ----
+    private const string NoticeRecKey = "__notice";
+    private const int MaxRecordSeconds = 120;
+    private IJSObjectReference? recorder;
+    private string? recKey;
+    private bool recStarting;
+    private DateTime recStartedAt;
+    private CancellationTokenSource? recTick;
+    private bool stageFromRecording;
+    private string stageSecondsText = "";
+    private bool noticeFromRecording;
+    private string noticeSecondsText = "";
+
+    private sealed class RecordResult
+    {
+        public string? Error { get; set; }
+        public string? Data { get; set; }
+        public string? Ext { get; set; }
+        public double Seconds { get; set; }
+    }
+
+    private string RecClock
+    {
+        get
+        {
+            var t = DateTime.UtcNow - recStartedAt;
+            return $"{(int)t.TotalMinutes}:{t.Seconds:00} / ২:০০";
+        }
+    }
+
+    private static string SecondsText(double seconds)
+    {
+        var s = (int)Math.Round(seconds);
+        return s <= 0 ? "" : $"({s / 60}:{s % 60:00})";
+    }
+
+    private static string RecordErrorText(string? code) => code switch
+    {
+        "insecure" => "মাইক্রোফোন চালাতে https:// ঠিকানা (বা localhost) লাগে। নিরাপদ ঠিকানা দিয়ে পেজটা খুলুন।",
+        "unsupported" => "এই ব্রাউজারে রেকর্ডিং চলে না। Chrome বা Edge ব্যবহার করুন, অথবা “ফাইল দিন” দিয়ে ফাইল দিন।",
+        "denied" => "মাইক্রোফোনের অনুমতি দেওয়া হয়নি। ঠিকানার পাশের তালা আইকনে ক্লিক করে মাইক্রোফোন “Allow” করুন, তারপর আবার চেষ্টা করুন।",
+        "nomic" => "কোনো মাইক্রোফোন পাওয়া যায়নি। মাইক্রোফোন লাগিয়ে আবার চেষ্টা করুন।",
+        "busy" => "মাইক্রোফোনটা এখন অন্য কোথাও ব্যবহার হচ্ছে। সেটা বন্ধ করে আবার চেষ্টা করুন।",
+        "silent" => "কোনো আওয়াজ ধরা পড়েনি। মাইক্রোফোন ঠিক আছে কিনা দেখে আবার রেকর্ড করুন।",
+        "empty" => "কিছু রেকর্ড হয়নি। আবার চেষ্টা করুন।",
+        "toolong" => "রেকর্ডিং বেশি বড় হয়ে গেছে (সর্বোচ্চ ৪ মেগাবাইট)। ছোট করে আবার রেকর্ড করুন।",
+        _ => "রেকর্ডিং শুরু করা যায়নি। আবার চেষ্টা করুন।"
+    };
+
+    private async Task StartRecordAsync(string key)
+    {
+        if (recKey is not null || recStarting || busy)
+            return;
+        sendMessage = null;
+        recStarting = true;
+        try
+        {
+            recorder ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/voice-recorder.js?v=1");
+            var code = await recorder.InvokeAsync<string>("start");
+            if (code != "ok")
+            {
+                sendOk = false;
+                sendMessage = RecordErrorText(code);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException)
+        {
+            sendOk = false;
+            sendMessage = RecordErrorText("unsupported");
+            return;
+        }
+        finally
+        {
+            recStarting = false;
+        }
+        recKey = key;
+        recStartedAt = DateTime.UtcNow;
+        recTick?.Cancel();
+        recTick = new CancellationTokenSource();
+        _ = TickAsync(recTick.Token);
+    }
+
+    private async Task TickAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if ((DateTime.UtcNow - recStartedAt).TotalSeconds >= MaxRecordSeconds)
+                {
+                    await InvokeAsync(() => StopRecordAsync(autoStopped: true));
+                    return;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task StopRecordAsync() => await StopRecordAsync(autoStopped: false);
+
+    private async Task StopRecordAsync(bool autoStopped)
+    {
+        var key = recKey;
+        if (key is null || recorder is null)
+            return;
+        recKey = null;
+        recTick?.Cancel();
+        RecordResult? result;
+        try
+        {
+            result = await recorder.InvokeAsync<RecordResult>("stop");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException)
+        {
+            result = new RecordResult { Error = "other" };
+        }
+        if (result is null || !string.IsNullOrEmpty(result.Error) || string.IsNullOrEmpty(result.Data))
+        {
+            sendOk = false;
+            sendMessage = RecordErrorText(result?.Error ?? "empty");
+            return;
+        }
+        var bytes = Convert.FromBase64String(result.Data);
+        if (bytes.Length == 0 || bytes.Length > 4_000_000)
+        {
+            sendOk = false;
+            sendMessage = RecordErrorText(bytes.Length == 0 ? "empty" : "toolong");
+            return;
+        }
+        var name = $"recording-{DateTime.Now:yyyyMMdd-HHmmss}.{(string.IsNullOrWhiteSpace(result.Ext) ? "wav" : result.Ext)}";
+        if (key == NoticeRecKey)
+        {
+            noticeAudio = bytes;
+            noticeAudioName = name;
+            noticeFromRecording = true;
+            noticeSecondsText = SecondsText(result.Seconds);
+        }
+        else
+        {
+            stagingKey = key;
+            stageAudio = bytes;
+            stageAudioName = name;
+            stageFromRecording = true;
+            stageSecondsText = SecondsText(result.Seconds);
+        }
+        sendOk = true;
+        sendMessage = autoStopped
+            ? "সর্বোচ্চ ২ মিনিট হয়ে গেছে, রেকর্ডিং নিজে থেকে থেমেছে। “শুনুন” চেপে শুনে নিন, তারপর সেভ করুন।"
+            : "রেকর্ডিং তৈরি। “শুনুন” চেপে শুনে নিন, তারপর সেভ করুন (ঠিক না লাগলে “আবার রেকর্ড”)।";
+    }
+
+    private async Task CancelRecordAsync()
+    {
+        if (recKey is null)
+            return;
+        recKey = null;
+        recTick?.Cancel();
+        try
+        {
+            if (recorder is not null)
+                await recorder.InvokeVoidAsync("cancel");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException)
+        {
+        }
+    }
+
+    private static string SniffAudioMime(byte[] b)
+    {
+        if (b.Length > 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F')
+            return "audio/wav";
+        if (b.Length > 4 && b[0] == 'O' && b[1] == 'g' && b[2] == 'g' && b[3] == 'S')
+            return "audio/ogg";
+        if (b.Length > 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3)
+            return "audio/webm";
+        if (b.Length > 8 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p')
+            return "audio/mp4";
+        return "audio/mpeg";
+    }
+
     private async Task OnNoticeFile(InputFileChangeEventArgs e) => await TakeAudioAsync(e, notice: true);
 
     private async Task TakeAudioAsync(InputFileChangeEventArgs e, bool notice)
@@ -738,11 +969,13 @@
         {
             noticeAudio = buffer.ToArray();
             noticeAudioName = file.Name;
+            noticeFromRecording = false;
         }
         else
         {
             stageAudio = buffer.ToArray();
             stageAudioName = file.Name;
+            stageFromRecording = false;
         }
     }
 
@@ -752,7 +985,7 @@
             return;
         try
         {
-            await Js.InvokeAsync<bool>("sikkhaloyVoice.previewBytes", Convert.ToBase64String(bytes), "audio/mpeg");
+            await Js.InvokeAsync<bool>("sikkhaloyVoice.previewBytes", Convert.ToBase64String(bytes), SniffAudioMime(bytes));
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException)
         {
@@ -1067,5 +1300,14 @@
         };
     }
 
-    public void Dispose() => poll?.Cancel();
+    public void Dispose()
+    {
+        poll?.Cancel();
+        recTick?.Cancel();
+        if (recorder is not null && (recKey is not null || recStarting))
+        {
+            try { _ = recorder.InvokeVoidAsync("cancel").AsTask().ContinueWith(_ => { }, TaskScheduler.Default); }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException) { }
+        }
+    }
 }
