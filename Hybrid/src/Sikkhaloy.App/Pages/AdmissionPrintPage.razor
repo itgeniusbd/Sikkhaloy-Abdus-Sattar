@@ -11,6 +11,20 @@
         <a class="btn-find" href="students/details">@Locale.T("blank.filled")</a>
     </div>
 
+    <style>
+        @@media print {
+            /* Fill the A4 portrait page at 100% print scale. zoom scales fonts, lines, padding and header together. */
+            .blank-form-page .blank-form {
+                zoom: 1.1;
+                display: flex !important;
+                flex-direction: column;
+                min-height: calc(274mm / 1.1) !important;
+            }
+            .blank-form-page .blank-form > fieldset { flex: 1 1 auto; display: flex; flex-direction: column; }
+            .blank-form-page .blank-form > fieldset > .adm-table { flex: 1 1 auto; height: 100%; }
+            .blank-form-page .blank-form > .adm-signs { margin-top: auto !important; }
+        }
+    </style>
     <div class="adm-print blank-form">
         <div class="adm-school @(string.IsNullOrWhiteSpace(nameLogoUrl) ? null : "is-banner")">
             @if (!string.IsNullOrWhiteSpace(nameLogoUrl))
