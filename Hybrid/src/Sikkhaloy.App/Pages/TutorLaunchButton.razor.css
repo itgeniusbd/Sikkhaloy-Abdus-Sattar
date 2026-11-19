@@ -1,0 +1,10 @@
+.tl-box { margin: 0 0 14px; }
+.tl-btn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 16px; border: 0; border-radius: 16px; cursor: pointer; text-align: left;
+    color: #fff; background: linear-gradient(135deg, #0b6e3a, #0a4d29); box-shadow: 0 10px 24px -12px rgba(11, 110, 58, .7); font: inherit; }
+.tl-btn:disabled { opacity: .7; cursor: progress; }
+.tl-btn > svg:first-child { width: 28px; height: 28px; flex: none; color: #ffd9de; }
+.tl-text { flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.tl-text b { font-size: 1rem; }
+.tl-text small { font-size: .74rem; opacity: .85; }
+.tl-go { width: 20px; height: 20px; flex: none; color: #ff9aa6; }
+.tl-err { margin: 8px 2px 0; font-size: .8rem; font-weight: 600; color: #b3122a; }
