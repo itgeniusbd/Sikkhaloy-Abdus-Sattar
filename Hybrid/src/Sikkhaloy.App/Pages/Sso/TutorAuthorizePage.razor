@@ -1,0 +1,202 @@
+@page "/sso/tutor-authorize"
+@layout EmptyLayout
+@using System.Net.Http
+@using System.Net.Http.Json
+@inject AppSession Session
+@inject IHttpClientFactory HttpFactory
+@inject NavigationManager Nav
+
+<div class="ta-page">
+    <div class="ta-card">
+        <div class="ta-brands">
+            <img class="ta-logo" src="_content/Sikkhaloy.App/img/hybrid-logo.png?v=2" alt="শিক্ষালয়" />
+            <span class="ta-dots" aria-hidden="true">•••</span>
+            <span class="ta-tutor">শিক্ষালয় টিউটর</span>
+        </div>
+
+        @if (!ready)
+        {
+            <p class="ta-lead">লোড হচ্ছে…</p>
+        }
+        else if (!string.IsNullOrEmpty(blocked))
+        {
+            <h1>সংযোগ করা যায়নি</h1>
+            <p class="ta-lead" role="alert">@blocked</p>
+            <button type="button" class="ta-ghost" @onclick="Cancel">ফিরে যান</button>
+        }
+        else
+        {
+            <h1>শিক্ষালয় টিউটরে লগইন</h1>
+            <p class="ta-lead">
+                <b>@SchoolTitle</b> এর নাম, লোগো, ঠিকানা
+                @if (!string.IsNullOrWhiteSpace(RoleHint))
+                {
+                    <span> এবং আপনার @RoleHint পরিচয়</span>
+                }
+                শিক্ষালয় টিউটর ব্যবহার করতে চায়। পাসওয়ার্ড শেয়ার করা হবে না।
+            </p>
+            <ul class="ta-perm">
+                <li>প্রতিষ্ঠানের নাম ও লোগো</li>
+                <li>ঠিকানা, ফোন ও ইমেইল (যদি থাকে)</li>
+                <li>আপনার নাম ও ভূমিকা (@RoleLabel)</li>
+            </ul>
+            <div class="ta-actions">
+                <button type="button" class="ta-allow" disabled="@busy" @onclick="AllowAsync">@(busy ? "খোলা হচ্ছে…" : "অনুমতি দিন")</button>
+                <button type="button" class="ta-ghost" disabled="@busy" @onclick="Cancel">বাতিল</button>
+            </div>
+            @if (!string.IsNullOrEmpty(error))
+            {
+                <p class="ta-err" role="alert">@error</p>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "return_url")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "state")]
+    public string? State { get; set; }
+
+    private bool ready;
+    private bool busy;
+    private string? blocked;
+    private string? error;
+
+    private string SchoolTitle => string.IsNullOrWhiteSpace(Session.Current?.SchoolName) ? "আপনার প্রতিষ্ঠান" : Session.Current!.SchoolName;
+    private string RoleLabel
+    {
+        get
+        {
+            var r = Session.Current?.Role ?? "";
+            if (string.Equals(r, "Teacher", StringComparison.OrdinalIgnoreCase)) return "শিক্ষক";
+            if (string.Equals(r, "Student", StringComparison.OrdinalIgnoreCase)) return "শিক্ষার্থী";
+            if (string.Equals(r, "Sub-Admin", StringComparison.OrdinalIgnoreCase)) return "সাব-অ্যাডমিন";
+            if (string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase)) return "অ্যাডমিন";
+            return r;
+        }
+    }
+    private string? RoleHint => Session.IsAuthenticated ? RoleLabel : null;
+
+    protected override void OnInitialized()
+    {
+        if (!IsSafeReturn(ReturnUrl))
+        {
+            blocked = "ফিরে যাওয়ার ঠিকানা গ্রহণযোগ্য নয়। শিক্ষালয় টিউটরের লগইন পেজ থেকে আবার চেষ্টা করুন।";
+            ready = true;
+            return;
+        }
+
+        if (!Session.IsAuthenticated)
+        {
+            var here = "/sso/tutor-authorize";
+            var q = new List<string>();
+            if (!string.IsNullOrWhiteSpace(ReturnUrl)) q.Add("return_url=" + Uri.EscapeDataString(ReturnUrl));
+            if (!string.IsNullOrWhiteSpace(State)) q.Add("state=" + Uri.EscapeDataString(State));
+            if (q.Count > 0) here += "?" + string.Join("&", q);
+            Nav.NavigateTo("/login?return=" + Uri.EscapeDataString(here), replace: true);
+            return;
+        }
+
+        if (Session.Current?.IsAuthority == true)
+        {
+            blocked = "অথরিটি অ্যাকাউন্ট দিয়ে প্রতিষ্ঠান হিসেবে ঢোকা যায় না। কোনো স্কুলের অ্যাডমিন বা সাব-অ্যাডমিন দিয়ে লগইন করুন। শিক্ষক বা শিক্ষার্থী তাদের নিজ ভূমিকায় ঢুকতে পারবেন।";
+            ready = true;
+            return;
+        }
+
+        var canInstitution = TutorLaunchControllerIsOffice();
+        var canTeacher = Session.IsTeacher;
+        var canStudent = Session.IsStudent;
+        if (!canInstitution && !canTeacher && !canStudent)
+        {
+            blocked = "এই অ্যাকাউন্ট দিয়ে শিক্ষালয় টিউটরে লগইন করা যায় না।";
+            ready = true;
+            return;
+        }
+
+        ready = true;
+    }
+
+    private bool TutorLaunchControllerIsOffice() =>
+        Session.Current is { SchoolID: > 0 } s
+        && (string.Equals(s.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase));
+
+    private async Task AllowAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                error = "লগইনের মেয়াদ শেষ। আবার লগইন করুন।";
+                return;
+            }
+            var http = HttpFactory.CreateClient(SyncApiClient.HttpClientName);
+            var path = "api/sync/tutor-sso/authorize";
+            var q = new List<string>();
+            if (!string.IsNullOrWhiteSpace(ReturnUrl)) q.Add("returnUrl=" + Uri.EscapeDataString(ReturnUrl));
+            if (!string.IsNullOrWhiteSpace(State)) q.Add("state=" + Uri.EscapeDataString(State));
+            if (q.Count > 0) path += "?" + string.Join("&", q);
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Session.AccessToken);
+            using var response = await http.SendAsync(request);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<LaunchResult>();
+                if (!string.IsNullOrWhiteSpace(result?.Url) && IsSafeReturn(result.Url))
+                {
+                    Nav.NavigateTo(result.Url, forceLoad: true);
+                    return;
+                }
+            }
+            error = (int)response.StatusCode switch
+            {
+                503 => "শিক্ষালয় টিউটর এখনো সংযুক্ত করা হয়নি (SSO secret সেট নেই)।",
+                400 => "ফিরে যাওয়ার ঠিকানা বা মোবাইল নম্বর গ্রহণযোগ্য নয়।",
+                401 => "লগইনের মেয়াদ শেষ। আবার লগইন করুন।",
+                403 => "এই অ্যাকাউন্ট দিয়ে শিক্ষালয় টিউটরে লগইন করা যায় না।",
+                _ => "শিক্ষালয় টিউটর খোলা যায়নি। একটু পরে আবার চেষ্টা করুন।",
+            };
+        }
+        catch (HttpRequestException)
+        {
+            error = "সার্ভারের সাথে সংযোগ হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        if (IsSafeReturn(ReturnUrl) && Uri.TryCreate(ReturnUrl, UriKind.Absolute, out var uri))
+        {
+            var dest = uri.GetLeftPart(UriPartial.Authority) + "/login?sso=cancelled";
+            if (!string.IsNullOrWhiteSpace(State)) dest += "&state=" + Uri.EscapeDataString(State);
+            Nav.NavigateTo(dest, forceLoad: true);
+            return;
+        }
+        Nav.NavigateTo(Session.IsAuthenticated ? Session.HomePath : "/login", replace: true);
+    }
+
+    /// <summary>Client-side sanity check only. The API is the real whitelist (scheme/host/path).</summary>
+    private static bool IsSafeReturn(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(uri.Fragment) || !string.IsNullOrEmpty(uri.UserInfo)) return false;
+        var path = uri.AbsolutePath.TrimEnd('/');
+        return path.Equals("/sso", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/login", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/signup", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record LaunchResult(string? Url);
+}

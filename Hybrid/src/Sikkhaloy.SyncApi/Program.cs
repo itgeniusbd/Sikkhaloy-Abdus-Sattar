@@ -171,6 +171,7 @@ app.Use(async (context, next) =>
         if (string.Equals(role, "Student", StringComparison.OrdinalIgnoreCase)
             && path.StartsWith("/api/sync", StringComparison.OrdinalIgnoreCase)
             && !path.StartsWith("/api/sync/student-portal", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWith("/api/sync/tutor-sso", StringComparison.OrdinalIgnoreCase)
             && !path.Equals("/api/sync/profile/password", StringComparison.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -181,6 +182,7 @@ app.Use(async (context, next) =>
         if (string.Equals(role, "Teacher", StringComparison.OrdinalIgnoreCase)
             && path.StartsWith("/api/sync", StringComparison.OrdinalIgnoreCase)
             && !path.StartsWith("/api/sync/teacher-portal", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWith("/api/sync/tutor-sso", StringComparison.OrdinalIgnoreCase)
             && !path.Equals("/api/sync/profile/password", StringComparison.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;

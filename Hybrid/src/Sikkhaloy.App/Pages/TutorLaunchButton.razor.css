@@ -8,3 +8,8 @@
 .tl-text small { font-size: .74rem; opacity: .85; }
 .tl-go { width: 20px; height: 20px; flex: none; color: #ff9aa6; }
 .tl-err { margin: 8px 2px 0; font-size: .8rem; font-weight: 600; color: #b3122a; }
+
+:global(.tl-promo) { margin: 0 0 18px; padding: 14px 14px 6px; border-radius: 20px; background: #e8f4ec; border: 1px solid #b7dec4; }
+:global(.tl-promo) p { margin: 0 4px 10px; font-weight: 800; color: #0a4d29; font-size: .92rem; }
+:global(.dash-hero-actions) .tl-box { margin: 0; min-width: 280px; }
+:global(.dash-quick-card) .tl-box { margin: 0; }

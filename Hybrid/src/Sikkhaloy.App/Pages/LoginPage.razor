@@ -169,7 +169,17 @@
     [SupplyParameterFromQuery(Name = "return")]
     public string? ReturnPath { get; set; }
 
-    private string Landing => ReturnPath == "/attendance/my-punch" && Session.IsTeacher ? ReturnPath : Session.HomePath;
+    private string Landing => IsSafeReturn(ReturnPath) ? ReturnPath! : Session.HomePath;
+
+    /// <summary>Only relative, same-app paths. Keeps the original attendance deep-link and the Tutor SSO authorize return.</summary>
+    private static bool IsSafeReturn(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !path.StartsWith("/") || path.StartsWith("//") || path.Contains("://") || path.Contains("\\"))
+            return false;
+        if (path == "/attendance/my-punch") return true;
+        return path == "/sso/tutor-authorize" || path.StartsWith("/sso/tutor-authorize?");
+    }
+
 
     protected override async Task OnInitializedAsync()
     {
