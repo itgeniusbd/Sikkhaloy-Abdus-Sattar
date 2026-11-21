@@ -472,10 +472,24 @@ public partial class MainPage : ContentPage
 		}
 	}
 
+
+	/// <summary>
+	/// Shikshalay Tutor opens inside this WebView (host is already allowed via *.sikkhaloy.com).
+	/// Treat it as portal mode so the native tab bar stays hidden, same as the school portal.
+	/// </summary>
+	private static bool IsTutorHost(string? host) =>
+		!string.IsNullOrEmpty(host)
+		&& (host.Equals("tutor.sikkhaloy.com", StringComparison.OrdinalIgnoreCase)
+			|| host.EndsWith(".tutor.sikkhaloy.com", StringComparison.OrdinalIgnoreCase)
+			|| host.Equals("sikkhaloytutor.com", StringComparison.OrdinalIgnoreCase)
+			|| host.EndsWith(".sikkhaloytutor.com", StringComparison.OrdinalIgnoreCase));
+
 	private static bool IsPanelPath(string? url)
 	{
 		if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var u))
 			return false;
+		if (IsTutorHost(u.Host))
+			return true;
 		if (!u.Host.Equals(HybridHost, StringComparison.OrdinalIgnoreCase))
 			return false;
 
