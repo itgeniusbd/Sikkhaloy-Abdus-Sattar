@@ -20,6 +20,12 @@ public interface IDevicePushApiClient
     Task<DevicePushResult> DeleteLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default);
     Task<DevicePushResult> PurgeStuckAsync(string accessToken, DevicePushPurgeRequest request, CancellationToken ct = default);
     Task<DevicePushResult> ProcessLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default);
+    Task<DevicePushUserOptionsDto> GetUserOptionsAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushUserPeopleDto> GetUserPeopleAsync(string accessToken, string? type, int classId, int sectionId, string? search, CancellationToken ct = default);
+    Task<DevicePushUserSendResult> SendUsersAsync(string accessToken, DevicePushUserSendRequest request, CancellationToken ct = default);
+    Task<DevicePushCommandPageDto> GetCommandsAsync(string accessToken, int deviceId, string? status, int take, CancellationToken ct = default);
+    Task<DevicePushResult> CommandActionAsync(string accessToken, DevicePushCommandActionRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> SetAutoSyncAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default);
 }
 
 public sealed class DevicePushApiClient : IDevicePushApiClient
@@ -107,4 +113,24 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
 
     public Task<DevicePushResult> ProcessLogsAsync(string accessToken, DevicePushLogIdsRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/log/process", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushUserOptionsDto> GetUserOptionsAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/devicepush/admin/users/options", accessToken, null, e => new DevicePushUserOptionsDto { LoadError = e }, ct);
+
+    public Task<DevicePushUserPeopleDto> GetUserPeopleAsync(string accessToken, string? type, int classId, int sectionId, string? search, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/devicepush/admin/users/people?type={Uri.EscapeDataString(type ?? "")}&classId={classId}&sectionId={sectionId}&q={Uri.EscapeDataString(search ?? "")}",
+            accessToken, null, e => new DevicePushUserPeopleDto { LoadError = e }, ct);
+
+    public Task<DevicePushUserSendResult> SendUsersAsync(string accessToken, DevicePushUserSendRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/send", accessToken, request, e => new DevicePushUserSendResult { Error = e }, ct);
+
+    public Task<DevicePushCommandPageDto> GetCommandsAsync(string accessToken, int deviceId, string? status, int take, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/devicepush/admin/users/commands?deviceId={deviceId}&take={take}" + (string.IsNullOrEmpty(status) ? "" : "&status=" + Uri.EscapeDataString(status)),
+            accessToken, null, e => new DevicePushCommandPageDto { LoadError = e }, ct);
+
+    public Task<DevicePushResult> CommandActionAsync(string accessToken, DevicePushCommandActionRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/commands/action", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushResult> SetAutoSyncAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/autosync", accessToken, request, ResultError, ct);
 }

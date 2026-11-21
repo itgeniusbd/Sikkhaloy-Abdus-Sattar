@@ -31,6 +31,16 @@ public sealed class DevicePushOptions
     public int TimeZoneOffsetMinutes { get; init; } = DevicePushProtocol.DefaultTimeZoneMinutes;
     /// <summary>auto (default: hours for whole-hour zones, minutes only for odd zones on push protocol 2.4+), hours, or minutes. Config key DevicePush:TimeZoneUnit.</summary>
     public string TimeZoneUnit { get; init; } = "auto";
+    /// <summary>User sync: most commands handed to a device in one poll (GET /iclock/getrequest). Firmware that runs only the first command of a poll: set 1.</summary>
+    public int CommandsPerPoll { get; init; } = 20;
+    /// <summary>User sync: a command handed out without a result after this many seconds is handed out again.</summary>
+    public int CommandTimeoutSeconds { get; init; } = 300;
+    /// <summary>User sync: after this many hand-outs without a result the command is Failed (Error = Timeout).</summary>
+    public int CommandMaxAttempts { get; init; } = 3;
+    /// <summary>User sync: a device with automatic user sync compares the school's people with its list at most this often (seconds, on its poll). 0 = every poll.</summary>
+    public int UserSyncSeconds { get; init; } = 60;
+    /// <summary>User sync: more automatic removals than this at once are held back (shown on the page) instead of queued, e.g. a new year before promotion.</summary>
+    public int AutoDeleteMax { get; init; } = 50;
 
     public static DevicePushOptions FromConfig(IConfiguration? config)
     {
@@ -51,7 +61,12 @@ public sealed class DevicePushOptions
             DevicePerMinute = Int("DevicePerMinute", 180, 10, 100000),
             PublicUrl = (s?["PublicUrl"] ?? "").Trim().TrimEnd('/'),
             TimeZoneOffsetMinutes = Int("TimeZoneOffsetMinutes", DevicePushProtocol.DefaultTimeZoneMinutes, -720, 840),
-            TimeZoneUnit = (s?["TimeZoneUnit"] ?? "").Trim().ToLowerInvariant() is "hours" or "minutes" ? s!["TimeZoneUnit"]!.Trim().ToLowerInvariant() : "auto"
+            TimeZoneUnit = (s?["TimeZoneUnit"] ?? "").Trim().ToLowerInvariant() is "hours" or "minutes" ? s!["TimeZoneUnit"]!.Trim().ToLowerInvariant() : "auto",
+            CommandsPerPoll = Int("CommandsPerPoll", 20, 1, 100),
+            CommandTimeoutSeconds = Int("CommandTimeoutSeconds", 300, 30, 86400),
+            CommandMaxAttempts = Int("CommandMaxAttempts", 3, 1, 20),
+            UserSyncSeconds = Int("UserSyncSeconds", 60, 0, 3600),
+            AutoDeleteMax = Int("AutoDeleteMax", 50, 0, 100000)
         };
     }
 }

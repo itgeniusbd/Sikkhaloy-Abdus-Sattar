@@ -12,8 +12,8 @@ namespace Sikkhaloy.SyncApi.Controllers;
 /// or as the header X-Device-Token (a reverse proxy can add it). Replies are the plain text the device expects ("OK", the option list).
 ///   GET  iclock/cdata?SN=..        handshake: what the device should send
 ///   POST iclock/cdata?SN=..&amp;table=ATTLOG&amp;Stamp=..   the punches (other tables are acknowledged and dropped: they hold personal data)
-///   GET  iclock/getrequest?SN=..   command poll: this server has no commands for devices ("OK")
-///   POST iclock/devicecmd?SN=..    command result: acknowledged
+///   GET  iclock/getrequest?SN=..   command poll: queued user commands as "C:<id>:DATA UPDATE USERINFO ..." lines, or "OK" when there are none
+///   POST iclock/devicecmd?SN=..    command results ("ID=<id>&amp;Return=<code>&amp;CMD=..." lines): the queue marks them Done / Failed
 ///   GET  iclock/ping               "OK"
 /// Refusals (unknown / switched off / wrong secret / address not allowed / HTTP when HTTPS is required) are all 403 with the same text.
 /// </summary>
@@ -153,16 +153,50 @@ public sealed class IclockController : ControllerBase
     [HttpGet("dp/{token}/iclock/getrequest")]
     public async Task<IActionResult> GetRequest([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
     {
-        var refused = await GateAsync(sn, token, true, ct, _ => { });
-        return refused ?? Text("OK");
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        return Text(await _push.NextCommandsAsync(device!, DateTime.Now, ct));   // "OK" = nothing queued (or the user sync script was not run)
     }
 
     [HttpPost("iclock/devicecmd")]
     [HttpPost("dp/{token}/iclock/devicecmd")]
     public async Task<IActionResult> DeviceCmd([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
     {
-        var refused = await GateAsync(sn, token, true, ct, _ => { });
-        return refused ?? Text("OK");
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        var body = await ReadSmallBodyAsync(64 * 1024, ct);
+        if (body is null)
+            return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+        await _push.ApplyCommandResultsAsync(device!, body, DateTime.Now, ct);
+        return Text("OK");                             // always OK: the device must not send the same results again and again
+    }
+
+    /// <summary>The request body as UTF-8 text, or null when it is larger than <paramref name="max"/> bytes.</summary>
+    private async Task<string?> ReadSmallBodyAsync(int max, CancellationToken ct)
+    {
+        if (Request.ContentLength > max)
+            return null;
+        try
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[8 * 1024];
+            int read;
+            while ((read = await Request.Body.ReadAsync(chunk, ct)) > 0)
+            {
+                if (buffer.Length + read > max)
+                    return null;
+                buffer.Write(chunk, 0, read);
+            }
+            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
     }
 
     [HttpGet("iclock/ping")]

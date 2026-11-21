@@ -302,3 +302,33 @@
 }
 /* a card with no punch (auto absent / manual record): the photo is a little muted, there is no device */
 .dp-card.is-np .dp-ph img { filter: grayscale(.35); }
+
+/* ---- "Device users" popup (server -> device user sync) ---- */
+.dp-sheet.is-users { width: min(960px, 100%); }
+.dpu-h { margin: 0.9rem 0 0.4rem; color: #0f2744; font-size: 0.92rem; font-weight: 800; }
+.dpu-devs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.5rem; }
+.dpu-dev { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.55rem 0.65rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.dpu-dev.is-off { opacity: 0.6; }
+.dpu-pick, .dpu-auto { display: flex; align-items: center; gap: 0.45rem; cursor: pointer; min-width: 0; }
+.dpu-pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dpu-pick input, .dpu-auto input, .dpu-scope input { width: 17px; height: 17px; accent-color: #0f766e; flex: 0 0 auto; }
+.dpu-auto { font-size: 0.82rem; font-weight: 700; color: #0f766e; }
+.dpu-stats { display: flex; flex-wrap: wrap; gap: 0.25rem 0.7rem; color: #475569; font-size: 0.76rem; font-weight: 700; }
+.dpu-stats .is-warn, .dpu-result .is-warn { color: #b45309; }
+.dpu-stats .is-bad { color: #b91c1c; }
+.dpu-held { padding: 0.25rem 0.45rem; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.74rem; line-height: 1.35; }
+.dpu-dev .dp-mini { align-self: flex-start; }
+.dpu-scopes { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.dpu-scope { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; font-size: 0.84rem; font-weight: 700; cursor: pointer; }
+.dpu-scope.is-on { border-color: #0f766e; background: #ecfdf5; color: #065f46; }
+.dpu-row { margin-top: 0.55rem; }
+.dpu-findbtn .dp-btn { width: 100%; }
+.dpu-pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0 0.35rem; color: #475569; font-size: 0.8rem; }
+.dpu-pickbar .dp-mini.is-on { background: #0f2744; border-color: #0f2744; color: #fff; }
+.dpu-sp { flex: 1 1 auto; }
+.dpu-people, .dpu-log { max-height: 18rem; }
+.dpu-badcard { color: #b45309; text-decoration: underline dotted; }
+.dp-tbl .dp-tag.is-ok { background: #dcfce7; color: #166534; }
+.dpu-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.dpu-result { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.55rem; padding: 0.5rem 0.7rem; border-radius: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d; font-size: 0.84rem; }
+.dpu-result.is-bad { background: #fef2f2; border-color: #fecaca; }

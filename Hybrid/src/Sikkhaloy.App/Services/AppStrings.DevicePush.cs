@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryDevicePush(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? DevicePushBn : DevicePushEn;
-        return table.TryGetValue(key, out value!) || DevicePushEn.TryGetValue(key, out value!) || TryHeaderUi(language, key, out value);
+        return table.TryGetValue(key, out value!) || DevicePushEn.TryGetValue(key, out value!) || TryDevicePushUsers(language, key, out value) || TryHeaderUi(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> DevicePushEn = new(StringComparer.OrdinalIgnoreCase)

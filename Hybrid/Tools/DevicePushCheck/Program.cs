@@ -1172,6 +1172,178 @@ GROUP BY l.SchoolID, l.UserType, l.RecordID
     var cappedNp = (await svc.RecentAsync(session, 500, ct, "today")).Items.Where(i => i.NoPunch && i.PersonType == "S").ToList();
     Check("no punch: never more than the cap (150) per table, absent ones first", cappedNp.Count <= 150 && cappedNp.Any(i => i.Status == "Abs") && cappedNp.Any(i => i.Status == "Late Abs"), $"{cappedNp.Count}");}
 
+// ---- server -> device user sync (Device_Push_UserSync_Migration.sql): queue -> getrequest "C:<id>:..." -> devicecmd result
+{
+    // fresh device ids for the people of this block (earlier checks moved some): students 0..6 -> 970001.., staff 0..1 -> 975001..
+    int UPin(int n) => 970001 + n;
+    int EPin(int n) => 975001 + n;
+    await Exec("UPDATE dbo.Student SET DeviceID = NULL WHERE SchoolID = @s AND DeviceID BETWEEN 970001 AND 975999", ("@s", School));
+    await Exec("UPDATE dbo.Employee_Info SET DeviceID = NULL WHERE SchoolID = @s AND DeviceID BETWEEN 970001 AND 975999", ("@s", School));
+    for (var i = 0; i < 7; i++) await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", UPin(i)), ("@i", students[i]));
+    for (var i = 0; i < 2; i++) await Exec("UPDATE dbo.Employee_Info SET DeviceID = @p WHERE EmployeeID = @i AND SchoolID = @s", ("@p", EPin(i)), ("@i", employees[i]), ("@s", School));
+    // pure protocol text
+    Check("users: device name keeps an English name, drops accents / tabs / line breaks, max 24",
+        DevicePushCommandText.DeviceName("Abdur  Rahman", "1") == "Abdur Rahman" && DevicePushCommandText.DeviceName("José\tMaría\nX", "1") == "Jose Maria X"
+        && DevicePushCommandText.DeviceName("Mohammad Abdullah Al Mamun Chowdhury", "1").Length == 24);
+    Check("users: a Bangla-only name becomes the ID (no empty / garbled name on the device)", DevicePushCommandText.DeviceName("মো. করিম", "2024017") == "2024017" && DevicePushCommandText.DeviceName("রহিম Khan", "9") == "Khan");
+    Check("users: card = the RFID as stored when it is a plain number, else none",
+        DevicePushCommandText.DeviceCard(" 0012345678 ") == "0012345678" && DevicePushCommandText.DeviceCard("ABC123") is null && DevicePushCommandText.DeviceCard("") is null && DevicePushCommandText.DeviceCard("000") is null);
+    Check("users: command text DATA UPDATE USERINFO (tab separated, no Pri / password: a device admin keeps its rights)",
+        DevicePushCommandText.UserUpdate(1001, "Abdur Rahman", "12345") == "DATA UPDATE USERINFO PIN=1001\tName=Abdur Rahman\tCard=12345"
+        && DevicePushCommandText.UserUpdate(7, "X", null) == "DATA UPDATE USERINFO PIN=7\tName=X" && DevicePushCommandText.UserUpdate(7, "X", null, true) == "DATA UPDATE USERINFO PIN=7\tName=X\tCard="
+        && DevicePushCommandText.UserDelete(1001) == "DATA DELETE USERINFO PIN=1001");
+    Check("users: poll text = one C:<id>:<cmd> line per command, OK when none",
+        DevicePushCommandText.PollText([(5L, "DATA DELETE USERINFO PIN=1"), (6L, "DATA UPDATE USERINFO PIN=2\tName=A")]) == "C:5:DATA DELETE USERINFO PIN=1\nC:6:DATA UPDATE USERINFO PIN=2\tName=A\n"
+        && DevicePushCommandText.PollText([]) == "OK");
+    var parsed = DevicePushCommandText.ParseResults("ID=12&Return=0&CMD=DATA\r\nid=13&return=-1&cmd=DATA\nID=x&Return=0\nReturn=0&ID=14\n\nID=15&CMD=DATA\n");
+    Check("users: devicecmd results parsed (any order / case, bad lines skipped)",
+        parsed.Count == 3 && parsed[0] == new CommandResult(12, 0, "DATA") && parsed[1].Id == 13 && parsed[1].Return == -1 && parsed[2].Id == 14 && parsed[2].Return == 0);
+    var du = (int pin, string name, string? card) => new DeviceUser("S", pin, pin, name, card, name, card, pin.ToString());
+    var plan = DevicePushCommandText.Plan(
+        [du(1, "A", "11"), du(2, "B", null), du(3, "C", "33"), du(4, "D", null)],
+        [new SentState(1, "A", "11", false), new SentState(2, "B", "22", false), new SentState(3, "C", "33", true), new SentState(8, "Z", null, false), new SentState(9, "Y", null, true)], 50);
+    Check("users: plan sends only new / changed (card removed -> Card=), keeps an office-removed PIN off, deletes only PINs it sent",
+        plan.Updates.Select(u => u.Pin).SequenceEqual([2, 4]) && plan.ClearCard.SetEquals([2]) && plan.Deletes.SequenceEqual([8]) && plan.DropState.SequenceEqual([9]) && plan.HeldDeletes == 0);
+    var heldPlan = DevicePushCommandText.Plan([du(1, "A", null)], [new SentState(1, "A", null, false), new SentState(2, "B", null, false), new SentState(3, "C", null, false)], 1);
+    var emptyPlan = DevicePushCommandText.Plan([], [new SentState(2, "B", null, false)], 50);
+    Check("users: more removals than the limit, or nobody active at all, are held back (never wipe a device)", heldPlan.Deletes.Count == 0 && heldPlan.HeldDeletes == 2 && emptyPlan.Deletes.Count == 0 && emptyPlan.HeldDeletes == 1);
+
+    // schema from the real script, inside the test transaction
+    var userScriptPath = Path.Combine(Path.GetDirectoryName(FindScript()!)!, "Device_Push_UserSync_Migration.sql");
+    var userScript = (await File.ReadAllTextAsync(userScriptPath)).Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;");
+    await Exec(userScript);
+    await Exec(userScript);
+    await Exec("SET XACT_ABORT OFF; SET NOCOUNT OFF");
+    Check("users: schema script creates the queue, the state table and AutoSyncUsers, and runs twice harmlessly",
+        (int)(await Scalar("SELECT COUNT(*) FROM sys.tables WHERE name IN (N'Hybrid_DevicePush_Command', N'Hybrid_DevicePush_UserState')"))! == 2
+        && await Scalar("SELECT COL_LENGTH(N'dbo.Hybrid_DevicePush_Device', N'AutoSyncUsers')") is not null);
+
+    var us = NewService("UserSyncSeconds", "0");
+    var usrReg = await us.CreateAsync(session, new DevicePushCreateRequest { SerialNumber = "CKLT9USR01", Name = "Users gate", AuthMode = DevicePushAuth.SerialOnly }, setup, ct);
+    var usrDev = usrReg.DeviceID;
+    Check("users: no commands yet -> the poll still answers OK", Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct)) == (200, "OK"));
+
+    await Exec("UPDATE dbo.Student SET StudentsName = N'Abdur Rahman', RFID = N'0012345678' WHERE StudentID = @i", ("@i", students[0]));
+    await Exec("UPDATE dbo.Student SET StudentsName = N'মো. করিম', RFID = N'AB12' WHERE StudentID = @i", ("@i", students[1]));
+    await Exec("UPDATE dbo.Employee_Info SET RFID = N'777' WHERE EmployeeID = @i", ("@i", employees[0]));
+    var code1 = (string)(await Scalar("SELECT ID FROM dbo.Student WHERE StudentID = @i", ("@i", students[1])))!;
+    var three = new List<string> { "S:" + students[0], "S:" + students[1], "E:" + employees[0] };
+    var preview = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = three, PreviewOnly = true }, ct);
+    Check("users: preview counts (2 students, 1 staff, 2 cards, 1 card not a number, 1 Bangla name) and queues nothing",
+        preview.Succeeded && preview.Students == 2 && preview.Staff == 1 && preview.WithCard == 2 && preview.BadCard == 1 && preview.NameFallback == 1 && preview.Queued == 0
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d", ("@d", usrDev)))! == 0, $"{preview.Students}/{preview.Staff}/{preview.WithCard}/{preview.BadCard}/{preview.NameFallback}/{preview.Error}");
+    var sent3 = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = three }, ct);
+    Check("users: send queues one command per person (Pending)", sent3.Succeeded && sent3.Queued == 3
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Status = 'Pending' AND Kind = 'UserUpdate' AND Source = 'Manual' AND SchoolID = @s", ("@d", usrDev), ("@s", School)))! == 3);
+
+    var poll = Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct));
+    var lines = poll.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    var ids = lines.Select(l => long.Parse(l.Split(':')[1])).ToList();
+    Check("users: getrequest hands out the commands in ADMS format with the SAME PIN the punches use (Device ID)",
+        poll.Status == 200 && lines.Length == 3 && lines.All(l => l.StartsWith("C:"))
+        && poll.Text.Contains($"C:{ids[0]}:DATA UPDATE USERINFO PIN={UPin(0)}\tName=Abdur Rahman\tCard=0012345678\n")
+        && poll.Text.Contains($":DATA UPDATE USERINFO PIN={UPin(1)}\tName={DevicePushCommandText.DeviceName(code1, code1)}\n")
+        && poll.Text.Contains($":DATA UPDATE USERINFO PIN={EPin(0)}\tName=") && poll.Text.Contains("\tCard=777\n"), poll.Text);
+    Check("users: handed out = Sent with one attempt; a second poll gets nothing new",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Status = 'Sent' AND Attempts = 1 AND SentAt IS NOT NULL", ("@d", usrDev)))! == 3
+        && Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct)) == (200, "OK"));
+
+    var cmdReply = Reply(await Controller(us, body: $"ID={ids[0]}&Return=0&CMD=DATA\nID={ids[1]}&Return=-1&CMD=DATA\n").DeviceCmd("CKLT9USR01", null, ct));
+    Check("users: devicecmd marks Return=0 Done and Return<>0 Failed with the code, answers OK",
+        cmdReply == (200, "OK")
+        && (string)(await Scalar("SELECT Status FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[0])))! == "Done"
+        && (string)(await Scalar("SELECT Status + ':' + CAST(ReturnCode AS varchar(10)) + ':' + Error FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[1])))! == "Failed:-1:Device"
+        && (string)(await Scalar("SELECT Status FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))! == "Sent");
+    var rivalSession = new SessionSnapshot { SchoolID = 1013, UserName = "rival", Role = "Admin" };
+    await us.CreateAsync(rivalSession, new DevicePushCreateRequest { SerialNumber = "CKLT9USR02", Name = "Rival", AuthMode = DevicePushAuth.SerialOnly }, setup, ct);
+    Reply(await Controller(us, body: $"ID={ids[2]}&Return=0&CMD=DATA\n").DeviceCmd("CKLT9USR02", null, ct));
+    Check("users: another device (another school) cannot answer for this device's command", (string)(await Scalar("SELECT Status FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))! == "Sent");
+    Check("users: another school cannot queue to / read this device",
+        (await us.SendUsersAsync(rivalSession, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.All }, ct)).Error == "dp.users.err.device"
+        && (await us.CommandsAsync(rivalSession, usrDev, null, 50, ct)).Items.Count == 0
+        && !(await us.SetAutoSyncAsync(rivalSession, new DevicePushAutoSyncRequest { DeviceId = usrDev, On = true }, ct)).Succeeded
+        && (await us.CommandActionAsync(rivalSession, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "retry" }, ct)).Count == 0);
+
+    // no answer: handed out again after the timeout, Failed (Timeout) after the last attempt
+    var ts = NewService("UserSyncSeconds", "0", "CommandTimeoutSeconds", "30", "CommandMaxAttempts", "2");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Command SET SentAt = DATEADD(MINUTE, -10, GETDATE()) WHERE CommandID = @c", ("@c", ids[2]));
+    var again = Reply(await Controller(ts).GetRequest("CKLT9USR01", null, ct));
+    Check("users: a Sent command without an answer is handed out again after the timeout", again.Text == $"C:{ids[2]}:{(string)(await Scalar("SELECT CommandText FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))!}\n"
+        && (byte)(await Scalar("SELECT Attempts FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))! == 2, again.Text);
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Command SET SentAt = DATEADD(MINUTE, -10, GETDATE()) WHERE CommandID = @c", ("@c", ids[2]));
+    var gaveUp = Reply(await Controller(ts).GetRequest("CKLT9USR01", null, ct));
+    Check("users: after the last attempt it is Failed (Timeout), not sent forever", gaveUp.Text == "OK"
+        && (string)(await Scalar("SELECT Status + ':' + Error FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))! == "Failed:Timeout");
+    var late = Reply(await Controller(us, body: $"ID={ids[2]}&Return=0\n").DeviceCmd("CKLT9USR01", null, ct));
+    Check("users: a late Done answer for a timed-out command still counts", late == (200, "OK") && (string)(await Scalar("SELECT Status FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[2])))! == "Done");
+
+    var retry = await us.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "retry" }, ct);
+    Check("users: retry puts Failed back to Pending (attempts reset)", retry.Succeeded && retry.Count == 1
+        && (string)(await Scalar("SELECT Status + ':' + CAST(Attempts AS varchar(3)) FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[1])))! == "Pending:0");
+    var list = await us.CommandsAsync(session, usrDev, null, 50, ct);
+    Check("users: command list shows the device's commands newest first with the name", list.Ready && list.Total == 3 && list.Items[0].Id > list.Items[^1].Id && list.Items.Any(i => i.Name == "Abdur Rahman" && i.Status == "Done"));
+
+    // a newer command for the same person replaces the one still waiting
+    await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[1]] }, ct);
+    Check("users: only the newest waiting command of a person stays Pending (older one Cancelled)",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p AND Status = 'Pending'", ("@d", usrDev), ("@p", UPin(1))))! == 1
+        && (string)(await Scalar("SELECT Status FROM dbo.Hybrid_DevicePush_Command WHERE CommandID = @c", ("@c", ids[1])))! == "Cancelled");
+
+    // remove
+    Check("users: remove only for selected people", (await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.All, Remove = true }, ct)).Error == "dp.users.err.removeScope");
+    var rem = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[2]], Remove = true }, ct);
+    Check("users: remove queues DATA DELETE USERINFO and marks the PIN as removed by the office", rem.Succeeded && rem.Queued == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserDelete' AND CommandText = @t", ("@d", usrDev), ("@t", $"DATA DELETE USERINFO PIN={UPin(2)}")))! == 1
+        && (bool)(await Scalar("SELECT Excluded FROM dbo.Hybrid_DevicePush_UserState WHERE DeviceID = @d AND Pin = @p", ("@d", usrDev), ("@p", UPin(2))))!,
+        $"{rem.Succeeded} {rem.Queued} {rem.Error} {rem.Students} np={rem.NoPin} dup={rem.DuplicatePins} | " + await Scalar("SELECT STRING_AGG(Kind + ':' + CommandText + ':' + Status, ' | ') FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p", ("@d", usrDev), ("@p", UPin(2))));
+
+    // duplicate device id: not sent (the punch would be refused as ambiguous anyway)
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", EPin(1)), ("@i", students[6]));
+    var dupPrev = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[6]], PreviewOnly = true }, ct);
+    Check("users: a Device ID used twice in the school is skipped", dupPrev.DuplicatePins == 1 && dupPrev.Students == 0);
+    await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", UPin(6)), ("@i", students[6]));
+
+    // automatic sync on the poll
+    await us.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "cancel" }, ct);
+    await us.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "clear" }, ct);
+    Check("users: cancel + clear empty the queue", (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d", ("@d", usrDev)))! == 0);
+    Check("users: auto sync off -> the poll queues nothing", Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct)) == (200, "OK"));
+    Check("users: switch auto sync on", (await us.SetAutoSyncAsync(session, new DevicePushAutoSyncRequest { DeviceId = usrDev, On = true }, ct)).Succeeded);
+    var firstAuto = Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct));
+    var autoQueued = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto'", ("@d", usrDev)))!;
+    Check("users: first auto poll queues every active person the device was not sent, hands out the first batch (max 20)",
+        firstAuto.Text.StartsWith("C:") && firstAuto.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == Math.Min(20, autoQueued)
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND Pin = @p", ("@d", usrDev), ("@p", UPin(3))))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND Pin IN (@a, @b)", ("@d", usrDev), ("@a", UPin(0)), ("@b", UPin(2))))! == 0,
+        $"queued {autoQueued} lines {firstAuto.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length} p3 " + await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND Pin = @p", ("@d", usrDev), ("@p", UPin(3)))
+        + " p0p2 " + await Scalar("SELECT STRING_AGG(CommandText, ' | ') FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND Pin IN (@a, @b)", ("@d", usrDev), ("@a", UPin(0)), ("@b", UPin(2))));
+    Check("users: an unchanged school queues nothing more on the next poll",
+        (await us.ReconcileAsync(con, tx, School, usrDev, "CKLT9USR01", DateTime.Now, ct)).Queued == 0);
+    await Exec("UPDATE dbo.Student SET StudentsName = N'New Name Three', RFID = N'55501' WHERE StudentID = @i", ("@i", students[3]));
+    await Exec("UPDATE dbo.Student SET Status = N'Rejected' WHERE StudentID = @i", ("@i", students[4]));
+    Reply(await Controller(us).GetRequest("CKLT9USR01", null, ct));
+    Check("users: auto sync sends a changed name / card (any save path: the server compares the data)",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND CommandText = @t", ("@d", usrDev), ("@t", $"DATA UPDATE USERINFO PIN={UPin(3)}\tName=New Name Three\tCard=55501")))! == 1,
+        "" + await Scalar("SELECT STRING_AGG(REPLACE(CommandText, CHAR(9), '<T>') + ':' + Status, ' | ') FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p", ("@d", usrDev), ("@p", UPin(3))) + " / " + await Scalar("SELECT StudentsName + '|' + ISNULL(RFID,'-') + '|' + ISNULL(Status,'-') + '|' + CAST(ISNULL(DeviceID,0) AS varchar(12)) FROM dbo.Student WHERE StudentID = @i", ("@i", students[3])));
+    Check("users: auto sync removes a deactivated person, keeps an office-removed one off the device",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND CommandText = @t", ("@d", usrDev), ("@t", $"DATA DELETE USERINFO PIN={UPin(4)}")))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Source = 'Auto' AND Pin = @p", ("@d", usrDev), ("@p", UPin(2))))! == 0
+        && await Scalar("SELECT 1 FROM dbo.Hybrid_DevicePush_UserState WHERE DeviceID = @d AND Pin = @p", ("@d", usrDev), ("@p", UPin(4))) is null);
+    var held = NewService("UserSyncSeconds", "0", "AutoDeleteMax", "0");
+    await Exec("UPDATE dbo.Student SET Status = N'Rejected' WHERE StudentID = @i", ("@i", students[5]));
+    Reply(await Controller(held).GetRequest("CKLT9USR01", null, ct));
+    var heldOpts = await held.UserOptionsAsync(session, ct);
+    Check("users: removals over the limit are held back and shown, not sent",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p AND Kind = 'UserDelete'", ("@d", usrDev), ("@p", UPin(5))))! == 0
+        && heldOpts.Ready && heldOpts.Devices.Single(d => d.DeviceID == usrDev).HeldDeletes == 1 && heldOpts.Devices.Single(d => d.DeviceID == usrDev).AutoSync
+        && heldOpts.Classes.Count > 0 && heldOpts.Devices.All(d => d.DeviceID != 0));
+    var ppl = await us.UserPeopleAsync(session, "S", 0, 0, "New Name Three", ct);
+    Check("users: people picker finds by name with Device ID, card and device name", ppl.Items.Count == 1 && ppl.Items[0].Pin == UPin(3) && ppl.Items[0].Card == "55501" && ppl.Items[0].CardOk && ppl.Items[0].DeviceName == "New Name Three" && ppl.Items[0].Key == "S:" + students[3],
+        $"{ppl.LoadError} n={ppl.Items.Count} " + string.Join(";", ppl.Items.Select(i => $"{i.Key} {i.Pin} {i.Card} {i.DeviceName}")));
+    var rivalPpl = await us.UserPeopleAsync(rivalSession, "S", 0, 0, "New Name Three", ct);
+    Check("users: another school's picker does not see them", rivalPpl.Items.Count == 0);
+}
+
 Console.WriteLine();
 Console.WriteLine($"{passed} passed, {failed} failed (the transaction is rolled back; nothing was written)");
 await tx.RollbackAsync();

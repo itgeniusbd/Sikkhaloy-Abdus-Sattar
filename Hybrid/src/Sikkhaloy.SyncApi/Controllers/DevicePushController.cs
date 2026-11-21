@@ -187,4 +187,66 @@ public sealed class DevicePushController : ControllerBase
             return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
         return Ok(await _push.ProcessAsync(session, (request?.LogIds ?? []).Where(i => i > 0).Distinct().Take(500).ToList(), DateTime.Now, ct));
     }
+
+    // ------------------------------------------------------------------ users on the devices (server -> device user sync)
+
+    [Authorize]
+    [HttpGet("users/options")]
+    public async Task<IActionResult> UserOptions(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushUserOptionsDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.UserOptionsAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpGet("users/people")]
+    public async Task<IActionResult> UserPeople([FromQuery] string? type, [FromQuery] int classId, [FromQuery] int sectionId, [FromQuery] string? q, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushUserPeopleDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.UserPeopleAsync(session, type is "S" or "E" ? type : null, classId, sectionId, q is { Length: > 100 } ? q[..100] : q, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/send")]
+    public async Task<IActionResult> SendUsers([FromBody] DevicePushUserSendRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushUserSendResult { Error = "auth.forbidden" });
+        return Ok(await _push.SendUsersAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpGet("users/commands")]
+    public async Task<IActionResult> Commands([FromQuery] int deviceId, [FromQuery] string? status, [FromQuery] int take, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushCommandPageDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.CommandsAsync(session, deviceId, status, take <= 0 ? 100 : take, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/commands/action")]
+    public async Task<IActionResult> CommandAction([FromBody] DevicePushCommandActionRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.CommandActionAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/autosync")]
+    public async Task<IActionResult> AutoSync([FromBody] DevicePushAutoSyncRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.SetAutoSyncAsync(session, request, ct));
+    }
 }
