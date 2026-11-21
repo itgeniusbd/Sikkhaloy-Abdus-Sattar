@@ -41,6 +41,16 @@ public sealed class DevicePushOptions
     public int UserSyncSeconds { get; init; } = 60;
     /// <summary>User sync: more automatic removals than this at once are held back (shown on the page) instead of queued, e.g. a new year before promotion.</summary>
     public int AutoDeleteMax { get; init; } = 50;
+    /// <summary>Compare with device: the user-list queries queued when the office asks (config DevicePush:UserQueryCommands, '|' separated).</summary>
+    public IReadOnlyList<string> UserQueryCommands { get; init; } = DevicePushCompareText.DefaultQueries;
+    /// <summary>Compare with device: how long to wait for the device's list before saying it did not answer (seconds).</summary>
+    public int UserQueryWaitSeconds { get; init; } = 180;
+    /// <summary>Fingerprint backup: the queries queued when the office asks (config DevicePush:BioQueryCommands, '|' separated, each "DATA QUERY ...").</summary>
+    public IReadOnlyList<string> BioQueryCommands { get; init; } = DevicePushBioText.DefaultQueries;
+    /// <summary>Fingerprint restore: the record type for a device that has not sent fingerprints yet (config DevicePush:BioRestoreFormat FINGERTMP | BIODATA).</summary>
+    public string BioRestoreFormat { get; init; } = DevicePushBioText.SrcFinger;
+    /// <summary>Fingerprint backup: the largest upload read for fingerprint tables (config DevicePush:BioMaxBodyBytes; about 2 KB a finger).</summary>
+    public int BioMaxBodyBytes { get; init; } = 8 * 1024 * 1024;
 
     public static DevicePushOptions FromConfig(IConfiguration? config)
     {
@@ -48,6 +58,12 @@ public sealed class DevicePushOptions
         int Int(string key, int fallback, int min, int max) =>
             int.TryParse(s?[key], out var n) ? Math.Clamp(n, min, max) : fallback;
         bool Bool(string key) => bool.TryParse(s?[key], out var b) && b;
+        static IReadOnlyList<string> Queries(string? text, IReadOnlyList<string> fallback)
+        {
+            var list = (text ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(q => q.StartsWith("DATA QUERY ", StringComparison.OrdinalIgnoreCase) && q.Length <= 200 && !q.Any(char.IsControl)).Take(4).ToList();
+            return list.Count > 0 ? list : fallback;
+        }
         return new DevicePushOptions
         {
             AllowHttp = Bool("AllowHttp"),
@@ -66,7 +82,13 @@ public sealed class DevicePushOptions
             CommandTimeoutSeconds = Int("CommandTimeoutSeconds", 300, 30, 86400),
             CommandMaxAttempts = Int("CommandMaxAttempts", 3, 1, 20),
             UserSyncSeconds = Int("UserSyncSeconds", 60, 0, 3600),
-            AutoDeleteMax = Int("AutoDeleteMax", 50, 0, 100000)
+            AutoDeleteMax = Int("AutoDeleteMax", 50, 0, 100000),
+            UserQueryCommands = Queries(s?["UserQueryCommands"], DevicePushCompareText.DefaultQueries),
+            UserQueryWaitSeconds = Int("UserQueryWaitSeconds", 180, 30, 3600),
+            BioQueryCommands = Queries(s?["BioQueryCommands"], DevicePushBioText.DefaultQueries),
+            BioRestoreFormat = string.Equals((s?["BioRestoreFormat"] ?? "").Trim(), DevicePushBioText.SrcBio, StringComparison.OrdinalIgnoreCase)
+                ? DevicePushBioText.SrcBio : DevicePushBioText.SrcFinger,
+            BioMaxBodyBytes = Int("BioMaxBodyBytes", 8 * 1024 * 1024, 64 * 1024, 28 * 1024 * 1024)
         };
     }
 }

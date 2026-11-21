@@ -1342,6 +1342,199 @@ GROUP BY l.SchoolID, l.UserType, l.RecordID
         $"{ppl.LoadError} n={ppl.Items.Count} " + string.Join(";", ppl.Items.Select(i => $"{i.Key} {i.Pin} {i.Card} {i.DeviceName}")));
     var rivalPpl = await us.UserPeopleAsync(rivalSession, "S", 0, 0, "New Name Three", ct);
     Check("users: another school's picker does not see them", rivalPpl.Items.Count == 0);
+    // ---- people without a Device ID: listed in the preview, and "Give Device ID" (the school's counter SchoolInfo.Device_SN, like the insert triggers)
+    var pinPick = (await us.UserPeopleAsync(session, "S", 0, 0, "", ct)).Items.First(i => i.Pin is int pp && pp >= UPin(0) && pp <= UPin(6));
+    var pinId = pinPick.PersonId;
+    await Exec("UPDATE dbo.Student SET DeviceID = NULL WHERE StudentID = @i", ("@i", pinId));
+    var noPinPrev = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = [pinPick.Key], PreviewOnly = true }, ct);
+    Check("users: preview lists who has no Device ID (name, ID) so the office can fix it", noPinPrev.NoPin == 1 && noPinPrev.NoPinPeople.Count == 1
+        && noPinPrev.NoPinPeople[0].Key == pinPick.Key && noPinPrev.NoPinPeople[0].Name == pinPick.Name && noPinPrev.NoPinPeople[0].Pin is null, $"np={noPinPrev.NoPin} {noPinPrev.Error}");
+    Check("users: another school cannot give this person a Device ID",
+        (await us.AssignPinAsync(rivalSession, new DevicePushAssignPinRequest { Key = pinPick.Key }, ct)).Error == "dp.users.err.pinPerson"
+        && await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", pinId)) is null);
+    Check("users: bad key / out of range number refused",
+        (await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = "X:1" }, ct)).Error == "dp.users.err.pinPerson"
+        && (await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = 0 }, ct)).Error == "dp.users.err.pinRange"
+        && (await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = 1_000_000_000 }, ct)).Error == "dp.users.err.pinRange");
+    var expectPin = 1 + (int)(await Scalar("""
+SELECT MAX(v) FROM (VALUES ((SELECT ISNULL(Device_SN, 0) FROM dbo.SchoolInfo WHERE SchoolID = @s)),
+    ((SELECT MAX(DeviceID) FROM dbo.Student WHERE SchoolID = @s AND DeviceID <= 999999999)), ((SELECT MAX(DeviceID) FROM dbo.Employee_Info WHERE SchoolID = @s AND DeviceID <= 999999999))) AS x(v)
+""", ("@s", School)))!;
+    var autoPin = await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key }, ct);
+    Check("users: Give Device ID = the school's next number (counter and highest ID), and the counter moves on (no later admission gets it)",
+        autoPin.Succeeded && autoPin.Pin == expectPin && (int)(await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", pinId)))! == expectPin
+        && (int)(await Scalar("SELECT Device_SN FROM dbo.SchoolInfo WHERE SchoolID = @s", ("@s", School)))! == expectPin, $"{autoPin.Error} {autoPin.Pin} want {expectPin}");
+    var hasPin = await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = expectPin + 7 }, ct);
+    Check("users: a person who already has a Device ID is not changed", hasPin.Error == "dp.users.err.pinHas" && hasPin.Pin == expectPin
+        && (int)(await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", pinId)))! == expectPin);
+    await Exec("UPDATE dbo.Student SET DeviceID = NULL WHERE StudentID = @i", ("@i", pinId));
+    var takenPin = await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = EPin(0) }, ct);
+    Check("users: a typed Device ID used by anyone in the school (staff too) is refused", takenPin.Error == "dp.users.err.pinTaken" && takenPin.Pin == EPin(0)
+        && await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", pinId)) is null);
+    var lowPin = 960123;
+    while ((int)(await Scalar("SELECT COUNT(*) FROM (SELECT DeviceID FROM dbo.Student WHERE SchoolID = @s UNION ALL SELECT DeviceID FROM dbo.Employee_Info WHERE SchoolID = @s) AS u WHERE u.DeviceID = @p", ("@s", School), ("@p", lowPin)))! > 0) lowPin++;
+    var typedLow = await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = lowPin }, ct);
+    Check("users: a typed free Device ID is saved; a lower number leaves the counter alone", typedLow.Succeeded && typedLow.Pin == lowPin
+        && (int)(await Scalar("SELECT DeviceID FROM dbo.Student WHERE StudentID = @i", ("@i", pinId)))! == lowPin
+        && (int)(await Scalar("SELECT Device_SN FROM dbo.SchoolInfo WHERE SchoolID = @s", ("@s", School)))! == expectPin, $"{typedLow.Error}");
+    await Exec("UPDATE dbo.Student SET DeviceID = NULL WHERE StudentID = @i", ("@i", pinId));
+    var typedHigh = await us.AssignPinAsync(session, new DevicePushAssignPinRequest { Key = pinPick.Key, Pin = expectPin + 50 }, ct);
+    Check("users: a typed number above the counter raises the counter", typedHigh.Succeeded
+        && (int)(await Scalar("SELECT Device_SN FROM dbo.SchoolInfo WHERE SchoolID = @s", ("@s", School)))! == expectPin + 50, $"{typedHigh.Error}");
+    var fixedPrev = await us.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = [pinPick.Key], PreviewOnly = true }, ct);
+    Check("users: after giving the Device ID the person can be sent", fixedPrev.NoPin == 0 && fixedPrev.NoPinPeople.Count == 0 && fixedPrev.Students == 1, $"np={fixedPrev.NoPin} s={fixedPrev.Students} dup={fixedPrev.DuplicatePins}");
+
+    // ---- compare with device + fingerprint backup (Device_Push_DeviceData_Migration.sql), inside the same rolled-back transaction
+    for (var i = 0; i < 7; i++) await Exec("UPDATE dbo.Student SET DeviceID = @p WHERE StudentID = @i", ("@p", UPin(i)), ("@i", students[i]));   // the Device ID checks above moved one
+    var dataScript = (await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(FindScript()!)!, "Device_Push_DeviceData_Migration.sql"))).Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;");
+    var fpRowsBefore = (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record"))!;
+    await Exec(dataScript);
+    await Exec(dataScript);
+    await Exec("SET XACT_ABORT OFF; SET NOCOUNT OFF");
+    Check("data: script creates the device-user list, widens CommandText, adds the device columns + index, twice harmlessly, touches no fingerprint row",
+        await Scalar("SELECT OBJECT_ID(N'dbo.Hybrid_DevicePush_DeviceUser', N'U')") is not null
+        && (short)(await Scalar("SELECT COL_LENGTH(N'dbo.Hybrid_DevicePush_Command', N'CommandText')"))! == -1
+        && (int)(await Scalar("SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Hybrid_DevicePush_Device') AND name IN (N'UserListAskedAt', N'UserListAt', N'FpVersion', N'FaceVersion', N'AutoBackupBio', N'BioAskedAt', N'BioAt', N'BioReceived', N'BioFormat')"))! == 9
+        && (int)(await Scalar("SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Device_Finger_Print_Record') AND name = N'IX_Device_Finger_Print_Record_Pin'"))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.Device_Finger_Print_Record')"))! == 6
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record"))! == fpRowsBefore
+        && await Scalar("SELECT OBJECT_ID(N'dbo.Hybrid_DevicePush_Template', N'U')") is null);
+
+    // compare: pure parsing
+    var devList = DevicePushCompareText.ParseUsers("USER PIN=5\tName=Ab Cd\tPri=0\tCard=00123\nFP PIN=5\tFID=1\tTMP=xx\nUSER PIN=x\tName=Bad\nuser uid=1\tcardno=77\tpin=6\tname=Ef\tprivilege=14\n");
+    Check("compare: device user lines parsed (2.x USER and 3.x user, fingerprints / bad PINs skipped)",
+        devList.Count == 2 && devList[0].Pin == 5 && devList[0].Name == "Ab Cd" && devList[1].Pin == 6 && devList[1].Pri == 14 && devList[1].Card == "77",
+        string.Join(" | ", devList));
+
+    var cs = NewService("UserSyncSeconds", "0");
+    await cs.SetAutoSyncAsync(session, new DevicePushAutoSyncRequest { DeviceId = usrDev, On = false }, ct);
+    await cs.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "cancel" }, ct);
+    await cs.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "clear" }, ct);
+    var never = await cs.CompareDeviceAsync(session, usrDev, ct);
+    var ask = await cs.AskDeviceUsersAsync(session, new DevicePushCompareRequest { DeviceId = usrDev }, ct);
+    Check("compare: never read -> none; asking queues the user-list queries (no PIN)", never.Ready && never.State == DevicePushCompareState.None && ask.Succeeded && ask.Count == 2
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserQuery' AND Pin IS NULL AND Status = 'Pending'", ("@d", usrDev)))! == 2,
+        $"{never.State} {ask.Error} {ask.Count}");
+    var waitCmp = await cs.CompareDeviceAsync(session, usrDev, ct);
+    var qPoll = Reply(await Controller(cs).GetRequest("CKLT9USR01", null, ct));
+    Check("compare: waiting until the device answers; the poll hands out DATA QUERY USERINFO", waitCmp.State == DevicePushCompareState.Waiting && qPoll.Text.Contains(":DATA QUERY USERINFO\n"), qPoll.Text);
+    var name0 = (string)(await Scalar("SELECT StudentsName FROM dbo.Student WHERE StudentID = @i", ("@i", students[0])))!;
+    var users = $"USER PIN={UPin(0)}\tName={DevicePushCommandText.DeviceName(name0, "x")}\tPri=0\tCard=0012345678\nUSER PIN={UPin(3)}\tName=Old Wrong Name\tPri=0\nUSER PIN=999001\tName=Stranger\tPri=0\nUSER PIN=999002\tName=Boss\tPri=14\n";
+    Check("compare: the device's list on cdata OPERLOG is acknowledged OK", Reply(await Controller(cs, body: users).Push("CKLT9USR01", "OPERLOG", "1", null, ct)) == (200, "OK"));
+    var cmpRes = await cs.CompareDeviceAsync(session, usrDev, ct);
+    Check("compare: ready with device count, match, only-on-device (unknown + admin), name differs, only online",
+        cmpRes.State == DevicePushCompareState.Ready && cmpRes.HasList && cmpRes.OnDevice == 4
+        && cmpRes.OnlyDevice.Any(i => i.Pin == 999001 && !i.IsAdmin) && cmpRes.OnlyDevice.Any(i => i.Pin == 999002 && i.IsAdmin) && cmpRes.AdminsOnlyDevice == 1
+        && cmpRes.Different.Any(i => i.Pin == UPin(3) && i.Reason is "name" or "both") && cmpRes.OnlyOnlineCount > 0 && !cmpRes.AllMatch && cmpRes.Match >= 1,
+        $"{cmpRes.State} dev={cmpRes.OnDevice} m={cmpRes.Match} od={cmpRes.OnlyDeviceCount} oo={cmpRes.OnlyOnlineCount} dif={cmpRes.DifferentCount} {cmpRes.LoadError}");
+    Check("compare: another school cannot ask for / read this device",
+        !(await cs.AskDeviceUsersAsync(rivalSession, new DevicePushCompareRequest { DeviceId = usrDev }, ct)).Succeeded
+        && (await cs.CompareDeviceAsync(rivalSession, usrDev, ct)).OnDevice == 0
+        && !(await cs.RemoveDeviceExtrasAsync(rivalSession, new DevicePushCompareRemoveRequest { DeviceId = usrDev, Pins = [999001] }, ct)).Succeeded);
+    var extras = await cs.RemoveDeviceExtrasAsync(session, new DevicePushCompareRemoveRequest { DeviceId = usrDev, Pins = [999001, 999002, UPin(0)] }, ct);
+    Check("compare: delete extras removes only users not active in Sikkhaloy, keeps the device admin",
+        extras.Succeeded && extras.Count == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserDelete' AND Status = 'Pending' AND Pin = 999001", ("@d", usrDev)))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserDelete' AND Pin IN (999002, @p)", ("@d", usrDev), ("@p", UPin(0))))! == 0,
+        $"{extras.Count} {extras.Error}");
+
+    // fingerprints: pure text
+    string V10(byte seed) => Convert.ToBase64String([.. "LqSS21"u8, 0, 0, 5, .. Enumerable.Range(0, 600).Select(i => (byte)((i * 7 + seed) % 251))]);
+    var tA = V10(1); var tB = V10(2); var tC = V10(3);
+    var tOld = Convert.ToBase64String(Enumerable.Range(0, 400).Select(i => (byte)(i % 200 + 3)).ToArray());   // no ZKFinger 10 header
+    Check("bio: template version from its header (ZKFinger 10 = SS21, like the desktop software's Temp_Data), unknown otherwise",
+        DevicePushBioText.TemplateVersion(tA) == "10" && DevicePushBioText.TemplateVersion("THFTUzIxAAAFAAAA") == "10" && DevicePushBioText.TemplateVersion(tOld) is null && DevicePushBioText.TemplateVersion("") is null);
+    var parsedBio = DevicePushBioText.Parse($"FP PIN=5\tFID=6\tSize={tA.Length}\tValid=1\tTMP={tA}\nFACE PIN=5\tFID=0\tSIZE=9\tVALID=1\tTMP={tB}\nBIODATA Pin=6\tNo=3\tIndex=0\tValid=1\tDuress=1\tType=1\tMajorVer=10\tMinorVer=0\tFormat=0\tTmp={tC}\nUSER PIN=5\tName=X\nOPLOG 4\t0\t2026-01-01\n");
+    Check("bio: FP / FACE / BIODATA lines parsed, other lines ignored",
+        parsedBio.Count == 3 && parsedBio[0] is { Pin: 5, Source: "FINGERTMP", BioType: 1, No: 6 } && parsedBio[1] is { Source: "FACE", BioType: 2 } && parsedBio[2] is { Pin: 6, Source: "BIODATA", No: 3, Duress: 1 }
+        && DevicePushBioText.FlagOf(parsedBio[0]) == 1 && DevicePushBioText.FlagOf(parsedBio[2]) == 3, string.Join(" | ", parsedBio.Select(p => $"{p.Pin}:{p.Source}:{p.BioType}:{p.No}")));
+    Check("bio: device versions from INFO and from options",
+        DevicePushBioText.Versions("Ver 8.0.4.2-20191118,12,30,4512,192.168.1.201,10,7,12,1,111", null) == ("10", "7")
+        && DevicePushBioText.Versions(null, "~ZKFPVersion=10\tFaceVersion=7\tLanguage=69") == ("10", "7") && DevicePushBioText.Versions("a,b", null) == (null, null));
+    Check("bio: restore commands in the device's record type",
+        DevicePushBioText.FingerCommand(5, 6, 1, tA, "FINGERTMP", "10") == $"DATA UPDATE FINGERTMP PIN=5\tFID=6\tSize={tA.Length}\tValid=1\tTMP={tA}"
+        && DevicePushBioText.FingerCommand(5, 6, 3, tA, "BIODATA", "10") == $"DATA UPDATE BIODATA Pin=5\tNo=6\tIndex=0\tValid=1\tDuress=1\tType=1\tMajorVer=10\tMinorVer=0\tFormat=0\tTmp={tA}");
+
+    var bioLog = new CapLogger<DevicePushService>();
+    var bs = new DevicePushService(factory, face, bioLog, Cfg(("DevicePush:UserSyncSeconds", "0")));
+    bs.TestConnection = con;
+    bs.TestTransaction = tx;
+    await Exec("DELETE FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID BETWEEN 970001 AND 975999", ("@s", School));
+    Reply(await Controller(bs, query: "?SN=CKLT9USR01&INFO=Ver%208.0.4,12,30,4512,10.0.0.5,10,7,12,1").GetRequest("CKLT9USR01", null, ct));
+    Check("bio: getrequest INFO stores the device's fingerprint / face versions",
+        (string?)await Scalar("SELECT FpVersion + '/' + FaceVersion FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", usrDev)) == "10/7");
+    var askBio = await bs.AskBioBackupAsync(session, new DevicePushBioAskRequest { DeviceId = usrDev }, ct);
+    Check("bio: backup queues the fingerprint queries; another school cannot",
+        askBio.Succeeded && askBio.Count == 3
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioQuery' AND Pin IS NULL AND Status = 'Pending'", ("@d", usrDev)))! == 3
+        && !(await bs.AskBioBackupAsync(rivalSession, new DevicePushBioAskRequest { DeviceId = usrDev }, ct)).Succeeded, $"{askBio.Error} {askBio.Count}");
+    var bioUpload = $"FP PIN={UPin(0)}\tFID=6\tSize={tA.Length}\tValid=1\tTMP={tA}\nFACE PIN={UPin(0)}\tFID=0\tSIZE={tB.Length}\tVALID=1\tTMP={tB}\nFP PIN=999001\tFID=1\tSize={tA.Length}\tValid=1\tTMP={tA}\nFP PIN={UPin(0)}\tFID=12\tSize={tA.Length}\tValid=1\tTMP={tA}\n";
+    Check("bio: fingerprints on cdata OPERLOG are acknowledged OK", Reply(await Controller(bs, body: bioUpload).Push("CKLT9USR01", "OPERLOG", "1", null, ct)) == (200, "OK"));
+    Check("bio: stored in Device_Finger_Print_Record exactly like the desktop software (PIN, finger, Temp_Data as sent, Flag 1); face, stranger and finger 12 skipped",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID IN (@p, 999001)", ("@s", School), ("@p", UPin(0))))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID = @p AND Finger_Index = 6 AND Flag = 1 AND Temp_Data = @t", ("@s", School), ("@p", UPin(0)), ("@t", tA)))! == 1);
+    await Exec("INSERT INTO dbo.Device_Finger_Print_Record (SchoolID, DeviceID, Finger_Index, Temp_Data, Flag) VALUES (@s, @p, 6, N'old', 1)", ("@s", School), ("@p", UPin(0)));   // an old duplicate row
+    Reply(await Controller(bs, body: $"FP PIN={UPin(0)}\tFID=6\tSize={tC.Length}\tValid=3\tTMP={tC}\n").Push("CKLT9USR01", "OPERLOG", "2", null, ct));
+    Check("bio: a newer upload replaces the finger (also old duplicate rows), no new row",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID = @p AND Finger_Index = 6", ("@s", School), ("@p", UPin(0))))! == 2
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID = @p AND Finger_Index = 6 AND Temp_Data = @t AND Flag = 3", ("@s", School), ("@p", UPin(0)), ("@t", tC)))! == 2);
+    var qd = Reply(await Controller(bs, body: $"biodata pin={UPin(3)}\tno=2\tindex=0\tvalid=1\tduress=0\ttype=1\tmajorver=10\tminorver=0\tformat=0\ttmp={tB}\nbiodata pin={UPin(3)}\tno=0\tindex=0\tvalid=1\tduress=0\ttype=9\tmajorver=5\tminorver=0\tformat=0\ttmp={tA}\n").QueryData("CKLT9USR01", "biodata", null, ct));
+    Check("bio: push 3.x biodata pack stored (fingerprint only, visible-light face skipped), replied biodata=<lines>, device format noted",
+        qd == (200, "biodata=2")
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Device_Finger_Print_Record WHERE SchoolID = @s AND DeviceID = @p", ("@s", School), ("@p", UPin(3))))! == 1
+        && (string?)await Scalar("SELECT BioFormat FROM dbo.Hybrid_DevicePush_Device WHERE DeviceID = @d", ("@d", usrDev)) == "BIODATA", qd.Text);
+    Check("bio: template data is never written to the log", bioLog.Messages.Count > 0 && bioLog.Messages.All(m => !m.Contains(tA) && !m.Contains(tB) && !m.Contains(tC) && !m.Contains("TMP=")));
+    // a fingerprint the desktop software saved (old format: GetUserTmpExStr string, Flag 3 = duress), restorable over ADMS
+    await Exec("INSERT INTO dbo.Device_Finger_Print_Record (SchoolID, DeviceID, Finger_Index, Temp_Data, Flag) VALUES (@s, @p, 2, @t, 3)", ("@s", School), ("@p", UPin(1)), ("@t", tA));
+    var st = await bs.BioStatusAsync(session, ct);
+    var stDev = st.Devices.FirstOrDefault(d => d.DeviceId == usrDev);
+    Check("bio: status counts people / fingers with a backup (incl. the desktop software's) and the device state",
+        st.Ready && st.PeopleFinger >= 3 && st.Fingers >= 3 && stDev is { FpVersion: "10", ReceivedSinceAsk: 3 } && st.LastAt is not null,
+        $"{st.LoadError} p={st.PeopleFinger} f={st.Fingers} dev={stDev?.FpVersion} rec={stDev?.ReceivedSinceAsk} state={stDev?.State}");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET BioFormat = NULL WHERE DeviceID = @d", ("@d", usrDev));
+    var pick = new List<string> { "S:" + students[0], "S:" + students[1], "S:" + students[2] };
+    var rPrev = await bs.RestoreBioAsync(session, new DevicePushBioRestoreRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = pick, PreviewOnly = true }, ct);
+    Check("bio: restore preview counts fingers / people / without backup and queues nothing",
+        rPrev.Succeeded && rPrev.People == 2 && rPrev.Fingers == 2 && rPrev.NoBackup == 1 && rPrev.Queued == 0 && rPrev.Incompatible == 0
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore'", ("@d", usrDev)))! == 0,
+        $"{rPrev.Error} p={rPrev.People} f={rPrev.Fingers} nb={rPrev.NoBackup}");
+    var rDo = await bs.RestoreBioAsync(session, new DevicePushBioRestoreRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = pick }, ct);
+    var firstBio = (long?)await Scalar("SELECT MIN(CommandID) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND Status = 'Pending'", ("@d", usrDev));
+    var lastUser = (long?)await Scalar("SELECT MAX(CommandID) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserUpdate' AND Status = 'Pending'", ("@d", usrDev));
+    Check("bio: restore queues the users first, then DATA UPDATE FINGERTMP with the desktop Flag as Valid",
+        rDo.Succeeded && rDo.Queued == 4 && firstBio > lastUser
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND CommandText = @t", ("@d", usrDev), ("@t", $"DATA UPDATE FINGERTMP PIN={UPin(1)}\tFID=2\tSize={tA.Length}\tValid=3\tTMP={tA}")))! == 1,
+        $"{rDo.Error} q={rDo.Queued} {firstBio} {lastUser}");
+    var cmdList = await bs.CommandsAsync(session, usrDev, null, 100, ct);
+    Check("bio: the command list never carries template data", cmdList.Items.Where(i => i.Kind == "BioRestore").All(i => i.Name is null) && cmdList.Items.Any(i => i.Kind == "BioRestore"));
+    await bs.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[1]] }, ct);
+    Check("bio: sending the user again keeps the waiting fingerprint", (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND Pin = @p AND Status = 'Pending'", ("@d", usrDev), ("@p", UPin(1))))! == 1);
+    var bioPoll = Reply(await Controller(bs).GetRequest("CKLT9USR01", null, ct));
+    Check("bio: the poll hands out the fingerprint commands to the device", bioPoll.Text.Contains($"DATA UPDATE FINGERTMP PIN={UPin(0)}\tFID=6\t") || bioPoll.Text.Contains($"DATA UPDATE FINGERTMP PIN={UPin(1)}\tFID=2\t"), bioPoll.Text.Length.ToString());
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET FpVersion = '9' WHERE DeviceID = @d", ("@d", usrDev));
+    await Exec("INSERT INTO dbo.Device_Finger_Print_Record (SchoolID, DeviceID, Finger_Index, Temp_Data, Flag) VALUES (@s, @p, 4, @t, 1)", ("@s", School), ("@p", UPin(2)), ("@t", tOld));
+    var rIncomp = await bs.RestoreBioAsync(session, new DevicePushBioRestoreRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = pick, PreviewOnly = true }, ct);
+    Check("bio: a ZKFinger 10 template is not sent to a version 9 device; a template of unknown version is sent and reported",
+        rIncomp.Succeeded && rIncomp.Incompatible == 2 && rIncomp.Fingers == 1 && rIncomp.Unchecked == 1, $"i={rIncomp.Incompatible} f={rIncomp.Fingers} u={rIncomp.Unchecked}");
+    await Exec("UPDATE dbo.Hybrid_DevicePush_Device SET FpVersion = '10', BioFormat = 'BIODATA' WHERE DeviceID = @d", ("@d", usrDev));
+    await bs.RestoreBioAsync(session, new DevicePushBioRestoreRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[1]] }, ct);
+    Check("bio: a device that sends BIODATA gets BIODATA back; the new restore replaces the waiting one",
+        (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND Status = 'Pending' AND Pin = @p AND CommandText LIKE 'DATA UPDATE BIODATA Pin=%'", ("@d", usrDev), ("@p", UPin(1))))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND Status = 'Pending' AND Pin = @p", ("@d", usrDev), ("@p", UPin(1))))! == 1);
+    Check("bio: another school cannot restore to this device", (await bs.RestoreBioAsync(rivalSession, new DevicePushBioRestoreRequest { DeviceIds = [usrDev] }, ct)).Error == "dp.users.err.device");
+    await bs.SendUsersAsync(session, new DevicePushUserSendRequest { DeviceIds = [usrDev], Scope = DevicePushUserScope.People, People = ["S:" + students[1]], Remove = true }, ct);
+    Check("bio: removing the person cancels the waiting fingerprint", (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioRestore' AND Pin = @p AND Status = 'Pending'", ("@d", usrDev), ("@p", UPin(1))))! == 0);
+    var hsOff = Reply(await Controller(bs).Handshake("CKLT9USR01", null, ct)).Text;
+    var autoOn = await bs.SetAutoBackupAsync(session, new DevicePushAutoSyncRequest { DeviceId = usrDev, On = true }, ct);
+    var hsOn = Reply(await Controller(bs).Handshake("CKLT9USR01", null, ct)).Text;
+    Check("bio: automatic backup switch changes the handshake TransFlag (new enrolments uploaded); another school cannot switch it",
+        hsOff.Contains("TransFlag=TransData AttLog\n") && autoOn.Succeeded && hsOn.Contains("TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser\tEnrollFP\tChgFP\n")
+        && !(await bs.SetAutoBackupAsync(rivalSession, new DevicePushAutoSyncRequest { DeviceId = usrDev, On = false }, ct)).Succeeded, hsOn);
+    var perPerson = await bs.AskBioBackupAsync(session, new DevicePushBioAskRequest { DeviceId = usrDev, PerPerson = true }, ct);
+    Check("bio: one-by-one backup asks per active person and cancels the older queries",
+        perPerson.Succeeded && perPerson.Count >= 4 && perPerson.Count % 2 == 0
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioQuery' AND Status = 'Pending' AND CommandText = @t", ("@d", usrDev), ("@t", $"DATA QUERY FINGERTMP PIN={UPin(0)}")))! == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'BioQuery' AND Status = 'Pending' AND Pin IS NULL", ("@d", usrDev)))! == 0, $"{perPerson.Count} {perPerson.Error}");
 }
 
 Console.WriteLine();

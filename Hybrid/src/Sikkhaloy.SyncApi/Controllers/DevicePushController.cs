@@ -249,4 +249,86 @@ public sealed class DevicePushController : ControllerBase
             return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
         return Ok(await _push.SetAutoSyncAsync(session, request, ct));
     }
+
+    [Authorize]
+    [HttpPost("users/pin")]
+    public async Task<IActionResult> AssignPin([FromBody] DevicePushAssignPinRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushAssignPinResult { Error = "auth.forbidden" });
+        return Ok(await _push.AssignPinAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpGet("users/compare")]
+    public async Task<IActionResult> Compare([FromQuery] int deviceId, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushCompareDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.CompareDeviceAsync(session, deviceId, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/compare/ask")]
+    public async Task<IActionResult> CompareAsk([FromBody] DevicePushCompareRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.AskDeviceUsersAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/compare/remove")]
+    public async Task<IActionResult> CompareRemove([FromBody] DevicePushCompareRemoveRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.RemoveDeviceExtrasAsync(session, request, ct));
+    }
+
+    // fingerprint backup / restore: counts only, templates never leave the server (Admin or a Sub-Admin with the device push page, own school)
+
+    [Authorize]
+    [HttpGet("users/bio")]
+    public async Task<IActionResult> BioStatus(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushBioStatusDto { LoadError = "auth.forbidden" });
+        return Ok(await _push.BioStatusAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/bio/backup")]
+    public async Task<IActionResult> BioBackup([FromBody] DevicePushBioAskRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.AskBioBackupAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/bio/restore")]
+    public async Task<IActionResult> BioRestore([FromBody] DevicePushBioRestoreRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushBioRestoreResult { Error = "auth.forbidden" });
+        return Ok(await _push.RestoreBioAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/bio/auto")]
+    public async Task<IActionResult> BioAuto([FromBody] DevicePushAutoSyncRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.SetAutoBackupAsync(session, request, ct));
+    }
 }

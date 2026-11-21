@@ -24,6 +24,9 @@ public sealed partial class DevicePushService
     private readonly ConcurrentDictionary<int, DateTime> _lastReconcile = new();
     private readonly ConcurrentDictionary<int, byte> _reconciling = new();
 
+    /// <summary>Largest Device ID (device user number / PIN) sent to a device: 9 digits.</summary>
+    internal const int MaxPin = 999_999_999;
+
     internal sealed record PersonRow(string Type, int PersonId, int? Pin, string Code, string Name, string? Rfid, string? ClassName);
 
     private sealed record QueueItem(int DeviceId, string Serial, int Pin, string Kind, string Text, string? UserType, int? PersonId, string? Name, string? Card, string StateOp);
@@ -118,6 +121,7 @@ OUTPUT inserted.CommandID, inserted.CommandText;
             if (!await UserSyncReadyAsync(con, tx, ct))
                 return 0;
             var changed = 0;
+            var doneIds = new List<long>();
             foreach (var res in results)
             {
                 await using var cmd = new SqlCommand("""
@@ -129,7 +133,18 @@ WHERE CommandID = @Id AND DeviceID = @D AND (Status = 'Sent' OR (Status = 'Faile
                 cmd.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
                 cmd.Parameters.Add("@Id", SqlDbType.BigInt).Value = res.Id;
                 cmd.Parameters.Add("@D", SqlDbType.Int).Value = device.DeviceID;
-                changed += await cmd.ExecuteNonQueryAsync(ct);
+                var n = await cmd.ExecuteNonQueryAsync(ct);
+                changed += n;
+                if (n > 0 && res.Return == 0)
+                    doneIds.Add(res.Id);
+            }
+            try
+            {
+                await ApplyDoneToDeviceListAsync(con, tx, device, doneIds, now, ct);   // the compare list follows our own Done commands
+            }
+            catch (SqlException ex)
+            {
+                _log.LogWarning(ex, "Device push: the compare list of device {Device} could not follow its command results.", device.DeviceID);
             }
             var failed = results.Count(r => r.Return != 0);
             _log.LogInformation("Device push: device {Device} reported {Count} command result(s), {Failed} failed, {Changed} applied.", device.DeviceID, results.Count, failed, changed);
@@ -296,9 +311,23 @@ GROUP BY p.DeviceID HAVING COUNT(*) > 1
         var seen = new HashSet<int>();
         foreach (var p in rows)
         {
-            if (p.Pin is not int pin || pin <= 0 || pin > 999_999_999)
+            if (p.Pin is not int pin || pin <= 0 || pin > MaxPin)
             {
                 stats.NoPin++;
+                if (stats.NoPinPeople.Count < 100)
+                    stats.NoPinPeople.Add(new DevicePushUserPersonDto
+                    {
+                        Key = p.Type + ":" + p.PersonId.ToString(CultureInfo.InvariantCulture),
+                        Type = p.Type,
+                        PersonId = p.PersonId,
+                        Pin = p.Pin,
+                        Code = p.Code,
+                        Name = p.Name,
+                        DeviceName = C.DeviceName(p.Name, p.Type == "E" ? "E" + p.Code : p.Code),
+                        Card = string.IsNullOrWhiteSpace(p.Rfid) ? null : p.Rfid.Trim(),
+                        CardOk = C.DeviceCard(p.Rfid) is not null,
+                        ClassName = p.ClassName
+                    });
                 continue;
             }
             if (duplicatePins.Contains(pin) || !seen.Add(pin))
@@ -333,8 +362,9 @@ GROUP BY p.DeviceID HAVING COUNT(*) > 1
     // ------------------------------------------------------------------ the queue
 
     /// <summary>
-    /// Queues commands (in their order) and records what was sent, in one transaction. A Pending command of the same device + PIN is cancelled first
-    /// (only the newest state of a person goes to the device). StateOp: set = name / card sent; exclude = removed by the office; drop = forget the PIN.
+    /// Queues commands (in their order) and records what was sent, in one transaction. A Pending user command of the same device + PIN is cancelled first
+    /// (only the newest state of a person goes to the device); a Pending fingerprint restore is cancelled only by a removal.
+    /// StateOp: set = name / card sent; exclude = removed by the office; drop = forget the PIN.
     /// Items with an empty Kind only change the state. Returns the number of commands queued.
     /// </summary>
     private static async Task<int> QueueAsync(SqlConnection con, SqlTransaction? outer, int schoolId, List<QueueItem> items, string? createdBy, string source, DateTime now, CancellationToken ct)
@@ -383,7 +413,7 @@ CREATE TABLE #dpq (Seq int NOT NULL PRIMARY KEY, DeviceID int NOT NULL, Serial n
             await using (var apply = new SqlCommand("""
 UPDATE c SET Status = 'Cancelled', DoneAt = @Now
 FROM dbo.Hybrid_DevicePush_Command AS c INNER JOIN #dpq AS q ON q.DeviceID = c.DeviceID AND q.Pin = c.Pin
-WHERE c.Status = 'Pending' AND q.Kind <> '';
+WHERE c.Status = 'Pending' AND q.Kind <> '' AND (c.Kind IN ('UserUpdate', 'UserDelete') OR q.Kind = 'UserDelete');   -- a fingerprint restore waits unless the user goes
 
 INSERT INTO dbo.Hybrid_DevicePush_Command (SchoolID, DeviceID, SerialNumber, Pin, Kind, CommandText, Status, Attempts, Source, CreatedAt, CreatedBy)
 SELECT @School, q.DeviceID, q.Serial, q.Pin, q.Kind, q.CommandText, 'Pending', 0, @Source, @Now, @By FROM #dpq AS q WHERE q.Kind <> '' ORDER BY q.Seq;
@@ -637,7 +667,8 @@ SELECT SectionID, ISNULL(ClassID, 0), ISNULL(Section, N'') FROM dbo.CreateSectio
             }
             await using var cmd = new SqlCommand("""
 SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE SchoolID = @School AND DeviceID = @D AND (@St IS NULL OR Status = @St);
-SELECT TOP (@Take) CommandID, DeviceID, Pin, Kind, CommandText, Status, ReturnCode, Error, Attempts, Source, CreatedAt, SentAt, DoneAt, CreatedBy
+SELECT TOP (@Take) CommandID, DeviceID, Pin, Kind, CASE WHEN Kind = 'BioRestore' THEN N'' ELSE LEFT(CommandText, 400) END, Status,   -- fingerprint data never leaves the server
+       ReturnCode, Error, Attempts, Source, CreatedAt, SentAt, DoneAt, CreatedBy
 FROM dbo.Hybrid_DevicePush_Command WHERE SchoolID = @School AND DeviceID = @D AND (@St IS NULL OR Status = @St)
 ORDER BY CommandID DESC;
 """, con, tx);
@@ -742,6 +773,105 @@ ORDER BY CommandID DESC;
         {
             _log.LogError(ex, "Device push: auto sync switch failed for device {Device}.", request.DeviceId);
             return Fail("dp.err.dbError");
+        }
+    }
+
+    /// <summary>
+    /// Gives one active-or-not student / staff of the school that has no Device ID a Device ID. Sikkhaloy's own rule (triggers Tr_Student_DeviceID /
+    /// Tr_Employee_DeviceID on insert): SchoolInfo.Device_SN + 1, then Device_SN = that number; one counter per school shared by students and staff.
+    /// Pin null = that next number (also past the highest Device ID already used, in case the counter is behind); a typed Pin must be 1..999999999 and
+    /// unused by any student or staff of the school. Device_SN is raised to the number given, so a later admission never gets the same number.
+    /// A person that already has a Device ID is not changed (changing it would break the match with the device's punches).
+    /// </summary>
+    public async Task<DevicePushAssignPinResult> AssignPinAsync(SessionSnapshot session, DevicePushAssignPinRequest? request, CancellationToken ct)
+    {
+        var key = (request?.Key ?? "").Trim();
+        var result = new DevicePushAssignPinResult { Key = key };
+        if (key.Length < 3 || key[1] != ':' || key[0] is not ('S' or 'E')
+            || !int.TryParse(key.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var personId) || personId <= 0)
+        {
+            result.Error = "dp.users.err.pinPerson";
+            return result;
+        }
+        if (request!.Pin is int typed && (typed <= 0 || typed > MaxPin))
+        {
+            result.Error = "dp.users.err.pinRange";
+            return result;
+        }
+        var student = key[0] == 'S';
+        try
+        {
+            await using var lease = await LeaseAsync(ct);
+            var con = lease.Con;
+            var tx = lease.Tx ?? (SqlTransaction)await con.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            try
+            {
+                // The school row is the lock: the insert triggers update it too, so they wait for this transaction.
+                await using var cmd = new SqlCommand($"""
+SET NOCOUNT ON;
+DECLARE @Sn int, @Has int, @Found bit = 0, @Pin int;
+SELECT @Sn = ISNULL(Device_SN, 0) FROM dbo.SchoolInfo WITH (UPDLOCK, HOLDLOCK) WHERE SchoolID = @School;
+IF @@ROWCOUNT = 0 BEGIN SELECT 'pinPerson', 0; RETURN; END;
+SELECT @Found = 1, @Has = DeviceID FROM {(student ? "dbo.Student" : "dbo.Employee_Info")} WITH (UPDLOCK, HOLDLOCK)
+WHERE SchoolID = @School AND {(student ? "StudentID" : "EmployeeID")} = @Person;
+IF @Found = 0 BEGIN SELECT 'pinPerson', 0; RETURN; END;
+IF @Has > 0 BEGIN SELECT 'pinHas', @Has; RETURN; END;
+IF @Want IS NULL
+    SELECT @Pin = 1 + (SELECT MAX(v) FROM (VALUES (@Sn),
+        ((SELECT MAX(DeviceID) FROM dbo.Student WITH (HOLDLOCK) WHERE SchoolID = @School AND DeviceID <= {MaxPin})),
+        ((SELECT MAX(DeviceID) FROM dbo.Employee_Info WITH (HOLDLOCK) WHERE SchoolID = @School AND DeviceID <= {MaxPin}))) AS x(v));
+ELSE
+BEGIN
+    IF EXISTS (SELECT 1 FROM dbo.Student WITH (HOLDLOCK) WHERE SchoolID = @School AND DeviceID = @Want)
+       OR EXISTS (SELECT 1 FROM dbo.Employee_Info WITH (HOLDLOCK) WHERE SchoolID = @School AND DeviceID = @Want)
+    BEGIN SELECT 'pinTaken', @Want; RETURN; END;
+    SET @Pin = @Want;
+END;
+IF @Pin IS NULL OR @Pin > {MaxPin} BEGIN SELECT 'pinRange', 0; RETURN; END;
+UPDATE {(student ? "dbo.Student" : "dbo.Employee_Info")} SET DeviceID = @Pin WHERE SchoolID = @School AND {(student ? "StudentID" : "EmployeeID")} = @Person;
+IF @Pin > @Sn UPDATE dbo.SchoolInfo SET Device_SN = @Pin WHERE SchoolID = @School;
+SELECT 'ok', @Pin;
+""", con, tx);
+                cmd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
+                cmd.Parameters.Add("@Person", SqlDbType.Int).Value = personId;
+                cmd.Parameters.Add("@Want", SqlDbType.Int).Value = (object?)request.Pin ?? DBNull.Value;
+                string code;
+                int pin;
+                await using (var r = await cmd.ExecuteReaderAsync(ct))
+                {
+                    if (!await r.ReadAsync(ct))
+                        throw new InvalidOperationException("Device ID assignment returned nothing.");
+                    code = r.GetString(0);
+                    pin = r.IsDBNull(1) ? 0 : r.GetInt32(1);
+                }
+                if (code != "ok")
+                {
+                    if (lease.Tx is null) await tx.RollbackAsync(ct);
+                    result.Error = "dp.users.err." + code;
+                    result.Pin = pin;
+                    return result;
+                }
+                if (lease.Tx is null) await tx.CommitAsync(ct);
+                result.Succeeded = true;
+                result.Pin = pin;
+                _log.LogInformation("Device push: {User} gave {Key} of school {School} Device ID {Pin}.", session.UserName, key, session.SchoolID, pin);
+                return result;
+            }
+            catch
+            {
+                if (lease.Tx is null && tx.Connection is not null) await tx.RollbackAsync(CancellationToken.None);
+                throw;
+            }
+            finally
+            {
+                if (lease.Tx is null) await tx.DisposeAsync();
+            }
+        }
+        catch (SqlException ex)
+        {
+            _log.LogError(ex, "Device push: giving {Key} a Device ID failed for school {School}.", key, session.SchoolID);
+            result.Error = "dp.err.dbError";
+            return result;
         }
     }
 }

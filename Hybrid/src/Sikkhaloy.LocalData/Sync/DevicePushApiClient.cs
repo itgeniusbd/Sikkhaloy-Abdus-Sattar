@@ -26,6 +26,14 @@ public interface IDevicePushApiClient
     Task<DevicePushCommandPageDto> GetCommandsAsync(string accessToken, int deviceId, string? status, int take, CancellationToken ct = default);
     Task<DevicePushResult> CommandActionAsync(string accessToken, DevicePushCommandActionRequest request, CancellationToken ct = default);
     Task<DevicePushResult> SetAutoSyncAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default);
+    Task<DevicePushAssignPinResult> AssignPinAsync(string accessToken, DevicePushAssignPinRequest request, CancellationToken ct = default);
+    Task<DevicePushCompareDto> GetCompareAsync(string accessToken, int deviceId, CancellationToken ct = default);
+    Task<DevicePushResult> AskDeviceUsersAsync(string accessToken, DevicePushCompareRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> RemoveDeviceExtrasAsync(string accessToken, DevicePushCompareRemoveRequest request, CancellationToken ct = default);
+    Task<DevicePushBioStatusDto> GetBioStatusAsync(string accessToken, CancellationToken ct = default);
+    Task<DevicePushResult> AskBioBackupAsync(string accessToken, DevicePushBioAskRequest request, CancellationToken ct = default);
+    Task<DevicePushBioRestoreResult> RestoreBioAsync(string accessToken, DevicePushBioRestoreRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> SetAutoBackupAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default);
 }
 
 public sealed class DevicePushApiClient : IDevicePushApiClient
@@ -133,4 +141,28 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
 
     public Task<DevicePushResult> SetAutoSyncAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/users/autosync", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushAssignPinResult> AssignPinAsync(string accessToken, DevicePushAssignPinRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/pin", accessToken, request, e => new DevicePushAssignPinResult { Error = e, Key = request.Key }, ct);
+
+    public Task<DevicePushCompareDto> GetCompareAsync(string accessToken, int deviceId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/devicepush/admin/users/compare?deviceId={deviceId}", accessToken, null, e => new DevicePushCompareDto { LoadError = e, DeviceId = deviceId }, ct);
+
+    public Task<DevicePushResult> AskDeviceUsersAsync(string accessToken, DevicePushCompareRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/compare/ask", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushResult> RemoveDeviceExtrasAsync(string accessToken, DevicePushCompareRemoveRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/compare/remove", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushBioStatusDto> GetBioStatusAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/devicepush/admin/users/bio", accessToken, null, e => new DevicePushBioStatusDto { LoadError = e }, ct);
+
+    public Task<DevicePushResult> AskBioBackupAsync(string accessToken, DevicePushBioAskRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/bio/backup", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushBioRestoreResult> RestoreBioAsync(string accessToken, DevicePushBioRestoreRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/bio/restore", accessToken, request, e => new DevicePushBioRestoreResult { Error = e }, ct);
+
+    public Task<DevicePushResult> SetAutoBackupAsync(string accessToken, DevicePushAutoSyncRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/bio/auto", accessToken, request, ResultError, ct);
 }

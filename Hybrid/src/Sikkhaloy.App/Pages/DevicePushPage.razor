@@ -11,7 +11,7 @@
    One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
    horizontal photo-card slider. The long instructions open as popups. *@
 <link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
-<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=20" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=22" />
 <div class="sms-ui-page fc-page dp-page dp-one @(tab == "today" ? "" : "is-table")">
     @if (loading)
     {
@@ -349,14 +349,22 @@
             <div class="dp-modal" @onclick="CloseModal" role="presentation">
                 <div class="dp-sheet is-@pop" @ref="modalEl" role="dialog" aria-modal="true" aria-labelledby="dp-dlg-title" tabindex="-1" @onclick:stopPropagation="true">
                     <div class="dp-sheet-head">
-                        <h3 id="dp-dlg-title">@PopTitle()</h3>
+                        @if (pop == "users")
+                        {
+                            <div class="dp-head-ic" aria-hidden="true">@Svg("users")</div>
+                            <div class="dp-head-tx"><h3 id="dp-dlg-title">@PopTitle()</h3><small>@Locale.T("dpu.sub")</small></div>
+                        }
+                        else
+                        {
+                            <h3 id="dp-dlg-title">@PopTitle()</h3>
+                        }
                         <button type="button" class="dp-x" @attributes="DlgFirst" aria-label="@Locale.T("dp.close")" title="@Locale.T("dp.close")" disabled="@busy" @onclick="CloseModal">&times;</button>
                     </div>
-                    <div class="dp-sheet-body">
+                    <div class="dp-sheet-body @(pop == "users" ? "is-flush" : "")">
                         @switch (pop)
                         {
                             case "users":
-                                <DevicePushUsersPanel />
+                                <DevicePushUsersPanel OnClose="CloseModal" />
                                 break;
                             case "write":
                                 <p class="dp-lead">@Locale.T("dp.setup.sub")</p>
@@ -540,49 +548,52 @@
                                 break;
                         }
                     </div>
-                    <div class="dp-sheet-foot">
-                        @switch (pop)
-                        {
-                            case "device":
-                                <button type="button" class="dp-btn is-primary" disabled="@(busy || !FormValid())" @onclick="SubmitDeviceAsync">@(editId == 0 ? Locale.T("dp.register") : Locale.T("dp.save"))</button>
-                                <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
-                                break;
-                            case "token":
-                                <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="() => NewTokenAsync(false)">@Locale.T("dp.confirm")</button>
-                                <button type="button" class="dp-btn" disabled="@busy" @onclick="() => NewTokenAsync(true)">@Locale.T("dp.newSecretShort")</button>
-                                <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
-                                break;
-                            case "delete":
-                                <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="() => DeleteDeviceAsync()">@Locale.T("dp.delete")</button>
-                                <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
-                                break;
-                            case "unmapped":
-                                @if (stuck is not null && stuck.ProcessableTotal > 0)
-                                {
-                                    <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
-                                }
-                                <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
-                                break;
-                            case "stuck":
-                                @if (stuck is not null && stuck.ProcessableTotal > 0)
-                                {
-                                    <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
-                                }
-                                @if (stuck is not null && stuck.Total > 0)
-                                {
-                                    <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeAll">@Locale.T("dp.stuck.deleteAll", stuck.Total)</button>
-                                }
-                                @if (stuck is not null && stuck.DeletedDeviceTotal > 0 && stuck.DeletedDeviceTotal < stuck.Total)
-                                {
-                                    <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeDeleted">@Locale.T("dp.stuck.deleteDeleted", stuck.DeletedDeviceTotal)</button>
-                                }
-                                <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
-                                break;
-                            default:
-                                <button type="button" class="dp-btn is-primary" @onclick="CloseModal">@Locale.T("dp.close")</button>
-                                break;
-                        }
-                    </div>
+                    @if (pop != "users")
+                    {
+                        <div class="dp-sheet-foot">
+                            @switch (pop)
+                            {
+                                case "device":
+                                    <button type="button" class="dp-btn is-primary" disabled="@(busy || !FormValid())" @onclick="SubmitDeviceAsync">@(editId == 0 ? Locale.T("dp.register") : Locale.T("dp.save"))</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "token":
+                                    <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="() => NewTokenAsync(false)">@Locale.T("dp.confirm")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="() => NewTokenAsync(true)">@Locale.T("dp.newSecretShort")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "delete":
+                                    <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="() => DeleteDeviceAsync()">@Locale.T("dp.delete")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "unmapped":
+                                    @if (stuck is not null && stuck.ProcessableTotal > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
+                                    }
+                                    <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                                case "stuck":
+                                    @if (stuck is not null && stuck.ProcessableTotal > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
+                                    }
+                                    @if (stuck is not null && stuck.Total > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeAll">@Locale.T("dp.stuck.deleteAll", stuck.Total)</button>
+                                    }
+                                    @if (stuck is not null && stuck.DeletedDeviceTotal > 0 && stuck.DeletedDeviceTotal < stuck.Total)
+                                    {
+                                        <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeDeleted">@Locale.T("dp.stuck.deleteDeleted", stuck.DeletedDeviceTotal)</button>
+                                    }
+                                    <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                                default:
+                                    <button type="button" class="dp-btn is-primary" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                            }
+                        </div>
+                    }
                 </div>
             </div>
         }

@@ -106,7 +106,8 @@ internal static class DevicePushProtocol
     /// The handshake answer (GET /iclock/cdata?SN=...). Asks the device for attendance logs only (no operation log, no user / fingerprint data:
     /// those carry personal data this server does not want). ATTLOGStamp tells the device which logs the server already has.
     /// </summary>
-    internal static string HandshakeText(string serial, string? attStamp, int timeZoneMinutes = DefaultTimeZoneMinutes, string? timeZoneUnit = null, string? pushVer = null)
+    internal static string HandshakeText(string serial, string? attStamp, int timeZoneMinutes = DefaultTimeZoneMinutes, string? timeZoneUnit = null, string? pushVer = null,
+        bool enrolments = false)
     {
         var sb = new StringBuilder();
         sb.Append("GET OPTION FROM:").Append(serial).Append('\n');
@@ -115,7 +116,9 @@ internal static class DevicePushProtocol
         sb.Append("ErrorDelay=60\n");
         sb.Append("Delay=30\n");
         sb.Append("TransInterval=1\n");
-        sb.Append("TransFlag=TransData AttLog\n");
+        // enrolments (the device's AutoBackupBio switch): the device also uploads new / changed users and fingerprints (OPERLOG), so the server
+        // backup stays current. Without it only punches are sent, as before.
+        sb.Append(enrolments ? "TransFlag=TransData AttLog\tOpLog\tEnrollUser\tChgUser\tEnrollFP\tChgFP\n" : "TransFlag=TransData AttLog\n");
         // The device sets its clock from the HTTP Date header (GMT) PLUS this zone. Without the line some firmware (iclock9000-G, pushver 2.4.1,
         // no time zone menu) falls back to its factory zone (+8) and the clock jumps ahead.
         sb.Append("TimeZone=").Append(TimeZoneValue(timeZoneMinutes, timeZoneUnit, pushVer)).Append('\n');

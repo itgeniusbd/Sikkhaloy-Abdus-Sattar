@@ -50,6 +50,8 @@ public sealed class DevicePushUserSendResult
     public int BadCard { get; set; }
     /// <summary>Active people of the scope without a Device ID: cannot be sent (give them a Device ID first).</summary>
     public int NoPin { get; set; }
+    /// <summary>The first 100 of those people (name, ID, class / staff), so the office can give them a Device ID from the same window.</summary>
+    public List<DevicePushUserPersonDto> NoPinPeople { get; set; } = [];
     /// <summary>Device IDs used by more than one person of the school: skipped (punches of those IDs are refused as ambiguous anyway).</summary>
     public int DuplicatePins { get; set; }
     /// <summary>Names without Latin letters (e.g. Bangla only): the device shows the student / staff ID instead.</summary>
@@ -161,4 +163,20 @@ public sealed class DevicePushAutoSyncRequest
 {
     public int DeviceId { get; set; }
     public bool On { get; set; }
+}
+
+/// <summary>Give one person without a Device ID (the user number on the device) a Device ID. Pin null = the next number of the school's own counter.</summary>
+public sealed class DevicePushAssignPinRequest
+{
+    /// <summary>"S:&lt;StudentID&gt;" or "E:&lt;EmployeeID&gt;".</summary>
+    public string Key { get; set; } = "";
+    public int? Pin { get; set; }
+}
+
+public sealed class DevicePushAssignPinResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string Key { get; set; } = "";
+    public int Pin { get; set; }
 }

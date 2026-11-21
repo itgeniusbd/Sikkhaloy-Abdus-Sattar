@@ -11,8 +11,13 @@ namespace Sikkhaloy.SyncApi.Controllers;
 /// mode, by its secret, which comes as a path prefix (the device's server address can be https://host/dp/SECRET, then it calls /dp/SECRET/iclock/cdata)
 /// or as the header X-Device-Token (a reverse proxy can add it). Replies are the plain text the device expects ("OK", the option list).
 ///   GET  iclock/cdata?SN=..        handshake: what the device should send
-///   POST iclock/cdata?SN=..&amp;table=ATTLOG&amp;Stamp=..   the punches (other tables are acknowledged and dropped: they hold personal data)
+///   POST iclock/cdata?SN=..&amp;table=ATTLOG&amp;Stamp=..   the punches (other tables are acknowledged and dropped, except the user list below)
 ///   GET  iclock/getrequest?SN=..   command poll: queued user commands as "C:<id>:DATA UPDATE USERINFO ..." lines, or "OK" when there are none
+///   POST iclock/cdata?SN=..&amp;table=OPERLOG|USERINFO   only USER lines (PIN / name / card / privilege) are kept, for "Compare with device"
+///   POST iclock/querydata?SN=..&amp;tablename=user   push 3.x answer to the user-list query (same use)
+///   POST iclock/cdata?SN=..&amp;table=OPERLOG|FINGERTMP|BIODATA, querydata tablename=biodata|templatev10|fingertmp
+///        fingerprints (FP / FINGERTMP / BIODATA lines) for the server backup in Device_Finger_Print_Record; faces and photos are dropped
+///   GET  iclock/getrequest?INFO=..   the device's fingerprint / face algorithm versions are noted (for a safe restore)
 ///   POST iclock/devicecmd?SN=..    command results ("ID=<id>&amp;Return=<code>&amp;CMD=..." lines): the queue marks them Done / Failed
 ///   GET  iclock/ping               "OK"
 /// Refusals (unknown / switched off / wrong secret / address not allowed / HTTP when HTTPS is required) are all 403 with the same text.
@@ -86,7 +91,11 @@ public sealed class IclockController : ControllerBase
             return refused;
         var pushVer = Request.Query["pushver"].ToString();   // e.g. 2.4.1; only digits and dots are used
         var o = _push.Options;
-        return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp, o.TimeZoneOffsetMinutes, o.TimeZoneUnit, pushVer));
+        var options = Request.Query["options"].ToString();
+        if (options.Length is > 0 and <= 2000)
+            await _push.NoteDeviceInfoAsync(device!, null, options, ct);
+        var enrolments = await _push.AutoBackupBioAsync(device!, ct);   // AutoBackupBio: the device sends new users / fingerprints by itself
+        return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp, o.TimeZoneOffsetMinutes, o.TimeZoneUnit, pushVer, enrolments));
     }
 
     [HttpPost("iclock/cdata")]
@@ -103,7 +112,28 @@ public sealed class IclockController : ControllerBase
         if (!string.Equals(table, "ATTLOG", StringComparison.OrdinalIgnoreCase))
         {
             await _push.TouchAsync(device!, HttpContext.Connection.RemoteIpAddress?.ToString(), DateTime.Now, ct);
-            return Text("OK");                         // OPERLOG, USERINFO, ...: acknowledged, never read or stored
+            var t = (table ?? "").Trim().ToUpperInvariant();
+            if (t is "OPERLOG" or "USERINFO" or "USER" or "FINGERTMP" or "BIODATA" or "TEMPLATEV10" or "OPTIONS")
+            {
+                // OPERLOG / USERINFO / USER: the device's user list (answer to "Compare with device"): PIN / name / card / privilege of USER lines.
+                // OPERLOG / FINGERTMP / BIODATA: fingerprints for the server backup (Device_Finger_Print_Record). Faces, photos and the operation log
+                // are dropped. OPTIONS: only the fingerprint / face algorithm versions are kept. Never logged.
+                var data = await ReadSmallBodyAsync(Math.Max(_push.Options.MaxBodyBytes, _push.Options.BioMaxBodyBytes), ct);
+                if (data is not null)
+                {
+                    var now = DateTime.Now;
+                    if (t == "OPTIONS")
+                        await _push.NoteDeviceInfoAsync(device!, null, data, ct);
+                    else
+                    {
+                        if (t is "OPERLOG" or "USERINFO" or "USER")
+                            await _push.IngestDeviceUsersAsync(device!, data, now, ct);
+                        if (t is not ("USERINFO" or "USER"))
+                            await _push.IngestTemplatesAsync(device!, data, t == "OPERLOG" ? null : t, now, ct);
+                    }
+                }
+            }
+            return Text("OK");                         // other tables: acknowledged, never read or stored
         }
 
         var max = _push.Options.MaxBodyBytes;
@@ -157,6 +187,9 @@ public sealed class IclockController : ControllerBase
         var refused = await GateAsync(sn, token, true, ct, d => device = d);
         if (refused is not null)
             return refused;
+        var info = Request.Query["INFO"].ToString();   // "Ver x,users,fingers,logs,ip,FPVersion,FaceVersion,..." (only the versions are kept)
+        if (info.Length is > 0 and <= 500)
+            await _push.NoteDeviceInfoAsync(device!, info, null, ct);
         return Text(await _push.NextCommandsAsync(device!, DateTime.Now, ct));   // "OK" = nothing queued (or the user sync script was not run)
     }
 
@@ -197,6 +230,31 @@ public sealed class IclockController : ControllerBase
         {
             return null;
         }
+    }
+
+    /// <summary>Push 3.x answer to "DATA QUERY tablename=user|biodata,...": users or fingerprints in packs; the reply is "&lt;tablename&gt;=&lt;count&gt;".</summary>
+    [HttpPost("iclock/querydata")]
+    [HttpPost("dp/{token}/iclock/querydata")]
+    public async Task<IActionResult> QueryData([FromQuery(Name = "SN")] string? sn, [FromQuery(Name = "tablename")] string? tableName, string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        var name = (tableName ?? "").Trim();
+        var bio = name.ToLowerInvariant() is "biodata" or "templatev10" or "fingertmp";
+        var body = await ReadSmallBodyAsync(bio ? Math.Max(_push.Options.MaxBodyBytes, _push.Options.BioMaxBodyBytes) : _push.Options.MaxBodyBytes, ct);
+        if (body is null)
+            return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+        var reply = name.Length is > 0 and <= 20 && name.All(char.IsAsciiLetterOrDigit) ? name : null;
+        if (!bio && !name.Equals("user", StringComparison.OrdinalIgnoreCase))
+            return Text(reply is not null ? reply + "=0" : "OK");   // other tables: not read
+        var lines = body.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+        if (bio)
+            await _push.IngestTemplatesAsync(device!, body, name.ToUpperInvariant(), DateTime.Now, ct);   // fingerprints only; faces are dropped
+        else
+            await _push.IngestDeviceUsersAsync(device!, body, DateTime.Now, ct);
+        return Text(reply + "=" + lines.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [HttpGet("iclock/ping")]
