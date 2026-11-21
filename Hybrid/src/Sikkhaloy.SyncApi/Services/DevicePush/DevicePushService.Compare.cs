@@ -305,6 +305,7 @@ UPDATE dbo.Hybrid_DevicePush_Device SET UserListAskedAt = @Now WHERE DeviceID = 
             var stats = new DevicePushUserSendResult();
             var desired = BuildUsers(rows, dupes, stats);
             var classOf = rows.GroupBy(p => p.Type + ":" + p.PersonId.ToString(CultureInfo.InvariantCulture)).ToDictionary(g => g.Key, g => g.First().ClassName);
+            var rfidOf = rows.GroupBy(p => p.Type + ":" + p.PersonId.ToString(CultureInfo.InvariantCulture)).ToDictionary(g => g.Key, g => g.First().Rfid?.Trim());
             dto.NoPin = stats.NoPin;
             dto.OnDevice = device.Count;
             dto.Online = desired.Count;
@@ -315,7 +316,8 @@ UPDATE dbo.Hybrid_DevicePush_Device SET UserListAskedAt = @Now WHERE DeviceID = 
                 var key = w.UserType + ":" + w.PersonId.ToString(CultureInfo.InvariantCulture);
                 var item = new DevicePushCompareItem
                 {
-                    Pin = w.Pin, Key = key, Type = w.UserType, Code = w.Code, ClassName = classOf.GetValueOrDefault(key), Name = w.Name, Card = w.Card
+                    Pin = w.Pin, Key = key, Type = w.UserType, Code = w.Code, ClassName = classOf.GetValueOrDefault(key), Name = w.Name, Card = w.Card,
+                    OnlineRfid = rfidOf.GetValueOrDefault(key) is { Length: > 0 and <= 50 } raw ? raw : null
                 };
                 if (!device.TryGetValue(w.Pin, out var onDev))
                 {
@@ -333,7 +335,11 @@ UPDATE dbo.Hybrid_DevicePush_Device SET UserListAskedAt = @Now WHERE DeviceID = 
                 item.DeviceName = onDev.Name;
                 item.DeviceCard = onDev.Card;
                 item.IsAdmin = onDev.Pri is > 0;
-                item.Reason = !nameOk && !cardOk ? "both" : !nameOk ? "name" : "card";
+                item.CardCase = cardOk ? null : X.CardCase(w.Card, onDev.Card);
+                item.Reason = !nameOk && !cardOk ? "both"
+                    : !nameOk ? "name"
+                    : item.CardCase == "noOnline" ? (item.OnlineRfid is null ? "cardNoOnline" : "cardBadOnline")
+                    : item.CardCase == "noDevice" ? "cardNoDevice" : "card";
                 dto.DifferentCount++;
                 if (dto.Different.Count < cap) dto.Different.Add(item);
             }
@@ -442,6 +448,186 @@ WHERE e.SchoolID = @School AND e.DeviceID > 0
         catch (SqlException ex)
         {
             _log.LogError(ex, "Device push: removing device-only users failed for device {Device}.", request.DeviceId);
+            return Fail("dp.err.dbError");
+        }
+    }
+
+    /// <summary>The cards of these PINs in the device's last list (null = no card on the device).</summary>
+    private static async Task<Dictionary<int, string?>> DeviceCardsAsync(SqlConnection con, SqlTransaction? tx, int deviceId, IReadOnlyCollection<int> pins, CancellationToken ct)
+    {
+        var map = new Dictionary<int, string?>();
+        if (pins.Count == 0)
+            return map;
+        await using var cmd = new SqlCommand($"SELECT Pin, Card FROM dbo.Hybrid_DevicePush_DeviceUser WHERE DeviceID = @D AND Pin IN ({string.Join(",", pins)})", con, tx);   // ints only
+        cmd.Parameters.Add("@D", SqlDbType.Int).Value = deviceId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map[r.GetInt32(0)] = X.CleanCard(r.IsDBNull(1) ? null : r.GetString(1));
+        return map;
+    }
+
+    /// <summary>
+    /// "Save the device's card in Sikkhaloy": copies the card the device has (last list) into Student.RFID / Employee_Info.RFID of the ACTIVE person
+    /// with that Device ID in the office's school. Not when Sikkhaloy already has another card (unless Overwrite), and never a card another active
+    /// person of the school already has. Same UPDATE the RFID page uses.
+    /// </summary>
+    public async Task<DevicePushCompareCardResult> SaveDeviceCardsAsync(SessionSnapshot session, DevicePushCompareCardRequest? request, CancellationToken ct)
+    {
+        var res = new DevicePushCompareCardResult();
+        if (request is null || request.DeviceId <= 0)
+        {
+            res.Error = "dp.err.notFound";
+            return res;
+        }
+        var pins = request.Pins.Where(p => p > 0 && p <= MaxPin).Distinct().Take(5000).ToList();
+        if (pins.Count == 0)
+        {
+            res.Error = "dp.users.err.people";
+            return res;
+        }
+        try
+        {
+            await using var lease = await LeaseAsync(ct);
+            var con = lease.Con;
+            if (!await UserSyncReadyAsync(con, lease.Tx, ct) || !await CompareReadyAsync(con, lease.Tx, ct))
+            {
+                res.Error = "dp.users.err.compareNotReady";
+                return res;
+            }
+            var devices = await SchoolDevicesAsync(con, lease.Tx, session.SchoolID, [request.DeviceId], ct);
+            if (devices.Count == 0)
+            {
+                res.Error = "dp.err.notFound";
+                return res;
+            }
+            var cards = await DeviceCardsAsync(con, lease.Tx, devices[0].Id, pins, ct);
+            var tx = lease.Tx ?? (SqlTransaction)await con.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            try
+            {
+                // every active person of the school with their card (for "who has this card" and "who has this Device ID")
+                var people = new List<(string Type, int Id, int? Pin, string Name, string? Rfid)>();
+                await using (var all = new SqlCommand("""
+SELECT 'S', s.StudentID, s.DeviceID, ISNULL(s.StudentsName, N''), s.RFID FROM dbo.Student AS s WITH (UPDLOCK, HOLDLOCK) WHERE s.SchoolID = @School AND s.Status = N'Active'
+UNION ALL
+SELECT 'E', e.EmployeeID, e.DeviceID, LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))), e.RFID FROM dbo.Employee_Info AS e WITH (UPDLOCK, HOLDLOCK)
+OUTER APPLY (SELECT TOP (1) x.FirstName, x.LastName FROM dbo.VW_Emp_Info AS x WHERE x.EmployeeID = e.EmployeeID AND x.SchoolID = e.SchoolID) AS v
+WHERE e.SchoolID = @School AND e.Job_Status = N'Active'
+""", con, tx))
+                {
+                    all.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
+                    await using var r = await all.ExecuteReaderAsync(ct);
+                    while (await r.ReadAsync(ct))
+                        people.Add((r.GetString(0), r.GetInt32(1), r.IsDBNull(2) ? null : r.GetInt32(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)));
+                }
+                var byCard = people.Where(p => X.CardKey(p.Rfid) is not null).GroupBy(p => X.CardKey(p.Rfid)!).ToDictionary(g => g.Key, g => g.ToList());
+                foreach (var pin in pins)
+                {
+                    var owners = people.Where(p => p.Pin == pin).ToList();
+                    if (owners.Count != 1 || !cards.TryGetValue(pin, out var card) || card is null)
+                    {
+                        res.Skipped++;
+                        continue;
+                    }
+                    var who = owners[0];
+                    var key = X.CardKey(card)!;
+                    if (X.CardKey(who.Rfid) == key)
+                        continue;   // already the same
+                    if (X.CardKey(who.Rfid) is not null && !request.Overwrite)
+                    {
+                        res.HadCard++;
+                        continue;
+                    }
+                    if (byCard.TryGetValue(key, out var holders) && holders.Any(h => h.Type != who.Type || h.Id != who.Id))
+                    {
+                        var h = holders.First(h => h.Type != who.Type || h.Id != who.Id);
+                        res.Taken.Add($"{pin}: {card} ({h.Name})");
+                        continue;
+                    }
+                    await using var upd = new SqlCommand(who.Type == "S"
+                        ? "UPDATE dbo.Student SET RFID = @RFID WHERE StudentID = @Id AND SchoolID = @School"
+                        : "UPDATE dbo.Employee_Info SET RFID = @RFID WHERE EmployeeID = @Id AND SchoolID = @School", con, tx);
+                    upd.Parameters.Add("@RFID", SqlDbType.NVarChar, 50).Value = card;
+                    upd.Parameters.Add("@Id", SqlDbType.Int).Value = who.Id;
+                    upd.Parameters.Add("@School", SqlDbType.Int).Value = session.SchoolID;
+                    res.Saved += await upd.ExecuteNonQueryAsync(ct);
+                    if (X.CardKey(who.Rfid) is { } oldKey && byCard.TryGetValue(oldKey, out var oldHolders))
+                        oldHolders.RemoveAll(h => h.Type == who.Type && h.Id == who.Id);   // their old card is free now
+                    byCard[key] = [(who.Type, who.Id, who.Pin, who.Name, card)];
+                }
+                if (lease.Tx is null)
+                    await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                if (lease.Tx is null)
+                    await tx.RollbackAsync(ct);
+                throw;
+            }
+            finally
+            {
+                if (lease.Tx is null)
+                    await tx.DisposeAsync();
+            }
+            res.Succeeded = true;
+            _log.LogInformation("Device push: {User} saved {Count} card(s) from device {Device} into school {School} ({Taken} taken, {Had} had another card).",
+                session.UserName, res.Saved, request.DeviceId, session.SchoolID, res.Taken.Count, res.HadCard);
+            return res;
+        }
+        catch (SqlException ex)
+        {
+            _log.LogError(ex, "Device push: saving device cards failed for device {Device}.", request.DeviceId);
+            res.Error = "dp.err.dbError";
+            return res;
+        }
+    }
+
+    /// <summary>
+    /// "Send Sikkhaloy's data to the device" for these PINs of one device: name and card as in Sikkhaloy. A person whose card only the device has
+    /// would lose it ("Card="): such PINs are sent only with AllowCardRemoval (the office confirmed), else counted in Skipped with an error when nothing went.
+    /// </summary>
+    public async Task<DevicePushResult> PushCompareAsync(SessionSnapshot session, DevicePushComparePushRequest? request, CancellationToken ct, DateTime? now = null)
+    {
+        if (request is null || request.DeviceId <= 0)
+            return Fail("dp.err.notFound");
+        var pins = request.Pins.Where(p => p > 0 && p <= MaxPin).Distinct().Take(5000).ToHashSet();
+        if (pins.Count == 0)
+            return Fail("dp.users.err.people");
+        try
+        {
+            await using var lease = await LeaseAsync(ct);
+            var con = lease.Con;
+            var tx = lease.Tx;
+            if (!await UserSyncReadyAsync(con, tx, ct) || !await CompareReadyAsync(con, tx, ct))
+                return Fail("dp.users.err.compareNotReady");
+            var devices = await SchoolDevicesAsync(con, tx, session.SchoolID, [request.DeviceId], ct);
+            if (devices.Count == 0)
+                return Fail("dp.err.notFound");
+            var (deviceId, serial) = devices[0];
+            var cards = await DeviceCardsAsync(con, tx, deviceId, pins, ct);
+            var users = BuildUsers(await LoadPeopleAsync(con, tx, session.SchoolID, DevicePushUserScope.All, 0, 0, null, ct),
+                await DuplicatePinsAsync(con, tx, session.SchoolID, ct), new DevicePushUserSendResult()).Where(u => pins.Contains(u.Pin)).ToList();
+            var items = new List<QueueItem>();
+            var needConfirm = 0;
+            foreach (var u in users)
+            {
+                var clear = u.Card is null && cards.GetValueOrDefault(u.Pin) is not null;
+                if (clear && !request.AllowCardRemoval)
+                {
+                    needConfirm++;
+                    continue;
+                }
+                items.Add(new QueueItem(deviceId, serial, u.Pin, C.KindUpdate, C.UserUpdate(u.Pin, u.Name, u.Card, clear), u.UserType, u.PersonId, u.Name, u.Card, "set"));
+            }
+            var skipped = pins.Count - items.Count;
+            if (items.Count == 0)
+                return new DevicePushResult { Error = needConfirm > 0 ? "dp.users.err.cardRemoval" : "dp.users.err.nobody", Skipped = skipped };
+            var queued = await QueueAsync(con, tx, session.SchoolID, items, session.UserName, "Manual", now ?? DateTime.Now, ct);
+            _log.LogInformation("Device push: {User} sent {Count} person(s) from the compare list to device {Device} of school {School}.", session.UserName, queued, deviceId, session.SchoolID);
+            return new DevicePushResult { Succeeded = true, Count = queued, Skipped = skipped };
+        }
+        catch (SqlException ex)
+        {
+            _log.LogError(ex, "Device push: sending compare rows failed for device {Device}.", request.DeviceId);
             return Fail("dp.err.dbError");
         }
     }

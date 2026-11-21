@@ -98,18 +98,28 @@ internal static class DevicePushCompareText
     /// <summary>A card as the device reported it: digits only, "0" / empty = none.</summary>
     public static string? CleanCard(string? card)
     {
-        var s = (card ?? "").Trim();
+        var s = string.Concat((card ?? "").Where(ch => !char.IsWhiteSpace(ch)));   // "0012 3456" / tabs / non-breaking spaces
         if (s.Length is 0 or > 20 || !s.All(char.IsAsciiDigit) || s.TrimStart('0').Length == 0)
             return null;
         return s;
     }
 
-    /// <summary>Same card: none = none, else equal without leading zeros (a device may drop them).</summary>
-    public static bool SameCard(string? online, string? device)
+    /// <summary>Same card: none = none, else equal without spaces and leading zeros (a device may drop them).</summary>
+    public static bool SameCard(string? online, string? device) => string.Equals(CardKey(online), CardKey(device), StringComparison.Ordinal);
+
+    /// <summary>The comparable form of a card number: digits only, no leading zeros; null = no (usable) card.</summary>
+    public static string? CardKey(string? card) => CleanCard(card)?.TrimStart('0');
+
+    /// <summary>
+    /// How the cards of one person differ: noOnline = only the device has a card (sending Sikkhaloy's data would take it off the device),
+    /// noDevice = only Sikkhaloy has one, diff = both have different cards, null = the same.
+    /// </summary>
+    public static string? CardCase(string? online, string? device)
     {
-        var a = CleanCard(online)?.TrimStart('0');
-        var b = CleanCard(device)?.TrimStart('0');
-        return string.Equals(a, b, StringComparison.Ordinal);
+        var a = CardKey(online);
+        var b = CardKey(device);
+        if (string.Equals(a, b, StringComparison.Ordinal)) return null;
+        return a is null ? "noOnline" : b is null ? "noDevice" : "diff";
     }
 
     /// <summary>Same name: equal ignoring case and repeated spaces, or the device kept only the start of it (models that store fewer characters).</summary>

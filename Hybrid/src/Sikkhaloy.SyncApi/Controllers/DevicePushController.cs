@@ -290,6 +290,26 @@ public sealed class DevicePushController : ControllerBase
         return Ok(await _push.RemoveDeviceExtrasAsync(session, request, ct));
     }
 
+    [Authorize]
+    [HttpPost("users/compare/cards")]
+    public async Task<IActionResult> CompareSaveCards([FromBody] DevicePushCompareCardRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushCompareCardResult { Error = "auth.forbidden" });
+        return Ok(await _push.SaveDeviceCardsAsync(session, request, ct));
+    }
+
+    [Authorize]
+    [HttpPost("users/compare/push")]
+    public async Task<IActionResult> ComparePush([FromBody] DevicePushComparePushRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, ct))
+            return Forbidden(new DevicePushResult { Error = "auth.forbidden" });
+        return Ok(await _push.PushCompareAsync(session, request, ct));
+    }
+
     // fingerprint backup / restore: counts only, templates never leave the server (Admin or a Sub-Admin with the device push page, own school)
 
     [Authorize]

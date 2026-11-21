@@ -30,6 +30,8 @@ public interface IDevicePushApiClient
     Task<DevicePushCompareDto> GetCompareAsync(string accessToken, int deviceId, CancellationToken ct = default);
     Task<DevicePushResult> AskDeviceUsersAsync(string accessToken, DevicePushCompareRequest request, CancellationToken ct = default);
     Task<DevicePushResult> RemoveDeviceExtrasAsync(string accessToken, DevicePushCompareRemoveRequest request, CancellationToken ct = default);
+    Task<DevicePushCompareCardResult> SaveDeviceCardsAsync(string accessToken, DevicePushCompareCardRequest request, CancellationToken ct = default);
+    Task<DevicePushResult> PushCompareAsync(string accessToken, DevicePushComparePushRequest request, CancellationToken ct = default);
     Task<DevicePushBioStatusDto> GetBioStatusAsync(string accessToken, CancellationToken ct = default);
     Task<DevicePushResult> AskBioBackupAsync(string accessToken, DevicePushBioAskRequest request, CancellationToken ct = default);
     Task<DevicePushBioRestoreResult> RestoreBioAsync(string accessToken, DevicePushBioRestoreRequest request, CancellationToken ct = default);
@@ -153,6 +155,12 @@ public sealed class DevicePushApiClient : IDevicePushApiClient
 
     public Task<DevicePushResult> RemoveDeviceExtrasAsync(string accessToken, DevicePushCompareRemoveRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/devicepush/admin/users/compare/remove", accessToken, request, ResultError, ct);
+
+    public Task<DevicePushCompareCardResult> SaveDeviceCardsAsync(string accessToken, DevicePushCompareCardRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/compare/cards", accessToken, request, e => new DevicePushCompareCardResult { Error = e }, ct);
+
+    public Task<DevicePushResult> PushCompareAsync(string accessToken, DevicePushComparePushRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/devicepush/admin/users/compare/push", accessToken, request, ResultError, ct);
 
     public Task<DevicePushBioStatusDto> GetBioStatusAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/devicepush/admin/users/bio", accessToken, null, e => new DevicePushBioStatusDto { LoadError = e }, ct);

@@ -306,6 +306,10 @@
                                 <button type="button" class="dpu-tile is-btn @(cmp.OnlyOnlineCount > 0 ? "is-bad" : "") @(cmpGroup == "onl" ? "is-on" : "")" aria-pressed="@(cmpGroup == "onl" ? "true" : "false")" disabled="@(cmp.OnlyOnlineCount == 0)" @onclick='() => ToggleGroup("onl")'>@Svg("users")<b>@cmp.OnlyOnlineCount</b><span>@Locale.T("dpu.cmp.t.onlyOnline")</span></button>
                                 <button type="button" class="dpu-tile is-btn @(cmp.DifferentCount > 0 ? "is-warn" : "") @(cmpGroup == "dif" ? "is-on" : "")" aria-pressed="@(cmpGroup == "dif" ? "true" : "false")" disabled="@(cmp.DifferentCount == 0)" @onclick='() => ToggleGroup("dif")'>@Svg("card")<b>@cmp.DifferentCount</b><span>@Locale.T("dpu.cmp.t.different")</span></button>
                             </div>
+                            @if (!string.IsNullOrEmpty(cmpMsg))
+                            {
+                                <div class="dpu-banner @(cmpMsgBad ? "is-warn" : "is-ok")" role="status" aria-live="polite">@Svg(cmpMsgBad ? "alert" : "check")<span>@cmpMsg</span></div>
+                            }
                             @if (cmpGroup != "")
                             {
                                 var rows = cmpGroup == "dev" ? cmp.OnlyDevice : cmpGroup == "onl" ? cmp.OnlyOnline : cmp.Different;
@@ -314,9 +318,23 @@
                                     <div class="dpu-grp-head">
                                         <b>@Locale.T("dpu.cmp.g." + cmpGroup, total)</b>
                                         <span class="dpu-sp"></span>
-                                        @if (cmpGroup == "onl" || cmpGroup == "dif")
+                                        @if (cmpGroup == "onl")
                                         {
-                                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || !rows.Any(r => r.Key is not null))" @onclick="SendCompareGroupAsync">@Svg("send")<span>@Locale.T(cmpGroup == "onl" ? "dpu.cmp.sendMissing" : "dpu.cmp.fix", rows.Count(r => r.Key is not null))</span></button>
+                                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || !rows.Any(r => r.Key is not null))" @onclick="() => PushCompareAsync(rows, false)">@Svg("send")<span>@Locale.T("dpu.cmp.sendMissing", rows.Count(r => r.Key is not null))</span></button>
+                                        }
+                                        else if (cmpGroup == "dif")
+                                        {
+                                            var noOnl = rows.Count(r => r.CardCase == "noOnline");
+                                            var both = rows.Count(r => r.CardCase == "diff");
+                                            @if (noOnl > 0)
+                                            {
+                                                <button type="button" class="dp-btn is-primary dpu-sm" disabled="@busy" title="@Locale.T("dpu.cmp.takeCardsTip")" @onclick='() => SaveCardsAsync(rows.Where(r => r.CardCase == "noOnline").ToList(), false)'>@Svg("download")<span>@Locale.T("dpu.cmp.takeCards", noOnl)</span></button>
+                                            }
+                                            @if (both > 0)
+                                            {
+                                                <button type="button" class="dp-btn dpu-sm" disabled="@busy" @onclick='() => AskSaveCards(rows.Where(r => r.CardCase == "diff").ToList())'>@Svg("download")<span>@Locale.T("dpu.cmp.keepDevCards", both)</span></button>
+                                            }
+                                            <button type="button" class="dp-btn dpu-sm" disabled="@(busy || !rows.Any(r => r.Key is not null))" @onclick="() => PushCompareAsync(rows, false)">@Svg("upload")<span>@Locale.T("dpu.cmp.pushAll", rows.Count(r => r.Key is not null))</span></button>
                                         }
                                         else
                                         {
@@ -324,6 +342,15 @@
                                             <button type="button" class="dp-btn is-danger dpu-sm" disabled="@(busy || extras == 0)" @onclick="() => askExtras = true">@Svg("trash")<span>@Locale.T("dpu.cmp.removeExtras", extras)</span></button>
                                         }
                                     </div>
+                                    @if (cmpAsk is not null)
+                                    {
+                                        <div class="dpu-ask" role="alertdialog">@Svg("alert")<span>@cmpAsk.Value.Text</span>
+                                            <span class="dpu-ask-btns">
+                                                <button type="button" class="dp-btn is-danger-solid dpu-sm" disabled="@busy" @onclick="RunCmpAskAsync">@Svg("check")<span>@Locale.T("dpu.cmp.yes")</span></button>
+                                                <button type="button" class="dp-btn dpu-sm" disabled="@busy" @onclick="() => cmpAsk = null">@Locale.T("dp.cancel")</button>
+                                            </span>
+                                        </div>
+                                    }
                                     @if (askExtras && cmpGroup == "dev")
                                     {
                                         <div class="dpu-ask" role="alertdialog">@Svg("alert")<span>@Locale.T("dpu.cmp.removeAsk", rows.Count(r => !r.IsAdmin), cd?.Name ?? "")</span>
@@ -335,15 +362,28 @@
                                     }
                                     <div class="dp-tbl-wrap dpu-grp-list" tabindex="0">
                                         <table class="dp-tbl">
-                                            <thead><tr><th>@Locale.T("dpu.col.pin")</th><th>@Locale.T("dpu.cmp.col.sik")</th><th>@Locale.T("dpu.cmp.col.dev")</th><th>@Locale.T("dpu.cmp.col.why")</th></tr></thead>
+                                            <thead><tr><th>@Locale.T("dpu.col.pin")</th><th>@Locale.T("dpu.cmp.col.sik")</th><th>@Locale.T("dpu.cmp.col.dev")</th><th>@Locale.T("dpu.cmp.col.why")</th>@if (cmpGroup == "dif") { <th>@Locale.T("dpu.cmp.col.do")</th> }</tr></thead>
                                             <tbody>
                                                 @foreach (var it in rows)
                                                 {
                                                     <tr @key="it.Pin">
                                                         <td class="c-pin">@it.Pin</td>
-                                                        <td>@if (it.Name is not null) { <b>@it.Name</b> <small class="fc-muted">@it.Code @it.ClassName</small> @if (!string.IsNullOrEmpty(it.Card)) { <small class="dpu-cardno">@Svg("card")@it.Card</small> } } else { <span class="fc-muted">-</span> }</td>
+                                                        <td>@if (it.Name is not null) { <b>@it.Name</b> <small class="fc-muted">@it.Code @it.ClassName</small> @if (!string.IsNullOrEmpty(it.Card)) { <small class="dpu-cardno">@Svg("card")@it.Card</small> } else if (!string.IsNullOrEmpty(it.OnlineRfid)) { <small class="dpu-cardno is-bad" title="@Locale.T("dpu.cmp.badRfid")">@Svg("card")@it.OnlineRfid</small> } else if (cmpGroup == "dif") { <small class="fc-muted">@Locale.T("dpu.cmp.noCard")</small> } } else { <span class="fc-muted">-</span> }</td>
                                                         <td>@if (it.DeviceName is not null || it.DeviceCard is not null) { <span>@it.DeviceName</span> @if (!string.IsNullOrEmpty(it.DeviceCard)) { <small class="dpu-cardno">@Svg("card")@it.DeviceCard</small> } @if (it.IsAdmin) { <span class="dp-tag">@Locale.T("dpu.cmp.admin")</span> } } else { <span class="fc-muted">-</span> }</td>
                                                         <td><small>@Locale.T("dpu.cmp.why." + (it.Reason ?? (cmpGroup == "onl" ? "missing" : "unknown")))</small></td>
+                                                        @if (cmpGroup == "dif")
+                                                        {
+                                                            <td class="dpu-row-do">
+                                                                @if (it.CardCase is "noOnline" or "diff")
+                                                                {
+                                                                    <button type="button" class="dpu-mini" disabled="@busy" title="@Locale.T("dpu.cmp.takeCardsTip")" @onclick='async () => { if (it.CardCase == "diff") AskSaveCards([it]); else await SaveCardsAsync([it], false); }'>@Svg("download")<span>@Locale.T("dpu.cmp.saveCard")</span></button>
+                                                                }
+                                                                @if (it.Key is not null)
+                                                                {
+                                                                    <button type="button" class="dpu-mini" disabled="@busy" @onclick="() => PushCompareAsync([it], false)">@Svg("upload")<span>@Locale.T("dpu.cmp.pushOne")</span></button>
+                                                                }
+                                                            </td>
+                                                        }
                                                     </tr>
                                                 }
                                             </tbody>
@@ -607,6 +647,10 @@
     private DevicePushCompareDto? cmp;
     private string cmpGroup = "";
     private bool askExtras;
+    // the compare panel's own answer line (always shown next to the buttons) and its one pending "are you sure"
+    private string? cmpMsg;
+    private bool cmpMsgBad;
+    private (string Text, Func<Task> Go)? cmpAsk;
 
     // fingerprint backup / restore: the device, the school's backup status, per-person query, restore scope and the last restore answer
     private int bioDevice;
@@ -900,6 +944,8 @@
         cmpDevice = deviceId;
         cmp = null;
         cmpGroup = "";
+        cmpAsk = null;
+        cmpMsg = null;
         askExtras = false;
         cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, deviceId);
         if (cmp is { Ready: true, State: DevicePushCompareState.None } && string.IsNullOrWhiteSpace(cmp.LoadError))
@@ -931,25 +977,112 @@
     private void ToggleGroup(string g)
     {
         cmpGroup = cmpGroup == g ? "" : g;
+        cmpAsk = null;
+        cmpMsg = null;
         askExtras = false;
     }
 
-    /// <summary>"Send the missing" / "Fix the differences": the people of the open group, to this device only.</summary>
-    private async Task SendCompareGroupAsync()
+    private void CmpSay(string text, bool bad)
+    {
+        cmpMsg = text;
+        cmpMsgBad = bad;
+    }
+
+    private async Task RunCmpAskAsync()
+    {
+        var go = cmpAsk?.Go;
+        cmpAsk = null;
+        if (go is not null)
+            await go();
+    }
+
+    private async Task ReloadCompareAsync()
+    {
+        await LoadOptionsAsync();
+        cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice);
+    }
+
+    /// <summary>
+    /// "Send Sikkhaloy's data to the device" for these rows. A person whose card only the device has would lose it there, so that needs the
+    /// office's yes first (asked here; the server refuses it too without AllowCardRemoval). Always says what happened.
+    /// </summary>
+    private async Task PushCompareAsync(IReadOnlyList<DevicePushCompareItem> rows, bool allowCardRemoval)
     {
         if (cmp is null || cmpDevice <= 0)
             return;
-        var keys = (cmpGroup == "onl" ? cmp.OnlyOnline : cmp.Different).Where(r => r.Key is not null).Select(r => r.Key!).Distinct().ToList();
-        if (keys.Count == 0)
+        cmpAsk = null;
+        var pins = rows.Where(r => r.Key is not null).Select(r => r.Pin).Distinct().ToList();
+        if (pins.Count == 0)
+        {
+            CmpSay(Locale.T("dpu.cmp.nobody"), true);
             return;
+        }
+        var wipes = rows.Count(r => r.Key is not null && r.CardCase == "noOnline");
+        if (wipes > 0 && !allowCardRemoval)
+        {
+            cmpAsk = (Locale.T("dpu.cmp.wipeAsk", wipes), () => PushCompareAsync(rows, true));
+            return;
+        }
         busy = true;
         try
         {
-            var r = await DevicePushApi.SendUsersAsync(Session.AccessToken,
-                new DevicePushUserSendRequest { DeviceIds = [cmpDevice], Scope = DevicePushUserScope.People, People = keys });
-            msg = r.Succeeded ? Locale.T("dpu.cmp.sent", r.Queued, keys.Count) : Err(r.Error);
-            await LoadOptionsAsync();
-            cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice);
+            var r = await DevicePushApi.PushCompareAsync(Session.AccessToken,
+                new DevicePushComparePushRequest { DeviceId = cmpDevice, Pins = pins, AllowCardRemoval = allowCardRemoval });
+            if (r.Succeeded)
+                CmpSay(Locale.T(r.Count > 0 ? "dpu.cmp.pushed" : "dpu.cmp.pushedNone", r.Count) + (r.Skipped > 0 ? " " + Locale.T("dpu.cmp.pushSkipped", r.Skipped) : ""), r.Count == 0);
+            else
+                CmpSay(Err(r.Error), true);
+            await ReloadCompareAsync();
+        }
+        catch (Exception)
+        {
+            CmpSay(Err("dp.err.dbError"), true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    /// <summary>Overwriting a different card in Sikkhaloy needs a yes.</summary>
+    private void AskSaveCards(IReadOnlyList<DevicePushCompareItem> rows)
+    {
+        cmpMsg = null;
+        cmpAsk = (Locale.T("dpu.cmp.overwriteAsk", rows.Count), () => SaveCardsAsync(rows, true));
+    }
+
+    /// <summary>"Save the device's card in Sikkhaloy" for these rows (the server checks the card is nobody else's in the school).</summary>
+    private async Task SaveCardsAsync(IReadOnlyList<DevicePushCompareItem> rows, bool overwrite)
+    {
+        if (cmp is null || cmpDevice <= 0)
+            return;
+        cmpAsk = null;
+        var pins = rows.Select(r => r.Pin).Distinct().ToList();
+        if (pins.Count == 0)
+        {
+            CmpSay(Locale.T("dpu.cmp.nobody"), true);
+            return;
+        }
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.SaveDeviceCardsAsync(Session.AccessToken,
+                new DevicePushCompareCardRequest { DeviceId = cmpDevice, Pins = pins, Overwrite = overwrite });
+            if (!r.Succeeded)
+                CmpSay(Err(r.Error), true);
+            else
+            {
+                var parts = new List<string> { Locale.T("dpu.cmp.cardsSaved", r.Saved) };
+                if (r.HadCard > 0) parts.Add(Locale.T("dpu.cmp.cardsHad", r.HadCard));
+                if (r.Taken.Count > 0) parts.Add(Locale.T("dpu.cmp.cardsTaken", r.Taken.Count, string.Join("; ", r.Taken.Take(10))));
+                if (r.Skipped > 0) parts.Add(Locale.T("dpu.cmp.cardsSkipped", r.Skipped));
+                CmpSay(string.Join(" ", parts), r.Saved == 0 || r.Taken.Count > 0);
+            }
+            await ReloadCompareAsync();
+        }
+        catch (Exception)
+        {
+            CmpSay(Err("dp.err.dbError"), true);
         }
         finally
         {
@@ -967,7 +1100,7 @@
         try
         {
             var r = await DevicePushApi.RemoveDeviceExtrasAsync(Session.AccessToken, new DevicePushCompareRemoveRequest { DeviceId = cmpDevice, Pins = pins });
-            msg = r.Succeeded ? Locale.T("dpu.cmp.removed", r.Count) : Err(r.Error);
+            CmpSay(r.Succeeded ? Locale.T("dpu.cmp.removed", r.Count) : Err(r.Error), !r.Succeeded);
             askExtras = false;
             cmpGroup = "";
             await LoadOptionsAsync();

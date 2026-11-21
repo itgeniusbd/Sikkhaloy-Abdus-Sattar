@@ -463,6 +463,9 @@
 .dpu-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border: 1px solid #fecaca; border-radius: 12px; background: #fef2f2; color: #991b1b; font-size: 0.84rem; font-weight: 600; }
 .dpu-ask > svg { color: #dc2626; }
 .dpu-ask > span:first-of-type { flex: 1 1 260px; }
+.dpu-row-do { white-space: nowrap; }
+.dpu-row-do .dpu-mini + .dpu-mini { margin-inline-start: 0.3rem; }
+.dpu-cardno.is-bad { color: #b45309; text-decoration: line-through dotted; }
 .dpu-ask-btns { display: inline-flex; gap: 0.4rem; margin-inline-start: auto; }
 
 /* compare with device + fingerprint backup: per-device panels opened from the card */

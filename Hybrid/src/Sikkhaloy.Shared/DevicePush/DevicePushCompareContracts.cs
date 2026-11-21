@@ -40,7 +40,11 @@ public sealed class DevicePushCompareItem
     public string? DeviceName { get; set; }
     public string? DeviceCard { get; set; }
     public bool IsAdmin { get; set; }
-    /// <summary>only on device: inactive | dup | unknown. different: name | card | both.</summary>
+    /// <summary>The RFID as stored in Sikkhaloy (also when it is not a usable card number), for the office to see.</summary>
+    public string? OnlineRfid { get; set; }
+    /// <summary>different: noOnline (only the device has a card) | noDevice (only Sikkhaloy) | diff (both, different) | null (cards equal).</summary>
+    public string? CardCase { get; set; }
+    /// <summary>only on device: inactive | dup | unknown. different: name | card | cardNoOnline | cardBadOnline | cardNoDevice | both.</summary>
     public string? Reason { get; set; }
 }
 
@@ -73,6 +77,35 @@ public sealed class DevicePushCompareDto
     public List<DevicePushCompareItem> OnlyDevice { get; set; } = [];
     public List<DevicePushCompareItem> OnlyOnline { get; set; } = [];
     public List<DevicePushCompareItem> Different { get; set; } = [];
+}
+
+/// <summary>"Save the device's card in Sikkhaloy" for these PINs of one device (from its last list). Overwrite: also when Sikkhaloy has another card.</summary>
+public sealed class DevicePushCompareCardRequest
+{
+    public int DeviceId { get; set; }
+    public List<int> Pins { get; set; } = [];
+    public bool Overwrite { get; set; }
+}
+
+public sealed class DevicePushCompareCardResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public int Saved { get; set; }
+    /// <summary>Sikkhaloy already has another card (Overwrite was not set).</summary>
+    public int HadCard { get; set; }
+    /// <summary>The card belongs to another active person of the school: not saved.</summary>
+    public List<string> Taken { get; set; } = [];
+    /// <summary>No active person with this Device ID, or the device has no card for it.</summary>
+    public int Skipped { get; set; }
+}
+
+/// <summary>"Send Sikkhaloy's data to the device" for these PINs. AllowCardRemoval: the office confirmed that a card only the device has is taken off it.</summary>
+public sealed class DevicePushComparePushRequest
+{
+    public int DeviceId { get; set; }
+    public List<int> Pins { get; set; } = [];
+    public bool AllowCardRemoval { get; set; }
 }
 
 // ------------------------------------------------------------------ fingerprint backup / restore (counts only: templates never leave the server)

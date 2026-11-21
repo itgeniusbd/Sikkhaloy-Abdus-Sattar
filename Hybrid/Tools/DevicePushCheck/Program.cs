@@ -1438,6 +1438,64 @@ SELECT MAX(v) FROM (VALUES ((SELECT ISNULL(Device_SN, 0) FROM dbo.SchoolInfo WHE
         && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Kind = 'UserDelete' AND Pin IN (999002, @p)", ("@d", usrDev), ("@p", UPin(0))))! == 0,
         $"{extras.Count} {extras.Error}");
 
+    // compare: card direction (only the device has a card -> sending would wipe it; save it online instead), normalized cards
+    Check("compare: cards compared without spaces / leading zeros; card cases", DevicePushCompareText.SameCard(" 000777 001 ", "777001") && DevicePushCompareText.SameCard(null, "0")
+        && DevicePushCompareText.CardCase(null, "123") == "noOnline" && DevicePushCompareText.CardCase("12", null) == "noDevice" && DevicePushCompareText.CardCase("12", "13") == "diff" && DevicePushCompareText.CardCase("012", "12") is null);
+    // students 4 and 5 were made inactive above: use 0, 1, 2, 3, 6 (all active). 1: only the device has a card; 2: same card with leading zeros;
+    // 0: both have different cards; 3: Sikkhaloy's RFID is not a number; 6: the device card is student 0's card in Sikkhaloy
+    await Exec("UPDATE dbo.Student SET RFID = NULL WHERE StudentID IN (@a, @b)", ("@a", students[1]), ("@b", students[6]));
+    await Exec("UPDATE dbo.Student SET RFID = N'000777001' WHERE StudentID = @a", ("@a", students[2]));
+    await Exec("UPDATE dbo.Student SET RFID = N'555' WHERE StudentID = @a", ("@a", students[0]));
+    await Exec("UPDATE dbo.Student SET RFID = N'ABC' WHERE StudentID = @a", ("@a", students[3]));
+    await Exec("DELETE FROM dbo.Hybrid_DevicePush_DeviceUser WHERE DeviceID = @d", ("@d", usrDev));
+    var nameOf = (await cs.CompareDeviceAsync(session, usrDev, ct)).OnlyOnline.GroupBy(x => x.Pin).ToDictionary(g => g.Key, g => g.First().Name ?? "");   // the name we would send
+    foreach (var (i, card) in new[] { (1, "99887766"), (2, "777001"), (0, "444"), (3, "6060"), (6, "555") })
+        await Exec("INSERT dbo.Hybrid_DevicePush_DeviceUser (DeviceID, Pin, SchoolID, Name, Card, Pri) VALUES (@d, @p, @s, @n, @c, 0)",
+            ("@d", usrDev), ("@p", UPin(i)), ("@s", School), ("@n", nameOf.GetValueOrDefault(UPin(i), "?")), ("@c", card));
+    var cardCmp = await cs.CompareDeviceAsync(session, usrDev, ct);
+    DevicePushCompareItem? Dif(DevicePushCompareDto d, int i) => d.Different.FirstOrDefault(x => x.Pin == UPin(i));
+    Check("compare: online has no card -> 'no card online' (noOnline); leading zeros match; both different -> card; a non-number RFID is shown",
+        Dif(cardCmp, 1) is { Reason: "cardNoOnline", CardCase: "noOnline" } && Dif(cardCmp, 2) is null && Dif(cardCmp, 0) is { Reason: "card", CardCase: "diff" }
+        && Dif(cardCmp, 3) is { Reason: "cardBadOnline", CardCase: "noOnline", OnlineRfid: "ABC" } && Dif(cardCmp, 6) is { CardCase: "noOnline" },
+        string.Join(" | ", cardCmp.Different.Select(x => $"{x.Pin}:{x.Reason}/{x.CardCase}/{x.Card}/{x.OnlineRfid}/{x.DeviceCard}/{x.Name}/{x.DeviceName}"))
+        + " || dev: " + string.Join(" | ", cardCmp.OnlyDevice.Select(x => $"{x.Pin}:{x.Reason}/{x.DeviceName}")) + " || match=" + cardCmp.Match
+        + " || onl: " + string.Join(",", cardCmp.OnlyOnline.Select(x => x.Pin)));
+    await cs.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "cancel" }, ct);
+    var noWipe = await cs.PushCompareAsync(session, new DevicePushComparePushRequest { DeviceId = usrDev, Pins = [UPin(1)] }, ct);
+    Check("compare: sending online data that would wipe the device card is refused without the office's yes (clear reason, nothing queued)",
+        !noWipe.Succeeded && noWipe.Error == "dp.users.err.cardRemoval" && noWipe.Skipped == 1
+        && (int)(await Scalar("SELECT COUNT(*) FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p AND Status = 'Pending'", ("@d", usrDev), ("@p", UPin(1))))! == 0,
+        $"{noWipe.Error} {noWipe.Skipped}");
+    var mixed = await cs.PushCompareAsync(session, new DevicePushComparePushRequest { DeviceId = usrDev, Pins = [UPin(1), UPin(0)] }, ct);
+    var wipe = await cs.PushCompareAsync(session, new DevicePushComparePushRequest { DeviceId = usrDev, Pins = [UPin(1)], AllowCardRemoval = true }, ct);
+    Check("compare: without the yes only the safe ones go (Sikkhaloy's card); with it the card is cleared (Card=)",
+        mixed.Succeeded && mixed.Count == 1 && mixed.Skipped == 1 && wipe.Succeeded && wipe.Count == 1
+        && (string?)(await Scalar("SELECT TOP 1 CommandText FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p AND Status = 'Pending' ORDER BY CommandID DESC", ("@d", usrDev), ("@p", UPin(0)))) is string t4 && t4.EndsWith("\tCard=555", StringComparison.Ordinal)
+        && (string?)(await Scalar("SELECT TOP 1 CommandText FROM dbo.Hybrid_DevicePush_Command WHERE DeviceID = @d AND Pin = @p AND Status = 'Pending' ORDER BY CommandID DESC", ("@d", usrDev), ("@p", UPin(1)))) is string t1 && t1.EndsWith("\tCard=", StringComparison.Ordinal),
+        $"{mixed.Count}/{mixed.Skipped} {wipe.Count} {wipe.Error}");
+    await cs.CommandActionAsync(session, new DevicePushCommandActionRequest { DeviceId = usrDev, Action = "cancel" }, ct);
+    Check("compare: another school cannot save cards from / push to this device",
+        (await cs.SaveDeviceCardsAsync(rivalSession, new DevicePushCompareCardRequest { DeviceId = usrDev, Pins = [UPin(1)] }, ct)).Error == "dp.err.notFound"
+        && (await cs.PushCompareAsync(rivalSession, new DevicePushComparePushRequest { DeviceId = usrDev, Pins = [UPin(1)], AllowCardRemoval = true }, ct)).Error == "dp.err.notFound"
+        && await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[1])) is null);
+    var saved = await cs.SaveDeviceCardsAsync(session, new DevicePushCompareCardRequest { DeviceId = usrDev, Pins = [UPin(1), UPin(0), UPin(6)] }, ct);
+    var afterSave = await cs.CompareDeviceAsync(session, usrDev, ct);
+    Check("compare: device card saved online (school-scoped); another card is kept; a card someone else has is refused; the saved one then matches",
+        saved.Succeeded && saved.Saved == 1 && saved.HadCard == 1 && saved.Taken.Count == 1 && saved.Taken[0].StartsWith($"{UPin(6)}:", StringComparison.Ordinal)
+        && (string?)(await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[1]))) == "99887766"
+        && (string?)(await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[0]))) == "555"
+        && await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[6])) is null
+        && Dif(afterSave, 1) is null && Dif(afterSave, 0) is not null,
+        $"saved={saved.Saved} had={saved.HadCard} taken={string.Join(",", saved.Taken)} skip={saved.Skipped} {saved.Error}");
+    var over = await cs.SaveDeviceCardsAsync(session, new DevicePushCompareCardRequest { DeviceId = usrDev, Pins = [UPin(0), UPin(6)], Overwrite = true }, ct);
+    var afterOver = await cs.CompareDeviceAsync(session, usrDev, ct);
+    Check("compare: 'keep the device's card' overwrites; the freed card can then be saved for its device owner; all of them match",
+        over.Succeeded && over.Saved == 2 && over.Taken.Count == 0
+        && (string?)(await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[0]))) == "444"
+        && (string?)(await Scalar("SELECT RFID FROM dbo.Student WHERE StudentID = @i", ("@i", students[6]))) == "555"
+        && Dif(afterOver, 0) is null && Dif(afterOver, 6) is null,
+        $"saved={over.Saved} taken={string.Join(",", over.Taken)} {over.Error}");
+
     // fingerprints: pure text
     string V10(byte seed) => Convert.ToBase64String([.. "LqSS21"u8, 0, 0, 5, .. Enumerable.Range(0, 600).Select(i => (byte)((i * 7 + seed) % 251))]);
     var tA = V10(1); var tB = V10(2); var tC = V10(3);
