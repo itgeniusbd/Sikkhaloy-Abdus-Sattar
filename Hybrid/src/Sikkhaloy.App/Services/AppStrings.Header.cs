@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryHeaderUi(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? HeaderUiBn : HeaderUiEn;
-        return table.TryGetValue(key, out value!) || HeaderUiEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || HeaderUiEn.TryGetValue(key, out value!) || TryTutorLaunch(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> HeaderUiEn = new(StringComparer.OrdinalIgnoreCase)

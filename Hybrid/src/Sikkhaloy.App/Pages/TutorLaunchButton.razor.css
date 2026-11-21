@@ -13,3 +13,6 @@
 :global(.tl-promo) p { margin: 0 4px 10px; font-weight: 800; color: #0a4d29; font-size: .92rem; }
 :global(.dash-hero-actions) .tl-box { margin: 0; min-width: 280px; }
 :global(.dash-quick-card) .tl-box { margin: 0; }
+
+:global(.sp-actions) .tl-tile { min-width: 0; text-align: center; }
+:global(.tl-tile-err) { margin: 0.35rem 0.2rem 0; }

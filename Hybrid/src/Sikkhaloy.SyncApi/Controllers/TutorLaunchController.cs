@@ -56,7 +56,7 @@ public sealed class TutorLaunchController : ControllerBase
     public sealed record TutorAuthorizeError(string Error, string? Message = null);
 
     [HttpGet("api/sync/teacher-portal/tutor-launch")]
-    public async Task<IActionResult> Teacher([FromQuery] string? returnUrl, [FromQuery] string? state, CancellationToken ct)
+    public async Task<IActionResult> Teacher([FromQuery] string? returnUrl, [FromQuery] string? state, [FromQuery] string? next, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (!string.Equals(session.Role, "Teacher", StringComparison.OrdinalIgnoreCase) || session.TeacherID <= 0)
@@ -76,11 +76,11 @@ public sealed class TutorLaunchController : ControllerBase
             className: null,
             section: null,
             studentCode: null);
-        return await LaunchAsync("teacher", "T" + session.TeacherID, session, name, details?.Phone, returnUrl, state, extra, ct);
+        return await LaunchAsync("teacher", "T" + session.TeacherID, session, name, details?.Phone, returnUrl, state, extra, ct, nextPath: next);
     }
 
     [HttpGet("api/sync/student-portal/tutor-launch")]
-    public async Task<IActionResult> Student([FromQuery] string? returnUrl, [FromQuery] string? state, CancellationToken ct)
+    public async Task<IActionResult> Student([FromQuery] string? returnUrl, [FromQuery] string? state, [FromQuery] string? next, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (!session.IsStudent || session.StudentID <= 0)
@@ -98,35 +98,45 @@ public sealed class TutorLaunchController : ControllerBase
             className: session.ClassName,
             section: session.SectionName,
             studentCode: First(details?.StudentCode, session.StudentCode));
-        var phone = First(details?.Phone, null);
-        return await LaunchAsync("student", "S" + session.StudentID, session, name, phone, returnUrl, state, extra, ct);
+        var phones = new List<string?>();
+        if (!string.IsNullOrWhiteSpace(details?.Phone))
+            phones.Add(details.Phone);
+        try
+        {
+            foreach (var candidate in await _students.GetTutorLaunchPhonesAsync(session, ct))
+                phones.Add(candidate);
+        }
+        catch { /* profile phone still used */ }
+        var phone = phones.FirstOrDefault(c => NormalizePhone(c) is not null)
+            ?? phones.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
+        return await LaunchAsync("student", "S" + session.StudentID, session, name, phone, returnUrl, state, extra, ct, nextPath: next);
     }
 
     /// <summary>School Admin / Sub-Admin launch into Tutor as an Institution (dashboard button).</summary>
     [HttpGet("api/sync/admin-portal/tutor-launch")]
-    public Task<IActionResult> Admin([FromQuery] string? returnUrl, [FromQuery] string? state, CancellationToken ct)
-        => InstitutionAsync(returnUrl, state, ct);
+    public Task<IActionResult> Admin([FromQuery] string? returnUrl, [FromQuery] string? state, [FromQuery] string? next, CancellationToken ct)
+        => InstitutionAsync(returnUrl, state, next, ct);
 
     /// <summary>Used by the /sso/tutor-authorize consent page. Picks institution, teacher, or student from the current session.</summary>
     [HttpGet("api/sync/tutor-sso/authorize")]
-    public Task<IActionResult> Authorize([FromQuery] string? returnUrl, [FromQuery] string? state, CancellationToken ct)
-        => LaunchCurrentAsync(returnUrl, state, ct);
+    public Task<IActionResult> Authorize([FromQuery] string? returnUrl, [FromQuery] string? state, [FromQuery] string? next, CancellationToken ct)
+        => LaunchCurrentAsync(returnUrl, state, next, ct);
 
     [HttpGet("api/sync/tutor-sso/launch")]
-    public Task<IActionResult> LaunchCurrent([FromQuery] string? returnUrl, [FromQuery] string? state, CancellationToken ct)
-        => LaunchCurrentAsync(returnUrl, state, ct);
+    public Task<IActionResult> LaunchCurrent([FromQuery] string? returnUrl, [FromQuery] string? state, [FromQuery] string? next, CancellationToken ct)
+        => LaunchCurrentAsync(returnUrl, state, next, ct);
 
-    private async Task<IActionResult> LaunchCurrentAsync(string? returnUrl, string? state, CancellationToken ct)
+    private async Task<IActionResult> LaunchCurrentAsync(string? returnUrl, string? state, string? next, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (session.IsTeacher && session.TeacherID > 0)
-            return await Teacher(returnUrl, state, ct);
+            return await Teacher(returnUrl, state, next, ct);
         if (session.IsStudent && session.StudentID > 0)
-            return await Student(returnUrl, state, ct);
-        return await InstitutionAsync(returnUrl, state, ct);
+            return await Student(returnUrl, state, next, ct);
+        return await InstitutionAsync(returnUrl, state, next, ct);
     }
 
-    private async Task<IActionResult> InstitutionAsync(string? returnUrl, string? state, CancellationToken ct)
+    private async Task<IActionResult> InstitutionAsync(string? returnUrl, string? state, string? next, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         if (!IsSchoolOffice(session))
@@ -161,7 +171,7 @@ public sealed class TutorLaunchController : ControllerBase
         if (!string.IsNullOrWhiteSpace(inst?.City)) extra["inst_city"] = inst!.City!;
         // SchoolInfo has no EIIN column in Hybrid; included only if a future field appears on the DTO via name logo dialog, etc.
 
-        return await LaunchAsync("institution", sub, session, name, phone, returnUrl, state, extra, ct, schoolName);
+        return await LaunchAsync("institution", sub, session, name, phone, returnUrl, state, extra, ct, schoolName, next);
     }
 
     private async Task<IActionResult> LaunchAsync(
@@ -174,7 +184,8 @@ public sealed class TutorLaunchController : ControllerBase
         string? state,
         Dictionary<string, object>? extra,
         CancellationToken ct,
-        string? schoolName = null)
+        string? schoolName = null,
+        string? nextPath = null)
     {
         var secret = _config["TutorSso:SharedSecret"];
         if (string.IsNullOrWhiteSpace(secret) || secret.Length < 32)
@@ -207,6 +218,9 @@ public sealed class TutorLaunchController : ControllerBase
             foreach (var kv in extra)
                 claims[kv.Key] = kv.Value;
         }
+        TrySafeNextPath(nextPath, out var next);
+        if (next is not null)
+            claims["return_url"] = next;
 
         var descriptor = new SecurityTokenDescriptor
         {
@@ -225,6 +239,7 @@ public sealed class TutorLaunchController : ControllerBase
             {
                 ["token"] = token,
                 ["state"] = string.IsNullOrWhiteSpace(state) ? null : state.Trim(),
+                ["returnUrl"] = next,
             }),
         };
         Response.Headers.CacheControl = "no-store";
@@ -380,6 +395,34 @@ public sealed class TutorLaunchController : ControllerBase
         if (api.Length == 0)
             api = _env.IsDevelopment() ? "http://127.0.0.1:5135" : $"{Request.Scheme}://{Request.Host.Value}";
         return api;
+    }
+
+    /// <summary>
+    /// Safe in-app path on the tutor platform (e.g. /tutors). Rejects absolute URLs and protocol-relative paths.
+    /// Passed as both the <c>return_url</c> token claim and the <c>returnUrl</c> query on /sso.
+    /// </summary>
+    internal static bool TrySafeNextPath(string? raw, out string? path)
+    {
+        path = null;
+        var s = (raw ?? "").Trim();
+        if (s.Length is 0 or > 200)
+            return false;
+        if (!s.StartsWith('/') || s.StartsWith("//") || s.Contains('\\') || s.Contains(':') || s.Contains('?') || s.Contains('#') || s.Contains(' '))
+            return false;
+        var trimmed = s.TrimEnd('/');
+        if (trimmed.Length == 0)
+            return false;
+        string[] allowed = ["/tutors", "/student", "/teacher", "/institution", "/jobs"];
+        foreach (var a in allowed)
+        {
+            if (string.Equals(trimmed, a, StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith(a + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = trimmed;
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>Compact unique phone placeholder (≤ 20 chars) when the office profile has no Bangladesh mobile.</summary>
