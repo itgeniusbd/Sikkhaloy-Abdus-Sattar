@@ -1,13 +1,24 @@
 @inject AppLocale Locale
+@implements IDisposable
 
 <Router AppAssembly="typeof(Routes).Assembly">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <div style="display: contents;" @key="Locale.Code">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        </div>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
     <NotFound>
-        <LayoutView Layout="typeof(MainLayout)">
-            <p>@Locale.T("notfound")</p>
-        </LayoutView>
+        <div style="display: contents;" @key="Locale.Code">
+            <LayoutView Layout="typeof(MainLayout)">
+                <p>@Locale.T("notfound")</p>
+            </LayoutView>
+        </div>
     </NotFound>
 </Router>
+
+@code {
+    protected override void OnInitialized() => Locale.Changed += OnLocale;
+    private void OnLocale() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Locale.Changed -= OnLocale;
+}

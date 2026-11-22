@@ -1,8 +1,8 @@
 @using System.Net.Http
 @using System.Net.Http.Json
 @* Opens ShikkhaloyTutor already signed in (SSO). Asks SyncApi for a 60-second signed token, then navigates to {TutorSso:BaseUrl}/sso?token=...&returnUrl=... *@
+@inherits LocaleAwareComponent
 @inject AppSession Session
-@inject AppLocale Locale
 @inject IHttpClientFactory HttpFactory
 @inject NavigationManager Nav
 
