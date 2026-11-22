@@ -696,12 +696,6 @@
     <section class="dash-quick">
         <h2>@Locale.T("dash.quick")</h2>
         <div class="dash-quick-grid">
-            @if (IsSchoolOffice)
-            {
-                <div class="dash-quick-card is-teal" id="quick-tutor">
-                    <TutorLaunchButton Mode="institution" />
-                </div>
-            }
             @if (CanOpenQuick("students/new"))
             {
                 <a class="dash-quick-card is-teal" href="students/new">

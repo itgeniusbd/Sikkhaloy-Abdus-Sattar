@@ -55,7 +55,7 @@
         </section>
 
         @* ── 3. Quick-action icons (unique from bottom nav) ── *@
-        <div class="sp-actions is-many">
+        <div class="sp-actions">
             <a class="sp-act" href="student/sms">
                 <span class="sp-act-ico">
                     <i class="is-teal">@SmsIco</i>
@@ -89,7 +89,9 @@
             <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
             <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
             <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
-            <TutorLaunchButton Student="true" Variant="tile" NextPath="/tutors" />
+        </div>
+        <div class="sp-tutor-banner">
+            <TutorLaunchButton Student="true" NextPath="/tutors" />
         </div>
 
         @* ── 4. Last exam ── *@

@@ -279,6 +279,7 @@ VALUES (@SchoolID, @RefID, @Pct, CAST(GETDATE() AS DATE), DATEADD(YEAR, @Years, 
                         refer.Parameters.AddWithValue("@Pct", pct);
                         refer.Parameters.AddWithValue("@Years", years);
                         await refer.ExecuteNonQueryAsync(ct);
+                        await AuthorityInvoiceService.BackfillMissingCommissionAsync(con, tx, schoolId, ct);
                     }
 
                     await tx.CommitAsync(ct);

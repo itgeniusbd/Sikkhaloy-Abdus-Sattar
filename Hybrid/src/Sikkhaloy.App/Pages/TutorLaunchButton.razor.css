@@ -15,4 +15,6 @@
 :global(.dash-quick-card) .tl-box { margin: 0; }
 
 :global(.sp-actions) .tl-tile { min-width: 0; text-align: center; }
+:global(.sp-tutor-banner) { margin: 0.15rem 0 0.9rem; }
+:global(.sp-tutor-banner) .tl-box { margin: 0; }
 :global(.tl-tile-err) { margin: 0.35rem 0.2rem 0; }

@@ -517,6 +517,10 @@ button.sp-act:disabled { cursor: progress; opacity: .7; }
     .sp-actions.is-many .tl-tile { flex-basis: 33.33%; max-width: 33.33%; }
 }
 
+/* Full-width Shikshalay Tutor banner under the original one-row quick links. */
+.sp-tutor-banner { margin: 0.15rem 0 0.9rem; }
+.sp-tutor-banner .tl-box { margin: 0; }
+
 
 .sp-grid {
     display: grid;
