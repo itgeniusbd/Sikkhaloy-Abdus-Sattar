@@ -2,6 +2,8 @@
   FIX — Backfill missing referrer commission (ALL referrers, idempotent)
   Database: Edu (live). Run after reviewing READ-Musa-Khan-Commission.sql.
 
+  AAP_Reference columns: Reference_Name, Reference_Phone (not Name/Phone).
+
   Inserts one AAP_Reference_Commission row per paid Service Charge invoice
   that is missing a row, when the payment date is inside the school’s
   referral window (School_SignUp_Date .. End_Reference_Date).
@@ -108,7 +110,7 @@ WHERE p.rn = 1;
 SELECT
     i.CommissionID,
     i.ReferenceID,
-    r.ReferenceName,
+    r.Reference_Name,
     i.SchoolID,
     s.SchoolName,
     i.InvoiceID,
@@ -123,7 +125,7 @@ LEFT JOIN dbo.AAP_Reference r ON r.ReferenceID = i.ReferenceID
 LEFT JOIN dbo.SchoolInfo s ON s.SchoolID = i.SchoolID
 LEFT JOIN dbo.AAP_Invoice inv ON inv.InvoiceID = i.InvoiceID
 LEFT JOIN dbo.AAP_Invoice_Category cat ON cat.InvoiceCategoryID = inv.InvoiceCategoryID
-ORDER BY r.ReferenceName, s.SchoolName, i.InvoiceID;
+ORDER BY r.Reference_Name, s.SchoolName, i.InvoiceID;
 
 -- Totals, plus Musa Khan (01986125743) after this backfill
 SELECT
@@ -133,11 +135,11 @@ FROM #inserted;
 
 SELECT
     r.ReferenceID,
-    r.ReferenceName,
-    r.Phone,
+    r.Reference_Name,
+    r.Reference_Phone,
     CAST(ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS StoredCommissionNow
 FROM dbo.AAP_Reference r
-WHERE REPLACE(REPLACE(ISNULL(r.Phone, N''), N'+88', N''), N' ', N'')
+WHERE REPLACE(REPLACE(ISNULL(r.Reference_Phone, N''), N'+88', N''), N' ', N'')
       LIKE N'%' + N'01986125743';
 
 -- Keep the new rows:
