@@ -1,173 +1,137 @@
 ﻿/*
-  FIX — Zero Arifuzzaman commission, paid and due (ReferenceID 6)
-  Database: Edu (live).
+  FIX — Zero Arifuzzaman (ReferenceID 6, phone 01711991223)
 
-  Goal on /authority/add-reference:
-    কমিশন 0, পরিশোধিত 0, বকেয়া 0
+  DO NOT run the earlier version of this file that set School_SignUp_Date
+  to today. That would restart commission on expired links. This script
+  never changes School_SignUp_Date or End_Reference_Date.
 
-  What this does, in one transaction:
-    1) Shows current totals, commission rows, payout rows, and school link dates
-    2) Sets School_SignUp_Date = 2026-11-22 on his linked institutions
-       so the shared backfill / RecordCommission path will not recreate
-       commission for invoices paid before that date
-       (rule: PaidOn >= School_SignUp_Date)
-    3) Deletes ALL his AAP_Reference_Commission rows
-    4) Deletes ALL his AAP_Reference_PaymentRecord payout rows
-    5) Shows totals again (should all be 0) and the new signup dates
-    6) COMMIT
+  What it does:
+    1. Adds AAP_Reference_School.CommissionSettled if the column is missing
+       (bit NOT NULL DEFAULT 0). That batch always runs and is idempotent.
+    2. Confirms the live person: ReferenceID = 6 AND phone 01711991223.
+       If not found, the rest of the script aborts and no rows are changed.
+    3. Sets CommissionSettled = 1 on his CURRENT institution links only.
+       Those links will never generate commission again (old or future
+       payments), including if the backfill script is run later.
+    4. Deletes his AAP_Reference_Commission and AAP_Reference_PaymentRecord
+       rows so the referrer page shows Commission 0 / Paid 0 / Due 0.
+    5. Institutions linked to him AFTER this script keep the default
+       CommissionSettled = 0, so only those new links can earn commission
+       (still only for fully paid service-charge bills inside the
+       signup–expiry window). Expired windows still block commission.
 
-  Identifies him as ReferenceID = 6 AND phone 01711991223.
-  If that pair is not found, nothing is changed.
+  Safe to run more than once.
+  Publish Web and SyncApi after this SQL so the app skips settled links.
+  Recommended order: run this SQL first, then publish. The code also
+  tolerates a missing column, so publishing first will not break other
+  referrers' commission.
 
-  Do not set those signup dates back to an older value, and do not run
-  FIX-Reference-Commission-Backfill.sql after moving a signup date backward:
-  that would bring old commission rows back.
-
-  Future payments on or after 2026-11-22 will still earn commission as usual.
-
-  If the preview looks wrong, change the last statement to ROLLBACK and re-run.
+  The settle/delete work runs inside a transaction and COMMITs at the end.
+  If the after-totals are not 0 / 0 / 0, change COMMIT to ROLLBACK and re-run.
 */
+
+SET NOCOUNT ON;
+
+IF COL_LENGTH(N'dbo.AAP_Reference_School', N'CommissionSettled') IS NULL
+BEGIN
+    ALTER TABLE dbo.AAP_Reference_School
+        ADD CommissionSettled BIT NOT NULL
+            CONSTRAINT DF_AAP_Reference_School_CommissionSettled DEFAULT (0);
+END
+GO
 
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
-DECLARE @ExpectedId int = 6;
-DECLARE @Phone nvarchar(50) = N'01711991223';
-DECLARE @Cutoff date = '2026-11-22';
+DECLARE @RefID int;
+DECLARE @Phone nvarchar(50);
 
-DECLARE @PhoneDigits nvarchar(11) =
-    RIGHT(REPLACE(REPLACE(@Phone, N'+88', N''), N' ', N''), 11);
-
-DECLARE @ReferenceID int, @RefName nvarchar(128), @RefPhone nvarchar(50);
-
-SELECT TOP 1
-    @ReferenceID = r.ReferenceID,
-    @RefName = r.Reference_Name,
-    @RefPhone = r.Reference_Phone
+SELECT
+    @RefID = r.ReferenceID,
+    @Phone = r.Reference_Phone
 FROM dbo.AAP_Reference r
-WHERE r.ReferenceID = @ExpectedId
-  AND REPLACE(REPLACE(ISNULL(r.Reference_Phone, N''), N'+88', N''), N' ', N'')
-      LIKE N'%' + @PhoneDigits;
+WHERE r.ReferenceID = 6
+  AND REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(r.Reference_Phone, N''))), N'+88', N''), N' ', N''), N'-', N'') = N'01711991223';
 
-IF @ReferenceID IS NULL
+IF @RefID IS NULL
 BEGIN
-    SELECT
-        N'Aborted: no AAP_Reference row with ReferenceID = 6 and phone 01711991223. Nothing was changed.' AS [Error];
-
-    SELECT
-        r.ReferenceID,
-        r.Reference_Name,
-        r.Reference_Phone
-    FROM dbo.AAP_Reference r
-    WHERE r.ReferenceID = @ExpectedId
-       OR REPLACE(REPLACE(ISNULL(r.Reference_Phone, N''), N'+88', N''), N' ', N'')
-          LIKE N'%' + @PhoneDigits
-    ORDER BY r.ReferenceID;
-
+    SELECT N'Aborted: Arifuzzaman (ReferenceID 6, phone 01711991223) was not found. No commission or payment rows were changed. The CommissionSettled column may already have been added.' AS Status;
     RETURN;
-END;
+END
 
 BEGIN TRAN;
 
--- 1) Before
 SELECT
+    N'Before' AS Stage,
     r.ReferenceID,
     r.Reference_Name,
     r.Reference_Phone,
-    CAST(ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Commission,
-    CAST(ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Paid,
+    CAST(ISNULL((SELECT SUM(c.Commission_Amount) FROM dbo.AAP_Reference_Commission c WHERE c.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Commission,
+    CAST(ISNULL((SELECT SUM(p.Amount) FROM dbo.AAP_Reference_PaymentRecord p WHERE p.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Paid,
     CAST(
-        ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.ReferenceID = r.ReferenceID), 0)
-      - ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.ReferenceID = r.ReferenceID), 0)
-    AS DECIMAL(18,2)) AS Due
+        ISNULL((SELECT SUM(c.Commission_Amount) FROM dbo.AAP_Reference_Commission c WHERE c.ReferenceID = r.ReferenceID), 0)
+        - ISNULL((SELECT SUM(p.Amount) FROM dbo.AAP_Reference_PaymentRecord p WHERE p.ReferenceID = r.ReferenceID), 0)
+        AS DECIMAL(18,2)
+    ) AS Due
 FROM dbo.AAP_Reference r
-WHERE r.ReferenceID = @ReferenceID;
+WHERE r.ReferenceID = @RefID;
 
 SELECT
-    rc.CommissionID,
-    rc.SchoolID,
-    s.SchoolName,
-    rc.InvoiceID,
-    rc.ServiceCharge_Amount,
-    rc.Commission_Percentage,
-    rc.Commission_Amount,
-    rc.Commission_Date
-FROM dbo.AAP_Reference_Commission rc
-LEFT JOIN dbo.SchoolInfo s ON s.SchoolID = rc.SchoolID
-WHERE rc.ReferenceID = @ReferenceID
-ORDER BY rc.CommissionID;
-
-SELECT
-    pr.ReferencePaymentRecordID,
-    pr.Amount,
-    pr.PaidDate,
-    pr.Paid_By,
-    pr.Payment_Method,
-    pr.Note,
-    pr.InvoiceID,
-    pr.Reference_School_ID
-FROM dbo.AAP_Reference_PaymentRecord pr
-WHERE pr.ReferenceID = @ReferenceID
-ORDER BY pr.ReferencePaymentRecordID;
-
-SELECT
+    N'Links to settle (dates will not change)' AS Stage,
     rs.Reference_School_ID,
     rs.SchoolID,
     s.SchoolName,
     rs.Percentage,
-    rs.School_SignUp_Date AS SignupDate_Before,
+    rs.School_SignUp_Date,
     rs.End_Reference_Date,
-    rs.InserDate
+    rs.CommissionSettled
 FROM dbo.AAP_Reference_School rs
 LEFT JOIN dbo.SchoolInfo s ON s.SchoolID = rs.SchoolID
-WHERE rs.ReferenceID = @ReferenceID
+WHERE rs.ReferenceID = @RefID
 ORDER BY rs.Reference_School_ID;
 
--- 2) Cut off old invoices from future backfill (must happen before the deletes)
 UPDATE dbo.AAP_Reference_School
-SET School_SignUp_Date = @Cutoff
-WHERE ReferenceID = @ReferenceID;
+SET CommissionSettled = 1
+WHERE ReferenceID = @RefID;
 
-SELECT @@ROWCOUNT AS SchoolLinks_SignupUpdatedTo_2026_11_22;
+SELECT @@ROWCOUNT AS LinksSettled;
 
--- 3) Remove commission and payout rows
 DELETE FROM dbo.AAP_Reference_Commission
-WHERE ReferenceID = @ReferenceID;
+WHERE ReferenceID = @RefID;
 
 SELECT @@ROWCOUNT AS CommissionRowsDeleted;
 
 DELETE FROM dbo.AAP_Reference_PaymentRecord
-WHERE ReferenceID = @ReferenceID;
+WHERE ReferenceID = @RefID;
 
-SELECT @@ROWCOUNT AS PayoutRowsDeleted;
+SELECT @@ROWCOUNT AS PaymentRowsDeleted;
 
--- 4) After — commission, paid and due should all be 0
 SELECT
+    N'After' AS Stage,
     r.ReferenceID,
     r.Reference_Name,
     r.Reference_Phone,
-    CAST(ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Commission,
-    CAST(ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Paid,
+    CAST(ISNULL((SELECT SUM(c.Commission_Amount) FROM dbo.AAP_Reference_Commission c WHERE c.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Commission,
+    CAST(ISNULL((SELECT SUM(p.Amount) FROM dbo.AAP_Reference_PaymentRecord p WHERE p.ReferenceID = r.ReferenceID), 0) AS DECIMAL(18,2)) AS Paid,
     CAST(
-        ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.ReferenceID = r.ReferenceID), 0)
-      - ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.ReferenceID = r.ReferenceID), 0)
-    AS DECIMAL(18,2)) AS Due
+        ISNULL((SELECT SUM(c.Commission_Amount) FROM dbo.AAP_Reference_Commission c WHERE c.ReferenceID = r.ReferenceID), 0)
+        - ISNULL((SELECT SUM(p.Amount) FROM dbo.AAP_Reference_PaymentRecord p WHERE p.ReferenceID = r.ReferenceID), 0)
+        AS DECIMAL(18,2)
+    ) AS Due
 FROM dbo.AAP_Reference r
-WHERE r.ReferenceID = @ReferenceID;
+WHERE r.ReferenceID = @RefID;
 
 SELECT
+    N'Links after settle' AS Stage,
     rs.Reference_School_ID,
     rs.SchoolID,
     s.SchoolName,
-    rs.Percentage,
-    rs.School_SignUp_Date AS SignupDate_After,
-    rs.End_Reference_Date
+    rs.School_SignUp_Date,
+    rs.End_Reference_Date,
+    rs.CommissionSettled
 FROM dbo.AAP_Reference_School rs
 LEFT JOIN dbo.SchoolInfo s ON s.SchoolID = rs.SchoolID
-WHERE rs.ReferenceID = @ReferenceID
+WHERE rs.ReferenceID = @RefID
 ORDER BY rs.Reference_School_ID;
 
--- Keep the changes:
 COMMIT;
--- To undo instead, comment out COMMIT above and uncomment:
--- ROLLBACK;

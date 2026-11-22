@@ -113,6 +113,7 @@ public sealed class AuthAssignedSchoolDto
     public decimal TotalCommission { get; set; }
     public decimal PaidCommission { get; set; }
     public bool Expired { get; set; }
+    public bool CommissionSettled { get; set; }
 }
 
 public sealed class AuthReferralPageDto

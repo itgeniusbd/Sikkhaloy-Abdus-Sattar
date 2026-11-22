@@ -919,12 +919,33 @@ public sealed partial class AuthorityInvoiceService
     internal static Task BackfillMissingCommissionAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
         => ApplyMissingCommissionAsync(con, tx, invoiceId: 0, schoolId, ct);
 
+    // Cache only the positive result so a pre-migration publish keeps working,
+    // then starts skipping settled links after the column is added (no recycle required).
+    private static int _commissionSettledColumnExists;
+
+    internal static async Task<bool> HasCommissionSettledColumnAsync(
+        SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_commissionSettledColumnExists == 1)
+            return true;
+
+        await using var cmd = new SqlCommand(
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.AAP_Reference_School', N'CommissionSettled') IS NULL THEN 0 ELSE 1 END",
+            con, tx);
+        var exists = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        if (exists)
+            _commissionSettledColumnExists = 1;
+        return exists;
+    }
+
     internal static async Task ApplyMissingCommissionAsync(
         SqlConnection con, SqlTransaction? tx, int invoiceId, int schoolId, CancellationToken ct)
     {
         try
         {
-            await using var cmd = new SqlCommand(MissingCommissionSql, con)
+            var sql = BuildMissingCommissionSql(
+                await HasCommissionSettledColumnAsync(con, tx, ct));
+            await using var cmd = new SqlCommand(sql, con)
             {
                 Transaction = tx
             };
@@ -937,8 +958,17 @@ public sealed partial class AuthorityInvoiceService
         }
     }
 
-    internal const string MissingCommissionSql =
-        """
+    // Keep in sync with Hybrid/Database/FIX-Reference-Commission-Backfill.sql
+    internal static string MissingCommissionSql => BuildMissingCommissionSql(includeSettledFilter: true);
+
+    internal static string BuildMissingCommissionSql(bool includeSettledFilter)
+    {
+        var settledFilter = includeSettledFilter
+            ? """
+                AND ISNULL(rs.CommissionSettled, 0) = 0
+"""
+            : "";
+        return """
         INSERT INTO AAP_Reference_Commission
             (ReferenceID, Reference_School_ID, InvoiceID, SchoolID,
              Commission_Amount, Commission_Percentage, ServiceCharge_Amount, Commission_Date)
@@ -994,9 +1024,11 @@ public sealed partial class AuthorityInvoiceService
                 AND rs.Percentage > 0
                 AND (rs.School_SignUp_Date IS NULL OR d.PaidOn >= rs.School_SignUp_Date)
                 AND (rs.End_Reference_Date IS NULL OR d.PaidOn <= rs.End_Reference_Date)
+        """ + settledFilter + """
         ) p
         WHERE p.rn = 1
         """;
+    }
 
     private static async Task ClearGraceIfNoDueAsync(
         SqlConnection con, SqlTransaction tx, int schoolId, CancellationToken ct)

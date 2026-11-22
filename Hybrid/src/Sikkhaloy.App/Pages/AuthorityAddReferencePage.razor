@@ -115,7 +115,13 @@
                     @foreach (var row in data.Assigned)
                     {
                         <tr class="@(row.Expired ? "is-invalid" : null)">
-                            <td>@row.SchoolName</td>
+                            <td>
+                                <a class="ab-link" href="@($"/authority/institutions/{row.SchoolID}")">@row.SchoolName</a>
+                                @if (row.CommissionSettled)
+                                {
+                                    <span class="al-settled">@Locale.T("al.settled")</span>
+                                }
+                            </td>
                             <td>@row.Phone</td>
                             <td>
                                 @if (editAssign == row.ReferenceSchoolID)

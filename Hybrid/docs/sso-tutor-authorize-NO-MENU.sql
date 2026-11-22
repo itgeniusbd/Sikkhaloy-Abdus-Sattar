@@ -1,4 +1,4 @@
--- Shikshalay Tutor SSO authorize page (/sso/tutor-authorize)
+-- Sikkhaloy Tutor SSO authorize page (/sso/tutor-authorize)
 -- ---------------------------------------------------------------------------
 -- DO NOT run this file on the live Edu database (or any Edu database).
 -- No INSERT is required.
@@ -13,6 +13,6 @@
 -- card). Teachers and students keep using the existing profile launch button.
 --
 -- After you publish Hybrid yourself (VS FolderProfile), school Admin and
--- Sub-Admin will see «শিক্ষক নিয়োগ / Shikshalay Tutor» on the dashboard.
+-- Sub-Admin will see «শিক্ষক নিয়োগ / Sikkhaloy Tutor» on the dashboard.
 -- Configure secrets and URLs on the server; do not run any SQL from this file.
 SELECT 'no menu SQL required for /sso/tutor-authorize' AS info;

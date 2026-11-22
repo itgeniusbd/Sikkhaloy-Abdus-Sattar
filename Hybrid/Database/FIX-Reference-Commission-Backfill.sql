@@ -1,4 +1,4 @@
-﻿/*
+/*
   FIX — Backfill missing referrer commission (ALL referrers, idempotent)
   Database: Edu (live). Run after reviewing READ-Musa-Khan-Commission.sql.
 
@@ -17,9 +17,24 @@
 
   Safe to run more than once: INSERT is guarded by NOT EXISTS (InvoiceID).
 
+  Adds AAP_Reference_School.CommissionSettled if the column is missing, then
+  skips links where CommissionSettled = 1 (settled / নিষ্পন্ন). Do not use this
+  to re-open those links. Run FIX-Arifuzzaman-Zero.sql first if that settle
+  has not been applied yet.
+
   The script runs inside a transaction and COMMITs at the end.
   If the preview looks wrong, change the last line to ROLLBACK and re-run.
 */
+
+SET NOCOUNT ON;
+
+IF COL_LENGTH(N'dbo.AAP_Reference_School', N'CommissionSettled') IS NULL
+BEGIN
+    ALTER TABLE dbo.AAP_Reference_School
+        ADD CommissionSettled BIT NOT NULL
+            CONSTRAINT DF_AAP_Reference_School_CommissionSettled DEFAULT (0);
+END
+GO
 
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -103,6 +118,7 @@ FROM (
         AND rs.Percentage > 0
         AND (rs.School_SignUp_Date IS NULL OR d.PaidOn >= rs.School_SignUp_Date)
         AND (rs.End_Reference_Date IS NULL OR d.PaidOn <= rs.End_Reference_Date)
+        AND ISNULL(rs.CommissionSettled, 0) = 0
 ) p
 WHERE p.rn = 1;
 

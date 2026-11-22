@@ -447,14 +447,20 @@ VALUES (0, @RefID, 0, 0, 0, @Amount, @Date, @PaidBy, @Method, @Note)
     private async Task<List<AuthAssignedSchoolDto>> LoadAssignedAsync(SqlConnection con, int refId, CancellationToken ct)
     {
         var items = new List<AuthAssignedSchoolDto>();
-        await using var cmd = new SqlCommand("""
+        var hasSettled = await AuthorityInvoiceService.HasCommissionSettledColumnAsync(con, tx: null, ct);
+        var settledCol = hasSettled
+            ? "ISNULL(rs.CommissionSettled, 0) AS CommissionSettled"
+            : "CAST(0 AS bit) AS CommissionSettled";
+        await using var cmd = new SqlCommand($"""
 SELECT
     rs.Reference_School_ID,
+    s.SchoolID,
     s.SchoolName,
     ISNULL(s.Phone, N'') AS Phone,
     rs.Percentage,
     rs.School_SignUp_Date,
     rs.End_Reference_Date,
+    {settledCol},
     ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.Reference_School_ID = rs.Reference_School_ID), 0) AS TotalCommission,
     ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.Reference_School_ID = rs.Reference_School_ID), 0) AS PaidCommission
 FROM dbo.AAP_Reference_School rs
@@ -476,6 +482,7 @@ ORDER BY rs.Reference_School_ID DESC
                 Percentage = M(reader["Percentage"]),
                 SignupDate = Dt(reader["School_SignUp_Date"]),
                 ExpireDate = expire,
+                CommissionSettled = B(reader["CommissionSettled"]),
                 TotalCommission = M(reader["TotalCommission"]),
                 PaidCommission = M(reader["PaidCommission"]),
                 Expired = expire.HasValue && expire.Value.Date < DateTime.Today
