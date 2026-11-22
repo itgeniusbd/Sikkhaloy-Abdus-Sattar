@@ -517,9 +517,9 @@ button.sp-act:disabled { cursor: progress; opacity: .7; }
     .sp-actions.is-many .tl-tile { flex-basis: 33.33%; max-width: 33.33%; }
 }
 
-/* Full-width Shikshalay Tutor banner under the original one-row quick links. */
-.sp-tutor-banner { margin: 0.15rem 0 0.9rem; }
-.sp-tutor-banner .tl-box { margin: 0; }
+/* Full-width Sikkhaloy Tutor banner under the original one-row quick links. */
+.sp-tutor-banner { margin: 0.15rem 0 0.9rem; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.sp-tutor-banner .tl-box { margin: 0; max-width: 100%; min-width: 0; box-sizing: border-box; }
 
 
 .sp-grid {
@@ -3872,3 +3872,32 @@ button.sp-act:disabled { cursor: progress; opacity: .7; }
 }
 .vc-card { width: min(100%, 420px); text-align: center; color: #fff; }
 .vc-orb, .vc-logo, .vc-ring, .vc-stop { } /* kept so old markup still paints if cached */
+
+/* tutor-banner-fit-v1: keep admin/student/teacher tutor buttons inside their container */
+.dash-hero-actions {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+    flex-wrap: wrap;
+}
+.dash-hero-actions .tl-box {
+    margin: 0;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 12rem;
+    box-sizing: border-box;
+}
+@media (max-width: 720px) {
+    .dash-page .dash-hero,
+    .dash-hero.is-web { flex-wrap: wrap; }
+    .dash-hero-actions {
+        flex: 1 1 100%;
+        width: 100%;
+        justify-content: center;
+    }
+    .dash-hero-actions .tl-box {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+}
+/* end-tutor-banner-fit-v1 */

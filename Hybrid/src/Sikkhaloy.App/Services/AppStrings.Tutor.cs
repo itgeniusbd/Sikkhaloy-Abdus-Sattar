@@ -23,7 +23,7 @@ public static partial class AppStrings
         ["tutor.title"] = "Sikkhaloy Tutor",
         ["tutor.studentCaption"] = "Find a tutor online and take a free demo class",
         ["tutor.teacherCaption"] = "Teach online and earn",
-        ["tutor.institutionTitle"] = "Hire teachers / Sikkhaloy Tutor",
+        ["tutor.institutionTitle"] = "Hire teachers — Sikkhaloy Tutor",
         ["tutor.institutionCaption"] = "Search teachers with your school name, logo and address",
     };
 
@@ -41,7 +41,7 @@ public static partial class AppStrings
         ["tutor.title"] = "শিক্ষালয় টিউটর",
         ["tutor.studentCaption"] = "অনলাইনে টিউটর খুঁজুন, ফ্রি ডেমো ক্লাস নিন",
         ["tutor.teacherCaption"] = "অনলাইনে ক্লাস নিয়ে আয় করুন",
-        ["tutor.institutionTitle"] = "শিক্ষক নিয়োগ / Sikkhaloy Tutor",
-        ["tutor.institutionCaption"] = "প্রতিষ্ঠানের নাম, লোগো ও ঠিকানা নিয়ে টিচার খুঁজুন",
+        ["tutor.institutionTitle"] = "শিক্ষক নিয়োগ — শিক্ষালয় টিউটর",
+        ["tutor.institutionCaption"] = "প্রতিষ্ঠানের নাম, লোগো ও ঠিকানা দিয়ে টিচার খুঁজুন",
     };
 }
