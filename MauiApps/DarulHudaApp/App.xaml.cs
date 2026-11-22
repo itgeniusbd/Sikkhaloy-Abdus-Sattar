@@ -1,4 +1,4 @@
-﻿namespace DarulHudaApp;
+namespace DarulHudaApp;
 
 public partial class App : Application
 {
@@ -9,7 +9,25 @@ public partial class App : Application
 
 	protected override Window CreateWindow(IActivationState? activationState)
 	{
-		// Direct page avoids Shell startup crashes on some Android devices
-		return new Window(new MainPage());
+		try
+		{
+			return new Window(new MainPage());
+		}
+		catch (Exception ex)
+		{
+			return new Window(new ContentPage
+			{
+				BackgroundColor = Colors.White,
+				Content = new ScrollView
+				{
+					Content = new Label
+					{
+						Text = ex.ToString(),
+						TextColor = Colors.Black,
+						Margin = 20
+					}
+				}
+			});
+		}
 	}
 }

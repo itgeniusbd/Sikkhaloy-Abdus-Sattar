@@ -1,4 +1,4 @@
-﻿namespace DarulHudaApp;
+namespace DarulHudaApp;
 
 public partial class AppShell : Shell
 {

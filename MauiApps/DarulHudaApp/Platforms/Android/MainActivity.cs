@@ -1,4 +1,5 @@
-﻿using Android.App;
+using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -19,6 +20,14 @@ public class MainActivity : MauiAppCompatActivity
 		try
 		{
 			Window?.SetSoftInputMode(SoftInput.AdjustResize);
+			if (Window is not null && OperatingSystem.IsAndroidVersionAtLeast(21))
+			{
+				Window.SetStatusBarColor(Android.Graphics.Color.ParseColor("#1C7147"));
+				if (OperatingSystem.IsAndroidVersionAtLeast(30))
+					Window.InsetsController?.SetSystemBarsAppearance(0, (int)WindowInsetsControllerAppearance.LightStatusBars);
+				else
+					Window.DecorView.SystemUiFlags &= ~SystemUiFlags.LightStatusBar;
+			}
 #if DEBUG
 			Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);
 #endif
@@ -26,5 +35,41 @@ public class MainActivity : MauiAppCompatActivity
 		catch
 		{
 		}
+
+		try
+		{
+			AppPush.Start(this);
+			AppPush.OpenFrom(Intent);
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("DARULHUDA", "Push startup: " + ex.Message);
+		}
+	}
+
+	protected override void OnNewIntent(Intent? intent)
+	{
+		base.OnNewIntent(intent);
+		if (intent is not null)
+		{
+			Intent = intent;
+			AppPush.OpenFrom(intent);
+		}
+	}
+
+	protected override void OnResume()
+	{
+		base.OnResume();
+		try { AppPush.ClearBadge(this); }
+		catch (Exception ex) { Android.Util.Log.Warn("DARULHUDA", "Clear badge: " + ex.Message); }
+		try { AppPush.OpenFrom(Intent); }
+		catch (Exception ex) { Android.Util.Log.Warn("DARULHUDA", "Open push: " + ex.Message); }
+	}
+
+	protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+	{
+		base.OnActivityResult(requestCode, resultCode, data);
+		// Result of the WebView file chooser / camera (see AppWebChromeClient)
+		AppWebChromeClient.HandleActivityResult(requestCode, resultCode, data);
 	}
 }

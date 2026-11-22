@@ -1,7 +1,81 @@
-﻿namespace DarulHudaApp;
+namespace DarulHudaApp;
 
 public static class InstitutionConfig
 {
-	public const string AppName = "Darul Huda";
-	public const string StartUrl = "https://sikkhaloy.com/Home/DarulHudaApp.html";
+	/// <summary>Full name as on the logo, used in the in-app header, about and contact pages.</summary>
+	public const string AppName = "মাদরাসা দারুল হুদা আল আরাবিয়্যা";
+	/// <summary>Shorter launcher / home-screen label.</summary>
+	public const string AppNameShort = "দারুল হুদা মাদরাসা";
+	public const string AppNameEn = "MADRASAH DARUL HUDA AL ARABIYA";
+	public const string Motto = "লালমনিরহাট সদর";
+	public const string SchoolId = "1224";
+	public const string HeadName = "মুফতি আব্দুর রজ্জাক";
+	public const string Phone = "01711962740";
+	public const string Email = "abrazzaque1118@gmail.com";
+	public const string Address = "এলজিইডি রোড, লালমনিরহাট সদর";
+	public const string Established = "১৪৪৪ হিজরী";
+	public const string HomeUrl = "https://hybrid.sikkhaloy.com/";
+	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
+
+	/// <summary>Solid header, tab bar and status bar colour, taken from the logo ring.</summary>
+	public const string BrandDark = "#1C7147";
+	public const string BrandDarker = "#155A38";
+	public const string BrandGold = "#F7941D";
+	public const string BrandGreen = "#2EA043";
+	public const string Cream = "#F3FAF4";
+
+	public const string TrustLine = "প্রতিষ্ঠাকাল : ১৪৪৪ হিজরী  ·  লালমনিরহাট সদর";
+	public const string AboutLead = "মাদরাসা দারুল হুদা আল আরাবিয়্যা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
+	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়। প্রতিষ্ঠান প্রধান ";
+	public const string AboutTail = "।";
+	public const string Pledge = "দ্বীনি শিক্ষা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।";
+	public const string ApiBaseUrl = "https://hybridapi.sikkhaloy.com";
+
+	/// <summary>
+	/// Hosts that open inside the app. Payment gateways stay in-app so the payment can return to the portal session.
+	/// </summary>
+	public static readonly string[] AllowedHostSuffixes =
+	[
+		"sikkhaloy.com",
+		"sslcommerz.com", "bka.sh", "bkash.com", "mynagad.com", "nagad.com.bd",
+		"shurjopayment.com", "aamarpay.com", "portwallet.com",
+	];
+
+	public static bool IsTrustedHost(string? host) =>
+		!string.IsNullOrEmpty(host)
+		&& (host.Equals("sikkhaloy.com", StringComparison.OrdinalIgnoreCase)
+			|| host.EndsWith(".sikkhaloy.com", StringComparison.OrdinalIgnoreCase));
+
+	public static bool IsTrustedUrl(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var u)
+		&& string.Equals(u.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+		&& IsTrustedHost(u.Host);
+
+	public static string? AbsoluteMediaUrl(string? url)
+	{
+		if (string.IsNullOrWhiteSpace(url)) return null;
+		url = url.Trim();
+		if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+			return url;
+		return ApiBaseUrl.TrimEnd('/') + "/" + url.TrimStart('/');
+	}
+
+	public static bool IsHybridUrl(string? url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var u)
+		&& u.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+		&& u.Host.Equals("hybrid.sikkhaloy.com", StringComparison.OrdinalIgnoreCase);
+
+	public static bool IsAllowedHost(string? host)
+	{
+		if (string.IsNullOrEmpty(host))
+			return false;
+
+		foreach (var s in AllowedHostSuffixes)
+		{
+			if (host.Equals(s, StringComparison.OrdinalIgnoreCase)
+				|| host.EndsWith("." + s, StringComparison.OrdinalIgnoreCase))
+				return true;
+		}
+		return false;
+	}
 }
