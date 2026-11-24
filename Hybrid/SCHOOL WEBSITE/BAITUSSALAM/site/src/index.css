@@ -1183,6 +1183,42 @@ button { cursor: pointer; }
 }
 .to-top.is-visible { opacity: 1; pointer-events: auto; }
 
+/* footer credit and to-top clearance */
+.footer-copy-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+.footer-copy-rights,
+.footer-copy-credit {
+  margin: 0;
+}
+.footer-copy-credit {
+  margin-right: 64px;
+  white-space: nowrap;
+}
+.footer-copy-credit a {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.footer-copy-credit a:hover {
+  color: #ffed00;
+}
+@media (max-width: 700px) {
+  .footer-copy-inner {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding-inline: 64px;
+  }
+  .footer-copy-credit {
+    margin-right: 0;
+    white-space: normal;
+  }
+}
+
 .project-contact { margin-top: 8px; }
 .contact-number {
   display: flex;

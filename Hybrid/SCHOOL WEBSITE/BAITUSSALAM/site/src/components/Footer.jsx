@@ -135,7 +135,15 @@ export default function Footer() {
       </div>
 
       <div className="footer-copy">
-        <div className="container">© {new Date().getFullYear()} {name}. {t('common.rights')}</div>
+        <div className="container footer-copy-inner">
+          <p className="footer-copy-rights">© {new Date().getFullYear()} {name}. {t('common.rights')}</p>
+          <p className="footer-copy-credit">
+            {t('common.techSupport')}{' '}
+            <a href="https://itgenius.com.bd/" target="_blank" rel="noopener noreferrer">
+              {t('common.techSupportName')}
+            </a>
+          </p>
+        </div>
       </div>
     </footer>;
 }
