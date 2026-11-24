@@ -1,0 +1,62 @@
+{
+  "eyebrowBn": "ক্যাম্পাস জীবন",
+  "eyebrowEn": "CAMPUS LIFE",
+  "titleBn": "ক্যাম্পাসে শিক্ষার্থীরা যা পায়",
+  "titleEn": "What Students Find on Our Campus",
+  "items": [
+    {
+      "id": "environment",
+      "icon": "house",
+      "titleBn": "আধুনিক ও মনোরম পরিবেশ",
+      "titleEn": "Modern and pleasant environment",
+      "descBn": "শিক্ষার্থীদের পড়াশোনার জন্য একটি শান্ত, পরিচ্ছন্ন ও সুশৃঙ্খল পরিবেশ অত্যন্ত জরুরি। উত্তরা, ঢাকায় ১৯৮৩ সালে প্রতিষ্ঠিত জামিয়া আরাবিয়া বাইতুস সালামের ক্যাম্পাসটি ধীরে ধীরে সমৃদ্ধ ও দৃষ্টিনন্দনভাবে গড়ে উঠেছে, যা শিক্ষার্থীদের মনকে প্রফুল্ল রাখে এবং পড়াশোনায় গভীর মনোযোগ দিতে সাহায্য করে।",
+      "descEn": "A quiet, clean and orderly environment is essential for study. The campus of Jamia Arabia Baitus Salam, established in 1983 in Uttara, Dhaka, has grown into a pleasant and well-kept setting that keeps students refreshed and helps them focus on their lessons.",
+      "link": ""
+    },
+    {
+      "id": "akhlaq",
+      "icon": "users",
+      "titleBn": "আখলাক ও নৈতিক শিক্ষা",
+      "titleEn": "Akhlaq & Moral Training",
+      "descBn": "শুধু জাগতিক সাফল্যই একটি সন্তানের জীবনের পূর্ণতা দিতে পারে না, যদি না তার মধ্যে উত্তম চরিত্র বা আখলাক থাকে। বর্তমান যুগে নৈতিক অবক্ষয় থেকে সন্তানদের দূরে রাখতে জামিয়া আরাবিয়া বাইতুস সালাম শিক্ষার্থীদের ইসলামি মূল্যবোধ, আদর্শ ও তাকওয়াভিত্তিক চরিত্র গঠনে সর্বোচ্চ অগ্রাধিকার দেয়। এজন্য নিয়মিত তারবিয়াতী মজলিসের ব্যবস্থা রয়েছে।",
+      "descEn": "Worldly success alone cannot complete a child's life without good character, or akhlaq. To keep students away from today's moral decline, Jamia Arabia Baitus Salam gives the highest priority to Islamic values, ideals and God-conscious character, supported by regular tarbiyah gatherings.",
+      "link": ""
+    },
+    {
+      "id": "technology",
+      "icon": "computer",
+      "titleBn": "নিরাপত্তা ও আধুনিক প্রযুক্তি",
+      "titleEn": "Security and modern technology",
+      "descBn": "যুগের চাহিদার সাথে তাল মিলিয়ে জামিয়া আরাবিয়া বাইতুস সালাম শিক্ষালয়ের মাধ্যমে হাজিরা, ফলাফল ও অভিভাবক যোগাযোগসহ প্রাতিষ্ঠানিক কার্যক্রম ডিজিটালভাবে পরিচালনা করছে। শিক্ষার্থীদের পড়াশোনার মানোন্নয়ন, প্রাতিষ্ঠানিক শৃঙ্খলা এবং নিরাপত্তা নিশ্চিত করতে শিক্ষাদানের পাশাপাশি প্রশাসনিক কাজেও আধুনিক প্রযুক্তি ব্যবহার করা হয়।",
+      "descEn": "Keeping pace with the times, Jamia Arabia Baitus Salam runs attendance, results and parent communication digitally through Sikkhaloy. Modern tools are used in both teaching and administration to raise the quality of study, keep institutional discipline and support security.",
+      "link": ""
+    },
+    {
+      "id": "attendance",
+      "icon": "clock",
+      "titleBn": "ডিজিটাল হাজিরা",
+      "titleEn": "Digital Attendance",
+      "descBn": "শিক্ষার্থীদের হাজিরা শিক্ষালয় সফটওয়্যারের মাধ্যমে ডিজিটালভাবে সংরক্ষণ করা হয়। অভিভাবকের মোবাইলে এসএমএস (SMS), নোটিশ ও ফলাফলের মাধ্যমে সন্তানের উপস্থিতি ও অগ্রগতি জানানো হয়, যাতে বাড়ি থেকেই মাদরাসার সাথে যুক্ত থাকা যায়।",
+      "descEn": "Student attendance is kept digitally through Sikkhaloy. Parents receive SMS updates, notices and results about their child's presence and progress, so they can stay connected with the madrasa from home.",
+      "link": ""
+    },
+    {
+      "id": "cctv",
+      "icon": "shield",
+      "titleBn": "সার্বক্ষণিক সিসিটিভি নিরাপত্তা",
+      "titleEn": "24/7 CCTV security",
+      "descBn": "পুরো ক্যাম্পাস, শ্রেণিকক্ষ এবং প্রবেশদ্বার সার্বক্ষণিকভাবে সিসিটিভি ক্যামেরার আওতাভুক্ত। দক্ষ তত্ত্বাবধানে পুরো মাদরাসার অভ্যন্তরীণ শৃঙ্খলা ও শিক্ষার্থীদের সর্বোচ্চ নিরাপত্তা নিশ্চিত করার চেষ্টা করা হয়।",
+      "descEn": "The campus, classrooms and entrances are under continuous CCTV coverage. With careful supervision, the madrasa works to maintain internal discipline and the highest possible safety for students.",
+      "link": ""
+    },
+    {
+      "id": "website",
+      "icon": "globe",
+      "titleBn": "নিজস্ব ওয়েবসাইট ও অ্যাপ",
+      "titleEn": "Own website and app",
+      "descBn": "মাদরাসার নিজস্ব ওয়েবসাইট ও শিক্ষালয় অ্যাপের মাধ্যমে অভিভাবকগণ ঘরে বসেই তাদের সন্তানের হাজিরা, পরীক্ষার ফলাফল, নোটিশ এবং প্রয়োজনীয় তথ্য দেখতে পারেন। এর ফলে শিক্ষক ও অভিভাবকদের মধ্যে একটি মজবুত ও নিয়মিত যোগাযোগ বজায় থাকে।",
+      "descEn": "Through the madrasa's own website and the Sikkhaloy app, parents can view their child's attendance, exam results, notices and essential updates from home. This keeps a steady line of communication between teachers and parents.",
+      "link": ""
+    }
+  ]
+}
