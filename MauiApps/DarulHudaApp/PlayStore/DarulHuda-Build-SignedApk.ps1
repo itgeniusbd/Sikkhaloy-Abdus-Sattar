@@ -122,10 +122,115 @@ function Stop-DotnetBuildServer {
     }
 }
 
+function Get-AndroidJavaHome {
+	$jdk = "C:\Program Files (x86)\Android\openjdk\jdk-17.0.14"
+	if (Test-Path -LiteralPath (Join-Path $jdk "bin\java.exe")) {
+		return $jdk
+	}
+	return $null
+}
+
+function Get-ApkSignerBat {
+	$root = Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools"
+	if (-not (Test-Path -LiteralPath $root)) {
+		return $null
+	}
+	$bat = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+		ForEach-Object { Join-Path $_.FullName "apksigner.bat" } |
+		Where-Object { Test-Path -LiteralPath $_ } |
+		Sort-Object -Descending |
+		Select-Object -First 1
+	return $bat
+}
+
+function Clear-StaleAndroidPackages {
+	param(
+		[Parameter(Mandatory = $true)][string]$Root,
+		[Parameter(Mandatory = $true)][string[]]$Filters
+	)
+	if (-not (Test-Path -LiteralPath $Root)) {
+		return
+	}
+	foreach ($filter in $Filters) {
+		Get-ChildItem -LiteralPath $Root -Recurse -File -Filter $filter -ErrorAction SilentlyContinue |
+			Where-Object { $_.Name -notmatch "idsig" } |
+			ForEach-Object {
+				try {
+					Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+					Write-Host "Removed stale package: $($_.FullName)"
+				}
+				catch {
+					Write-Host "Could not remove $($_.FullName): $($_.Exception.Message)"
+				}
+			}
+	}
+}
+
+function Find-PublishedAndroidPackage {
+	param(
+		[Parameter(Mandatory = $true)][string]$Root,
+		[Parameter(Mandatory = $true)][string]$PreferredFilter,
+		[Parameter(Mandatory = $true)][string]$FallbackFilter,
+		[Parameter(Mandatory = $true)][datetime]$Started
+	)
+	if (-not (Test-Path -LiteralPath $Root)) {
+		return $null
+	}
+	$files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -ErrorAction SilentlyContinue |
+		Where-Object {
+			$_.Name -notmatch "idsig" -and
+			($_.Name -like $PreferredFilter -or $_.Name -like $FallbackFilter)
+		} | Sort-Object LastWriteTime -Descending)
+	if ($files.Count -eq 0) {
+		return $null
+	}
+	$preferred = @($files | Where-Object { $_.Name -like $PreferredFilter })
+	$pool = $preferred
+	if ($pool.Count -eq 0) {
+		$pool = $files
+	}
+	foreach ($minutes in 1, 30, 180) {
+		$cutoff = $Started.AddMinutes(-$minutes)
+		$hit = @($pool | Where-Object { $_.LastWriteTime -ge $cutoff })
+		if ($hit.Count -gt 0) {
+			return $hit[0]
+		}
+	}
+	return $pool[0]
+}
+
+function Test-AndroidPackageSignature {
+	param([Parameter(Mandatory = $true)][string]$Path)
+	if ($Path -notlike "*.apk") {
+		return
+	}
+	$signer = Get-ApkSignerBat
+	if ([string]::IsNullOrWhiteSpace($signer)) {
+		Write-Host "apksigner not found; skipped signature check for $Path"
+		return
+	}
+	$jdk = Get-AndroidJavaHome
+	if ($jdk) {
+		$env:JAVA_HOME = $jdk
+	}
+	$out = & $signer verify --print-certs -- $Path 2>&1 | ForEach-Object { $_.ToString() }
+	$code = $LASTEXITCODE
+	$cnLines = @($out | Where-Object { $_ -match "Signer #|certificate DN:|Distinguished Name" })
+	foreach ($line in $cnLines) {
+		Write-Host "  $line"
+	}
+	$joined = ($out -join " ")
+	if ($code -ne 0 -or $joined -match "DOES NOT VERIFY") {
+		throw "The package at $Path is not a valid signed APK (apksigner did not verify). Not copying to Output."
+	}
+}
+
+
 function Invoke-SignedPublishApk {
     $log = Join-Path $env:TEMP ("signed-publish-apk-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
     $errLog = "$log.err"
     $started = Get-Date
+    Clear-StaleAndroidPackages -Root $publishRoot -Filters @("*-Signed.apk", "*.apk")
     $argList = @(
         "publish", $project, "-nodeReuse:false", "-p:UseSharedCompilation=false",
         "-c", "Release",
@@ -159,25 +264,12 @@ function Invoke-SignedPublishApk {
             throw "dotnet publish (apk) failed with exit code $code."
         }
 
-        $cutoff = $started.AddMinutes(-1)
-        $candidates = @(
-            Get-ChildItem -Path $publishDir, $publishRoot -Filter "*-Signed.apk" -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.LastWriteTime -ge $cutoff } |
-                Sort-Object LastWriteTime -Descending
-        )
-        if ($candidates.Count -eq 0) {
-            $candidates = @(
-                Get-ChildItem -Path $publishDir, $publishRoot -Filter "*.apk" -File -ErrorAction SilentlyContinue |
-                    Where-Object { $_.Name -notmatch "idsig" -and $_.LastWriteTime -ge $cutoff } |
-                    Sort-Object LastWriteTime -Descending
-            )
-        }
-        if ($candidates.Count -eq 0) {
+        $signed = Find-PublishedAndroidPackage -Root $publishRoot -PreferredFilter "*-Signed.apk" -FallbackFilter "*.apk" -Started $started
+        if ($null -eq $signed) {
             Write-LogTail -LogPath $log
-            throw "dotnet publish (apk) exited 0 but no new .apk was found under $publishDir (newer than $cutoff)."
+            throw "dotnet publish (apk) exited 0 but no .apk was found under $publishRoot."
         }
-
-        $signed = $candidates[0]
+        Test-AndroidPackageSignature -Path $signed.FullName
         if ($signed -isnot [System.IO.FileInfo]) {
             throw "Internal error: expected a file, got $($signed.GetType().FullName)."
         }
