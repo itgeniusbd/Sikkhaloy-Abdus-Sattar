@@ -162,41 +162,79 @@ public partial class MainPage : ContentPage
 		HeaderRow.Padding = pad;
 	}
 
+	bool _fittingHeaderNames;
+
 	void FitHeaderNames()
 	{
+		if (_fittingHeaderNames)
+			return;
+
 		var width = HeaderNameBn.Width;
 		if (width <= 1 && HeaderNameBn.Parent is VisualElement parent)
 			width = parent.Width;
 		if (width <= 1)
 			return;
 
-		const double max = 20;
-		const double min = 13;
-		double lo = min, hi = max, best = min;
-		for (var i = 0; i < 12; i++)
+		_fittingHeaderNames = true;
+		try
 		{
-			var mid = Math.Round((lo + hi) / 2, 1);
-			HeaderNameBn.FontSize = mid;
-			HeaderNameEn.FontSize = mid;
-			var bn = HeaderNameBn.Measure(width, double.PositiveInfinity);
-			var en = HeaderNameEn.Measure(width, double.PositiveInfinity);
-			var fits = bn.Width <= width + 1 && en.Width <= width + 1
-				&& bn.Height <= mid * 1.85 && en.Height <= mid * 1.85;
-			if (fits)
-			{
-				best = mid;
-				lo = mid + 0.1;
-			}
-			else
-			{
-				hi = mid - 0.1;
-			}
+			const double pad = 1;
+			var target = Math.Max(1, width - pad);
+			FitLabelToColumnWidth(HeaderNameBn, target);
+			FitLabelToColumnWidth(HeaderNameEn, target);
+			var bnW = MeasureLabelWidth(HeaderNameBn);
+			var enW = MeasureLabelWidth(HeaderNameEn);
+			var msg = $"Header names fitted col={width:0.0} target={target:0.0} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
+			System.Diagnostics.Debug.WriteLine(msg);
+#if ANDROID
+			Android.Util.Log.Info("DarulHuda", msg);
+#endif
+		}
+		finally
+		{
+			_fittingHeaderNames = false;
+		}
+	}
+
+	static void FitLabelToColumnWidth(Label label, double targetWidth)
+	{
+		label.LineBreakMode = LineBreakMode.NoWrap;
+		label.MaxLines = 1;
+		label.FontAutoScalingEnabled = false;
+		label.CharacterSpacing = 0;
+
+		const double min = 11;
+		const double max = 46;
+		var font = label.FontSize > 0 ? label.FontSize : 18;
+		for (var i = 0; i < 3; i++)
+		{
+			label.FontSize = font;
+			var measured = MeasureLabelWidth(label);
+			if (measured <= 0.5)
+				return;
+			font = Math.Clamp(font * targetWidth / measured, min, max);
 		}
 
-		HeaderNameBn.FontSize = best;
-		HeaderNameEn.FontSize = best;
-		HeaderNameBn.LineBreakMode = LineBreakMode.TailTruncation;
-		HeaderNameEn.LineBreakMode = LineBreakMode.TailTruncation;
+		label.FontSize = font;
+		var width = MeasureLabelWidth(label);
+		if (width > targetWidth + 0.4)
+		{
+			font = Math.Clamp(font * targetWidth / Math.Max(width, 0.5), min, max);
+			label.FontSize = font;
+			width = MeasureLabelWidth(label);
+		}
+
+		if (width > 0.5 && width < targetWidth - 0.4)
+		{
+			var gaps = Math.Max(1, (label.Text?.Length ?? 1) - 1);
+			label.CharacterSpacing = (targetWidth - width) / gaps;
+		}
+	}
+
+	static double MeasureLabelWidth(Label label)
+	{
+		var size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
+		return size.Width;
 	}
 
 	void FitPublicPageAlign()
@@ -856,8 +894,6 @@ public partial class MainPage : ContentPage
 				new Span { Text = InstitutionConfig.AboutLead },
 				new Span { Text = InstitutionConfig.Established, TextColor = highlight, FontFamily = "HindSiliguriBold" },
 				new Span { Text = InstitutionConfig.AboutMid },
-				new Span { Text = InstitutionConfig.HeadName, TextColor = highlight, FontFamily = "HindSiliguriBold" },
-				new Span { Text = InstitutionConfig.AboutTail },
 			}
 		};
 		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });

@@ -91,7 +91,9 @@
                     </Border>
 
                     <Grid Margin="12,2,12,8" ColumnDefinitions="108,2,*" ColumnSpacing="8">
-                        <Image Source="about_emblem.png" Aspect="AspectFit" HeightRequest="100" VerticalOptions="Center" />
+                        <Grid WidthRequest="100" HeightRequest="100" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Image Source="about_icon.svg" Aspect="AspectFit" WidthRequest="100" HeightRequest="100" />
+                        </Grid>
                         <BoxView Grid.Column="1" Color="#1C7147" WidthRequest="2" Margin="0,6" />
                         <Label x:Name="AboutBody" Grid.Column="2" FontFamily="HindSiliguri" FontSize="12.5" TextColor="#1A1A1A" LineHeight="1.28" VerticalOptions="Center" LineBreakMode="WordWrap" />
                     </Grid>
