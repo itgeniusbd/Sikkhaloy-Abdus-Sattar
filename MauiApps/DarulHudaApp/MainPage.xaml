@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     x:Class="DarulHudaApp.MainPage"
-    Title="মাদরাসা দারুল হুদা আল আরাবিয়্যা"
+    Title="দারুল হুদা মাদরাসা"
     BackgroundColor="#E8F5EB">
 
     <Grid RowDefinitions="Auto,*,Auto">
@@ -46,9 +46,8 @@
                         </Border>
                     </Grid>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0" HorizontalOptions="Fill">
-                        <Label x:Name="HeaderNameBn" Text="মাদরাসা দারুল হুদা আল আরাবিয়্যা" TextColor="#F7941D" FontFamily="HindSiliguriBold" FontSize="17" LineBreakMode="WordWrap" MaxLines="2" FontAutoScalingEnabled="False" HorizontalOptions="Fill" />
-                        <Label x:Name="HeaderNameEn" Text="MADRASAH DARUL HUDA AL ARABIYA" TextColor="#F7941D" FontFamily="HindSiliguriBold" FontSize="11" LineBreakMode="WordWrap" MaxLines="2" FontAutoScalingEnabled="False" Margin="0,1,0,0" HorizontalOptions="Fill" />
-                        <Label x:Name="HeaderMotto" Text="লালমনিরহাট সদর" TextColor="White" FontFamily="HindSiliguriSemiBold" FontSize="12.5" FontAutoScalingEnabled="False" Margin="0,1,0,0" />
+                        <Label x:Name="HeaderNameBn" Text="দারুল হুদা মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <Label x:Name="HeaderNameEn" Text="DARUL HUDA MADRASAH" TextColor="#F7941D" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" Margin="0,2,0,0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                         <BoxView HeightRequest="2.5" Color="#F7941D" Margin="0,3,0,0" HorizontalOptions="Fill" />
                     </VerticalStackLayout>
                 </Grid>
@@ -82,7 +81,8 @@
 
             <!-- HOME: about-mockup content (no school-icon cards) -->
             <ScrollView x:Name="HomeView" BackgroundColor="#F3FAF4">
-                <VerticalStackLayout Padding="0,6,0,16" Spacing="0" BackgroundColor="#F3FAF4">
+                <Grid x:Name="HomeAlign" BackgroundColor="#F3FAF4">
+                <VerticalStackLayout Padding="0,6,0,16" Spacing="0" BackgroundColor="#F3FAF4" VerticalOptions="Center">
                     <Border Margin="48,2,48,8" Padding="16,6" BackgroundColor="#1C7147" Stroke="#F7941D" StrokeThickness="1.4" HorizontalOptions="Center">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="18" />
@@ -119,11 +119,13 @@
                             LineHeight="1.35" />
                     </Border>
                 </VerticalStackLayout>
+                </Grid>
             </ScrollView>
 
             <!-- যোগাযোগ: school-icon branch cards, tappable mobile -->
             <ScrollView x:Name="ContactView" IsVisible="False" BackgroundColor="#E8F5EB">
-                <VerticalStackLayout Padding="0,10,0,20" Spacing="0">
+                <Grid x:Name="ContactAlign" BackgroundColor="#E8F5EB">
+                <VerticalStackLayout Padding="0,10,0,20" Spacing="0" VerticalOptions="Center">
                     <Border Margin="48,0,48,12" Padding="3" BackgroundColor="#1C7147" Stroke="#F7941D" StrokeThickness="1.2" HorizontalOptions="Center">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="20" />
@@ -158,6 +160,7 @@
                             InputTransparent="True" />
                     </Border>
                 </VerticalStackLayout>
+                </Grid>
             </ScrollView>
 
             <!-- FEATURES -->

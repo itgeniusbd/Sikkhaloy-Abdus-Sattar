@@ -6,6 +6,7 @@ using Android.Provider;
 using AndroidX.Core.App;
 using Firebase;
 using Firebase.Messaging;
+using Android.Webkit;
 using AndroidNet = Android.Net;
 
 namespace DarulHudaApp;
@@ -35,6 +36,7 @@ public static class AppPush
 	public const string TextChannelId = "darul_huda_push";
 	public const string CallChannelId = "school_incoming_call_v2";
 	const string PrefsName = "hybrid_sikkhaloy";
+	const string SettledLogsKey = "settled_call_logs";
 	const string AskedBatteryKey = "asked_battery";
 	const string AskedFullScreenKey = "asked_fullscreen";
 	const int PermissionRequest = 4101;
@@ -85,6 +87,136 @@ public static class AppPush
 	{
 		_silencedLog = logId ?? _activeLog;
 		_silencedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+	}
+
+	/// <summary>
+	/// The user accepted or declined this call (lock-screen or in-app). Persist the log id
+	/// and tell the portal, with WebView cookies, so opening the app later does not show the call again.
+	/// A missed / ignored call is not marked and stays unread.
+	/// </summary>
+	public static void MarkCallRead(Context? context, IncomingCallRequest? request)
+	{
+		if (context is not null)
+			RememberContext(context);
+		var ctx = context ?? _app;
+		var logId = request?.LogId ?? _activeLog;
+		Silence(logId);
+		if (ctx is not null)
+			PersistSettled(ctx, logId);
+		if (request is not null)
+			ReportHeard(request);
+		PullBridge.SuppressSettledCalls();
+	}
+
+	public static bool IsCallRead(Context? context, string? logId)
+	{
+		if (!string.IsNullOrEmpty(logId) && IsSilenced(logId))
+			return true;
+		if (string.IsNullOrEmpty(logId))
+			return false;
+		var ctx = context ?? _app;
+		if (ctx is null)
+			return false;
+		return SettledLogIds(ctx).Contains(logId);
+	}
+
+	public static string[] SettledLogIds(Context? context = null)
+	{
+		var ctx = context ?? _app;
+		if (ctx is null)
+			return [];
+		try
+		{
+			var prefs = ctx.ApplicationContext!.GetSharedPreferences(PrefsName, FileCreationMode.Private);
+			var raw = prefs?.GetString(SettledLogsKey, "") ?? "";
+			if (string.IsNullOrWhiteSpace(raw))
+				return [];
+			var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+			const long keepMs = 14L * 24 * 60 * 60 * 1000;
+			return raw.Split(';', StringSplitOptions.RemoveEmptyEntries)
+				.Select(part => part.Split('|'))
+				.Where(p => p.Length >= 1 && !string.IsNullOrWhiteSpace(p[0]))
+				.Where(p => p.Length < 2 || !long.TryParse(p[1], out var at) || now - at <= keepMs)
+				.Select(p => p[0])
+				.Distinct(StringComparer.Ordinal)
+				.ToArray();
+		}
+		catch
+		{
+			return [];
+		}
+	}
+
+	static void PersistSettled(Context context, string? logId)
+	{
+		if (string.IsNullOrWhiteSpace(logId))
+			return;
+		try
+		{
+			var prefs = context.ApplicationContext!.GetSharedPreferences(PrefsName, FileCreationMode.Private);
+			if (prefs is null)
+				return;
+			var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+			const long keepMs = 14L * 24 * 60 * 60 * 1000;
+			var items = SettledLogIds(context)
+				.Where(id => !string.Equals(id, logId, StringComparison.Ordinal))
+				.Take(39)
+				.ToList();
+			items.Insert(0, logId);
+			// SettledLogIds already dropped stale ids; rewrite with a fresh timestamp for this one.
+			var raw = string.Join(';', items.Select((id, i) => id + "|" + (i == 0 ? now : now)));
+			prefs.Edit()!.PutString(SettledLogsKey, raw)!.Apply();
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "Persist settled: " + ex.Message);
+		}
+	}
+
+	public static void ReportHeard(IncomingCallRequest request)
+	{
+		var url = (request.HeardUrl ?? "").Trim();
+		if (!InstitutionConfig.IsTrustedUrl(url))
+			return;
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+				using var post = new HttpRequestMessage(HttpMethod.Post, url);
+				AttachWebCookies(post, url);
+				using var response = await http.SendAsync(post);
+				if (!response.IsSuccessStatusCode)
+				{
+					using var get = new HttpRequestMessage(HttpMethod.Get, url);
+					AttachWebCookies(get, url);
+					await http.SendAsync(get);
+				}
+			}
+			catch (Exception ex)
+			{
+				Android.Util.Log.Warn("SCHOOLPUSH", "Heard: " + ex.Message);
+			}
+		});
+	}
+
+	/// <summary>When the WebView is up, retry heardUrl with cookies in case the lock-screen post ran without a session.</summary>
+	public static void RetryHeardWithCookies()
+	{
+		if (_lastRequest is null || !IsCallRead(_app, _lastRequest.LogId))
+			return;
+		ReportHeard(_lastRequest);
+	}
+
+	static void AttachWebCookies(HttpRequestMessage request, string url)
+	{
+		try
+		{
+			var cookies = CookieManager.Instance?.GetCookie(url);
+			if (!string.IsNullOrWhiteSpace(cookies))
+				request.Headers.TryAddWithoutValidation("Cookie", cookies);
+		}
+		catch { }
 	}
 
 	static void PlayPhoneRingtone(Context context)
@@ -150,7 +282,7 @@ public static class AppPush
 		if (!InForeground(context) || !_nativePathActive)
 			return;
 		StopNativePath(context, closeScreen: true);
-		if (_lastRequest is not null && !IsSilenced(_lastRequest.LogId))
+		if (_lastRequest is not null && !IsCallRead(context, _lastRequest.LogId))
 			RingInApp(context, _lastRequest);
 	}
 
@@ -237,7 +369,7 @@ public static class AppPush
 	{
 		RememberContext(context);
 		var logId = request.LogId ?? "";
-		if (IsSilenced(logId))
+		if (IsCallRead(context, logId) || IsSilenced(logId))
 			return;
 		if (!string.IsNullOrEmpty(logId) && logId == _activeLog)
 			return;
@@ -283,6 +415,8 @@ public static class AppPush
 	{
 		if (_app is null)
 			return;
+		// In-app Accept / Decline already updated the portal; persist so a later launch does not show it again.
+		PersistSettled(_app, _activeLog ?? _lastRequest?.LogId);
 		StopCall(_app, closeScreen: true, stopWeb: false);
 	}
 

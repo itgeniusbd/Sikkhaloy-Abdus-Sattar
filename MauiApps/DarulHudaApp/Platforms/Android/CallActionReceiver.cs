@@ -17,6 +17,7 @@ public sealed class CallActionReceiver : BroadcastReceiver
 		var request = AppPush.FromIntent(intent);
 		if (intent.Action == ActionDecline)
 		{
+			AppPush.MarkCallRead(context, request);
 			AppPush.DismissIncomingCall(context);
 			return;
 		}

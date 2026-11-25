@@ -2,11 +2,11 @@ namespace DarulHudaApp;
 
 public static class InstitutionConfig
 {
-	/// <summary>Full name as on the logo, used in the in-app header, about and contact pages.</summary>
-	public const string AppName = "মাদরাসা দারুল হুদা আল আরাবিয়্যা";
-	/// <summary>Shorter launcher / home-screen label.</summary>
+	/// <summary>Name used in the in-app header, about and contact pages, and as a notification fallback.</summary>
+	public const string AppName = "দারুল হুদা মাদরাসা";
+	/// <summary>Launcher / home-screen label (same as AppName).</summary>
 	public const string AppNameShort = "দারুল হুদা মাদরাসা";
-	public const string AppNameEn = "MADRASAH DARUL HUDA AL ARABIYA";
+	public const string AppNameEn = "DARUL HUDA MADRASAH";
 	public const string Motto = "লালমনিরহাট সদর";
 	public const string SchoolId = "1224";
 	public const string HeadName = "মুফতি আব্দুর রজ্জাক";
@@ -25,7 +25,7 @@ public static class InstitutionConfig
 	public const string Cream = "#F3FAF4";
 
 	public const string TrustLine = "প্রতিষ্ঠাকাল : ১৪৪৪ হিজরী  ·  লালমনিরহাট সদর";
-	public const string AboutLead = "মাদরাসা দারুল হুদা আল আরাবিয়্যা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
+	public const string AboutLead = "দারুল হুদা মাদরাসা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
 	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়। প্রতিষ্ঠান প্রধান ";
 	public const string AboutTail = "।";
 	public const string Pledge = "দ্বীনি শিক্ষা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।";

@@ -50,7 +50,6 @@ public sealed class IncomingCallActivity : Activity
 	Bitmap? _avatarBmp;
 	bool _speaking;
 	bool _speakerOn = true;
-	bool _heardSent;
 	MediaPlayer? _player;
 	IExoPlayer? _exo;
 	Tts? _tts;
@@ -127,7 +126,7 @@ public sealed class IncomingCallActivity : Activity
 		SetContentView(BuildView(speaking: true));
 		_ = LoadAvatarAsync();
 		StartTimer();
-		ReportHeard();
+		AppPush.MarkCallRead(this, _request);
 		StartPlayback();
 	}
 
@@ -397,6 +396,8 @@ public sealed class IncomingCallActivity : Activity
 
 	void Decline(object? sender, EventArgs e)
 	{
+		// Decline is treated as read: later opening the app must not show this call again.
+		AppPush.MarkCallRead(this, _request);
 		AppPush.DismissIncomingCall(this);
 		HangUp();
 	}
@@ -767,32 +768,6 @@ public sealed class IncomingCallActivity : Activity
 		}
 		catch { }
 		_audioCache = null;
-	}
-
-	void ReportHeard()
-	{
-		if (_heardSent)
-			return;
-		var url = (_request.HeardUrl ?? "").Trim();
-		if (!(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-			|| url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
-			return;
-		_heardSent = true;
-		_ = Task.Run(async () =>
-		{
-			try
-			{
-				using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-				using var response = await http.PostAsync(url, null);
-				if (!response.IsSuccessStatusCode)
-					await http.GetAsync(url);
-			}
-			catch (Exception ex)
-			{
-				Android.Util.Log.Warn("SCHOOLPUSH", "Heard: " + ex.Message);
-				_heardSent = false;
-			}
-		});
 	}
 
 	async Task LoadAvatarAsync()

@@ -75,7 +75,7 @@ public partial class MainPage : ContentPage
 	{
 		InitializeComponent();
 		FitHeaderLogo();
-		SizeChanged += (_, _) => FitHeaderLogo();
+		SizeChanged += (_, _) => { FitHeaderLogo(); FitHeaderNames(); FitPublicPageAlign(); };
 		ApplyInstitutionCopy();
 		StartHeaderMotion();
 		BuildHomeRows();
@@ -101,6 +101,8 @@ public partial class MainPage : ContentPage
 	{
 		base.OnAppearing();
 		FitHeaderLogo();
+		FitHeaderNames();
+		FitPublicPageAlign();
 		if (_loaded)
 			return;
 
@@ -158,6 +160,51 @@ public partial class MainPage : ContentPage
 			&& Math.Abs(HeaderRow.Padding.Bottom - pad.Bottom) < 0.5)
 			return;
 		HeaderRow.Padding = pad;
+	}
+
+	void FitHeaderNames()
+	{
+		var width = HeaderNameBn.Width;
+		if (width <= 1 && HeaderNameBn.Parent is VisualElement parent)
+			width = parent.Width;
+		if (width <= 1)
+			return;
+
+		const double max = 20;
+		const double min = 13;
+		double lo = min, hi = max, best = min;
+		for (var i = 0; i < 12; i++)
+		{
+			var mid = Math.Round((lo + hi) / 2, 1);
+			HeaderNameBn.FontSize = mid;
+			HeaderNameEn.FontSize = mid;
+			var bn = HeaderNameBn.Measure(width, double.PositiveInfinity);
+			var en = HeaderNameEn.Measure(width, double.PositiveInfinity);
+			var fits = bn.Width <= width + 1 && en.Width <= width + 1
+				&& bn.Height <= mid * 1.85 && en.Height <= mid * 1.85;
+			if (fits)
+			{
+				best = mid;
+				lo = mid + 0.1;
+			}
+			else
+			{
+				hi = mid - 0.1;
+			}
+		}
+
+		HeaderNameBn.FontSize = best;
+		HeaderNameEn.FontSize = best;
+		HeaderNameBn.LineBreakMode = LineBreakMode.TailTruncation;
+		HeaderNameEn.LineBreakMode = LineBreakMode.TailTruncation;
+	}
+
+	void FitPublicPageAlign()
+	{
+		if (HomeView.Height > 1)
+			HomeAlign.MinimumHeightRequest = HomeView.Height;
+		if (ContactView.Height > 1)
+			ContactAlign.MinimumHeightRequest = ContactView.Height;
 	}
 
 	static double StatusBarInset()
@@ -507,6 +554,10 @@ public partial class MainPage : ContentPage
 		catch
 		{
 		}
+#if ANDROID
+		try { PullBridge.SuppressSettledCalls(); } catch { }
+		try { AppPush.RetryHeardWithCookies(); } catch { }
+#endif
 	}
 
 	// Called from the page script (background thread) when portal mode or the URL changes.
@@ -793,7 +844,6 @@ public partial class MainPage : ContentPage
 		Title = InstitutionConfig.AppName;
 		HeaderNameBn.Text = InstitutionConfig.AppName;
 		HeaderNameEn.Text = InstitutionConfig.AppNameEn;
-		HeaderMotto.Text = InstitutionConfig.Motto;
 		TrustPillLabel.Text = InstitutionConfig.TrustLine;
 		PledgeLabel.Text = InstitutionConfig.Pledge;
 		HomeFactsTitle.Text = "প্রয়োজনীয় তথ্য";
@@ -810,6 +860,7 @@ public partial class MainPage : ContentPage
 				new Span { Text = InstitutionConfig.AboutTail },
 			}
 		};
+		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });
 	}
 
 	private void OnEmailTapped(string email) => OpenExternal(new Uri("mailto:" + email));

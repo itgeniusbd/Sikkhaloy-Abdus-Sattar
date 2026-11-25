@@ -100,6 +100,23 @@ public sealed class PullBridge : Java.Lang.Object
 
 	public static void StopWebRing() => Eval(VoiceArmScript + "window.__hsSkipSettle=true;window.__hsMuteNative=false;(function(){try{var v=window.sikkhaloyVoice;if(v&&v.stop)v.stop();}catch(e){}})();window.__hsSkipSettle=false;");
 
+	/// <summary>
+	/// After a lock-screen (or in-app) accept/decline, stop the portal from reopening that call UI.
+	/// Only settled log ids are closed; a missed call is left for the portal to show.
+	/// </summary>
+	public static void SuppressSettledCalls()
+	{
+		var ids = AppPush.SettledLogIds();
+		if (ids.Length == 0)
+			return;
+		var map = string.Join(",", ids.Select(id => "'" + id.Replace("\\", "").Replace("'", "") + "':1"));
+		Eval(VoiceArmScript +
+			"window.__hsSettledLogs=Object.assign(window.__hsSettledLogs||{},{" + map + "});" +
+			"(function(){function settled(){try{var href=location.href||'';var body=document.body&&document.body.innerText||'';for(var id in window.__hsSettledLogs){if(id&&(href.indexOf(id)!==-1||body.indexOf(id)!==-1))return true;}}catch(e){}return false;}" +
+			"function hide(){if(!settled())return;try{window.__hsSkipSettle=true;var v=window.sikkhaloyVoice;if(v&&v.stop)v.stop();window.__hsSkipSettle=false;}catch(e){window.__hsSkipSettle=false;}}" +
+			"hide();if(!window.__hsSettledWatch){window.__hsSettledWatch=1;try{new MutationObserver(function(){setTimeout(hide,80);}).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}}})();");
+	}
+
 	static void Eval(string script)
 	{
 		if (_web is null || !_web.TryGetTarget(out var view))
