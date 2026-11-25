@@ -107,12 +107,6 @@ public sealed class IncomingCallActivity : Activity
 				Window?.AddFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
 				Window?.SetStatusBarColor(AColor.Transparent);
 				Window?.SetNavigationBarColor(AColor.Transparent);
-				if (OperatingSystem.IsAndroidVersionAtLeast(30))
-					Window?.InsetsController?.SetSystemBarsAppearance(
-						(int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars),
-						(int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars));
-				else if (Window is not null && OperatingSystem.IsAndroidVersionAtLeast(26))
-					Window.DecorView.SystemUiFlags |= SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar;
 			}
 		}
 		catch { }
@@ -138,7 +132,7 @@ public sealed class IncomingCallActivity : Activity
 
 	AView BuildView(bool speaking)
 	{
-		var gold = AColor.ParseColor(InstitutionConfig.BrandDark);
+		var gold = AColor.ParseColor("#F6E3A1");
 		var school = string.IsNullOrWhiteSpace(_request.SchoolName) ? InstitutionConfig.AppName : _request.SchoolName!;
 		var title = string.IsNullOrWhiteSpace(_request.Title) ? school : _request.Title;
 
@@ -147,9 +141,9 @@ public sealed class IncomingCallActivity : Activity
 
 		var wash = new GradientDrawable(GradientDrawable.Orientation.TopBottom, new int[]
 		{
-			AColor.Argb(238, 255, 255, 255),
-			AColor.Argb(244, 243, 250, 245),
-			AColor.Argb(250, 227, 242, 232)
+			AColor.Argb(236, 46, 155, 87),
+			AColor.Argb(244, 35, 138, 74),
+			AColor.Argb(250, 27, 110, 59)
 		});
 		root.AddView(new AView(this) { Background = wash }, new FrameLayout.LayoutParams(
 			ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -177,7 +171,7 @@ public sealed class IncomingCallActivity : Activity
 			TopMargin = Dp(28),
 			BottomMargin = Dp(8)
 		};
-		avatarHost.AddView(new PulseRingsView(this, AColor.ParseColor("#1E7D3A")), MatchFrame());
+		avatarHost.AddView(new PulseRingsView(this, AColor.ParseColor("#F6E3A1")), MatchFrame());
 
 		var spinPad = Dp(22);
 		avatarHost.AddView(new SpinGlowView(this), new FrameLayout.LayoutParams(
@@ -211,7 +205,7 @@ public sealed class IncomingCallActivity : Activity
 			Gravity = GravityFlags.Center
 		};
 		name.SetTypeface(Typeface.SansSerif, TypefaceStyle.Bold);
-		name.SetTextColor(AColor.ParseColor(InstitutionConfig.TextDark));
+		name.SetTextColor(AColor.White);
 		name.SetPadding(0, Dp(22), 0, Dp(8));
 		content.AddView(name, Match());
 
@@ -221,7 +215,7 @@ public sealed class IncomingCallActivity : Activity
 			TextSize = 16f,
 			Gravity = GravityFlags.Center
 		};
-		subtitle.SetTextColor(AColor.ParseColor(InstitutionConfig.TextMuted));
+		subtitle.SetTextColor(AColor.ParseColor("#E6F5EA"));
 		subtitle.SetPadding(Dp(8), 0, Dp(8), Dp(12));
 		content.AddView(subtitle, Match());
 
@@ -249,7 +243,7 @@ public sealed class IncomingCallActivity : Activity
 				TextSize = 15f,
 				Gravity = GravityFlags.Center
 			};
-			_elapsedView.SetTextColor(AColor.ParseColor(InstitutionConfig.TextDark));
+			_elapsedView.SetTextColor(AColor.White);
 			_elapsedView.SetPadding(0, Dp(8), 0, 0);
 			content.AddView(_elapsedView, Match());
 		}
@@ -328,7 +322,7 @@ public sealed class IncomingCallActivity : Activity
 			StartAcceptPulse(button);
 
 		var text = new TextView(this) { Text = label, TextSize = 14f, Gravity = GravityFlags.Center };
-		text.SetTextColor(AColor.ParseColor(InstitutionConfig.TextDark));
+		text.SetTextColor(AColor.White);
 		text.SetTypeface(Typeface.SansSerif, TypefaceStyle.Bold);
 		text.SetPadding(0, Dp(2), 0, 0);
 		wrap.AddView(text, Match());
@@ -340,7 +334,7 @@ public sealed class IncomingCallActivity : Activity
 		var wrap = new LinearLayout(this) { Orientation = Orientation.Vertical };
 		wrap.SetGravity(GravityFlags.CenterHorizontal);
 		var button = new AButton(this);
-		button.Background = CircleFill("#5F7367");
+		button.Background = CircleFill("#1B6E3B");
 		button.SetScaleType(ImageView.ScaleType.CenterInside);
 		button.SetPadding(Dp(20), Dp(20), Dp(20), Dp(20));
 		button.ContentDescription = "স্পিকার";
@@ -361,7 +355,7 @@ public sealed class IncomingCallActivity : Activity
 			TextSize = 14f,
 			Gravity = GravityFlags.Center
 		};
-		text.SetTextColor(AColor.ParseColor(InstitutionConfig.TextDark));
+		text.SetTextColor(AColor.White);
 		text.SetTypeface(Typeface.SansSerif, TypefaceStyle.Bold);
 		wrap.AddView(text, Match());
 		button.Tag = text;
@@ -1010,10 +1004,10 @@ public sealed class IncomingCallActivity : Activity
 			var colors = new int[]
 			{
 				AColor.Transparent,
-				AColor.ParseColor("#801E7D3A"),
-				AColor.ParseColor("#FF4FA968"),
-				AColor.ParseColor("#FF1E7D3A"),
-				AColor.ParseColor("#FF4FA968"),
+				AColor.ParseColor("#80F6E3A1"),
+				AColor.ParseColor("#FFF6E3A1"),
+				AColor.White,
+				AColor.ParseColor("#FFF6E3A1"),
 				AColor.Transparent
 			};
 			var shader = new SweepGradient(cx, cy, colors, new[] { 0f, 0.45f, 0.62f, 0.72f, 0.84f, 1f });
@@ -1040,7 +1034,7 @@ public sealed class IncomingCallActivity : Activity
 
 		public WaveformView(Context context) : base(context)
 		{
-			_paint.Color = AColor.ParseColor("#1E7D3A");
+			_paint.Color = AColor.ParseColor("#F6E3A1");
 			_anim = ValueAnimator.OfFloat(0f, (float)(Math.PI * 2));
 			_anim!.SetDuration(900);
 			_anim.RepeatCount = ValueAnimator.Infinite;

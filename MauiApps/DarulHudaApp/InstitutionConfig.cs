@@ -18,17 +18,18 @@ public static class InstitutionConfig
 	public const string HomeUrl = "https://hybrid.sikkhaloy.com/";
 	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
 
-	/// <summary>Solid header, tab bar and status bar colour, taken from the logo ring.</summary>
-	// Light theme (white + very light green, deep green accents), from the login-page reference.
-	public const string BrandDark = "#1E7D3A";
-	public const string BrandDarker = "#17652F";
-	public const string BrandGreen = "#4FA968";
-	public const string BrandSoft = "#E3F2E8";
-	public const string PageBg = "#F3FAF5";
-	public const string Cream = "#F3FAF5";
-	public const string CardBorder = "#DCEBE1";
-	public const string TextDark = "#1B3A26";
-	public const string TextMuted = "#6B7F72";
+	// Mockup theme, a little lighter (user request): green #2E9B57 -> #238A4A, mint page, gold hairlines.
+	public const string BrandDark = "#2E9B57";
+	public const string BrandDarker = "#238A4A";
+	public const string BrandText = "#1F7F45";
+	public const string BrandGreen = "#45B56E";
+	public const string BrandSoft = "#E6F5EA";
+	public const string PageBg = "#F0F9F2";
+	public const string Cream = "#F0F9F2";
+	public const string CardBorder = "#D3EBDA";
+	public const string Gold = "#D4A437";
+	public const string TextDark = "#2B3A31";
+	public const string TextMuted = "#5B6B61";
 
 	public const string TrustLine = "প্রতিষ্ঠাকাল : ২০২২ ইং  ·  লালমনিরহাট সদর";
 	public const string AboutLead = "দারুল হুদা মাদরাসা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";

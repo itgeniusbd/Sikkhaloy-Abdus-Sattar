@@ -22,15 +22,16 @@ public class MainActivity : MauiAppCompatActivity
 			Window?.SetSoftInputMode(SoftInput.AdjustResize);
 			if (Window is not null && OperatingSystem.IsAndroidVersionAtLeast(21))
 			{
-				Window.SetStatusBarColor(Android.Graphics.Color.White);
-				Window.SetNavigationBarColor(Android.Graphics.Color.ParseColor(InstitutionConfig.PageBg));
-				const int light = (int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars);
+				Window.SetStatusBarColor(Android.Graphics.Color.ParseColor(InstitutionConfig.BrandDarker));
+				Window.SetNavigationBarColor(Android.Graphics.Color.White);
 				if (OperatingSystem.IsAndroidVersionAtLeast(30))
-					Window.InsetsController?.SetSystemBarsAppearance(light, light);
+					Window.InsetsController?.SetSystemBarsAppearance(
+						(int)WindowInsetsControllerAppearance.LightNavigationBars,
+						(int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars));
 				else if (OperatingSystem.IsAndroidVersionAtLeast(26))
-					Window.DecorView.SystemUiFlags |= SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar;
-				else if (OperatingSystem.IsAndroidVersionAtLeast(23))
-					Window.DecorView.SystemUiFlags |= SystemUiFlags.LightStatusBar;
+					Window.DecorView.SystemUiFlags = (Window.DecorView.SystemUiFlags & ~SystemUiFlags.LightStatusBar) | SystemUiFlags.LightNavigationBar;
+				else
+					Window.DecorView.SystemUiFlags &= ~SystemUiFlags.LightStatusBar;
 			}
 #if DEBUG
 			Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);

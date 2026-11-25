@@ -77,13 +77,15 @@ public partial class MainPage : ContentPage
 		SizeChanged += (_, _) => RequestFitChrome();
 		ApplyInstitutionCopy();
 		RequestFitChrome();
-		StartHeaderMotion();
+		// Re-check once the window has its final position (status bar fill only; no layout loop).
+		Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), RequestFitChrome);
+		Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1500), RequestFitChrome);
 		BuildHomeRows();
 		BuildContactCards();
 		BuildFeatureCards();
 		WireTab(TabHome, ShowHome);
 		WireTab(TabContact, ShowContact);
-		WireTab(TabLogin, ShowLogin);
+		WireTab(TabShare, ShareApp);
 		WireTab(TabFeatures, ShowFeatures);
 		ShowTab(Tab.Home);
 
@@ -119,36 +121,6 @@ public partial class MainPage : ContentPage
 		ShowHome();
 	}
 
-	/// <summary>
-	/// Keeps the seal below the status bar, with space on every side, so the circle is not clipped.
-	/// The header itself stays one solid green, including behind the clock.
-	/// </summary>
-	void StartHeaderMotion()
-	{
-		Ripple(WaveA, 0);
-		Ripple(WaveB, 560);
-		Ripple(WaveC, 1120);
-		var pill = new Animation(v => TrustPill.StrokeDashOffset = v, 0, 30);
-		pill.Commit(this, "TrustBorderSpin", 16, 1600, Easing.Linear, repeat: () => true);
-	}
-
-	void Ripple(Border wave, int delayMs)
-	{
-		wave.AnchorX = 0.5;
-		wave.AnchorY = 0.5;
-		wave.Scale = 1;
-		wave.Opacity = 0;
-		Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(delayMs), () =>
-		{
-			var anim = new Animation(t =>
-			{
-				wave.Scale = 1 + (t * 0.42);
-				wave.Opacity = (1 - t) * 0.9;
-			});
-			anim.Commit(wave, "Ripple" + delayMs, 16, 1680, Easing.CubicOut, repeat: () => true);
-		});
-	}
-
 	bool _fitChromeQueued;
 	double _lastHomeMin = -1;
 	double _lastContactMin = -1;
@@ -176,15 +148,34 @@ public partial class MainPage : ContentPage
 		});
 	}
 
+	/// <summary>
+	/// Solid green status bar: when the page draws under the status bar (edge-to-edge), a green strip of exactly the
+	/// covered height sits above the header. Otherwise the window status bar colour (MainActivity) shows and the strip is 0.
+	/// </summary>
 	void FitHeaderLogo()
 	{
-		var inset = StatusBarInset();
-		var pad = new Thickness(12, Math.Max(4, (inset > 0 ? inset : 8) - 6), 12, 0);
-		if (Math.Abs(HeaderRow.Padding.Top - pad.Top) < 0.5
-			&& Math.Abs(HeaderRow.Padding.Left - pad.Left) < 0.5
-			&& Math.Abs(HeaderRow.Padding.Bottom - pad.Bottom) < 0.5)
-			return;
-		HeaderRow.Padding = pad;
+		double under = 0;
+#if ANDROID
+		try
+		{
+			var inset = StatusBarInset();
+			if (inset > 0 && Handler?.PlatformView is Android.Views.View v && v.IsAttachedToWindow)
+			{
+				var loc = new int[2];
+				v.GetLocationOnScreen(loc);
+				var density = DeviceDisplay.MainDisplayInfo.Density;
+				if (density < 1)
+					density = 1;
+				under = Math.Max(0, inset - loc[1] / density);
+			}
+		}
+		catch (Exception ex)
+		{
+			System.Diagnostics.Debug.WriteLine("Status fill: " + ex.Message);
+		}
+#endif
+		if (Math.Abs(StatusBarFill.HeightRequest - under) >= 0.5)
+			StatusBarFill.HeightRequest = under;
 	}
 
 	void FitPublicPageAlign()
@@ -740,47 +731,50 @@ public partial class MainPage : ContentPage
 		label.GestureRecognizers.Add(tap);
 	}
 
-	private static void WireTab(Border tab, Action action)
+	private static void WireTab(View tab, Action action)
 	{
 		var tap = new TapGestureRecognizer();
 		tap.Tapped += (_, _) => action();
 		tab.GestureRecognizers.Add(tap);
 	}
 
-	// Font Awesome glyphs (square vector icons — Size sets both axes, AspectFit, never stretched)
-	private const string GlyphHome = "\uf015";      // house
-	private const string GlyphContact = "\uf095";   // phone (যোগাযোগ)
-	private const string GlyphLogin = "\uf2f6";     // right-to-bracket
-	private const string GlyphFeatures = "\uf03a";  // list
-
 	private void ShowTab(Tab tab)
 	{
 		_tab = tab;
-		MarkTab(TabHome, LblHome, IconHome, GlyphHome, tab == Tab.Home);
-		MarkTab(TabLogin, LblLogin, IconLogin, GlyphLogin, tab == Tab.Login);
-		MarkTab(TabContact, LblContact, IconContact, GlyphContact, tab == Tab.Contact);
-		MarkTab(TabFeatures, LblFeatures, IconFeatures, GlyphFeatures, tab == Tab.Features);
+		MarkTab(BoxHome, IconHome, LblHome, LineHome, "ic_home", tab == Tab.Home);
+		MarkTab(BoxContact, IconContact, LblContact, LineContact, "ic_phone", tab == Tab.Contact);
+		MarkTab(BoxShare, IconShare, LblShare, LineShare, "ic_share", false);
+		MarkTab(BoxFeatures, IconFeatures, LblFeatures, LineFeatures, "ic_grid", tab == Tab.Features);
 	}
 
-	private static void MarkTab(Border tab, Label label, Image icon, string glyph, bool on)
+	// Active: green rounded square with a white SVG icon, bold green label and underline. Idle: green icon, dark label.
+	private static void MarkTab(Border box, Image icon, Label label, BoxView line, string svg, bool on)
 	{
-		var active = Color.FromArgb(InstitutionConfig.BrandDark);
-		var idle = Color.FromArgb(InstitutionConfig.TextMuted);
-		label.TextColor = on ? active : idle;
+		box.BackgroundColor = on ? Color.FromArgb(InstitutionConfig.BrandDark) : Colors.Transparent;
+		icon.Source = ImageSource.FromFile(svg + (on ? "_w.png" : "_g.png"));
+		label.TextColor = Color.FromArgb(on ? InstitutionConfig.BrandText : InstitutionConfig.TextDark);
 		label.FontFamily = on ? "HindSiliguriBold" : "HindSiliguriSemiBold";
-		tab.StrokeShape = new RoundRectangle { CornerRadius = 18 };
-		tab.BackgroundColor = on ? Color.FromArgb(InstitutionConfig.BrandSoft) : Colors.Transparent;
-		icon.Aspect = Aspect.AspectFit;
-		icon.WidthRequest = 22;
-		icon.HeightRequest = 22;
-		icon.Source = new FontImageSource
-		{
-			FontFamily = "FASolid",
-			Glyph = glyph,
-			Size = 22,
-			Color = on ? active : idle
-		};
+		line.IsVisible = on;
 	}
+
+	private async void ShareApp()
+	{
+		try
+		{
+			await Share.Default.RequestAsync(new ShareTextRequest
+			{
+				Title = InstitutionConfig.AppName,
+				Text = InstitutionConfig.AppName + " অ্যাপ",
+				Uri = "https://play.google.com/store/apps/details?id=com.sikkhaloy.darulhuda"
+			});
+		}
+		catch (Exception ex)
+		{
+			System.Diagnostics.Debug.WriteLine("Share: " + ex.Message);
+		}
+	}
+
+	private void OnLoginCtaTapped(object? sender, TappedEventArgs e) => ShowLogin();
 
 	private static Tab TabFor(string? url)
 	{
@@ -813,7 +807,7 @@ public partial class MainPage : ContentPage
 			Text = number,
 			FontFamily = "HindSiliguriBold",
 			FontSize = 13,
-			TextColor = Color.FromArgb(InstitutionConfig.BrandDark),
+			TextColor = Color.FromArgb(InstitutionConfig.BrandText),
 			HorizontalTextAlignment = TextAlignment.Center,
 			VerticalTextAlignment = TextAlignment.Center
 		};
@@ -839,11 +833,11 @@ public partial class MainPage : ContentPage
 	{
 		Title = InstitutionConfig.AppName;
 		HeaderNameBn.Text = InstitutionConfig.AppName;
-		TrustPillLabel.Text = InstitutionConfig.TrustLine;
-		PledgeLabel.Text = InstitutionConfig.Pledge;
-		HomeFactsTitle.Text = "প্রয়োজনীয় তথ্য";
+		HeaderNameEn.Text = InstitutionConfig.AppNameEn;
+		TrustYear.Text = "প্রতিষ্ঠিত : " + InstitutionConfig.Established;
+		TrustPlace.Text = InstitutionConfig.Motto;
 
-		var highlight = Color.FromArgb(InstitutionConfig.BrandDark);
+		var highlight = Color.FromArgb(InstitutionConfig.BrandText);
 		AboutBody.FormattedText = new FormattedString
 		{
 			Spans =
@@ -859,44 +853,70 @@ public partial class MainPage : ContentPage
 
 	private void OnEmailTapped(string email) => OpenExternal(new Uri("mailto:" + email));
 
+	// প্রতিষ্ঠান তথ্য card: green circle icon, bold green label, dark value; faint separators between rows.
 	void BuildHomeRows()
 	{
 		HomeBranchesHost.Children.Clear();
-		var brand = Color.FromArgb(InstitutionConfig.BrandDark);
-		(string glyph, string text)[] rows =
+		var brandText = Color.FromArgb(InstitutionConfig.BrandText);
+		var dark = Color.FromArgb(InstitutionConfig.TextDark);
+		(string icon, string label, string value)[] rows =
 		[
-			("\uf3c5", "ঠিকানা : " + InstitutionConfig.Address),
-			("\uf007", "প্রতিষ্ঠান প্রধান : " + InstitutionConfig.HeadName),
-			("\uf133", "প্রতিষ্ঠাকাল : " + InstitutionConfig.Established),
+			("ic_pin_w.png", "ঠিকানা : ", InstitutionConfig.Address),
+			("ic_person_w.png", "প্রতিষ্ঠান প্রধান : ", InstitutionConfig.HeadName),
+			("ic_doc_w.png", "প্রতিষ্ঠাকাল : ", InstitutionConfig.Established),
 		];
-		foreach (var (glyph, text) in rows)
+		for (var i = 0; i < rows.Length; i++)
 		{
-			var row = new HorizontalStackLayout { Spacing = 10, Padding = new Thickness(4, 2) };
-			row.Children.Add(new Image
+			var (icon, label, value) = rows[i];
+			var row = new Grid
 			{
-				WidthRequest = 18,
-				HeightRequest = 18,
+				ColumnDefinitions = new ColumnDefinitionCollection { new(GridLength.Auto), new(GridLength.Star) },
+				ColumnSpacing = 12,
+				Padding = new Thickness(2, 10)
+			};
+			var circle = new Border
+			{
+				WidthRequest = 34,
+				HeightRequest = 34,
+				Padding = 0,
+				StrokeThickness = 0,
+				BackgroundColor = Color.FromArgb(InstitutionConfig.BrandDark),
 				VerticalOptions = LayoutOptions.Center,
-				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 16, Color = brand }
-			});
-			row.Children.Add(new Label
+				StrokeShape = new RoundRectangle { CornerRadius = 17 },
+				Content = new Image
+				{
+					Source = icon,
+					WidthRequest = 17,
+					HeightRequest = 17,
+					HorizontalOptions = LayoutOptions.Center,
+					VerticalOptions = LayoutOptions.Center
+				}
+			};
+			row.Add(circle, 0);
+			row.Add(new Label
 			{
-				Text = text,
-				FontFamily = "HindSiliguriSemiBold",
-				FontSize = 13.5,
-				TextColor = brand,
+				FontSize = 14,
 				LineBreakMode = LineBreakMode.WordWrap,
-				VerticalOptions = LayoutOptions.Center
-			});
+				VerticalOptions = LayoutOptions.Center,
+				FormattedText = new FormattedString
+				{
+					Spans =
+					{
+						new Span { Text = label, FontFamily = "HindSiliguriBold", TextColor = brandText },
+						new Span { Text = value, FontFamily = "HindSiliguriSemiBold", TextColor = dark },
+					}
+				}
+			}, 1);
 			HomeBranchesHost.Children.Add(row);
+			if (i < rows.Length - 1)
+				HomeBranchesHost.Children.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#E3F1E7"), Margin = new Thickness(46, 0, 0, 0) });
 		}
 	}
-
 
 	void BuildContactCards()
 	{
 		ContactHost.Children.Clear();
-		var brand = Color.FromArgb(InstitutionConfig.BrandDark);
+		var brand = Color.FromArgb(InstitutionConfig.BrandText);
 		var card = SoftCard();
 		var body = new VerticalStackLayout { Spacing = 8 };
 		var head = new Grid
@@ -1017,7 +1037,7 @@ public partial class MainPage : ContentPage
 				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 20, Color = Color.FromArgb(InstitutionConfig.BrandDark) }
 			};
 			var col = new VerticalStackLayout { Spacing = 2 };
-			col.Children.Add(new Label { Text = title, FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Color.FromArgb(InstitutionConfig.BrandDark) });
+			col.Children.Add(new Label { Text = title, FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Color.FromArgb(InstitutionConfig.BrandText) });
 			col.Children.Add(new Label { Text = body, FontFamily = "HindSiliguri", FontSize = 13, TextColor = Color.FromArgb(InstitutionConfig.TextDark), LineBreakMode = LineBreakMode.WordWrap });
 			row.Add(iconWrap, 0);
 			row.Add(col, 1);
