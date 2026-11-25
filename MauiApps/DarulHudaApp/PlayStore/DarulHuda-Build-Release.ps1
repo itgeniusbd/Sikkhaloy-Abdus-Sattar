@@ -1,26 +1,29 @@
-# Darul Huda Madrasah signed Release APK + Play AAB (versionName 1.0.0, versionCode 1).
+# Darul Huda Madrasah signed Release APK + Play AAB (versionName 1.0.1, versionCode 2).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
+# For a test APK only, prefer DarulHuda-Build-SignedApk.ps1 (creates the keystore if needed).
 # Run (PowerShell):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\A.SATTAR-PC\Downloads\DarulHuda-Build-Release.ps1"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\PlayStore\DarulHuda-Build-Release.ps1"
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$project = "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\DarulHudaApp.csproj"
+$projectDir = "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp"
+$project = Join-Path $projectDir "DarulHudaApp.csproj"
 $keystore = "F:\Keystores\DarulHudaApp\darulhuda-upload.keystore"
 $alias = "darulhuda"
-$versionName = "1.0.0"
-$destApk = "C:\Users\A.SATTAR-PC\Downloads\DarulHuda-v$versionName.apk"
-$destAab = "C:\Users\A.SATTAR-PC\Downloads\DarulHuda-v$versionName-play.aab"
-$googleServices = "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\Platforms\Android\google-services.json"
-$storeEnv = "HYBRID_UPLOAD_STORE_PASS"
-$keyEnv = "HYBRID_UPLOAD_KEY_PASS"
+$versionName = "1.0.1"
+$outputDir = Join-Path $projectDir "Output"
+$destApk = Join-Path $outputDir "DarulHuda-v$versionName.apk"
+$destAab = Join-Path $outputDir "DarulHuda-v$versionName-play.aab"
+$googleServices = Join-Path $projectDir "Platforms\Android\google-services.json"
+$storeEnv = "DARULHUDA_UPLOAD_STORE_PASS"
+$keyEnv = "DARULHUDA_UPLOAD_KEY_PASS"
 
 if (-not (Test-Path -LiteralPath $project)) {
     throw "Project not found: $project"
 }
 if (-not (Test-Path -LiteralPath $keystore)) {
-    throw "Upload keystore not found: $keystore"
+    throw "Upload keystore not found: $keystore`nCreate it first with PlayStore\DarulHuda-Create-Keystore.ps1 or run DarulHuda-Build-SignedApk.ps1."
 }
 if (-not (Test-Path -LiteralPath $googleServices)) {
     Write-Host "BLOCKER: Platforms\Android\google-services.json is missing."
@@ -31,8 +34,9 @@ if (-not (Test-Path -LiteralPath $googleServices)) {
 }
 
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
 
-Write-Host "Hybrid Sikkhaloy Release APK + Play AAB"
+Write-Host "Darul Huda Madrasah Release APK + Play AAB"
 Write-Host "  project : $project"
 Write-Host "  keystore: $keystore"
 Write-Host "  alias   : $alias"
@@ -59,7 +63,7 @@ finally {
     $secure = $null
 }
 
-$publishRoot = "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\bin\Release\net10.0-android"
+$publishRoot = Join-Path $projectDir "bin\Release\net10.0-android"
 $publishDir = Join-Path $publishRoot "publish"
 
 function Write-LogTail {
@@ -113,7 +117,7 @@ function Invoke-SignedPublish {
     Write-Host "Publishing $Format (log: $log) ..."
     try {
         $p = Start-Process -FilePath $dotnet -ArgumentList $argList `
-            -WorkingDirectory (Split-Path -Parent $project) `
+            -WorkingDirectory $projectDir `
             -Wait -PassThru -NoNewWindow `
             -RedirectStandardOutput $log `
             -RedirectStandardError $errLog

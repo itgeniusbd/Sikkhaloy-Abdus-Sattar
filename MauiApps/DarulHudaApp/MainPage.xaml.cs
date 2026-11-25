@@ -68,10 +68,6 @@ public partial class MainPage : ContentPage
 		// Print: route window.print to the native PrintManager
 		"try{window.print=function(){try{B.print();}catch(e){}};}catch(e){}" +
 		"window.sikkhaloyNativePush={platform:'fcm',token:function(){try{return B.pushToken()||'';}catch(e){return '';}}};" +
-		"window.sikkhaloyNativeCallUi=true;window.sikkhaloyNativePushHandlesCall=function(){return true;};" +
-		"(function(){function mute(){try{var v=window.sikkhaloyVoice;if(!v||v.__nativeMuted)return;v.__nativeMuted=true;" +
-		"v.ringTone=function(){return Promise.resolve(false);};v.ringFile=function(){return Promise.resolve(false);};" +
-		"try{if(v.stop)v.stop();}catch(e){}}catch(e){}}mute();if(!window.__hsMuteRing){window.__hsMuteRing=setInterval(mute,300);}})();" +
 		"try{window.dispatchEvent(new Event('sikkhaloy-native-push'));}catch(e){}" +
 		"report();})();";
 

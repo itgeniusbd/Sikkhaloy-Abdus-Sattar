@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content;
 using Android.OS;
+using Android.Media;
 using Android.Provider;
 using AndroidX.Core.App;
 using Firebase;
@@ -40,9 +41,122 @@ public static class AppPush
 
 	public static string? Token { get; private set; }
 	public static string? PendingUrl { get; set; }
+	public static volatile bool UiResumed;
+
+	static Context? _app;
+	static string? _activeLog;
+	static string? _silencedLog;
+	static long _silencedAt;
+	static IncomingCallRequest? _lastRequest;
+	static bool _nativePathActive;
+	static Ringtone? _fgRingtone;
+
+	/// <summary>Raised when the call was settled somewhere else, so a lock-screen screen can close.</summary>
+	public static event Action? CallDismissed;
+
+	public static void RememberContext(Context context) => _app ??= context.ApplicationContext;
+
+	/// <summary>True when the main activity is resumed, the screen is on, and the keyguard is not showing.</summary>
+	public static bool InForeground(Context context)
+	{
+		if (!UiResumed)
+			return false;
+		try
+		{
+			if (context.GetSystemService(Context.KeyguardService) is KeyguardManager guard && guard.IsKeyguardLocked)
+				return false;
+			if (context.GetSystemService(Context.PowerService) is PowerManager power && !power.IsInteractive)
+				return false;
+		}
+		catch { }
+		return true;
+	}
+
+	public static bool IsSilenced(string? logId)
+	{
+		if (_silencedAt == 0 || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - _silencedAt > 120_000)
+			return false;
+		if (string.IsNullOrEmpty(logId))
+			return true;
+		return string.Equals(logId, _silencedLog, StringComparison.Ordinal);
+	}
+
+	static void Silence(string? logId)
+	{
+		_silencedLog = logId ?? _activeLog;
+		_silencedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+	}
+
+	static void PlayPhoneRingtone(Context context)
+	{
+		StopPhoneRingtone();
+		try
+		{
+			var uri = RingtoneManager.GetDefaultUri(RingtoneType.Ringtone);
+			_fgRingtone = RingtoneManager.GetRingtone(context.ApplicationContext, uri);
+			if (_fgRingtone is null)
+				return;
+			if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+				_fgRingtone.Looping = true;
+			var attrs = new AudioAttributes.Builder()
+				.SetUsage(AudioUsageKind.NotificationRingtone)
+				.SetContentType(AudioContentType.Sonification)
+				.Build();
+			_fgRingtone.AudioAttributes = attrs;
+			_fgRingtone.Play();
+		}
+		catch (Exception ex)
+		{
+			Android.Util.Log.Warn("SCHOOLPUSH", "Foreground ringtone: " + ex.Message);
+		}
+	}
+
+	static void StopPhoneRingtone()
+	{
+		try
+		{
+			if (_fgRingtone is { IsPlaying: true })
+				_fgRingtone.Stop();
+		}
+		catch { }
+		try { _fgRingtone?.Dispose(); } catch { }
+		_fgRingtone = null;
+	}
+
+	static void RingInApp(Context context, IncomingCallRequest request)
+	{
+		// In-app call screen is the WebView portal. Do not post a lock-screen
+		// CallStyle notification or start IncomingCallService.
+		if (string.IsNullOrWhiteSpace(request.RingtoneUrl))
+		{
+			// No school ringtone configured: play the phone default only.
+			PullBridge.MuteWebRingtone();
+			PlayPhoneRingtone(context);
+		}
+		else
+		{
+			StopPhoneRingtone();
+			PullBridge.AllowWebRingtone();
+		}
+	}
+
+	/// <summary>
+	/// If the lock-screen path was ringing and the user just opened the app, stop that path
+	/// and continue with a single in-app ring.
+	/// </summary>
+	public static void HandoffToForeground(Context context)
+	{
+		RememberContext(context);
+		if (!InForeground(context) || !_nativePathActive)
+			return;
+		StopNativePath(context, closeScreen: true);
+		if (_lastRequest is not null && !IsSilenced(_lastRequest.LogId))
+			RingInApp(context, _lastRequest);
+	}
 
 	public static void Start(Activity activity)
 	{
+		RememberContext(activity);
 		try
 		{
 			if (FirebaseApp.Instance is null)
@@ -121,8 +235,27 @@ public static class AppPush
 
 	public static void ShowIncomingCall(Context context, IncomingCallRequest request)
 	{
+		RememberContext(context);
+		var logId = request.LogId ?? "";
+		if (IsSilenced(logId))
+			return;
+		if (!string.IsNullOrEmpty(logId) && logId == _activeLog)
+			return;
+		_activeLog = logId;
+		_lastRequest = request;
 		EnsureChannels(context);
+
+		// App is on screen and unlocked: only the in-app call UI and one ringtone.
+		// Do not also post the lock-screen CallStyle notification or start IncomingCallService.
+		if (InForeground(context))
+		{
+			RingInApp(context, request);
+			return;
+		}
+
+		StopPhoneRingtone();
 		PullBridge.MuteWebRingtone();
+		_nativePathActive = true;
 		var intent = new Intent(context, typeof(IncomingCallService));
 		intent.SetAction(IncomingCallService.ActionStart);
 		PutCallExtras(intent, request);
@@ -141,10 +274,22 @@ public static class AppPush
 		}
 	}
 
-	public static void StopRingtone(Context context) => DismissIncomingCall(context);
+	public static void StopRingtone(Context context) => StopCall(context, closeScreen: false, stopWeb: true);
 
-	public static void DismissIncomingCall(Context context)
+	public static void DismissIncomingCall(Context context) => StopCall(context, closeScreen: true, stopWeb: true);
+
+	/// <summary>Answer or the red button inside the open app. Leaves the portal's own audio alone.</summary>
+	public static void DismissFromPage()
 	{
+		if (_app is null)
+			return;
+		StopCall(_app, closeScreen: true, stopWeb: false);
+	}
+
+	static void StopNativePath(Context context, bool closeScreen)
+	{
+		_nativePathActive = false;
+		StopPhoneRingtone();
 		try
 		{
 			var intent = new Intent(context, typeof(IncomingCallService));
@@ -153,6 +298,19 @@ public static class AppPush
 		}
 		catch { }
 		try { NotificationManagerCompat.From(context).Cancel(IncomingCallNotifyId); } catch { }
+		if (closeScreen)
+		{
+			try { CallDismissed?.Invoke(); } catch { }
+		}
+	}
+
+	static void StopCall(Context context, bool closeScreen, bool stopWeb)
+	{
+		Silence(_activeLog);
+		_activeLog = null;
+		StopNativePath(context, closeScreen);
+		if (stopWeb)
+			PullBridge.StopWebRing();
 	}
 
 	public static Notification BuildCallNotification(Context context, IncomingCallRequest request)

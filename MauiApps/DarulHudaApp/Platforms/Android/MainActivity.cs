@@ -60,10 +60,19 @@ public class MainActivity : MauiAppCompatActivity
 	protected override void OnResume()
 	{
 		base.OnResume();
+		AppPush.UiResumed = true;
 		try { AppPush.ClearBadge(this); }
 		catch (Exception ex) { Android.Util.Log.Warn("DARULHUDA", "Clear badge: " + ex.Message); }
 		try { AppPush.OpenFrom(Intent); }
 		catch (Exception ex) { Android.Util.Log.Warn("DARULHUDA", "Open push: " + ex.Message); }
+		try { AppPush.HandoffToForeground(this); }
+		catch (Exception ex) { Android.Util.Log.Warn("DARULHUDA", "Call handoff: " + ex.Message); }
+	}
+
+	protected override void OnPause()
+	{
+		AppPush.UiResumed = false;
+		base.OnPause();
 	}
 
 	protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
