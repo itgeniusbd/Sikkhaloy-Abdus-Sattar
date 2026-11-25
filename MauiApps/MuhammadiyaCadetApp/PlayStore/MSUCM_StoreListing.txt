@@ -1,0 +1,230 @@
+MSUCM – Google Play Store listing & policy answers
+UPDATED: 25 November 2026 (Asia/Dhaka) · app version 1.1.4 (versionCode 6)
+New in this version: native public Home/Contact/Features pages, Firebase Cloud Messaging,
+WhatsApp-like incoming voice-call (lock-screen + in-app), single ringtone, and read-state
+for accepted or declined calls. Camera, microphone, print and download facilities are unchanged.
+Contact details below are from the institution's existing listing (ID 1311).
+The founding year is not in the current records and is not stated in the app.
+
+App: MSUCM (com.sikkhaloy.muhammadiyacadet) · version 1.0.0 (versionCode 1) · Sikkhaloy institution ID 1311
+Prepared: 9 October 2026 (based on the actual app code: a WebView that opens
+https://sikkhaloy.com/Home/MuhammadiyaCadetApp.html and https://hybrid.sikkhaloy.com/login;
+no analytics, no ads, no push notifications, no Firebase, no location/contacts/storage/media permissions;
+permissions = INTERNET + ACCESS_NETWORK_STATE + CAMERA + RECORD_AUDIO + MODIFY_AUDIO_SETTINGS.
+Camera: only when the user takes a photo for an upload or for the Sikkhaloy AI assistant (photo OCR of marks
+sheets / routines), or a live-camera request from an https page of sikkhaloy.com (+ sub-domains).
+Microphone: only while the user has tapped the AI assistant's mic button (voice input); speech is turned into
+text by the phone's speech service, no audio is stored. Captures stay in the app cache until uploaded.)
+
+======================================================================
+A. STORE LISTING – ENGLISH (en-US)
+======================================================================
+
+App name (max 30) [25 chars]:
+MSUCM - Muhammadiya Cadet
+
+Short description (max 80) [79 chars]:
+Results, attendance, fees, notices & AI assistant of Muhammadiya Cadet Madrasha
+
+Full description (max 4000):
+MSUCM is the mobile app of Muhammadiya Shamsul Uloom Cadet Madrasha (মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা), Kathi, Gopalganj, for its students, guardians, teachers and staff. Powered by the Sikkhaloy education-management platform, it brings the madrasha's information to your phone in one place.
+
+After logging in with the account provided by the madrasha, you can see:
+• Dashboard – a quick overview of your account
+• Detailed information – student profile and class details
+• Individual exam & cumulative exam results
+• My Report – progress reports
+• Accounts – fee status and online fee payment
+• Attendance – daily attendance records
+• Class routine and exam routine
+• SMS inbox – messages sent by the madrasha
+• Notices and homework
+• Complaints & suggestions – send feedback to the madrasha
+• Change password
+• Sikkhaloy AI assistant (for authorised staff) – ask in Bangla or English by typing or by voice, and take a photo of a marks sheet or routine so the assistant can read it
+• Photo & file upload – take a photo with the camera or pick a photo/PDF from your phone wherever the portal asks for it
+• Print & download – print receipts and reports or save them as PDF
+
+Why MSUCM?
+• Simple, fast and easy to use, in Bangla and English
+• Secure login over an encrypted (HTTPS) connection
+• Camera and microphone are used only when you tap the camera or mic button
+• No ads
+• Your data is never sold
+
+Login accounts are created by the madrasha. If you don't have a username or password, please contact the madrasha office.
+
+Contact
+Muhammadiya Shamsul Uloom Cadet Madrasha
+Kathi Bazar, Kathi–Teligati Road, Gopalganj
+Contact: Mufti Ruhul Amin
+Phone: 01631633831
+Email: ruhulaminbdrahmani@gmail.com
+
+======================================================================
+B. STORE LISTING – BANGLA (bn-BD)
+======================================================================
+
+অ্যাপের নাম (সর্বোচ্চ ৩০) [29 অক্ষর]:
+MSUCM - মুহাম্মাদিয়া ক্যাডেট
+
+সংক্ষিপ্ত বিবরণ (সর্বোচ্চ ৮০) [78 অক্ষর]:
+মুহাম্মাদিয়া ক্যাডেট মাদ্রাসার ফলাফল, হাজিরা, ফি, নোটিশ ও AI সহকারী এক অ্যাপে
+
+পূর্ণ বিবরণ (সর্বোচ্চ ৪০০০):
+MSUCM হলো গোপালগঞ্জের কাঠিতে অবস্থিত মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসার শিক্ষার্থী, অভিভাবক, শিক্ষক ও কর্মকর্তাদের জন্য মোবাইল অ্যাপ। শিক্ষালয় (Sikkhaloy) শিক্ষা-ব্যবস্থাপনা প্ল্যাটফর্মের মাধ্যমে মাদ্রাসার সব তথ্য এখন এক জায়গায়, আপনার হাতের মুঠোয়।
+
+মাদ্রাসা থেকে দেওয়া অ্যাকাউন্ট দিয়ে লগইন করার পর যা পাবেন:
+• ড্যাশবোর্ড – অ্যাকাউন্টের সংক্ষিপ্ত চিত্র
+• বিস্তারিত তথ্য – শিক্ষার্থীর প্রোফাইল ও শ্রেণির তথ্য
+• একক পরীক্ষা ও ক্রমিক পরীক্ষার ফলাফল
+• আমার রিপোর্ট – অগ্রগতি প্রতিবেদন
+• হিসাব – ফি-এর অবস্থা ও অনলাইন পেমেন্ট
+• উপস্থিতি – দৈনিক হাজিরা
+• ক্লাস রুটিন ও পরীক্ষার রুটিন
+• এসএমএস ইনবক্স – মাদ্রাসার পাঠানো বার্তা
+• নোটিশ ও হোমওয়ার্ক
+• অভিযোগ ও পরামর্শ – মাদ্রাসাকে মতামত পাঠান
+• পাসওয়ার্ড পরিবর্তন
+• শিক্ষালয় AI সহকারী (অনুমোদিত শিক্ষক/কর্মকর্তাদের জন্য) – বাংলা বা ইংরেজিতে লিখে বা মুখে বলে প্রশ্ন করুন, নম্বরপত্র বা রুটিনের ছবি তুলে দিলে সহকারী তা পড়ে নেবে
+• ছবি ও ফাইল আপলোড – ক্যামেরা দিয়ে ছবি তুলুন বা ফোন থেকে ছবি/PDF বেছে নিন
+• প্রিন্ট ও ডাউনলোড – রসিদ ও রিপোর্ট প্রিন্ট করুন বা PDF হিসেবে সেভ করুন
+
+কেন MSUCM?
+• সহজ, দ্রুত ও ব্যবহারবান্ধব – বাংলা ও ইংরেজিতে
+• এনক্রিপ্টেড (HTTPS) সংযোগে নিরাপদ লগইন
+• ক্যামেরা ও মাইক্রোফোন শুধু আপনি বাটনে চাপ দিলে চালু হয়
+• কোনো বিজ্ঞাপন নেই
+• আপনার তথ্য কখনো বিক্রি করা হয় না
+
+লগইন অ্যাকাউন্ট মাদ্রাসা তৈরি করে দেয়। ইউজারনেম বা পাসওয়ার্ড না থাকলে মাদ্রাসার অফিসে যোগাযোগ করুন।
+
+যোগাযোগ
+মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা
+কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়ক, গোপালগঞ্জ
+যোগাযোগ: মুফতি রুহুল আমিন
+ফোন: 01631633831
+ইমেইল: ruhulaminbdrahmani@gmail.com
+
+======================================================================
+C. OTHER LISTING FIELDS
+======================================================================
+App or game: App · Free
+Category: Education
+Tags (pick up to 5): Education, School management (or similar offered)
+Contact email: ruhulaminbdrahmani@gmail.com
+Contact phone (optional): +8801631633831
+Website (optional): https://sikkhaloy.com/Home/MuhammadiyaCadetApp.html
+Privacy policy URL: https://sikkhaloy.com/Home/MuhammadiyaCadetPrivacy.html
+   (upload PlayStore\upload-to-sikkhaloy.com\Home\* first – it returns 404 until uploaded)
+Graphics (in this folder):
+   App icon 512x512 ........ MSUCM_icon_512.png
+   Feature graphic 1024x500  MSUCM_feature_1024x500.png
+   Phone screenshots ....... NOT made yet – take 2-8 screenshots on a phone after the landing page is
+                             uploaded (home, login, contact, dashboard after login, AI assistant).
+
+======================================================================
+D. APP ACCESS (Policy > App content > App access)
+======================================================================
+Select: "All or some functionality in my app is restricted".
+Add instructions, e.g.:
+  Name: Demo login
+  Username: <DEMO USERNAME>      Password: <DEMO PASSWORD>
+  Instructions: "Open the app, tap Login (লগইন), enter the username and password
+  above on the Sikkhaloy login page. The account is a demo account of the madrasha.
+  The AI assistant (bottom-right button after login) can use the camera (photo of a
+  marks sheet) and the microphone (voice input); both start only when the camera or
+  mic button is tapped."
+-> YOU MUST CREATE A WORKING DEMO ACCOUNT in Sikkhaloy for institution 1311
+   (no expiry, no OTP / 2-step, sample data is fine). If the reviewer should see the
+   camera/mic features, the demo account must have the AI assistant enabled (credits).
+
+======================================================================
+E. ADS
+======================================================================
+Does your app contain ads?  -> No
+Advertising ID (AD_ID) usage -> No (the app does not use the advertising ID;
+   the manifest has no AD_ID permission)
+
+======================================================================
+F. CONTENT RATING QUESTIONNAIRE (IARC)
+======================================================================
+Email: ruhulaminbdrahmani@gmail.com (or your own)
+Category: "Reference, News, or Educational"
+Violence ................................. No
+Fear / horror ............................ No
+Sexuality / nudity ....................... No
+Language (profanity) ..................... No
+Controlled substances (drugs/alcohol/tobacco) No
+Crude humour ............................. No
+Gambling / simulated gambling ............ No
+Users can interact or exchange content with other users (chat, social) -> No
+   (complaints/suggestions go only to the institution; the AI assistant is not user-to-user chat)
+Shares the user's current physical location with other users -> No
+Allows users to purchase digital goods ... No
+   (fee payment is for school fees; AI credits are bought by the institution on the website, not in the app)
+Unrestricted internet access / web browser  -> No (only the madrasha's Sikkhaloy pages)
+Does the app contain AI-generated content? (if asked) -> Yes: the Sikkhaloy AI assistant answers staff questions
+   about the institution's own data; it is not used to generate sexual/violent content.
+Expected result: Everyone / 3+
+
+======================================================================
+G. TARGET AUDIENCE AND CONTENT
+======================================================================
+Recommended: Target age group "18 and over" – the app is meant for guardians,
+teachers and staff who hold the Sikkhaloy accounts.
+"Could the app unintentionally appeal to children?" -> No
+NOTE: if students under 13 will log in themselves, you must truthfully also tick
+the younger age groups (Families policy then applies; camera/mic need a clear reason – it is
+user-initiated only, see the privacy policy).
+
+======================================================================
+H. DATA SAFETY FORM
+======================================================================
+The app code itself collects nothing, but the Sikkhaloy pages it opens do, so declare:
+
+Does your app collect or share any of the required user data types? -> Yes
+Is all of the user data collected by your app encrypted in transit? -> Yes (HTTPS only)
+Which ways can users request that their data is deleted?
+   -> "Users can request that data be deleted" by contacting the madrasha
+      (ruhulaminbdrahmani@gmail.com / 01631633831).
+   Account creation inside the app: No (accounts are created by the institution).
+   If the console still asks for a URL, use the privacy policy URL (section 10 there).
+
+Data types to tick (Collected = Yes, Shared = No, Processed ephemerally = No unless noted):
+ 1. Personal info > Name ............. Required · App functionality, Account management
+ 2. Personal info > User IDs ......... Required · App functionality, Account management
+ 3. Personal info > Phone number ..... Required · App functionality, Account management
+ 4. Financial info > Purchase history  Required · App functionality (fee payment records)
+ 5. App activity > Other user-generated content
+      (complaints & suggestions, questions typed to the AI assistant) · Optional · App functionality
+ 6. Photos and videos > Photos
+      (photo taken with the camera or picked from the phone when the user uploads it on a portal
+       page or sends it to the AI assistant, e.g. marks-sheet photo for OCR)
+      Optional · App functionality
+ 7. Files and docs (PDF/images attached to the AI assistant or uploaded in the portal)
+      Optional · App functionality
+ 8. Audio > Voice or sound recordings
+      The mic is used for voice input in the AI assistant. Speech is converted to text by the
+      phone's speech-recognition service and only the TEXT is sent to Sikkhaloy; no audio is
+      stored by the app or Sikkhaloy. Recommended (safe) answer: tick it,
+      Collected = Yes, Processed ephemerally = YES, Shared = No, Optional, Purpose = App functionality.
+      (Over-declaring is not penalised; under-declaring is.)
+
+Do NOT tick: Location, Videos, Contacts, Calendar, Health/fitness, Messages (SMS/email from the
+phone), Web browsing history, Device or other IDs, App info & performance (no analytics/crash SDK).
+"Shared": No – data goes only to the madrasha and its service provider Sikkhaloy (and Sikkhaloy's
+AI processor acting for it); service-provider transfers are not "sharing" under Play's definition.
+Card / mobile-wallet details are entered on the payment gateway's own pages → "Payment info" not ticked.
+
+======================================================================
+I. OTHER DECLARATIONS (Policy > App content)
+======================================================================
+Government apps ........... No
+Financial features ........ "My app doesn't provide any financial features"
+Health apps ............... "My app does not have any health features"
+News app .................. No
+Advertising ID ............ No
+Sensitive permissions ..... CAMERA and RECORD_AUDIO are normal runtime permissions (no special
+   declaration form). No READ_MEDIA_IMAGES/VIDEO (photo picker is used), so the "Photo and video
+   permissions" declaration is NOT needed.

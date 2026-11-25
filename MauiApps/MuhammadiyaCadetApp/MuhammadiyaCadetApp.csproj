@@ -1,0 +1,105 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFrameworks>net10.0-android</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+
+		<OutputType>Exe</OutputType>
+		<RootNamespace>MuhammadiyaCadetApp</RootNamespace>
+		<UseMaui>true</UseMaui>
+		<SingleProject>true</SingleProject>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+
+		<ApplicationTitle>MSUCM</ApplicationTitle>
+		<ApplicationId>com.sikkhaloy.muhammadiyacadet</ApplicationId>
+		<ApplicationIdGuid>4C3B9E52-7A1D-4F0B-9C62-1B5E8D2A7F31</ApplicationIdGuid>
+		<ApplicationDisplayVersion>1.1.4</ApplicationDisplayVersion>
+		<ApplicationVersion>6</ApplicationVersion>
+
+		<WindowsPackageType>None</WindowsPackageType>
+		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
+		<AndroidUseSharedRuntime Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</AndroidUseSharedRuntime>
+
+		<!-- Firebase Cloud Messaging requires Android 6 (API 23). Include 32-bit phones; the default publish is 64-bit only. -->
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+		<RuntimeIdentifiers Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- white background layer + round logo foreground (already padded into the adaptive-icon safe zone, so launchers never crop it) -->
+		<MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appicon.png" Color="#FFFFFF" ForegroundScale="1.0" />
+		<MauiSplashScreen Include="Resources\Splash\splash.png" Color="#FFFFFF" BaseSize="200,200" />
+		<MauiImage Include="Resources\Images\*" />
+		<MauiFont Include="Resources\Fonts\*" />
+		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup Condition="Exists('Platforms\Android\google-services.json')">
+		<GoogleServicesJson Include="Platforms\Android\google-services.json" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- store artwork / web pages / release outputs live in the project folder but are not part of the app -->
+		<None Remove="PlayStore\**;Branding\**" />
+		<Compile Remove="PlayStore\**;Branding\**" />
+		<Content Remove="PlayStore\**;Branding\**" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+	</ItemGroup>
+
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<PackageReference Include="Xamarin.Firebase.Messaging" Version="125.0.0" />
+		<PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />
+		<!-- keep rules so the Release r8 shrinker does not drop AndroidX/Firebase classes loaded from Java -->
+		<ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+	</ItemGroup>
+
+	<!-- The Firebase binding targets list each downloaded AAR twice, so the manifest merger sees one namespace in two
+	     modules. Drop the duplicates but keep each item's metadata (RemoveDuplicates preserves it; ->Distinct() would not). -->
+	<Target Name="DeduplicateDownloadedAars" AfterTargets="_XamarinBuildDownload">
+		<RemoveDuplicates Inputs="@(XamarinBuildDownloadAndroidAarLibrary)">
+			<Output TaskParameter="Filtered" ItemName="_UniqueDownloadedAar" />
+		</RemoveDuplicates>
+		<ItemGroup>
+			<XamarinBuildDownloadAndroidAarLibrary Remove="@(XamarinBuildDownloadAndroidAarLibrary)" />
+			<XamarinBuildDownloadAndroidAarLibrary Include="@(_UniqueDownloadedAar)" />
+		</ItemGroup>
+	</Target>
+
+	<!-- Root cause of the launch crash "NoClassDefFoundError: androidx.lifecycle.SavedStateHandleSupport":
+	     The real ".Android" AAR (androidx.lifecycle.lifecycle-viewmodel-savedstate-android.aar, 24 classes incl.
+	     SavedStateHandleSupport) is added by that package's own .targets, imported only via an Exists()-conditioned line in
+	     the NuGet-generated import file. When the package's build folder is not fully present at build time, that import is
+	     silently skipped, so ONLY the empty facade AAR (…-savedstate.aar, no classes.jar) is left and the 24 classes never
+	     reach the dexer. Every other AndroidX lib ships both facade + .Android AARs, so only this one breaks.
+	     Fix: if the .Android AAR is missing from @(AndroidAarLibrary), derive its path from the facade AAR's resolved path
+	     (same package root / cache) and add it ourselves, so the classes always land in the APK. -->
+	<Target Name="EnsureSavedStateAndroidAar" BeforeTargets="_ResolveLibraryProjectImports">
+		<ItemGroup>
+			<_SavedStateAndroidExisting Include="@(AndroidAarLibrary)"
+				Condition="'%(Filename)' == 'androidx.lifecycle.lifecycle-viewmodel-savedstate-android'" />
+			<_SavedStateFacade Include="@(AndroidAarLibrary)"
+				Condition="'%(Filename)' == 'androidx.lifecycle.lifecycle-viewmodel-savedstate'" />
+		</ItemGroup>
+		<PropertyGroup Condition="'@(_SavedStateAndroidExisting)' == '' and '@(_SavedStateFacade)' != ''">
+			<_SavedStateFacadePath>@(_SavedStateFacade)</_SavedStateFacadePath>
+			<!-- normalise away the ..\..\ segments so the AAR reader can open the file -->
+			<_SavedStateAndroidAarPath>$([System.IO.Path]::GetFullPath($(_SavedStateFacadePath.Replace('viewmodelsavedstate\', 'viewmodelsavedstate.android\').Replace('-viewmodel-savedstate.aar', '-viewmodel-savedstate-android.aar'))))</_SavedStateAndroidAarPath>
+		</PropertyGroup>
+		<ItemGroup Condition="'$(_SavedStateAndroidAarPath)' != '' and Exists('$(_SavedStateAndroidAarPath)')">
+			<!-- match the metadata the SDK's own package targets use for AndroidX AARs -->
+			<AndroidAarLibrary Include="$(_SavedStateAndroidAarPath)">
+				<AndroidXSkipAndroidXMigration>true</AndroidXSkipAndroidXMigration>
+			</AndroidAarLibrary>
+		</ItemGroup>
+		<Warning Condition="'@(_SavedStateAndroidExisting)' == '' and ('$(_SavedStateAndroidAarPath)' == '' or !Exists('$(_SavedStateAndroidAarPath)'))"
+			Text="Could not resolve the lifecycle-viewmodel-savedstate-android AAR; SavedStateHandleSupport may be missing from the APK." />
+	</Target>
+
+</Project>

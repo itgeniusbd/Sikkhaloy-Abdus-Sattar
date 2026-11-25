@@ -1,0 +1,31 @@
+MSUCM – Android developer verification (প্যাকেজ নেম রেজিস্ট্রেশন)
+তৈরি: 9 October 2026
+=====================================================================
+
+ফর্মে যা দেবেন
+---------------
+Package name   : com.sikkhaloy.muhammadiyacadet
+Friendly name  : MSUCM
+SHA-256 certificate fingerprint (upload / নিজস্ব key):
+C1:31:AF:9C:58:90:B1:7C:00:6F:3F:82:C1:D0:F1:F8:EC:B2:A2:DC:E1:26:4E:D0:F3:E2:ED:C1:89:0C:6E:56
+
+(এক লাইনে, কোলন ছাড়া:
+C131AF9C5890B17C006F3F82C1D0F1F8ECB2A2DCE1264ED0F3E2EDC1890C6E56)
+
+এই fingerprint কোথা থেকে
+-------------------------
+- Keystore : F:\Keystores\MuhammadiyaCadetApp\muhammadiyacadet.keystore (নতুন, এই অ্যাপের জন্য আলাদা)
+- Alias    : muhammadiyacadet   (পাসওয়ার্ড পাশের muhammadiyacadet-keystore-PASSWORD.txt-এ)
+- Certificate: CN=MUHAMMADIYA CADET MADRASHA, O=Muhammadiya Shamsul Uloom Cadet Madrasha, L=Gopalganj, C=BD
+  (RSA 2048, SHA256withRSA, PKCS12, মেয়াদ 10000 দিন)
+- apksigner দিয়ে PlayStore\MSUCM.apk এবং keytool -printcert দিয়ে PlayStore\MSUCM.aab মিলিয়ে দেখা হয়েছে – হুবহু একই।
+- নিজে আবার দেখতে চাইলে:
+  "C:\Program Files (x86)\Android\openjdk\jdk-17.0.14\bin\keytool.exe" -list -v -keystore "F:\Keystores\MuhammadiyaCadetApp\muhammadiyacadet.keystore" -alias muhammadiyacadet
+
+জরুরি নোট
+----------
+১. এটি আমাদের নিজস্ব upload key। Play-তে AAB দেওয়ার পর Play App Signing আলাদা "app signing key" বানাবে
+   (Play Console > Test and release > App integrity-তে দেখা যাবে); Google সেটি নিজেই রেজিস্টার করে।
+২. keystore ফাইল ও পাসওয়ার্ড হারালে আপডেট দেওয়া যাবে না – ব্যাকআপ রাখুন। git-এ রাখবেন না।
+৩. মালিকানা প্রমাণে snippet চাইলে MUNA-র VERIFICATION.txt-এর মতো Resources\Raw\adi-registration.properties
+   বানিয়ে একই keystore দিয়ে APK বানিয়ে আপলোড করুন।
