@@ -865,12 +865,12 @@ public partial class MainPage : ContentPage
 			[new GradientStop(Color.FromArgb("#3AAA63"), 0f), new GradientStop(brand, 0.5f), new GradientStop(Color.FromArgb(InstitutionConfig.BrandDarker), 1f)],
 			new Point(0, 0), new Point(1, 1));
 
-		var body = new VerticalStackLayout { Spacing = 14 };
+		var body = new VerticalStackLayout { Spacing = 9 };
 		body.Children.Add(new Label
 		{
 			Text = "শিক্ষার্থী, অভিভাবক ও শিক্ষকগণ পোর্টালে প্রবেশ করতে নিচের বাটনে চাপুন।",
 			FontFamily = "HindSiliguriSemiBold",
-			FontSize = 14,
+			FontSize = 13,
 			TextColor = Color.FromArgb(InstitutionConfig.TextDark),
 			HorizontalTextAlignment = TextAlignment.Center,
 			LineBreakMode = LineBreakMode.WordWrap
@@ -885,11 +885,11 @@ public partial class MainPage : ContentPage
 		for (var i = 0; i < roles.Length; i++)
 		{
 			var chipRow = new HorizontalStackLayout { Spacing = 5, HorizontalOptions = LayoutOptions.Center };
-			chipRow.Children.Add(new Image { Source = roles[i].icon, WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center });
-			chipRow.Children.Add(new Label { Text = roles[i].text, FontFamily = "HindSiliguriSemiBold", FontSize = 12.5, TextColor = brandText, VerticalOptions = LayoutOptions.Center });
+			chipRow.Children.Add(new Image { Source = roles[i].icon, WidthRequest = 15, HeightRequest = 15, VerticalOptions = LayoutOptions.Center });
+			chipRow.Children.Add(new Label { Text = roles[i].text, FontFamily = "HindSiliguriSemiBold", FontSize = 12, TextColor = brandText, VerticalOptions = LayoutOptions.Center });
 			chips.Add(new Border
 			{
-				Padding = new Thickness(6, 6),
+				Padding = new Thickness(4, 3),
 				BackgroundColor = Color.FromArgb(InstitutionConfig.BrandSoft),
 				Stroke = Color.FromArgb(InstitutionConfig.CardBorder),
 				StrokeThickness = 1,
@@ -905,11 +905,11 @@ public partial class MainPage : ContentPage
 			ColumnSpacing = 10
 		};
 		buttonRow.Add(new Image { Source = "ic_login_w.png", WidthRequest = 22, HeightRequest = 22, VerticalOptions = LayoutOptions.Center }, 0);
-		buttonRow.Add(new Label { Text = "লগইন করুন", FontFamily = "HindSiliguriBold", FontSize = 16, TextColor = Colors.White, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center }, 1);
+		buttonRow.Add(new Label { Text = "লগইন করুন", FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Colors.White, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center }, 1);
 		buttonRow.Add(new Image { Source = "ic_chevron_w.png", WidthRequest = 18, HeightRequest = 18, VerticalOptions = LayoutOptions.Center }, 2);
 		var button = new Border
 		{
-			Padding = new Thickness(18, 12),
+			Padding = new Thickness(16, 9),
 			StrokeThickness = 0,
 			Background = buttonBrush,
 			StrokeShape = new RoundRectangle { CornerRadius = 24 },
@@ -923,8 +923,8 @@ public partial class MainPage : ContentPage
 
 		var card = new Border
 		{
-			Margin = new Thickness(0, 18, 0, 0),
-			Padding = new Thickness(16, 34, 16, 16),
+			Margin = new Thickness(0, 15, 0, 0),
+			Padding = new Thickness(14, 24, 14, 12),
 			BackgroundColor = Colors.White,
 			Stroke = Color.FromArgb(InstitutionConfig.CardBorder),
 			StrokeThickness = 1,
@@ -934,13 +934,13 @@ public partial class MainPage : ContentPage
 		};
 
 		var titleRow = new HorizontalStackLayout { Spacing = 7 };
-		titleRow.Children.Add(new Image { Source = "ic_lock_w.png", WidthRequest = 17, HeightRequest = 17, VerticalOptions = LayoutOptions.Center });
-		titleRow.Children.Add(new Label { Text = "লগইন", FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Colors.White, VerticalOptions = LayoutOptions.Center });
+		titleRow.Children.Add(new Image { Source = "ic_lock_w.png", WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center });
+		titleRow.Children.Add(new Label { Text = "লগইন", FontFamily = "HindSiliguriBold", FontSize = 14, TextColor = Colors.White, VerticalOptions = LayoutOptions.Center });
 		var pill = new Border
 		{
 			HorizontalOptions = LayoutOptions.Center,
 			VerticalOptions = LayoutOptions.Start,
-			Padding = new Thickness(24, 7),
+			Padding = new Thickness(20, 5),
 			StrokeThickness = 0,
 			Background = pillBrush,
 			StrokeShape = new RoundRectangle { CornerRadius = 18 },
@@ -959,17 +959,17 @@ public partial class MainPage : ContentPage
 		ContactHost.Children.Clear();
 		var brand = Color.FromArgb(InstitutionConfig.BrandText);
 		var card = SoftCard();
-		var body = new VerticalStackLayout { Spacing = 8 };
+		var body = new VerticalStackLayout { Spacing = 6 };
 		var head = new Grid
 		{
-			ColumnDefinitions = new ColumnDefinitionCollection { new(64), new(GridLength.Star) },
+			ColumnDefinitions = new ColumnDefinitionCollection { new(56), new(GridLength.Star) },
 			ColumnSpacing = 10
 		};
 		head.Add(new Image
 		{
 			Source = "logo.png",
-			WidthRequest = 58,
-			HeightRequest = 58,
+			WidthRequest = 50,
+			HeightRequest = 50,
 			Aspect = Aspect.AspectFit,
 			HorizontalOptions = LayoutOptions.Center,
 			VerticalOptions = LayoutOptions.Center
