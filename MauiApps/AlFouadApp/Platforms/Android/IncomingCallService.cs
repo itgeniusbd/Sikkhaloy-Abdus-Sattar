@@ -32,6 +32,13 @@ public sealed class IncomingCallService : Service
 			return StartCommandResult.NotSticky;
 		}
 
+		if (AppPush.InForeground(this))
+		{
+			// Main activity is visible: the in-app path owns the ring.
+			StopRinging();
+			return StartCommandResult.NotSticky;
+		}
+
 		var request = AppPush.FromIntent(intent);
 		try
 		{
@@ -48,6 +55,7 @@ public sealed class IncomingCallService : Service
 		}
 
 		StartRingtone();
+		NativePushBridge.MuteWebRingtone();
 		ScheduleTimeout();
 
 		try

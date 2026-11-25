@@ -1,7 +1,7 @@
-# AL-FOUAD Play Store AAB (versionName 1.2.4, versionCode 7).
+# AL-FOUAD Play Store AAB (versionName 1.2.5, versionCode 8).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # Run (PowerShell):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\A.SATTAR-PC\Downloads\AlFouad-Build-AAB.ps1"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\AlFouadApp\PlayStore\Build-AAB.ps1"
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -9,8 +9,8 @@ $ErrorActionPreference = "Stop"
 $project = "F:\SIKKHALOY-maui-webview\MauiApps\AlFouadApp\AlFouadApp.csproj"
 $keystore = "F:\Keystores\AlFouadApp\alfouad-upload.keystore"
 $alias = "alfouad"
-$versionName = "1.2.4"
-$dest = "C:\Users\A.SATTAR-PC\Downloads\AlFouad-v$versionName-play.aab"
+$versionName = "1.2.5"
+$dest = "F:\SIKKHALOY-maui-webview\MauiApps\AlFouadApp\Output\AlFouad-v$versionName-play.aab"
 $storeEnv = "ALFOUAD_UPLOAD_STORE_PASS"
 $keyEnv = "ALFOUAD_UPLOAD_KEY_PASS"
 
