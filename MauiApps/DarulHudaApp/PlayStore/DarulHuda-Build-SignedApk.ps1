@@ -1,4 +1,4 @@
-# Darul Huda Madrasah signed Release APK for testing (versionName 1.0.3, versionCode 4).
+# Darul Huda Madrasah signed Release APK for testing (versionName 1.0.4, versionCode 5).
 # If the upload keystore does not exist yet, this script creates it first (you type a new password).
 # Then it prompts for that password and publishes a signed APK into the project Output folder.
 # The password is never written to a file, the command line, or the transcript.
@@ -13,7 +13,7 @@ $project = Join-Path $projectDir "DarulHudaApp.csproj"
 $keystoreDir = "F:\Keystores\DarulHudaApp"
 $keystore = Join-Path $keystoreDir "darulhuda-upload.keystore"
 $alias = "darulhuda"
-$versionName = "1.0.3"
+$versionName = "1.0.4"
 $outputDir = Join-Path $projectDir "Output"
 $destApk = Join-Path $outputDir "DarulHuda-v$versionName.apk"
 $googleServices = Join-Path $projectDir "Platforms\Android\google-services.json"

@@ -26,8 +26,8 @@ public static class InstitutionConfig
 
 	public const string TrustLine = "প্রতিষ্ঠাকাল : ১৪৪৪ হিজরী  ·  লালমনিরহাট সদর";
 	public const string AboutLead = "দারুল হুদা মাদরাসা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
-	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়।";
-	public const string AboutTail = "";
+	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়। ";
+	public const string AboutTail = "এখানে জেনারেল ও ইসলামিক শিক্ষার সমন্বয়ে যুগোপযোগী শিক্ষা প্রদান করা হয়। কুরআন ও হাদীসের আলোকে নৈতিক চরিত্র গঠনের পাশাপাশি শিক্ষার্থীদের আধুনিক জ্ঞানে দক্ষ করে গড়ে তোলা হয়। সুশৃঙ্খল পরিবেশে একজন আদর্শ মানুষ হিসেবে গড়ে তোলাই আমাদের লক্ষ্য।";
 	public const string Pledge = "দ্বীনি শিক্ষা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।";
 	public const string ApiBaseUrl = "https://hybridapi.sikkhaloy.com";
 

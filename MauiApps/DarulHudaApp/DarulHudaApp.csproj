@@ -17,8 +17,8 @@
 		<ApplicationTitle>দারুল হুদা মাদরাসা</ApplicationTitle>
 		<ApplicationId>com.sikkhaloy.darulhuda</ApplicationId>
 		<ApplicationIdGuid>da3093b9-d1c8-4a1a-a0ff-a7a1ca85cf90</ApplicationIdGuid>
-		<ApplicationDisplayVersion>1.0.3</ApplicationDisplayVersion>
-		<ApplicationVersion>4</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0.4</ApplicationDisplayVersion>
+		<ApplicationVersion>5</ApplicationVersion>
 
 		<WindowsPackageType>None</WindowsPackageType>
 		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>

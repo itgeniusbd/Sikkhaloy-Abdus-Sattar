@@ -1,4 +1,4 @@
-# Darul Huda Madrasah signed Release APK + Play AAB (versionName 1.0.3, versionCode 4).
+# Darul Huda Madrasah signed Release APK + Play AAB (versionName 1.0.4, versionCode 5).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # For a test APK only, prefer DarulHuda-Build-SignedApk.ps1 (creates the keystore if needed).
 # Run (PowerShell):
@@ -11,7 +11,7 @@ $projectDir = "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp"
 $project = Join-Path $projectDir "DarulHudaApp.csproj"
 $keystore = "F:\Keystores\DarulHudaApp\darulhuda-upload.keystore"
 $alias = "darulhuda"
-$versionName = "1.0.3"
+$versionName = "1.0.4"
 $outputDir = Join-Path $projectDir "Output"
 $destApk = Join-Path $outputDir "DarulHuda-v$versionName.apk"
 $destAab = Join-Path $outputDir "DarulHuda-v$versionName-play.aab"

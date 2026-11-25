@@ -178,13 +178,13 @@ public partial class MainPage : ContentPage
 		_fittingHeaderNames = true;
 		try
 		{
-			const double pad = 1;
-			var target = Math.Max(1, width - pad);
+			// User-marked right edge is ~90% of the text column (or 24dp inset; 90% matches the screenshot line).
+			var target = Math.Max(1, Math.Min(width * 0.90, width - 24));
 			FitLabelToColumnWidth(HeaderNameBn, target);
 			FitLabelToColumnWidth(HeaderNameEn, target);
 			var bnW = MeasureLabelWidth(HeaderNameBn);
 			var enW = MeasureLabelWidth(HeaderNameEn);
-			var msg = $"Header names fitted col={width:0.0} target={target:0.0} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
+			var msg = $"Header names fitted col={width:0.0} target={target:0.0} ratio={target / width:0.000} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
 			System.Diagnostics.Debug.WriteLine(msg);
 #if ANDROID
 			Android.Util.Log.Info("DarulHuda", msg);
@@ -894,6 +894,7 @@ public partial class MainPage : ContentPage
 				new Span { Text = InstitutionConfig.AboutLead },
 				new Span { Text = InstitutionConfig.Established, TextColor = highlight, FontFamily = "HindSiliguriBold" },
 				new Span { Text = InstitutionConfig.AboutMid },
+				new Span { Text = InstitutionConfig.AboutTail },
 			}
 		};
 		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });
