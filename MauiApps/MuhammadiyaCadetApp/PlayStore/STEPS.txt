@@ -1,4 +1,4 @@
-MSUCM অ্যাপ (মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা) — সংস্করণ 1.1.4 (versionCode 6)
+MSUCM অ্যাপ (মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা) — সংস্করণ 1.1.5 (versionCode 7)
 প্যাকেজ: com.sikkhaloy.muhammadiyacadet · শিক্ষালয় ID 1311
 ফোল্ডার: F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp
 =====================================================================
@@ -24,11 +24,11 @@ MSUCM অ্যাপ (মুহাম্মাদিয়া শামসু�
 
 টেস্টের জন্য সাইন করা APK (প্রজেক্টের Output ফোল্ডারে যাবে):
   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\PlayStore\MuhammadiyaCadet-Build-SignedApk.ps1"
-ফাইল: F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\Output\MSUCM-v1.1.4.apk
+ফাইল: F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\Output\MSUCM-v1.1.5.apk
 
 Play-এর জন্য APK+AAB:
   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\PlayStore\MuhammadiyaCadet-Build-Release.ps1"
-ফাইল: Output\MSUCM-v1.1.4.apk এবং Output\MSUCM-v1.1.4-play.aab
+ফাইল: Output\MSUCM-v1.1.5.apk এবং Output\MSUCM-v1.1.5-play.aab
 
 প্রাইভেসি পলিসি (আগের মতো):
   https://sikkhaloy.com/Home/MuhammadiyaCadetPrivacy.html
@@ -49,7 +49,7 @@ Play Console-এ আপডেট
 -----------------------
 Test and release > Production (বা Closed testing) > Create new release
 - আগের upload keystore দিয়ে সাইন করা AAB দিন (উপরের কমান্ড)।
-- Release name: 1.1.4 (6)
+- Release name: 1.1.5 (6)
 - Release notes (en-US): Native home and contact pages, push notifications, and incoming voice calls.
   বাংলা: নেটিভ হোম ও যোগাযোগ পেজ, নোটিফিকেশন এবং ইনকামিং ভয়েস কল।
 নোট: ফোনে আগে নিজের সাইন করা APK থাকলে Play ভার্সন ইনস্টলের আগে আনইনস্টল করুন।

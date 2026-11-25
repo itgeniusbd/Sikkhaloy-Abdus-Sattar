@@ -46,8 +46,8 @@
                         </Border>
                     </Grid>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0" HorizontalOptions="Fill">
-                        <Label x:Name="HeaderNameBn" Text="মুহাম্মাদিয়া ক্যাডেট মাদ্রাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                        <Label x:Name="HeaderNameEn" Text="MUHAMMADIYA CADET MADRASHA" TextColor="#1E88E5" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" Margin="0,2,0,0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <Label x:Name="HeaderNameBn" Text="মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="NoWrap" MaxLines="2" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <Label x:Name="HeaderNameEn" Text="MUHAMMADIYA SHAMSUL ULOOM CADET MADRASHA" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="NoWrap" MaxLines="2" FontAutoScalingEnabled="False" Margin="0,2,0,0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                         <BoxView HeightRequest="2.5" Color="#1E88E5" Margin="0,3,0,0" HorizontalOptions="Fill" />
                     </VerticalStackLayout>
                 </Grid>
@@ -91,7 +91,9 @@
                     </Border>
 
                     <Grid Margin="12,2,12,8" ColumnDefinitions="108,2,*" ColumnSpacing="8">
-                        <Image Source="about_emblem.png" Aspect="AspectFit" HeightRequest="100" VerticalOptions="Center" />
+                        <Grid WidthRequest="100" HeightRequest="100" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Image Source="about_icon.svg" Aspect="AspectFit" WidthRequest="100" HeightRequest="100" />
+                        </Grid>
                         <BoxView Grid.Column="1" Color="#0B3D91" WidthRequest="2" Margin="0,6" />
                         <Label x:Name="AboutBody" Grid.Column="2" FontFamily="HindSiliguri" FontSize="12.5" TextColor="#1A1A1A" LineHeight="1.28" VerticalOptions="Center" LineBreakMode="WordWrap" />
                     </Grid>
@@ -100,7 +102,7 @@
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="16" />
                         </Border.StrokeShape>
-                        <Label x:Name="HomeFactsTitle" Text="প্রয়োজনীয় তথ্য" TextColor="#1E88E5" FontFamily="HindSiliguriBold" FontSize="14.5" HorizontalTextAlignment="Center" />
+                        <Label x:Name="HomeFactsTitle" Text="প্রয়োজনীয় তথ্য" TextColor="White" FontFamily="HindSiliguriBold" FontSize="14.5" HorizontalTextAlignment="Center" />
                     </Border>
 
                     <VerticalStackLayout x:Name="HomeBranchesHost" Margin="12,4,10,6" Spacing="10" />
@@ -112,7 +114,7 @@
                         <Label
                             x:Name="PledgeLabel"
                             Text="দ্বীনি শিক্ষা, ক্যাডেট শৃঙ্খলা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।"
-                            TextColor="#1E88E5"
+                            TextColor="White"
                             FontFamily="HindSiliguriBold"
                             FontSize="13.5"
                             HorizontalTextAlignment="Center"
@@ -153,7 +155,7 @@
                         </Border.StrokeShape>
                         <Label
                             Text="পোর্টালে প্রবেশ করতে লগইন করুন।"
-                            TextColor="#1E88E5"
+                            TextColor="White"
                             FontFamily="HindSiliguriBold"
                             FontSize="14"
                             HorizontalTextAlignment="Center"

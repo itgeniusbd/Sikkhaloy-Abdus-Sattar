@@ -162,41 +162,141 @@ public partial class MainPage : ContentPage
 		HeaderRow.Padding = pad;
 	}
 
+	bool _fittingHeaderNames;
+
 	void FitHeaderNames()
 	{
+		if (_fittingHeaderNames)
+			return;
+
 		var width = HeaderNameBn.Width;
 		if (width <= 1 && HeaderNameBn.Parent is VisualElement parent)
 			width = parent.Width;
 		if (width <= 1)
 			return;
 
-		const double max = 20;
-		const double min = 13;
-		double lo = min, hi = max, best = min;
-		for (var i = 0; i < 12; i++)
+		_fittingHeaderNames = true;
+		try
 		{
-			var mid = Math.Round((lo + hi) / 2, 1);
-			HeaderNameBn.FontSize = mid;
-			HeaderNameEn.FontSize = mid;
-			var bn = HeaderNameBn.Measure(width, double.PositiveInfinity);
-			var en = HeaderNameEn.Measure(width, double.PositiveInfinity);
-			var fits = bn.Width <= width + 1 && en.Width <= width + 1
-				&& bn.Height <= mid * 1.85 && en.Height <= mid * 1.85;
-			if (fits)
-			{
-				best = mid;
-				lo = mid + 0.1;
-			}
-			else
-			{
-				hi = mid - 0.1;
-			}
+			const double pad = 1;
+			var target = Math.Max(1, width - pad);
+			HeaderNameBn.Text = InstitutionConfig.AppName;
+			HeaderNameEn.Text = InstitutionConfig.AppNameEn;
+			FitLabelToColumnWidth(HeaderNameBn, target);
+			FitLabelToColumnWidth(HeaderNameEn, target);
+			var bnW = MeasureLabelWidth(HeaderNameBn);
+			var enW = MeasureLabelWidth(HeaderNameEn);
+			var msg = $"Header names fitted col={width:0.0} target={target:0.0} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnLines={HeaderNameBn.MaxLines} enLines={HeaderNameEn.MaxLines} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
+			System.Diagnostics.Debug.WriteLine(msg);
+#if ANDROID
+			Android.Util.Log.Info("MSUCM", msg);
+#endif
+		}
+		finally
+		{
+			_fittingHeaderNames = false;
+		}
+	}
+
+	static void FitLabelToColumnWidth(Label label, double targetWidth)
+	{
+		var raw = (label.Text ?? "").Replace("\n", " ").Trim();
+		label.Text = raw;
+		label.FontAutoScalingEnabled = false;
+		label.CharacterSpacing = 0;
+		label.LineBreakMode = LineBreakMode.NoWrap;
+		label.MaxLines = 1;
+
+		var needed = EstimateFontForWidth(label, targetWidth);
+		if (needed < 11 && raw.Contains(' '))
+		{
+			label.Text = BalanceTwoLines(label, raw);
+			label.LineBreakMode = LineBreakMode.WordWrap;
+			label.MaxLines = 2;
+			ApplyFontAndSpacing(label, targetWidth, min: 11, max: 28);
+			return;
 		}
 
-		HeaderNameBn.FontSize = best;
-		HeaderNameEn.FontSize = best;
-		HeaderNameBn.LineBreakMode = LineBreakMode.TailTruncation;
-		HeaderNameEn.LineBreakMode = LineBreakMode.TailTruncation;
+		label.MaxLines = 1;
+		label.LineBreakMode = LineBreakMode.NoWrap;
+		ApplyFontAndSpacing(label, targetWidth, min: 11, max: 46);
+	}
+
+	static void ApplyFontAndSpacing(Label label, double targetWidth, double min, double max)
+	{
+		var font = label.FontSize > 0 ? label.FontSize : 18;
+		for (var i = 0; i < 3; i++)
+		{
+			label.FontSize = font;
+			var measured = MeasureLabelWidth(label);
+			if (measured <= 0.5)
+				return;
+			font = Math.Clamp(font * targetWidth / measured, min, max);
+		}
+
+		label.FontSize = font;
+		var width = MeasureLabelWidth(label);
+		if (width > targetWidth + 0.4)
+		{
+			font = Math.Clamp(font * targetWidth / Math.Max(width, 0.5), min, max);
+			label.FontSize = font;
+			width = MeasureLabelWidth(label);
+		}
+
+		if (width > 0.5 && width < targetWidth - 0.4)
+		{
+			var longest = (label.Text ?? "").Split('\n').OrderByDescending(s => s.Length).FirstOrDefault() ?? "";
+			var gaps = Math.Max(1, longest.Length - 1);
+			label.CharacterSpacing = (targetWidth - width) / gaps;
+		}
+	}
+
+	static double EstimateFontForWidth(Label label, double targetWidth)
+	{
+		var font = label.FontSize > 0 ? label.FontSize : 18;
+		for (var i = 0; i < 3; i++)
+		{
+			label.FontSize = font;
+			var measured = MeasureLabelWidth(label);
+			if (measured <= 0.5)
+				return font;
+			font *= targetWidth / measured;
+		}
+		return font;
+	}
+
+	static string BalanceTwoLines(Label probe, string raw)
+	{
+		var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+		if (parts.Length < 2)
+			return raw;
+
+		var saved = probe.Text;
+		var best = raw;
+		var bestScore = double.MaxValue;
+		for (var i = 1; i < parts.Length; i++)
+		{
+			var left = string.Join(" ", parts, 0, i);
+			var right = string.Join(" ", parts, i, parts.Length - i);
+			probe.Text = left;
+			var w1 = MeasureLabelWidth(probe);
+			probe.Text = right;
+			var w2 = MeasureLabelWidth(probe);
+			var score = Math.Abs(w1 - w2);
+			if (score < bestScore)
+			{
+				bestScore = score;
+				best = left + "\n" + right;
+			}
+		}
+		probe.Text = saved;
+		return best;
+	}
+
+	static double MeasureLabelWidth(Label label)
+	{
+		var size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
+		return size.Width;
 	}
 
 	void FitPublicPageAlign()
@@ -856,8 +956,6 @@ public partial class MainPage : ContentPage
 			about.Spans.Add(new Span { Text = InstitutionConfig.Established, TextColor = highlight, FontFamily = "HindSiliguriBold" });
 			about.Spans.Add(new Span { Text = InstitutionConfig.AboutMid });
 		}
-		about.Spans.Add(new Span { Text = InstitutionConfig.HeadName, TextColor = highlight, FontFamily = "HindSiliguriBold" });
-		about.Spans.Add(new Span { Text = InstitutionConfig.AboutTail });
 		AboutBody.FormattedText = about;
 		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });
 	}

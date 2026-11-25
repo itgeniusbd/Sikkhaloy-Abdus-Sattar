@@ -1,4 +1,4 @@
-# MSUCM (Muhammadiya Cadet) signed Release APK for testing (versionName 1.1.4, versionCode 6).
+# MSUCM (Muhammadiya Cadet) signed Release APK for testing (versionName 1.1.5, versionCode 7).
 # If the upload keystore does not exist yet, this script creates it first (you type a new password).
 # Then it prompts for that password and publishes a signed APK into the project Output folder.
 # The password is never written to a file, the command line, or the transcript.
@@ -13,7 +13,7 @@ $project = Join-Path $projectDir "MuhammadiyaCadetApp.csproj"
 $keystoreDir = "F:\Keystores\MuhammadiyaCadetApp"
 $keystore = Join-Path $keystoreDir "muhammadiyacadet.keystore"
 $alias = "muhammadiyacadet"
-$versionName = "1.1.4"
+$versionName = "1.1.5"
 $outputDir = Join-Path $projectDir "Output"
 $destApk = Join-Path $outputDir "MSUCM-v$versionName.apk"
 $googleServices = Join-Path $projectDir "Platforms\Android\google-services.json"

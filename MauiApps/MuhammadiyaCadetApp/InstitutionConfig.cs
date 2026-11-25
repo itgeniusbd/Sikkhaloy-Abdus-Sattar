@@ -2,12 +2,12 @@ namespace MuhammadiyaCadetApp;
 
 public static class InstitutionConfig
 {
-	/// <summary>Short header name (one line) used on the in-app public pages.</summary>
-	public const string AppName = "মুহাম্মাদিয়া ক্যাডেট মাদ্রাসা";
+	/// <summary>Full official name used in the in-app header and public pages.</summary>
+	public const string AppName = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা";
 	/// <summary>Launcher / home-screen label (existing Play Store short name).</summary>
 	public const string AppNameShort = "MSUCM";
-	public const string AppNameEn = "MUHAMMADIYA CADET MADRASHA";
-	public const string AppNameOfficial = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা";
+	public const string AppNameEn = "MUHAMMADIYA SHAMSUL ULOOM CADET MADRASHA";
+	public const string AppNameOfficial = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা";
 	public const string Motto = "কাঠি, গোপালগঞ্জ";
 	public const string SchoolId = "1311";
 	public const string HeadName = "মুফতি রুহুল আমিন";
@@ -27,7 +27,7 @@ public static class InstitutionConfig
 	public const string Cream = "#F0F5FC";
 
 	public const string TrustLine = "কাঠি বাজার · গোপালগঞ্জ";
-	public const string AboutLead = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা গোপালগঞ্জের কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়কে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠান প্রধান ";
+	public const string AboutLead = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা গোপালগঞ্জের কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়কে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান।";
 	public const string AboutMid = "";
 	public const string AboutTail = "।";
 	public const string Pledge = "দ্বীনি শিক্ষা, ক্যাডেট শৃঙ্খলা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।";

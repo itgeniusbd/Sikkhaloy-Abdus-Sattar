@@ -14,8 +14,8 @@
 		<ApplicationTitle>MSUCM</ApplicationTitle>
 		<ApplicationId>com.sikkhaloy.muhammadiyacadet</ApplicationId>
 		<ApplicationIdGuid>4C3B9E52-7A1D-4F0B-9C62-1B5E8D2A7F31</ApplicationIdGuid>
-		<ApplicationDisplayVersion>1.1.4</ApplicationDisplayVersion>
-		<ApplicationVersion>6</ApplicationVersion>
+		<ApplicationDisplayVersion>1.1.5</ApplicationDisplayVersion>
+		<ApplicationVersion>7</ApplicationVersion>
 
 		<WindowsPackageType>None</WindowsPackageType>
 		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>

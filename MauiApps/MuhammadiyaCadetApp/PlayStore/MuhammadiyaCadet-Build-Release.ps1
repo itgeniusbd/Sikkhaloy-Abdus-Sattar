@@ -1,4 +1,4 @@
-# MSUCM (Muhammadiya Cadet) signed Release APK + Play AAB (versionName 1.1.4, versionCode 6).
+# MSUCM (Muhammadiya Cadet) signed Release APK + Play AAB (versionName 1.1.5, versionCode 7).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # For a test APK only, prefer MuhammadiyaCadet-Build-SignedApk.ps1 (creates the keystore if needed).
 # Run (PowerShell):
@@ -11,7 +11,7 @@ $projectDir = "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp"
 $project = Join-Path $projectDir "MuhammadiyaCadetApp.csproj"
 $keystore = "F:\Keystores\MuhammadiyaCadetApp\muhammadiyacadet.keystore"
 $alias = "muhammadiyacadet"
-$versionName = "1.1.4"
+$versionName = "1.1.5"
 $outputDir = Join-Path $projectDir "Output"
 $destApk = Join-Path $outputDir "MSUCM-v$versionName.apk"
 $destAab = Join-Path $outputDir "MSUCM-v$versionName-play.aab"
