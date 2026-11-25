@@ -80,7 +80,8 @@ public partial class MainPage : ContentPage
 		// Re-check once the window has its final position (status bar fill only; no layout loop).
 		Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), RequestFitChrome);
 		Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1500), RequestFitChrome);
-		BuildHomeRows();
+		HomeLoginHost.Content = BuildLoginCard();
+		ContactLoginHost.Content = BuildLoginCard();
 		BuildContactCards();
 		BuildFeatureCards();
 		WireTab(TabHome, ShowHome);
@@ -774,7 +775,6 @@ public partial class MainPage : ContentPage
 		}
 	}
 
-	private void OnLoginCtaTapped(object? sender, TappedEventArgs e) => ShowLogin();
 
 	private static Tab TabFor(string? url)
 	{
@@ -853,64 +853,105 @@ public partial class MainPage : ContentPage
 
 	private void OnEmailTapped(string email) => OpenExternal(new Uri("mailto:" + email));
 
-	// প্রতিষ্ঠান তথ্য card: green circle icon, bold green label, dark value; faint separators between rows.
-	void BuildHomeRows()
+	// Login card (home + contact pages): title pill, friendly line, role chips, login button inside the card.
+	View BuildLoginCard()
 	{
-		HomeBranchesHost.Children.Clear();
+		var brand = Color.FromArgb(InstitutionConfig.BrandDark);
 		var brandText = Color.FromArgb(InstitutionConfig.BrandText);
-		var dark = Color.FromArgb(InstitutionConfig.TextDark);
-		(string icon, string label, string value)[] rows =
-		[
-			("ic_pin_w.png", "ঠিকানা : ", InstitutionConfig.Address),
-			("ic_person_w.png", "প্রতিষ্ঠান প্রধান : ", InstitutionConfig.HeadName),
-			("ic_doc_w.png", "প্রতিষ্ঠাকাল : ", InstitutionConfig.Established),
-		];
-		for (var i = 0; i < rows.Length; i++)
+		var pillBrush = new LinearGradientBrush(
+			[new GradientStop(Color.FromArgb("#45B56E"), 0f), new GradientStop(brand, 0.55f), new GradientStop(Color.FromArgb(InstitutionConfig.BrandDarker), 1f)],
+			new Point(0, 0), new Point(0, 1));
+		var buttonBrush = new LinearGradientBrush(
+			[new GradientStop(Color.FromArgb("#3AAA63"), 0f), new GradientStop(brand, 0.5f), new GradientStop(Color.FromArgb(InstitutionConfig.BrandDarker), 1f)],
+			new Point(0, 0), new Point(1, 1));
+
+		var body = new VerticalStackLayout { Spacing = 14 };
+		body.Children.Add(new Label
 		{
-			var (icon, label, value) = rows[i];
-			var row = new Grid
+			Text = "শিক্ষার্থী, অভিভাবক ও শিক্ষকগণ পোর্টালে প্রবেশ করতে নিচের বাটনে চাপুন।",
+			FontFamily = "HindSiliguriSemiBold",
+			FontSize = 14,
+			TextColor = Color.FromArgb(InstitutionConfig.TextDark),
+			HorizontalTextAlignment = TextAlignment.Center,
+			LineBreakMode = LineBreakMode.WordWrap
+		});
+
+		var chips = new Grid
+		{
+			ColumnDefinitions = new ColumnDefinitionCollection { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) },
+			ColumnSpacing = 6
+		};
+		(string icon, string text)[] roles = [("ic_student_g.png", "শিক্ষার্থী"), ("ic_parent_g.png", "অভিভাবক"), ("ic_teacher_g.png", "শিক্ষক")];
+		for (var i = 0; i < roles.Length; i++)
+		{
+			var chipRow = new HorizontalStackLayout { Spacing = 5, HorizontalOptions = LayoutOptions.Center };
+			chipRow.Children.Add(new Image { Source = roles[i].icon, WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center });
+			chipRow.Children.Add(new Label { Text = roles[i].text, FontFamily = "HindSiliguriSemiBold", FontSize = 12.5, TextColor = brandText, VerticalOptions = LayoutOptions.Center });
+			chips.Add(new Border
 			{
-				ColumnDefinitions = new ColumnDefinitionCollection { new(GridLength.Auto), new(GridLength.Star) },
-				ColumnSpacing = 12,
-				Padding = new Thickness(2, 10)
-			};
-			var circle = new Border
-			{
-				WidthRequest = 34,
-				HeightRequest = 34,
-				Padding = 0,
-				StrokeThickness = 0,
-				BackgroundColor = Color.FromArgb(InstitutionConfig.BrandDark),
-				VerticalOptions = LayoutOptions.Center,
-				StrokeShape = new RoundRectangle { CornerRadius = 17 },
-				Content = new Image
-				{
-					Source = icon,
-					WidthRequest = 17,
-					HeightRequest = 17,
-					HorizontalOptions = LayoutOptions.Center,
-					VerticalOptions = LayoutOptions.Center
-				}
-			};
-			row.Add(circle, 0);
-			row.Add(new Label
-			{
-				FontSize = 14,
-				LineBreakMode = LineBreakMode.WordWrap,
-				VerticalOptions = LayoutOptions.Center,
-				FormattedText = new FormattedString
-				{
-					Spans =
-					{
-						new Span { Text = label, FontFamily = "HindSiliguriBold", TextColor = brandText },
-						new Span { Text = value, FontFamily = "HindSiliguriSemiBold", TextColor = dark },
-					}
-				}
-			}, 1);
-			HomeBranchesHost.Children.Add(row);
-			if (i < rows.Length - 1)
-				HomeBranchesHost.Children.Add(new BoxView { HeightRequest = 1, Color = Color.FromArgb("#E3F1E7"), Margin = new Thickness(46, 0, 0, 0) });
+				Padding = new Thickness(6, 6),
+				BackgroundColor = Color.FromArgb(InstitutionConfig.BrandSoft),
+				Stroke = Color.FromArgb(InstitutionConfig.CardBorder),
+				StrokeThickness = 1,
+				StrokeShape = new RoundRectangle { CornerRadius = 15 },
+				Content = chipRow
+			}, i);
 		}
+		body.Children.Add(chips);
+
+		var buttonRow = new Grid
+		{
+			ColumnDefinitions = new ColumnDefinitionCollection { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) },
+			ColumnSpacing = 10
+		};
+		buttonRow.Add(new Image { Source = "ic_login_w.png", WidthRequest = 22, HeightRequest = 22, VerticalOptions = LayoutOptions.Center }, 0);
+		buttonRow.Add(new Label { Text = "লগইন করুন", FontFamily = "HindSiliguriBold", FontSize = 16, TextColor = Colors.White, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center }, 1);
+		buttonRow.Add(new Image { Source = "ic_chevron_w.png", WidthRequest = 18, HeightRequest = 18, VerticalOptions = LayoutOptions.Center }, 2);
+		var button = new Border
+		{
+			Padding = new Thickness(18, 12),
+			StrokeThickness = 0,
+			Background = buttonBrush,
+			StrokeShape = new RoundRectangle { CornerRadius = 24 },
+			Shadow = new Shadow { Brush = Color.FromArgb(InstitutionConfig.BrandDarker), Offset = new Point(0, 3), Radius = 8, Opacity = 0.3f },
+			Content = buttonRow
+		};
+		var tap = new TapGestureRecognizer();
+		tap.Tapped += (_, _) => ShowLogin();
+		button.GestureRecognizers.Add(tap);
+		body.Children.Add(button);
+
+		var card = new Border
+		{
+			Margin = new Thickness(0, 18, 0, 0),
+			Padding = new Thickness(16, 34, 16, 16),
+			BackgroundColor = Colors.White,
+			Stroke = Color.FromArgb(InstitutionConfig.CardBorder),
+			StrokeThickness = 1,
+			StrokeShape = new RoundRectangle { CornerRadius = 18 },
+			Shadow = new Shadow { Brush = brand, Offset = new Point(0, 3), Radius = 10, Opacity = 0.12f },
+			Content = body
+		};
+
+		var titleRow = new HorizontalStackLayout { Spacing = 7 };
+		titleRow.Children.Add(new Image { Source = "ic_lock_w.png", WidthRequest = 17, HeightRequest = 17, VerticalOptions = LayoutOptions.Center });
+		titleRow.Children.Add(new Label { Text = "লগইন", FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Colors.White, VerticalOptions = LayoutOptions.Center });
+		var pill = new Border
+		{
+			HorizontalOptions = LayoutOptions.Center,
+			VerticalOptions = LayoutOptions.Start,
+			Padding = new Thickness(24, 7),
+			StrokeThickness = 0,
+			Background = pillBrush,
+			StrokeShape = new RoundRectangle { CornerRadius = 18 },
+			Shadow = new Shadow { Brush = Color.FromArgb(InstitutionConfig.BrandDarker), Offset = new Point(0, 2), Radius = 6, Opacity = 0.25f },
+			Content = titleRow
+		};
+
+		var host = new Grid();
+		host.Add(card);
+		host.Add(pill);
+		return host;
 	}
 
 	void BuildContactCards()
