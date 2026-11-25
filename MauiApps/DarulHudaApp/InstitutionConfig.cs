@@ -19,11 +19,16 @@ public static class InstitutionConfig
 	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
 
 	/// <summary>Solid header, tab bar and status bar colour, taken from the logo ring.</summary>
-	public const string BrandDark = "#1C7147";
-	public const string BrandDarker = "#155A38";
-	public const string BrandGold = "#F7941D";
-	public const string BrandGreen = "#2EA043";
-	public const string Cream = "#F3FAF4";
+	// Light theme (white + very light green, deep green accents), from the login-page reference.
+	public const string BrandDark = "#1E7D3A";
+	public const string BrandDarker = "#17652F";
+	public const string BrandGreen = "#4FA968";
+	public const string BrandSoft = "#E3F2E8";
+	public const string PageBg = "#F3FAF5";
+	public const string Cream = "#F3FAF5";
+	public const string CardBorder = "#DCEBE1";
+	public const string TextDark = "#1B3A26";
+	public const string TextMuted = "#6B7F72";
 
 	public const string TrustLine = "প্রতিষ্ঠাকাল : ২০২২ ইং  ·  লালমনিরহাট সদর";
 	public const string AboutLead = "দারুল হুদা মাদরাসা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";

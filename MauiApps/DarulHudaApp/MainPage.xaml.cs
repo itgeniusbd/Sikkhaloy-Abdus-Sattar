@@ -150,8 +150,6 @@ public partial class MainPage : ContentPage
 	}
 
 	bool _fitChromeQueued;
-	bool _fittingHeaderNames;
-	double _lastHeaderTarget = -1;
 	double _lastHomeMin = -1;
 	double _lastContactMin = -1;
 
@@ -166,7 +164,6 @@ public partial class MainPage : ContentPage
 			try
 			{
 				FitHeaderLogo();
-				FitHeaderNames();
 				FitPublicPageAlign();
 			}
 			catch (Exception ex)
@@ -182,102 +179,12 @@ public partial class MainPage : ContentPage
 	void FitHeaderLogo()
 	{
 		var inset = StatusBarInset();
-		var pad = new Thickness(6, Math.Max(2, (inset > 0 ? inset : 6) - 16), 6, 0);
+		var pad = new Thickness(12, Math.Max(4, (inset > 0 ? inset : 8) - 6), 12, 0);
 		if (Math.Abs(HeaderRow.Padding.Top - pad.Top) < 0.5
 			&& Math.Abs(HeaderRow.Padding.Left - pad.Left) < 0.5
 			&& Math.Abs(HeaderRow.Padding.Bottom - pad.Bottom) < 0.5)
 			return;
 		HeaderRow.Padding = pad;
-	}
-
-	void FitHeaderNames()
-	{
-		if (_fittingHeaderNames)
-			return;
-
-		var width = HeaderNameBn.Width;
-		if (width <= 1 && HeaderNameBn.Parent is VisualElement parent)
-			width = parent.Width;
-		if (width <= 1)
-			return;
-
-		var target = Math.Max(1, Math.Min(width * 0.90, width - 24));
-		if (Math.Abs(target - _lastHeaderTarget) < 0.5)
-			return;
-
-		_fittingHeaderNames = true;
-		try
-		{
-			FitLabelToColumnWidth(HeaderNameBn, target);
-			FitLabelToColumnWidth(HeaderNameEn, target);
-			_lastHeaderTarget = target;
-			var bnW = MeasureLabelWidth(HeaderNameBn);
-			var enW = MeasureLabelWidth(HeaderNameEn);
-			var msg = $"Header names fitted col={width:0.0} target={target:0.0} ratio={target / width:0.000} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
-			System.Diagnostics.Debug.WriteLine(msg);
-#if ANDROID
-			Android.Util.Log.Info("DarulHuda", msg);
-#endif
-		}
-		finally
-		{
-			_fittingHeaderNames = false;
-		}
-	}
-
-	static void FitLabelToColumnWidth(Label label, double targetWidth)
-	{
-		label.LineBreakMode = LineBreakMode.NoWrap;
-		label.MaxLines = 1;
-		label.FontAutoScalingEnabled = false;
-		if (Math.Abs(label.CharacterSpacing) > 0.01)
-			label.CharacterSpacing = 0;
-
-		const double min = 11;
-		const double max = 46;
-		var font = label.FontSize > 0 ? label.FontSize : 18;
-		for (var i = 0; i < 3; i++)
-		{
-			if (Math.Abs(label.FontSize - font) > 0.05)
-				label.FontSize = font;
-			var measured = MeasureLabelWidth(label);
-			if (measured <= 0.5)
-				return;
-			font = Math.Clamp(font * targetWidth / measured, min, max);
-		}
-
-		if (Math.Abs(label.FontSize - font) > 0.05)
-			label.FontSize = font;
-		var width = MeasureLabelWidth(label);
-		if (width > targetWidth + 0.4)
-		{
-			font = Math.Clamp(font * targetWidth / Math.Max(width, 0.5), min, max);
-			if (Math.Abs(label.FontSize - font) > 0.05)
-				label.FontSize = font;
-			width = MeasureLabelWidth(label);
-		}
-
-		if (width > 0.5 && width < targetWidth - 0.4)
-		{
-			var gaps = Math.Max(1, (label.Text?.Length ?? 1) - 1);
-			var spacing = (targetWidth - width) / gaps;
-			if (Math.Abs(label.CharacterSpacing - spacing) > 0.01)
-				label.CharacterSpacing = spacing;
-		}
-	}
-
-	static double MeasureLabelWidth(Label label)
-	{
-		try
-		{
-			var size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
-			return size.Width;
-		}
-		catch (Exception ex)
-		{
-			System.Diagnostics.Debug.WriteLine("MeasureLabelWidth: " + ex);
-			return 0;
-		}
 	}
 
 	void FitPublicPageAlign()
@@ -857,10 +764,12 @@ public partial class MainPage : ContentPage
 
 	private static void MarkTab(Border tab, Label label, Image icon, string glyph, bool on)
 	{
-		var gold = Color.FromArgb(InstitutionConfig.BrandGold);
-		label.TextColor = on ? gold : Colors.White;
+		var active = Color.FromArgb(InstitutionConfig.BrandDark);
+		var idle = Color.FromArgb(InstitutionConfig.TextMuted);
+		label.TextColor = on ? active : idle;
 		label.FontFamily = on ? "HindSiliguriBold" : "HindSiliguriSemiBold";
-		tab.BackgroundColor = Colors.Transparent;
+		tab.StrokeShape = new RoundRectangle { CornerRadius = 18 };
+		tab.BackgroundColor = on ? Color.FromArgb(InstitutionConfig.BrandSoft) : Colors.Transparent;
 		icon.Aspect = Aspect.AspectFit;
 		icon.WidthRequest = 22;
 		icon.HeightRequest = 22;
@@ -869,7 +778,7 @@ public partial class MainPage : ContentPage
 			FontFamily = "FASolid",
 			Glyph = glyph,
 			Size = 22,
-			Color = on ? gold : Colors.White
+			Color = on ? active : idle
 		};
 	}
 
@@ -892,7 +801,7 @@ public partial class MainPage : ContentPage
 		{
 			WidthRequest = 28,
 			HeightRequest = 28,
-			BackgroundColor = Color.FromArgb(InstitutionConfig.BrandGold),
+			BackgroundColor = Color.FromArgb(InstitutionConfig.BrandSoft),
 			StrokeThickness = 0,
 			Padding = 0,
 			HorizontalOptions = LayoutOptions.Start,
@@ -915,13 +824,13 @@ public partial class MainPage : ContentPage
 	{
 		var card = new Border
 		{
-			BackgroundColor = Color.FromArgb("#F7FBF8"),
-			Stroke = Color.FromArgb("#C9E4D0"),
+			BackgroundColor = Colors.White,
+			Stroke = Color.FromArgb(InstitutionConfig.CardBorder),
 			StrokeThickness = 1,
 			Padding = new Thickness(12, 14, 12, 12)
 		};
 		card.StrokeShape = new RoundRectangle { CornerRadius = 16 };
-		card.Shadow = new Shadow { Brush = Color.FromArgb("#33000000"), Offset = new Point(0, 2), Radius = 8, Opacity = 0.3f };
+		card.Shadow = new Shadow { Brush = Color.FromArgb("#1E7D3A"), Offset = new Point(0, 2), Radius = 8, Opacity = 0.08f };
 		return card;
 	}
 
@@ -930,7 +839,6 @@ public partial class MainPage : ContentPage
 	{
 		Title = InstitutionConfig.AppName;
 		HeaderNameBn.Text = InstitutionConfig.AppName;
-		HeaderNameEn.Text = InstitutionConfig.AppNameEn;
 		TrustPillLabel.Text = InstitutionConfig.TrustLine;
 		PledgeLabel.Text = InstitutionConfig.Pledge;
 		HomeFactsTitle.Text = "প্রয়োজনীয় তথ্য";
@@ -1019,7 +927,7 @@ public partial class MainPage : ContentPage
 			Text = InstitutionConfig.AppNameEn,
 			FontFamily = "HindSiliguriSemiBold",
 			FontSize = 12,
-			TextColor = Color.FromArgb("#1B3D24")
+			TextColor = Color.FromArgb(InstitutionConfig.TextDark)
 		});
 		head.Add(titles, 1);
 		body.Children.Add(head);
@@ -1091,8 +999,8 @@ public partial class MainPage : ContentPage
 			};
 			var iconWrap = new Border
 			{
-				BackgroundColor = Color.FromArgb("#F3FAF4"),
-				Stroke = Color.FromArgb("#F7941D"),
+				BackgroundColor = Color.FromArgb(InstitutionConfig.BrandSoft),
+				Stroke = Color.FromArgb("#CFE6D6"),
 				StrokeThickness = 1,
 				WidthRequest = 44,
 				HeightRequest = 44,
@@ -1106,11 +1014,11 @@ public partial class MainPage : ContentPage
 				HeightRequest = 20,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
-				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 20, Color = Color.FromArgb("#1C7147") }
+				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 20, Color = Color.FromArgb(InstitutionConfig.BrandDark) }
 			};
 			var col = new VerticalStackLayout { Spacing = 2 };
-			col.Children.Add(new Label { Text = title, FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Color.FromArgb("#1C7147") });
-			col.Children.Add(new Label { Text = body, FontFamily = "HindSiliguri", FontSize = 13, TextColor = Color.FromArgb("#1B3D24"), LineBreakMode = LineBreakMode.WordWrap });
+			col.Children.Add(new Label { Text = title, FontFamily = "HindSiliguriBold", FontSize = 15, TextColor = Color.FromArgb(InstitutionConfig.BrandDark) });
+			col.Children.Add(new Label { Text = body, FontFamily = "HindSiliguri", FontSize = 13, TextColor = Color.FromArgb(InstitutionConfig.TextDark), LineBreakMode = LineBreakMode.WordWrap });
 			row.Add(iconWrap, 0);
 			row.Add(col, 1);
 			card.Content = row;

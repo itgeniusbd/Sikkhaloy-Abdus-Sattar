@@ -22,11 +22,15 @@ public class MainActivity : MauiAppCompatActivity
 			Window?.SetSoftInputMode(SoftInput.AdjustResize);
 			if (Window is not null && OperatingSystem.IsAndroidVersionAtLeast(21))
 			{
-				Window.SetStatusBarColor(Android.Graphics.Color.ParseColor("#1C7147"));
+				Window.SetStatusBarColor(Android.Graphics.Color.White);
+				Window.SetNavigationBarColor(Android.Graphics.Color.ParseColor(InstitutionConfig.PageBg));
+				const int light = (int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars);
 				if (OperatingSystem.IsAndroidVersionAtLeast(30))
-					Window.InsetsController?.SetSystemBarsAppearance(0, (int)WindowInsetsControllerAppearance.LightStatusBars);
-				else
-					Window.DecorView.SystemUiFlags &= ~SystemUiFlags.LightStatusBar;
+					Window.InsetsController?.SetSystemBarsAppearance(light, light);
+				else if (OperatingSystem.IsAndroidVersionAtLeast(26))
+					Window.DecorView.SystemUiFlags |= SystemUiFlags.LightStatusBar | SystemUiFlags.LightNavigationBar;
+				else if (OperatingSystem.IsAndroidVersionAtLeast(23))
+					Window.DecorView.SystemUiFlags |= SystemUiFlags.LightStatusBar;
 			}
 #if DEBUG
 			Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);
