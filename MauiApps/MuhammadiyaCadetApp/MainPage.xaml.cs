@@ -178,15 +178,17 @@ public partial class MainPage : ContentPage
 		_fittingHeaderNames = true;
 		try
 		{
-			const double pad = 1;
-			var target = Math.Max(1, width - pad);
+			// Same 90% column target as Darul Huda 1.0.4 so long names stay inside the marked edge.
+			var target = Math.Max(1, Math.Min(width * 0.90, width - 24));
 			HeaderNameBn.Text = InstitutionConfig.AppName;
 			HeaderNameEn.Text = InstitutionConfig.AppNameEn;
+			HeaderNameBn.LineHeight = 1;
+			HeaderNameEn.LineHeight = 1;
 			FitLabelToColumnWidth(HeaderNameBn, target);
 			FitLabelToColumnWidth(HeaderNameEn, target);
 			var bnW = MeasureLabelWidth(HeaderNameBn);
 			var enW = MeasureLabelWidth(HeaderNameEn);
-			var msg = $"Header names fitted col={width:0.0} target={target:0.0} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnLines={HeaderNameBn.MaxLines} enLines={HeaderNameEn.MaxLines} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
+			var msg = $"Header names fitted col={width:0.0} target={target:0.0} ratio={target / width:0.000} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnLines={HeaderNameBn.MaxLines} enLines={HeaderNameEn.MaxLines} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
 			System.Diagnostics.Debug.WriteLine(msg);
 #if ANDROID
 			Android.Util.Log.Info("MSUCM", msg);
@@ -204,22 +206,30 @@ public partial class MainPage : ContentPage
 		label.Text = raw;
 		label.FontAutoScalingEnabled = false;
 		label.CharacterSpacing = 0;
+		label.LineHeight = 1;
 		label.LineBreakMode = LineBreakMode.NoWrap;
 		label.MaxLines = 1;
 
 		var needed = EstimateFontForWidth(label, targetWidth);
-		if (needed < 11 && raw.Contains(' '))
+		var twoLines = needed < 11 && raw.Contains(' ');
+		if (!twoLines)
 		{
+			label.MaxLines = 1;
+			label.LineBreakMode = LineBreakMode.NoWrap;
+			ApplyFontAndSpacing(label, targetWidth, min: 11, max: 46);
+			if (MeasureLabelWidth(label) > targetWidth + 0.4 && raw.Contains(' '))
+				twoLines = true;
+		}
+
+		if (twoLines)
+		{
+			label.CharacterSpacing = 0;
 			label.Text = BalanceTwoLines(label, raw);
 			label.LineBreakMode = LineBreakMode.WordWrap;
 			label.MaxLines = 2;
+			label.LineHeight = 1;
 			ApplyFontAndSpacing(label, targetWidth, min: 11, max: 28);
-			return;
 		}
-
-		label.MaxLines = 1;
-		label.LineBreakMode = LineBreakMode.NoWrap;
-		ApplyFontAndSpacing(label, targetWidth, min: 11, max: 46);
 	}
 
 	static void ApplyFontAndSpacing(Label label, double targetWidth, double min, double max)
@@ -951,16 +961,54 @@ public partial class MainPage : ContentPage
 		var highlight = Color.FromArgb(InstitutionConfig.BrandDark);
 		var about = new FormattedString();
 		about.Spans.Add(new Span { Text = InstitutionConfig.AboutLead });
-		if (!string.IsNullOrWhiteSpace(InstitutionConfig.Established))
+		if (!string.IsNullOrWhiteSpace(InstitutionConfig.EstablishedYear))
 		{
-			about.Spans.Add(new Span { Text = InstitutionConfig.Established, TextColor = highlight, FontFamily = "HindSiliguriBold" });
+			about.Spans.Add(new Span { Text = InstitutionConfig.EstablishedYear, TextColor = highlight, FontFamily = "HindSiliguriBold" });
 			about.Spans.Add(new Span { Text = InstitutionConfig.AboutMid });
 		}
+		about.Spans.Add(new Span { Text = InstitutionConfig.AboutTail });
 		AboutBody.FormattedText = about;
 		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });
 	}
 
 	private void OnEmailTapped(string email) => OpenExternal(new Uri("mailto:" + email));
+
+	static Grid InfoTextRow(string glyph, string text, Color brand, Action? tap, double iconSize, double fontSize, Thickness pad, bool underline = false, string? fontFamily = null)
+	{
+		var grid = new Grid
+		{
+			ColumnDefinitions = new ColumnDefinitionCollection
+			{
+				new(GridLength.Auto),
+				new(GridLength.Star)
+			},
+			ColumnSpacing = 10,
+			Padding = pad
+		};
+		grid.Add(new Image
+		{
+			WidthRequest = iconSize + 2,
+			HeightRequest = iconSize + 2,
+			VerticalOptions = LayoutOptions.Start,
+			Margin = new Thickness(0, 2, 0, 0),
+			Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = iconSize, Color = brand }
+		}, 0);
+		var label = new Label
+		{
+			Text = text,
+			FontFamily = fontFamily ?? (tap is null ? "HindSiliguri" : "HindSiliguriSemiBold"),
+			FontSize = fontSize,
+			TextColor = brand,
+			VerticalOptions = LayoutOptions.Center,
+			HorizontalOptions = LayoutOptions.Fill,
+			LineBreakMode = LineBreakMode.WordWrap,
+			TextDecorations = underline ? TextDecorations.Underline : TextDecorations.None
+		};
+		if (tap is not null)
+			label.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(tap) });
+		grid.Add(label, 1);
+		return grid;
+	}
 
 	void BuildHomeRows()
 	{
@@ -974,26 +1022,7 @@ public partial class MainPage : ContentPage
 		if (!string.IsNullOrWhiteSpace(InstitutionConfig.Established))
 			rows.Add(("\uf133", "প্রতিষ্ঠাকাল : " + InstitutionConfig.Established));
 		foreach (var (glyph, text) in rows)
-		{
-			var row = new HorizontalStackLayout { Spacing = 10, Padding = new Thickness(4, 2) };
-			row.Children.Add(new Image
-			{
-				WidthRequest = 18,
-				HeightRequest = 18,
-				VerticalOptions = LayoutOptions.Center,
-				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 16, Color = brand }
-			});
-			row.Children.Add(new Label
-			{
-				Text = text,
-				FontFamily = "HindSiliguriSemiBold",
-				FontSize = 13.5,
-				TextColor = brand,
-				LineBreakMode = LineBreakMode.WordWrap,
-				VerticalOptions = LayoutOptions.Center
-			});
-			HomeBranchesHost.Children.Add(row);
-		}
+			HomeBranchesHost.Children.Add(InfoTextRow(glyph, text, brand, tap: null, iconSize: 16, fontSize: 13.5, pad: new Thickness(4, 2), fontFamily: "HindSiliguriSemiBold"));
 	}
 
 
@@ -1031,40 +1060,21 @@ public partial class MainPage : ContentPage
 			Text = InstitutionConfig.AppNameEn,
 			FontFamily = "HindSiliguriSemiBold",
 			FontSize = 12,
-			TextColor = Color.FromArgb("#0A2744")
+			TextColor = Color.FromArgb("#0A2744"),
+			LineBreakMode = LineBreakMode.WordWrap
 		});
 		head.Add(titles, 1);
 		body.Children.Add(head);
 
 		void AddLine(string glyph, string text, Action? tap)
 		{
-			var line = new HorizontalStackLayout { Spacing = 8 };
-			line.Children.Add(new Image
-			{
-				WidthRequest = 14,
-				HeightRequest = 14,
-				VerticalOptions = LayoutOptions.Center,
-				Source = new FontImageSource { FontFamily = "FASolid", Glyph = glyph, Size = 13, Color = brand }
-			});
-			var label = new Label
-			{
-				Text = text,
-				FontFamily = tap is null ? "HindSiliguri" : "HindSiliguriSemiBold",
-				FontSize = 13,
-				TextColor = brand,
-				VerticalOptions = LayoutOptions.Center,
-				LineBreakMode = LineBreakMode.WordWrap,
-				TextDecorations = tap is null ? TextDecorations.None : TextDecorations.Underline
-			};
-			if (tap is not null)
-				label.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(tap) });
-			line.Children.Add(label);
-			body.Children.Add(line);
+			body.Children.Add(InfoTextRow(glyph, text, brand, tap, iconSize: 13, fontSize: 13, pad: new Thickness(0), underline: tap is not null));
 		}
 
 		AddLine("\uf007", "প্রতিষ্ঠান প্রধান : " + InstitutionConfig.HeadName, null);
 		AddLine("\uf3c5", "ঠিকানা : " + InstitutionConfig.Address, null);
 		AddLine("\uf095", "মোবাইল : " + InstitutionConfig.Phone, () => OnCallBranch(InstitutionConfig.Phone));
+		AddLine("\uf095", "মোবাইল : " + InstitutionConfig.Phone2, () => OnCallBranch(InstitutionConfig.Phone2));
 		AddLine("\uf0e0", "ইমেইল : " + InstitutionConfig.Email, () => OnEmailTapped(InstitutionConfig.Email));
 
 		card.Content = body;

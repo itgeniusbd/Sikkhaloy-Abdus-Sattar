@@ -46,8 +46,8 @@
                         </Border>
                     </Grid>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0" HorizontalOptions="Fill">
-                        <Label x:Name="HeaderNameBn" Text="মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="NoWrap" MaxLines="2" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
-                        <Label x:Name="HeaderNameEn" Text="MUHAMMADIYA SHAMSUL ULOOM CADET MADRASHA" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="NoWrap" MaxLines="2" FontAutoScalingEnabled="False" Margin="0,2,0,0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <Label x:Name="HeaderNameBn" Text="মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="WordWrap" MaxLines="2" LineHeight="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" Margin="0" Padding="0" />
+                        <Label x:Name="HeaderNameEn" Text="MUHAMMADIYA SHAMSUL ULOOM CADET MADRASHA" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="WordWrap" MaxLines="2" LineHeight="1" FontAutoScalingEnabled="False" Margin="0,-4,0,0" Padding="0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                         <BoxView HeightRequest="2.5" Color="#1E88E5" Margin="0,3,0,0" HorizontalOptions="Fill" />
                     </VerticalStackLayout>
                 </Grid>
@@ -67,7 +67,7 @@
                     </Border.StrokeShape>
                     <Label
                         x:Name="TrustPillLabel"
-                        Text="কাঠি বাজার · গোপালগঞ্জ"
+                        Text="প্রতিষ্ঠাকাল : ২০২০ ইং  ·  কাঠি বাজার, গোপালগঞ্জ"
                         TextColor="White"
                         FontFamily="HindSiliguriBold"
                         FontSize="13.5"
@@ -118,6 +118,7 @@
                             FontFamily="HindSiliguriBold"
                             FontSize="13.5"
                             HorizontalTextAlignment="Center"
+                            LineBreakMode="WordWrap"
                             LineHeight="1.35" />
                     </Border>
                 </VerticalStackLayout>
