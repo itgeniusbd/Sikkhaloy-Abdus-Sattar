@@ -17,8 +17,8 @@
 		<ApplicationTitle>মিশন শিক্ষা পরিবার</ApplicationTitle>
 		<ApplicationId>com.sikkhaloy.missionschool</ApplicationId>
 		<ApplicationIdGuid>b7e4c19a-6d2f-4a8e-9c31-5f0a8d24e6b1</ApplicationIdGuid>
-		<ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-		<ApplicationVersion>1</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
+		<ApplicationVersion>2</ApplicationVersion>
 
 		<WindowsPackageType>None</WindowsPackageType>
 		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>

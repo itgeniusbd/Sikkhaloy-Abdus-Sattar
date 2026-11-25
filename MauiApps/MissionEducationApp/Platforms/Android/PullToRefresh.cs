@@ -53,6 +53,11 @@ public sealed class PullBridge : Java.Lang.Object
 	[Export("pushToken")]
 	public string PushToken() => AppPush.Token ?? "";
 
+	/// <summary>The open portal answered or declined. Stop the lock-screen ringtone and do not let it start again.</summary>
+	[JavascriptInterface]
+	[Export("callSettled")]
+	public void CallSettled() => MainThread.BeginInvokeOnMainThread(AppPush.DismissFromPage);
+
 	public static bool TryOpen(string? url)
 	{
 		if (!InstitutionConfig.IsTrustedUrl(url) || _web is null || !_web.TryGetTarget(out var view))
@@ -76,24 +81,35 @@ public sealed class PullBridge : Java.Lang.Object
 	}
 
 	/// <summary>
-	/// The live portal in the WebView also rings (sikkhaloyVoice.ringTone / ringFile, and WatchVoiceAsync).
-	/// Stub those so only IncomingCallService plays the phone system ringtone.
+	/// Wraps the portal ring so it can be held back while the lock-screen call is ringing,
+	/// and so Answer / the red button tell the phone ringtone to stop.
+	/// Unlike a hard mute, this does not hide the in-app call UI.
 	/// </summary>
-	internal const string MuteWebRingScript =
-		"window.sikkhaloyNativeCallUi=true;window.sikkhaloyNativePushHandlesCall=function(){return true;}" +
-		";(function(){function mute(){try{var v=window.sikkhaloyVoice;if(!v||v.__nativeMuted)return;v.__nativeMuted=true;" +
-		"v.ringTone=function(){return Promise.resolve(false);};v.ringFile=function(){return Promise.resolve(false);};" +
-		"try{if(v.stop)v.stop();}catch(e){}}catch(e){}}mute();if(!window.__hsMuteRing){window.__hsMuteRing=setInterval(mute,300);}})();";
+	internal const string VoiceArmScript =
+		"(function(){function arm(){try{var v=window.sikkhaloyVoice;if(!v||v.__hsWrapped)return;var tone=v.ringTone,file=v.ringFile,stop=v.stop;v.__hsWrapped=true;" +
+		"v.ringTone=function(){if(window.__hsMuteNative)return Promise.resolve(false);return tone?tone.apply(v,arguments):Promise.resolve(false);};" +
+		"v.ringFile=function(){if(window.__hsMuteNative)return Promise.resolve(false);return file?file.apply(v,arguments):Promise.resolve(false);};" +
+		"v.stop=function(){try{if(!window.__hsSkipSettle&&window.HybridApp&&HybridApp.callSettled)HybridApp.callSettled();}catch(e){}return stop?stop.apply(v,arguments):undefined;};" +
+		"}catch(e){}}" +
+		"if(!window.__hsCallClick){window.__hsCallClick=1;document.addEventListener('click',function(ev){try{var t=ev.target;if(!t||!t.closest)return;if(!t.closest('.vc-no,.vc-yes'))return;if(window.HybridApp&&HybridApp.callSettled)HybridApp.callSettled();}catch(e){}},true);}" +
+		"arm();if(!window.__hsArmVoice){window.__hsArmVoice=setInterval(arm,400);}})();";
 
-	public static void MuteWebRingtone()
+	public static void MuteWebRingtone() => Eval(VoiceArmScript + "window.__hsMuteNative=true;window.__hsSkipSettle=true;(function(){try{var v=window.sikkhaloyVoice;if(v&&v.stop)v.stop();}catch(e){}})();window.__hsSkipSettle=false;");
+
+	public static void AllowWebRingtone() => Eval(VoiceArmScript + "window.__hsMuteNative=false;");
+
+	public static void StopWebRing() => Eval(VoiceArmScript + "window.__hsSkipSettle=true;window.__hsMuteNative=false;(function(){try{var v=window.sikkhaloyVoice;if(v&&v.stop)v.stop();}catch(e){}})();window.__hsSkipSettle=false;");
+
+	static void Eval(string script)
 	{
 		if (_web is null || !_web.TryGetTarget(out var view))
 			return;
 		MainThread.BeginInvokeOnMainThread(() =>
 		{
-			try { view.EvaluateJavascript(MuteWebRingScript, null); } catch { }
+			try { view.EvaluateJavascript(script, null); } catch { }
 		});
 	}
+
 }
 
 /// <summary>RefreshView handler that uses <see cref="WebSwipeRefreshLayout"/> (native SwipeRefreshLayout).</summary>

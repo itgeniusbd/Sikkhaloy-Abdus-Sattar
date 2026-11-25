@@ -1,7 +1,7 @@
-# Mission Education Family signed Release APK + Play AAB (versionName 1.0.0, versionCode 1).
+# Mission Education Family signed Release APK + Play AAB (versionName 1.0.1, versionCode 2).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # Run (PowerShell):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\A.SATTAR-PC\Downloads\MissionEducation-Build-Release.ps1"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MissionEducationApp\PlayStore\MissionEducation-Build-Release.ps1"
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -9,9 +9,9 @@ $ErrorActionPreference = "Stop"
 $project = "F:\SIKKHALOY-maui-webview\MauiApps\MissionEducationApp\MissionEducationApp.csproj"
 $keystore = "F:\Keystores\MissionEducationApp\missioneducation-upload.keystore"
 $alias = "missioneducation"
-$versionName = "1.0.0"
-$destApk = "C:\Users\A.SATTAR-PC\Downloads\MissionEducation-v$versionName.apk"
-$destAab = "C:\Users\A.SATTAR-PC\Downloads\MissionEducation-v$versionName-play.aab"
+$versionName = "1.0.1"
+$destApk = "F:\SIKKHALOY-maui-webview\MauiApps\MissionEducationApp\Output\MissionEducation-v$versionName.apk"
+$destAab = "F:\SIKKHALOY-maui-webview\MauiApps\MissionEducationApp\Output\MissionEducation-v$versionName-play.aab"
 $googleServices = "F:\SIKKHALOY-maui-webview\MauiApps\MissionEducationApp\Platforms\Android\google-services.json"
 $storeEnv = "HYBRID_UPLOAD_STORE_PASS"
 $keyEnv = "HYBRID_UPLOAD_KEY_PASS"
