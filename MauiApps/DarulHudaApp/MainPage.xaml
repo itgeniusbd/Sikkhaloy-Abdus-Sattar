@@ -46,8 +46,8 @@
                         </Border>
                     </Grid>
                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0" HorizontalOptions="Fill">
-                        <Label x:Name="HeaderNameBn" Text="দারুল হুদা মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" LineHeight="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" Margin="0" Padding="0" />
-                        <Label x:Name="HeaderNameEn" Text="DARUL HUDA MADRASAH" TextColor="#F7941D" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" LineHeight="1" FontAutoScalingEnabled="False" Margin="0,-4,0,0" Padding="0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <Label x:Name="HeaderNameBn" Text="দারুল হুদা মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" Margin="0" Padding="0" />
+                        <Label x:Name="HeaderNameEn" Text="DARUL HUDA MADRASAH" TextColor="#F7941D" FontFamily="HindSiliguriBold" FontSize="18" LineBreakMode="NoWrap" MaxLines="1" FontAutoScalingEnabled="False" Margin="0" Padding="0" TranslationY="-4" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
                         <BoxView HeightRequest="2.5" Color="#F7941D" Margin="0,2,0,0" HorizontalOptions="Fill" />
                     </VerticalStackLayout>
                 </Grid>

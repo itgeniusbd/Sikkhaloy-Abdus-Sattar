@@ -74,9 +74,9 @@ public partial class MainPage : ContentPage
 	public MainPage()
 	{
 		InitializeComponent();
-		FitHeaderLogo();
-		SizeChanged += (_, _) => { FitHeaderLogo(); FitHeaderNames(); FitPublicPageAlign(); };
+		SizeChanged += (_, _) => RequestFitChrome();
 		ApplyInstitutionCopy();
+		RequestFitChrome();
 		StartHeaderMotion();
 		BuildHomeRows();
 		BuildContactCards();
@@ -100,9 +100,7 @@ public partial class MainPage : ContentPage
 	protected override void OnAppearing()
 	{
 		base.OnAppearing();
-		FitHeaderLogo();
-		FitHeaderNames();
-		FitPublicPageAlign();
+		RequestFitChrome();
 		if (_loaded)
 			return;
 
@@ -151,6 +149,36 @@ public partial class MainPage : ContentPage
 		});
 	}
 
+	bool _fitChromeQueued;
+	bool _fittingHeaderNames;
+	double _lastHeaderTarget = -1;
+	double _lastHomeMin = -1;
+	double _lastContactMin = -1;
+
+	void RequestFitChrome()
+	{
+		if (_fitChromeQueued)
+			return;
+		_fitChromeQueued = true;
+		Dispatcher.Dispatch(() =>
+		{
+			_fitChromeQueued = false;
+			try
+			{
+				FitHeaderLogo();
+				FitHeaderNames();
+				FitPublicPageAlign();
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine("RequestFitChrome: " + ex);
+#if ANDROID
+				Android.Util.Log.Error("DarulHuda", "RequestFitChrome: " + ex);
+#endif
+			}
+		});
+	}
+
 	void FitHeaderLogo()
 	{
 		var inset = StatusBarInset();
@@ -161,8 +189,6 @@ public partial class MainPage : ContentPage
 			return;
 		HeaderRow.Padding = pad;
 	}
-
-	bool _fittingHeaderNames;
 
 	void FitHeaderNames()
 	{
@@ -175,13 +201,16 @@ public partial class MainPage : ContentPage
 		if (width <= 1)
 			return;
 
+		var target = Math.Max(1, Math.Min(width * 0.90, width - 24));
+		if (Math.Abs(target - _lastHeaderTarget) < 0.5)
+			return;
+
 		_fittingHeaderNames = true;
 		try
 		{
-			// User-marked right edge is ~90% of the text column (or 24dp inset; 90% matches the screenshot line).
-			var target = Math.Max(1, Math.Min(width * 0.90, width - 24));
 			FitLabelToColumnWidth(HeaderNameBn, target);
 			FitLabelToColumnWidth(HeaderNameEn, target);
+			_lastHeaderTarget = target;
 			var bnW = MeasureLabelWidth(HeaderNameBn);
 			var enW = MeasureLabelWidth(HeaderNameEn);
 			var msg = $"Header names fitted col={width:0.0} target={target:0.0} ratio={target / width:0.000} bnFont={HeaderNameBn.FontSize:0.00} enFont={HeaderNameEn.FontSize:0.00} bnW={bnW:0.0} enW={enW:0.0} dW={Math.Abs(bnW - enW):0.00}";
@@ -201,48 +230,68 @@ public partial class MainPage : ContentPage
 		label.LineBreakMode = LineBreakMode.NoWrap;
 		label.MaxLines = 1;
 		label.FontAutoScalingEnabled = false;
-		label.CharacterSpacing = 0;
+		if (Math.Abs(label.CharacterSpacing) > 0.01)
+			label.CharacterSpacing = 0;
 
 		const double min = 11;
 		const double max = 46;
 		var font = label.FontSize > 0 ? label.FontSize : 18;
 		for (var i = 0; i < 3; i++)
 		{
-			label.FontSize = font;
+			if (Math.Abs(label.FontSize - font) > 0.05)
+				label.FontSize = font;
 			var measured = MeasureLabelWidth(label);
 			if (measured <= 0.5)
 				return;
 			font = Math.Clamp(font * targetWidth / measured, min, max);
 		}
 
-		label.FontSize = font;
+		if (Math.Abs(label.FontSize - font) > 0.05)
+			label.FontSize = font;
 		var width = MeasureLabelWidth(label);
 		if (width > targetWidth + 0.4)
 		{
 			font = Math.Clamp(font * targetWidth / Math.Max(width, 0.5), min, max);
-			label.FontSize = font;
+			if (Math.Abs(label.FontSize - font) > 0.05)
+				label.FontSize = font;
 			width = MeasureLabelWidth(label);
 		}
 
 		if (width > 0.5 && width < targetWidth - 0.4)
 		{
 			var gaps = Math.Max(1, (label.Text?.Length ?? 1) - 1);
-			label.CharacterSpacing = (targetWidth - width) / gaps;
+			var spacing = (targetWidth - width) / gaps;
+			if (Math.Abs(label.CharacterSpacing - spacing) > 0.01)
+				label.CharacterSpacing = spacing;
 		}
 	}
 
 	static double MeasureLabelWidth(Label label)
 	{
-		var size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
-		return size.Width;
+		try
+		{
+			var size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			return size.Width;
+		}
+		catch (Exception ex)
+		{
+			System.Diagnostics.Debug.WriteLine("MeasureLabelWidth: " + ex);
+			return 0;
+		}
 	}
 
 	void FitPublicPageAlign()
 	{
-		if (HomeView.Height > 1)
+		if (HomeView.Height > 1 && Math.Abs(HomeView.Height - _lastHomeMin) >= 0.5)
+		{
+			_lastHomeMin = HomeView.Height;
 			HomeAlign.MinimumHeightRequest = HomeView.Height;
-		if (ContactView.Height > 1)
+		}
+		if (ContactView.Height > 1 && Math.Abs(ContactView.Height - _lastContactMin) >= 0.5)
+		{
+			_lastContactMin = ContactView.Height;
 			ContactAlign.MinimumHeightRequest = ContactView.Height;
+		}
 	}
 
 	static double StatusBarInset()
@@ -897,7 +946,7 @@ public partial class MainPage : ContentPage
 				new Span { Text = InstitutionConfig.AboutTail },
 			}
 		};
-		Dispatcher.Dispatch(() => { FitHeaderNames(); FitPublicPageAlign(); });
+		RequestFitChrome();
 	}
 
 	private void OnEmailTapped(string email) => OpenExternal(new Uri("mailto:" + email));
