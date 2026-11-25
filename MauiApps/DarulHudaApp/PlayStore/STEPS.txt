@@ -3,6 +3,7 @@
 Package: com.sikkhaloy.darulhuda
 প্রজেক্ট: F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp
 স্কুল আইডি: 1224
+প্রতিষ্ঠাকাল: ২০২২ ইং
 
 ১) Firebase (পুশ নোটিফিকেশন ও কলের জন্য লাগবে)
    - Firebase Console-এ শেয়ার করা প্রজেক্ট "sikkhaloy"-এ Android অ্যাপ: com.sikkhaloy.darulhuda
@@ -17,7 +18,7 @@ Package: com.sikkhaloy.darulhuda
    - টেস্টের জন্য সাইন করা APK (একটা কমান্ড):
      powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\PlayStore\DarulHuda-Build-SignedApk.ps1"
    - আউটপুট:
-     F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\Output\DarulHuda-v1.0.1.apk
+     F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\Output\DarulHuda-v1.0.4.apk
    - APK + Play AAB একসাথে: PlayStore\DarulHuda-Build-Release.ps1
    - শুধু কিস্টোর তৈরি: PlayStore\DarulHuda-Create-Keystore.ps1
 

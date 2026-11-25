@@ -13,7 +13,8 @@ public static class InstitutionConfig
 	public const string Phone = "01711962740";
 	public const string Email = "abrazzaque1118@gmail.com";
 	public const string Address = "এলজিইডি রোড, লালমনিরহাট সদর";
-	public const string Established = "১৪৪৪ হিজরী";
+	public const string Established = "২০২২ ইং";
+	public const string EstablishedYear = "২০২২";
 	public const string HomeUrl = "https://hybrid.sikkhaloy.com/";
 	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
 
@@ -24,7 +25,7 @@ public static class InstitutionConfig
 	public const string BrandGreen = "#2EA043";
 	public const string Cream = "#F3FAF4";
 
-	public const string TrustLine = "প্রতিষ্ঠাকাল : ১৪৪৪ হিজরী  ·  লালমনিরহাট সদর";
+	public const string TrustLine = "প্রতিষ্ঠাকাল : ২০২২ ইং  ·  লালমনিরহাট সদর";
 	public const string AboutLead = "দারুল হুদা মাদরাসা লালমনিরহাট সদরের এলজিইডি রোডে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
 	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়। ";
 	public const string AboutTail = "এখানে জেনারেল ও ইসলামিক শিক্ষার সমন্বয়ে যুগোপযোগী শিক্ষা প্রদান করা হয়। কুরআন ও হাদীসের আলোকে নৈতিক চরিত্র গঠনের পাশাপাশি শিক্ষার্থীদের আধুনিক জ্ঞানে দক্ষ করে গড়ে তোলা হয়। সুশৃঙ্খল পরিবেশে একজন আদর্শ মানুষ হিসেবে গড়ে তোলাই আমাদের লক্ষ্য।";

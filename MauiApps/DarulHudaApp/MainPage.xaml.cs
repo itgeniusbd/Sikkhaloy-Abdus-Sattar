@@ -892,7 +892,7 @@ public partial class MainPage : ContentPage
 			Spans =
 			{
 				new Span { Text = InstitutionConfig.AboutLead },
-				new Span { Text = InstitutionConfig.Established, TextColor = highlight, FontFamily = "HindSiliguriBold" },
+				new Span { Text = InstitutionConfig.EstablishedYear, TextColor = highlight, FontFamily = "HindSiliguriBold" },
 				new Span { Text = InstitutionConfig.AboutMid },
 				new Span { Text = InstitutionConfig.AboutTail },
 			}

@@ -67,7 +67,7 @@
                     </Border.StrokeShape>
                     <Label
                         x:Name="TrustPillLabel"
-                        Text="প্রতিষ্ঠাকাল : ১৪৪৪ হিজরী  ·  লালমনিরহাট সদর"
+                        Text="প্রতিষ্ঠাকাল : ২০২২ ইং  ·  লালমনিরহাট সদর"
                         TextColor="White"
                         FontFamily="HindSiliguriBold"
                         FontSize="13.5"
