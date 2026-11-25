@@ -1,13 +1,13 @@
 MSUCM – Google Play Store listing & policy answers
 UPDATED: 25 November 2026 (Asia/Dhaka) · app version 1.1.6 (versionCode 8)
-New in 1.1.6: founding year 2020 (প্রতিষ্ঠাকাল : ২০২০ ইং) in the header pill, info list,
+New in 1.1.6: founding in January 2024 (প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪) in the header pill, info list,
 about text and this listing; a longer about paragraph; wrapping info rows so the address
 is not clipped on small screens; and a second contact phone, 01919710742.
 Earlier (1.1.4–1.1.5): native public Home/Contact/Features pages, Firebase Cloud Messaging,
 WhatsApp-like incoming voice-call (lock-screen + in-app), single ringtone, and read-state
 for accepted or declined calls. Camera, microphone, print and download facilities are unchanged.
 Contact details below are from the institution (ID 1311).
-Founded: 2020 (প্রতিষ্ঠাকাল : ২০২০ ইং).
+Founded: January 2024 (প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪).
 
 App: MSUCM (com.sikkhaloy.muhammadiyacadet) · version 1.0.0 (versionCode 1) · Sikkhaloy institution ID 1311
 Prepared: 9 October 2026 (based on the actual app code: a WebView that opens
@@ -59,7 +59,7 @@ Login accounts are created by the madrasha. If you don't have a username or pass
 
 Contact
 Muhammadiya Shamsul Uloom Cadet Madrasha
-Founded: 2020
+Founded: January 2024
 Kathi Bazar, Kathi–Teligati Road, Gopalganj
 Contact: Mufti Ruhul Amin
 Phone: 01631633831, 01919710742
@@ -105,7 +105,7 @@ MSUCM হলো গোপালগঞ্জের কাঠিতে অবস�
 
 যোগাযোগ
 মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা
-প্রতিষ্ঠাকাল: ২০২০ ইং
+প্রতিষ্ঠাকাল: জানুয়ারি ২০২৪
 কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়ক, গোপালগঞ্জ
 যোগাযোগ: মুফতি রুহুল আমিন
 ফোন: 01631633831, 01919710742

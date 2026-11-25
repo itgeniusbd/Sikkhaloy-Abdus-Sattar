@@ -67,7 +67,7 @@
                     </Border.StrokeShape>
                     <Label
                         x:Name="TrustPillLabel"
-                        Text="প্রতিষ্ঠাকাল : ২০২০ ইং  ·  কাঠি বাজার, গোপালগঞ্জ"
+                        Text="প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪  ·  কাঠি বাজার, গোপালগঞ্জ"
                         TextColor="White"
                         FontFamily="HindSiliguriBold"
                         FontSize="13.5"

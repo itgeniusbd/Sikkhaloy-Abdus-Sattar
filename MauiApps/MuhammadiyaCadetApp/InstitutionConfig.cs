@@ -15,9 +15,9 @@ public static class InstitutionConfig
 	public const string Phone2 = "01919710742";
 	public const string Email = "ruhulaminbdrahmani@gmail.com";
 	public const string Address = "কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়ক, গোপালগঞ্জ";
-	/// <summary>Founding year in Bangla numerals, shown with ইং on the pill and info row.</summary>
-	public const string Established = "২০২০ ইং";
-	public const string EstablishedYear = "২০২০";
+	/// <summary>Founding month and year in Bangla, shown on the pill and info row.</summary>
+	public const string Established = "জানুয়ারি ২০২৪";
+	public const string EstablishedYear = "২০২৪ সালের জানুয়ারি";
 	public const string HomeUrl = "https://hybrid.sikkhaloy.com/";
 	public const string LoginUrl = "https://hybrid.sikkhaloy.com/login";
 
@@ -28,9 +28,9 @@ public static class InstitutionConfig
 	public const string BrandGreen = "#1565C0";
 	public const string Cream = "#F0F5FC";
 
-	public const string TrustLine = "প্রতিষ্ঠাকাল : ২০২০ ইং  ·  কাঠি বাজার, গোপালগঞ্জ";
-	public const string AboutLead = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা গোপালগঞ্জের কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়কে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। প্রতিষ্ঠানটি ";
-	public const string AboutMid = " সালে প্রতিষ্ঠিত হয়। ";
+	public const string TrustLine = "প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪  ·  কাঠি বাজার, গোপালগঞ্জ";
+	public const string AboutLead = "মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা গোপালগঞ্জের কাঠি বাজার সংলগ্ন, কাঠি-তেলিগাতি সড়কে অবস্থিত একটি দ্বীনি শিক্ষাপ্রতিষ্ঠান। ";
+	public const string AboutMid = " থেকে প্রতিষ্ঠানটির যাত্রা শুরু হয়। ";
 	public const string AboutTail = "এখানে জেনারেল ও ইসলামিক শিক্ষার সমন্বয়ে যুগোপযোগী শিক্ষা প্রদান করা হয়। কুরআন ও হাদীসের আলোকে নৈতিক চরিত্র গঠনের পাশাপাশি ক্যাডেট শৃঙ্খলায় অভ্যস্ত এবং আধুনিক জ্ঞানে দক্ষ করে গড়ে তোলা হয়। সুশৃঙ্খল পরিবেশে একজন আদর্শ মানুষ হিসেবে গড়ে তোলাই আমাদের লক্ষ্য।";
 	public const string Pledge = "দ্বীনি শিক্ষা, ক্যাডেট শৃঙ্খলা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।";
 	public const string ApiBaseUrl = "https://hybridapi.sikkhaloy.com";
