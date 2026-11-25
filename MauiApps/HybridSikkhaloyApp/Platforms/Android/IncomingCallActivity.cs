@@ -66,6 +66,7 @@ public sealed class IncomingCallActivity : Activity
 		SetLockScreenFlags();
 		_audio = GetSystemService(AudioService) as AudioManager;
 		_request = AppPush.FromIntent(Intent);
+		AppPush.CallDismissed += OnExternalDismiss;
 		if (Intent?.GetBooleanExtra(AutoAnswerExtra, false) == true)
 			StartSpeaking();
 		else
@@ -857,8 +858,20 @@ public sealed class IncomingCallActivity : Activity
 			Decline(this, EventArgs.Empty);
 	}
 
+	void OnExternalDismiss()
+	{
+		RunOnUiThread(() =>
+		{
+			if (IsFinishing || _speaking)
+				return;
+			StopPlayback();
+			Finish();
+		});
+	}
+
 	protected override void OnDestroy()
 	{
+		AppPush.CallDismissed -= OnExternalDismiss;
 		_photoLoad?.Cancel();
 		StopPlayback();
 		RestoreAudio();

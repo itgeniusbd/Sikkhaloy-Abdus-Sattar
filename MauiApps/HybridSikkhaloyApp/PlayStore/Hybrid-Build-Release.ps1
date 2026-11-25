@@ -1,7 +1,7 @@
-# Hybrid Sikkhaloy signed Release APK + Play AAB (versionName 1.1.1, versionCode 9).
+# Hybrid Sikkhaloy signed Release APK + Play AAB (versionName 1.1.2, versionCode 10).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # Run (PowerShell):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\A.SATTAR-PC\Downloads\Hybrid-Build-Release.ps1"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\PlayStore\Hybrid-Build-Release.ps1"
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -9,9 +9,9 @@ $ErrorActionPreference = "Stop"
 $project = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\HybridSikkhaloyApp.csproj"
 $keystore = "F:\Keystores\HybridSikkhaloyApp\hybridsikkhaloy.keystore"
 $alias = "hybridsikkhaloy"
-$versionName = "1.1.1"
-$destApk = "C:\Users\A.SATTAR-PC\Downloads\SikkhaloyHybrid-v$versionName.apk"
-$destAab = "C:\Users\A.SATTAR-PC\Downloads\SikkhaloyHybrid-v$versionName-play.aab"
+$versionName = "1.1.2"
+$destApk = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\Output\SikkhaloyHybrid-v$versionName.apk"
+$destAab = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\Output\SikkhaloyHybrid-v$versionName-play.aab"
 $googleServices = "F:\SIKKHALOY-maui-webview\MauiApps\HybridSikkhaloyApp\Platforms\Android\google-services.json"
 $storeEnv = "HYBRID_UPLOAD_STORE_PASS"
 $keyEnv = "HYBRID_UPLOAD_KEY_PASS"

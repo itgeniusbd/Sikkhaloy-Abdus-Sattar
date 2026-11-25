@@ -14,8 +14,8 @@
 		<ApplicationTitle>Hybrid Sikkhaloy</ApplicationTitle>
 		<ApplicationId>com.sikkhaloy.hybrid</ApplicationId>
 		<ApplicationIdGuid>46D5CB37-D95A-481E-9D36-1ACB69A3EE40</ApplicationIdGuid>
-		<ApplicationDisplayVersion>1.1.1</ApplicationDisplayVersion>
-		<ApplicationVersion>9</ApplicationVersion>
+		<ApplicationDisplayVersion>1.1.2</ApplicationDisplayVersion>
+		<ApplicationVersion>10</ApplicationVersion>
 
 		<WindowsPackageType>None</WindowsPackageType>
 		<EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
