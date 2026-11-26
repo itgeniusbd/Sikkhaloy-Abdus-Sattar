@@ -1,0 +1,16 @@
+দারুল হুদা মাদরাসা — প্রবেশপথে লাগানোর পোস্টার
+তারিখ: ২৬ নভেম্বর ২০২৬ (Asia/Dhaka)
+Play Store: https://play.google.com/store/apps/details?id=com.sikkhaloy.darulhuda
+
+ফাইল
+- DarulHuda-app-poster-A4.png   A4, 2480×3508 px, 300 dpi (প্রিন্টার/ফটোশপ)
+- DarulHuda-app-poster-A4.pdf   A4 পেজ, ছবিটা লসলেস এমবেড করা (প্রিন্ট করতে এটা খুলুন)
+- DarulHuda-PlayStore-QR.png    আলাদা QR (২০০০×২০০০), মাঝে ছোট লোগো; স্ক্যান করে যাচাই করা
+
+ছাপার নিয়ম
+- সাদা A4 কাগজে, কালার প্রিন্ট, ১০০% স্কেল (Fit to page / Shrink বন্ধ রাখুন)।
+- লেমিনেট করে বা ফ্রেমে প্রতিষ্ঠানের সামনে লাগাতে পারেন।
+- QR কোডের উপর কিছু লিখবেন বা ভাঁজ করবেন না।
+
+QR-এ যে লিংক এনকোড আছে (pcampaignid ছাড়া):
+https://play.google.com/store/apps/details?id=com.sikkhaloy.darulhuda
