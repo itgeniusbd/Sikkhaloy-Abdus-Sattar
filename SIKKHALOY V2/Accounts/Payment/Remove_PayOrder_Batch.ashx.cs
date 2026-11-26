@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Web;
 using System.Web.Script.Serialization;
 using System.Web.Security;
@@ -41,13 +42,28 @@ namespace EDUCATION.COM.ACCOUNTS.Payment
 
             try
             {
-                int deleted = PayOrder_DeleteHelper.DeleteBatch(schoolId, ids);
-                string[] requested = PayOrder_DeleteHelper.ParseIds(ids);
+                PayOrderDeleteResult r = PayOrder_DeleteHelper.DeleteBatch(schoolId, ids);
                 WriteJson(context, new
                 {
                     ok = true,
-                    deleted = deleted,
-                    requested = requested.Length
+                    requested = r.Requested,
+                    deleted = r.DeletedIds.Count,
+                    deletedIds = r.DeletedIds,
+                    notFound = r.NotFound,
+                    blocked = r.Blocked.Select(b => new
+                    {
+                        id = b.PayOrderID,
+                        payFor = b.PayFor,
+                        recordCount = b.RecordCount,
+                        recordAmount = b.RecordAmount,
+                        paidAmount = b.PaidAmount
+                    }).ToList(),
+                    failed = r.Failed.Select(f => new
+                    {
+                        id = f.PayOrderID,
+                        payFor = f.PayFor,
+                        message = f.Message
+                    }).ToList()
                 });
             }
             catch (Exception ex)

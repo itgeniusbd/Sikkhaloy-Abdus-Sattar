@@ -435,6 +435,7 @@
         progStatus = Locale.T("acc.removeStarting", ids.Count);
         await PaintAsync();
         var deleted = 0;
+        var skipped = 0;
         const int batch = 8;
         try
         {
@@ -444,21 +445,25 @@
                 progStatus = Locale.T("acc.removeProgress", i, ids.Count);
                 await PaintAsync();
                 var result = await Api.RemovePayOrdersAsync(Session.AccessToken!, new RemovePayOrderRequest { PayOrderIDs = chunk });
-                if (!result.Succeeded && deleted == 0 && i == 0)
+                if (!result.Succeeded && deleted == 0 && skipped == 0 && i == 0)
                 {
                     ShowPopup(Locale.T(result.Error ?? "acc.failed"), true);
                     return;
                 }
-                deleted += result.Saved > 0 ? result.Saved : (result.Succeeded ? chunk.Count : 0);
+                var removed = result.DeletedIds.Count > 0
+                    ? result.DeletedIds
+                    : (result.Succeeded && result.Failed == 0 ? chunk : new List<int>());
+                deleted += removed.Count;
+                skipped += chunk.Count - removed.Count;
                 progDone = Math.Min(i + chunk.Count, ids.Count);
                 progStatus = Locale.T("acc.removeProgress", progDone, ids.Count);
-                var gone = chunk.ToHashSet();
+                var gone = removed.ToHashSet();
                 rows.RemoveAll(x => gone.Contains(x.PayOrderID));
                 unpaid.RemoveAll(x => gone.Contains(x.PayOrderID));
                 await PaintAsync();
             }
             busy = false;
-            ShowPopup(Locale.T("acc.removedCount", deleted), false);
+            ShowPopup(skipped == 0 ? Locale.T("acc.removedCount", deleted) : Locale.T("acc.removePartial", deleted, skipped), skipped > 0);
             allRows = false;
         }
         catch (Exception ex)

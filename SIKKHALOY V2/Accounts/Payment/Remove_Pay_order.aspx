@@ -35,6 +35,11 @@
         #progStatus.success { color: #0e6640; font-weight: 600; }
         .PayForBox { max-height: 180px; overflow: auto; margin-bottom: 12px; border: 1px solid #ddd; border-radius: 4px; background: #fff; }
         .PayForBox .mGrid { margin-bottom: 0; }
+        .mGrid tr.po-blocked td { background: #fdecea !important; color: #8a1f11; }
+        .po-note { color: #b42318; font-weight: 600; }
+        .po-note small { display: block; font-weight: 400; color: #8a1f11; }
+        .po-legend { margin: 0 0 10px; padding: 8px 12px; border-radius: 6px; background: #fff7e6; border: 1px solid #ffd591; color: #7a4a00; font-size: 13px; }
+        #resultMessageBox { white-space: pre-line; }
     </style>
 </asp:Content>
 <asp:Content ID="Content2" ContentPlaceHolderID="body" runat="server">
@@ -227,8 +232,9 @@ END
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                 </div>
                 <div class="modal-body mb-0">
+                    <div class="po-legend">যে pay order এ টাকা জমা হয়েছে বা পেমেন্ট রেকর্ড আছে (লাল সারি) সেগুলো মুছা যাবে না এবং নির্বাচন করা যাবে না। বাকিগুলো মুছে ফেলা যাবে।</div>
                     <div class="table-responsive">
-                        <asp:GridView ID="DueGridView" runat="server" AutoGenerateColumns="False" CssClass="mGrid" PagerStyle-CssClass="pgr" DataKeyNames="PayOrderID" EnableViewState="false">
+                        <asp:GridView ID="DueGridView" runat="server" AutoGenerateColumns="False" CssClass="mGrid" PagerStyle-CssClass="pgr" DataKeyNames="PayOrderID" EnableViewState="false" OnRowDataBound="DueGridView_RowDataBound">
                             <Columns>
                                 <asp:TemplateField>
                                     <HeaderTemplate>
@@ -249,6 +255,11 @@ END
                                 <asp:BoundField DataField="Due" HeaderText="Due" ReadOnly="True" SortExpression="Due" />
                                 <asp:BoundField DataField="StartDate" HeaderText="Start Date" SortExpression="StartDate" DataFormatString="{0:d MMM yyyy}" />
                                 <asp:BoundField DataField="EndDate" HeaderText="End Date" SortExpression="EndDate" DataFormatString="{0:d MMM yyyy}" />
+                                <asp:TemplateField HeaderText="অবস্থা">
+                                    <ItemTemplate>
+                                        <%# PayRecordNote(Eval("PayRecCount"), Eval("PayRecAmount")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
                             </Columns>
                             <PagerStyle CssClass="pgr" />
                             <EmptyDataTemplate>
@@ -256,7 +267,7 @@ END
                             </EmptyDataTemplate>
                         </asp:GridView>
                         <asp:SqlDataSource ID="DueSQL" runat="server" ConnectionString="<%$ ConnectionStrings:EducationConnectionString %>"
-                            SelectCommand="SELECT Income_PayOrder.PayOrderID, Student.ID, Student.StudentsName, Income_Roles.Role, Income_PayOrder.PayFor, Income_PayOrder.StartDate, Income_PayOrder.EndDate, Income_PayOrder.Amount, Income_PayOrder.Discount, Income_PayOrder.LateFee, Income_PayOrder.LateFee_Discount, Income_PayOrder.PaidAmount, Income_PayOrder.Receivable_Amount AS Due, Income_PayOrder.LastPaidDate, Income_PayOrder.NumberOfPayment, Income_PayOrder.ClassID, Income_PayOrder.RoleID, Income_PayOrder.StudentID, CreateClass.Class, Income_PayOrder.AssignRoleID FROM Income_PayOrder INNER JOIN Income_Roles ON Income_PayOrder.RoleID = Income_Roles.RoleID INNER JOIN Student ON Income_PayOrder.StudentID = Student.StudentID INNER JOIN CreateClass ON Income_PayOrder.ClassID = CreateClass.ClassID INNER JOIN StudentsClass ON Income_PayOrder.StudentClassID = StudentsClass.StudentClassID WHERE (Income_PayOrder.SchoolID = @SchoolID) AND (Income_PayOrder.EducationYearID = @EducationYearID) AND (Income_PayOrder.EndDate &lt;= ISNULL(@EndDate, '1-1-3000')) AND (Income_PayOrder.PaidAmount &lt;= 0)" DeleteCommand="DELETE FROM Income_PayOrder WHERE (PayOrderID = @PayOrderID)" CancelSelectOnNullParameter="False">
+                            SelectCommand="SELECT Income_PayOrder.PayOrderID, Student.ID, Student.StudentsName, Income_Roles.Role, Income_PayOrder.PayFor, Income_PayOrder.StartDate, Income_PayOrder.EndDate, Income_PayOrder.Amount, Income_PayOrder.Discount, Income_PayOrder.LateFee, Income_PayOrder.LateFee_Discount, Income_PayOrder.PaidAmount, Income_PayOrder.Receivable_Amount AS Due, Income_PayOrder.LastPaidDate, Income_PayOrder.NumberOfPayment, Income_PayOrder.ClassID, Income_PayOrder.RoleID, Income_PayOrder.StudentID, CreateClass.Class, Income_PayOrder.AssignRoleID, ISNULL(PR.PayRecCount, 0) AS PayRecCount, ISNULL(PR.PayRecAmount, 0) AS PayRecAmount FROM Income_PayOrder LEFT JOIN (SELECT r.PayOrderID, COUNT(*) AS PayRecCount, SUM(r.PaidAmount) AS PayRecAmount FROM Income_PaymentRecord r INNER JOIN Income_PayOrder p2 ON p2.PayOrderID = r.PayOrderID WHERE (p2.SchoolID = @SchoolID) AND (p2.EducationYearID = @EducationYearID) AND (p2.PaidAmount &lt;= 0) GROUP BY r.PayOrderID) PR ON PR.PayOrderID = Income_PayOrder.PayOrderID INNER JOIN Income_Roles ON Income_PayOrder.RoleID = Income_Roles.RoleID INNER JOIN Student ON Income_PayOrder.StudentID = Student.StudentID INNER JOIN CreateClass ON Income_PayOrder.ClassID = CreateClass.ClassID INNER JOIN StudentsClass ON Income_PayOrder.StudentClassID = StudentsClass.StudentClassID WHERE (Income_PayOrder.SchoolID = @SchoolID) AND (Income_PayOrder.EducationYearID = @EducationYearID) AND (Income_PayOrder.EndDate &lt;= ISNULL(@EndDate, '1-1-3000')) AND (Income_PayOrder.PaidAmount &lt;= 0)" DeleteCommand="DELETE FROM Income_PayOrder WHERE (PayOrderID = @PayOrderID)" CancelSelectOnNullParameter="False">
                             <DeleteParameters>
                                 <asp:Parameter Name="PayOrderID" />
                             </DeleteParameters>
@@ -275,6 +286,7 @@ END
                             <strong>মোট নির্বাচিত:</strong> <span id="progTotal">0</span> |
                             <strong>মুছে ফেলা:</strong> <span id="progDone">0</span> |
                             <strong>বাকি:</strong> <span id="progLeft">0</span> |
+                            <strong>মুছা যায়নি:</strong> <span id="progBlocked">0</span> |
                             <strong>অতিবাহিত:</strong> <span id="progTime">0s</span>
                             <span id="progEta"></span>
                         </div>
@@ -323,6 +335,7 @@ END
             $("[id*=AllIteamCheckBox]").on("click", function () {
                 var a = $(this), b = $(this).closest("table");
                 $("input[type=checkbox]", b).each(function () {
+                    if (this.disabled) return;
                     a.is(":checked") ? ($(this).attr("checked", "checked"), $("td", $(this).closest("tr")).addClass("selected")) : ($(this).removeAttr("checked"), $("td", $(this).closest("tr")).removeClass("selected"));
                 });
             });
@@ -398,7 +411,7 @@ END
           var rows = grid.getElementsByTagName("tr");
           for (var i = 0; i < rows.length; i++) {
               var cb = rows[i].querySelector("input[type=checkbox]");
-              if (cb && cb.checked) {
+              if (cb && cb.checked && !cb.disabled) {
                   var payOrderId = getRowPayOrderId(rows[i]);
                   if (payOrderId) ids.push(payOrderId);
               }
@@ -406,10 +419,10 @@ END
           return ids.join(",");
       }
 
-      function showResultMessage(text, isSuccess) {
+      function showResultMessage(text, isSuccess, isWarning) {
           var msg = document.getElementById("resultMessageBox");
           if (!msg) return;
-          msg.className = isSuccess ? "alert alert-success" : "alert alert-danger";
+          msg.className = isWarning ? "alert alert-warning" : (isSuccess ? "alert alert-success" : "alert alert-danger");
           msg.innerText = text;
           msg.style.display = "block";
       }
@@ -419,6 +432,45 @@ END
           batchSize: 50,
           startTime: 0
       };
+
+      var removeReport = { blocked: [], failed: [] };
+
+      function describePayOrder(item) {
+          var text = item.payFor || ("#" + item.id);
+          return text;
+      }
+
+      function joinLimited(items, mapper, limit) {
+          var parts = [];
+          for (var i = 0; i < items.length && i < limit; i++) parts.push(mapper(items[i]));
+          var s = parts.join(", ");
+          if (items.length > limit) s += " ও আরও " + (items.length - limit) + " টি";
+          return s;
+      }
+
+      function markRowsInGrid(items, cssClass, noteText) {
+          var grid = document.getElementById("<%=DueGridView.ClientID %>");
+          if (!grid || !items) return;
+          var idMap = {};
+          for (var i = 0; i < items.length; i++) idMap[items[i].id] = items[i];
+          var rows = grid.getElementsByTagName("tr");
+          for (var r = 0; r < rows.length; r++) {
+              var hid = rows[r].querySelector("input[type=hidden][id*='PayOrderIDHidden']");
+              if (!hid || !idMap[hid.value]) continue;
+              rows[r].className = (rows[r].className + " " + cssClass).replace(/^\s+/, "");
+              var cb = rows[r].querySelector("input[type=checkbox]");
+              if (cb) { cb.checked = false; cb.disabled = true; }
+              var cells = rows[r].getElementsByTagName("td");
+              if (cells.length) {
+                  var last = cells[cells.length - 1];
+                  last.innerHTML = "";
+                  var span = document.createElement("span");
+                  span.className = "po-note";
+                  span.appendChild(document.createTextNode(noteText(idMap[hid.value])));
+                  last.appendChild(span);
+              }
+          }
+      }
 
       function formatDuration(totalSeconds) {
           totalSeconds = Math.max(0, Math.floor(totalSeconds));
@@ -437,6 +489,8 @@ END
           document.getElementById("progTotal").innerText = total;
           document.getElementById("progDone").innerText = deleted;
           document.getElementById("progLeft").innerText = left;
+          var blockedStat = document.getElementById("progBlocked");
+          if (blockedStat) blockedStat.innerText = removeReport.blocked.length + removeReport.failed.length;
           document.getElementById("progTime").innerText = formatDuration(elapsed);
           document.getElementById("progBar").style.width = pct + "%";
           document.getElementById("progBar").innerText = pct + "%";
@@ -476,9 +530,28 @@ END
               btn.innerText = "Remove Payorder";
           }
 
-          updateRemoveProgress(total, total, deleted, "সম্পন্ন! মোট " + deleted + " টি pay order মুছে ফেলা হয়েছে।");
-          document.getElementById("progStatus").className = "success";
-          showResultMessage(deleted + " টি pay order সফলভাবে মুছে ফেলা হয়েছে।", true);
+          var blockedCount = removeReport.blocked.length;
+          var failedCount = removeReport.failed.length;
+
+          if (blockedCount === 0 && failedCount === 0) {
+              updateRemoveProgress(total, total, deleted, "সম্পন্ন! মোট " + deleted + " টি pay order মুছে ফেলা হয়েছে।");
+              document.getElementById("progStatus").className = "success";
+              showResultMessage(deleted + " টি pay order সফলভাবে মুছে ফেলা হয়েছে।", true);
+              return;
+          }
+
+          var lines = [deleted + " টি pay order মুছে ফেলা হয়েছে।"];
+          if (blockedCount > 0) {
+              lines.push(blockedCount + " টি মুছা যায়নি — এগুলোতে টাকা জমা হয়েছে / পেমেন্ট রেকর্ড আছে: " +
+                  joinLimited(removeReport.blocked, describePayOrder, 10));
+          }
+          if (failedCount > 0) {
+              lines.push(failedCount + " টি মুছতে সমস্যা হয়েছে: " +
+                  joinLimited(removeReport.failed, function (x) { return describePayOrder(x) + " (" + (x.message || "error") + ")"; }, 5));
+          }
+          updateRemoveProgress(total, total, deleted, deleted + " টি মুছেছে, " + (blockedCount + failedCount) + " টি মুছা যায়নি।");
+          document.getElementById("progStatus").className = "error";
+          showResultMessage(lines.join("\n"), false, true);
       }
 
       function failRemovePayOrders(message) {
@@ -524,6 +597,7 @@ END
 
               removePayOrderState.running = true;
               removePayOrderState.startTime = Date.now();
+              removeReport = { blocked: [], failed: [] };
 
               var btn = document.getElementById("btnRemovePayOrders");
               if (btn) {
@@ -572,7 +646,17 @@ END
                   if (res && res.ok) {
                       deleted += (res.deleted || 0);
                       processed += batch.length;
-                      removeDeletedRowsFromGrid(batch);
+                      removeDeletedRowsFromGrid(res.deletedIds || []);
+                      if (res.blocked && res.blocked.length) {
+                          removeReport.blocked = removeReport.blocked.concat(res.blocked);
+                          markRowsInGrid(res.blocked, "po-blocked", function (x) {
+                              return x.recordAmount ? "টাকা জমা হয়েছে, মুছা যাবে না" : "পেমেন্ট রেকর্ড আছে, মুছা যাবে না";
+                          });
+                      }
+                      if (res.failed && res.failed.length) {
+                          removeReport.failed = removeReport.failed.concat(res.failed);
+                          markRowsInGrid(res.failed, "po-blocked", function () { return "মুছতে সমস্যা হয়েছে"; });
+                      }
                       updateRemoveProgress(processed, total, deleted,
                           "Batch " + batchNo + " / " + totalBatches + " সম্পন্ন");
                       runRemovePayOrderBatches(allIds, total, processed, deleted, index, batchNo, totalBatches);

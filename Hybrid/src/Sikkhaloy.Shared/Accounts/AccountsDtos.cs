@@ -15,6 +15,7 @@ public sealed class AccountsResult
     public int Failed { get; set; }
     public string? ReceiptNo { get; set; }
     public bool Queued { get; set; }
+    public List<int> DeletedIds { get; set; } = [];
 }
 
 public sealed class PaymentRoleDto

@@ -601,36 +601,53 @@ ORDER BY s.ID, po.EndDate
             return Fail("acc.needRows");
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
-        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(cancellationToken);
-        var saved = 0;
-        try
+        var deletedIds = new List<int>();
+        var skipped = 0;
+        foreach (var id in ids)
         {
-            foreach (var id in ids)
+            // Each pay order has its own transaction, so one failure cannot block the others.
+            // Pay orders with payment records (or a paid amount) are never deleted: payment history stays intact.
+            await using var tx = (SqlTransaction)await con.BeginTransactionAsync(cancellationToken);
+            try
             {
-                await using (var disc = new SqlCommand("DELETE FROM dbo.Income_Discount_Record WHERE PayOrderID = @ID AND SchoolID = @SchoolID", con, tx))
+                await using (var disc = new SqlCommand("""
+DELETE FROM dbo.Income_Discount_Record
+WHERE PayOrderID = @ID AND SchoolID = @SchoolID
+  AND EXISTS (SELECT 1 FROM dbo.Income_PayOrder WHERE PayOrderID = @ID AND SchoolID = @SchoolID AND PaidAmount <= 0)
+  AND NOT EXISTS (SELECT 1 FROM dbo.Income_PaymentRecord WHERE PayOrderID = @ID)
+""", con, tx))
                 {
                     disc.Parameters.AddWithValue("@ID", id);
                     disc.Parameters.AddWithValue("@SchoolID", session.SchoolID);
                     try { await disc.ExecuteNonQueryAsync(cancellationToken); } catch (SqlException) { }
                 }
-                await using var cmd = new SqlCommand("""
+                int rows;
+                await using (var cmd = new SqlCommand("""
 DELETE FROM dbo.Income_PayOrder
 WHERE PayOrderID = @ID AND SchoolID = @SchoolID AND PaidAmount <= 0
-""", con, tx);
-                cmd.Parameters.AddWithValue("@ID", id);
-                cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
-                saved += await cmd.ExecuteNonQueryAsync(cancellationToken);
+  AND NOT EXISTS (SELECT 1 FROM dbo.Income_PaymentRecord WHERE PayOrderID = @ID)
+""", con, tx))
+                {
+                    cmd.Parameters.AddWithValue("@ID", id);
+                    cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+                    rows = await cmd.ExecuteNonQueryAsync(cancellationToken);
+                }
+                await tx.CommitAsync(cancellationToken);
+                if (rows > 0)
+                    deletedIds.Add(id);
+                else
+                    skipped++;
             }
-            await tx.CommitAsync(cancellationToken);
+            catch (SqlException)
+            {
+                try { await tx.RollbackAsync(cancellationToken); } catch (InvalidOperationException) { }
+                skipped++;
+            }
         }
-        catch
-        {
-            await tx.RollbackAsync(cancellationToken);
-            throw;
-        }
-        return saved == 0 ? Fail("acc.failed") : Ok(saved: saved);
+        var result = Ok(saved: deletedIds.Count, failed: skipped);
+        result.DeletedIds = deletedIds;
+        return result;
     }
-
     public async Task<AccountsResult> ChangePayOrderDateAsync(SessionSnapshot session, ChangePayOrderDateRequest? request, CancellationToken cancellationToken)
     {
         if (request is null || request.AssignRoleID <= 0)

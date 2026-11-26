@@ -19,6 +19,35 @@ namespace EDUCATION.COM.ACCOUNTS.Payment
                 Session_DropDownList.SelectedValue = Session["Edu_Year"].ToString();
         }
 
+        protected void DueGridView_RowDataBound(object sender, GridViewRowEventArgs e)
+        {
+            if (e.Row.RowType != DataControlRowType.DataRow) return;
+
+            var view = e.Row.DataItem as System.Data.DataRowView;
+            if (view == null) return;
+
+            if (Convert.ToInt32(view["PayRecCount"]) > 0)
+            {
+                e.Row.CssClass = "po-blocked";
+                var box = e.Row.FindControl("AddCheckBox") as CheckBox;
+                if (box != null)
+                {
+                    box.Checked = false;
+                    box.Enabled = false;
+                }
+            }
+        }
+
+        protected string PayRecordNote(object count, object amount)
+        {
+            int n = count == null || count == DBNull.Value ? 0 : Convert.ToInt32(count);
+            if (n <= 0) return string.Empty;
+
+            decimal sum = amount == null || amount == DBNull.Value ? 0m : Convert.ToDecimal(amount);
+            string title = sum != 0m ? "টাকা জমা হয়েছে, মুছা যাবে না" : "পেমেন্ট রেকর্ড আছে, মুছা যাবে না";
+            return "<span class=\"po-note\">" + title + "<small>" + n + " টি রেকর্ড, ৳" + sum.ToString("0.##") + "</small></span>";
+        }
+
         protected void ClassDropDownList_SelectedIndexChanged(object sender, EventArgs e)
         {
             DueGridView.DataBind();
