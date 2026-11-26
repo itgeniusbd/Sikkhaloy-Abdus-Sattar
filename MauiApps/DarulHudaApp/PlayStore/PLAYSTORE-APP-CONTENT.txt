@@ -1,0 +1,148 @@
+দারুল হুদা মাদরাসা (com.sikkhaloy.darulhuda) — Play Console "App content" উত্তরমালা
+সংস্করণ: 1.0.4 (versionCode 5)   |   তৈরি: ২৬ নভেম্বর ২০২৬
+এখানকার উত্তর অ্যাপের আসল কোড, AndroidManifest ও প্রাইভেসি পেজ দেখে লেখা। কনসোলে দেওয়ার আগে নিজে একবার মিলিয়ে নিন; ফর্মের প্রশ্ন Google মাঝে মাঝে বদলায়।
+
+==================================================
+১) যোগাযোগের তথ্য (Store settings → Store listing contact details)
+==================================================
+Email (public)   : abrazzaque1118@gmail.com        (অ্যাপের "যোগাযোগ" পেজের আসল ইমেইল)
+Phone (public)   : +8801711962740                  (অ্যাপের "যোগাযোগ" পেজের আসল নম্বর)
+Website          : https://hybrid.sikkhaloy.com/   (মাদরাসার আলাদা ওয়েবসাইট থাকলে সেটা দিন; না থাকলে ফাঁকা রাখা যায়)
+Privacy policy   : https://sikkhaloy.com/Home/DarulHudaPrivacy.html
+                   (ফাইলটি আগে আপলোড/হোস্ট করতে হবে — গাইডের ধাপ ১ দেখুন। এখন এই লিংকে 404 আসে।)
+Account deletion URL: https://sikkhaloy.com/Home/DarulHudaPrivacy.html#delete-account
+
+==================================================
+২) Privacy policy
+==================================================
+Hybrid / Mission Education / Markazul Uloom এর হোস্ট করা পেজ হুবহু ব্যবহার করা যাবে না, কারণ প্রতিটি পেজে সেই অ্যাপের নাম ও প্যাকেজ লেখা। তাই Mission Education এর পেজ থেকে নতুন DarulHudaPrivacy.html বানানো হয়েছে (বাংলা + English, অ্যাকাউন্ট মুছে ফেলার অংশসহ)।
+
+==================================================
+৩) Ads
+==================================================
+Does your app contain ads?  → No
+
+==================================================
+৪) App access (লগইন লাগে)
+==================================================
+Select: "All or some functionality in my app is restricted"  → Add new instructions
+Instruction name: Portal login
+Username / password: ******** আপনি নিজে একটি ডেমো (শুধু রিভিউয়ারের জন্য) অ্যাকাউন্ট বানিয়ে এখানে বসাবেন। আমি কোনো ইউজারনেম/পাসওয়ার্ড বানাইনি, আপনিও চ্যাটে পাঠাবেন না।
+Any other information (ইংরেজিতে paste করুন):
+  The app opens with a public Home page and a public Contact page (no sign in needed).
+  Tap the green "লগইন করুন" (Login) button on the Home or Contact page to open the school portal sign-in.
+  Sign in with the demo account below to see the dashboard, attendance, fees, exams and notices.
+  Username: <YOUR_DEMO_USERNAME>
+  Password: <YOUR_DEMO_PASSWORD>
+  There is no public sign-up; accounts are created by the school.
+  Two-factor / OTP is not required for the demo account.   <- ডেমো অ্যাকাউন্টে OTP না থাকলে এটা রাখুন, থাকলে মুছুন
+(ডেমো অ্যাকাউন্ট শিক্ষার্থী/অভিভাবক টাইপের হলে ভালো; আসল ছাত্রের তথ্য যেন না থাকে।)
+
+==================================================
+৫) Advertising ID
+==================================================
+Does your app use advertising ID?  → No
+(মার্জ করা Release manifest-এ com.google.android.gms.permission.AD_ID নেই, অ্যাপে কোনো বিজ্ঞাপন/অ্যানালিটিক্স SDK নেই।)
+
+==================================================
+৬) Content rating (IARC প্রশ্নমালা)
+==================================================
+Email: abrazzaque1118@gmail.com (বা আপনার ডেভেলপার ইমেইল)
+Category: "Reference, News, or Educational"  (না মিললে "Utility, Productivity, Communication, or Other")
+প্রশ্ন → উত্তর
+- Violence (বাস্তব/কার্টুন/ফ্যান্টাসি)                : No
+- Blood / gore                                        : No
+- Sexual content / nudity                             : No
+- Profanity / crude humor                             : No
+- Controlled substances (drug/alcohol/tobacco)        : No
+- Gambling / simulated gambling / contests            : No
+- Fear / horror                                       : No
+- Users can interact / chat with each other           : No  (পোর্টালে শুধু স্কুল প্রশাসনকে অভিযোগ/পরামর্শ পাঠানো যায়, ইউজার-টু-ইউজার চ্যাট নেই)
+- Users can share user-generated content publicly     : No
+- Shares user's location with other users             : No
+- Allows purchase of digital goods in app             : No  (ফি পরিশোধ বাস্তব সেবার জন্য, বাইরের পেমেন্ট গেটওয়ে পেজে; ডিজিটাল পণ্য নয়)
+- Unrestricted web access / browser                   : No  (অ্যাপ শুধু নির্দিষ্ট পোর্টাল খোলে)
+প্রত্যাশিত ফল: IARC 3+ / PEGI 3 / Everyone।
+
+==================================================
+৭) Target audience and content
+==================================================
+Target age groups (সুপারিশ): 13–15, 16–17, 18 and over   (অভিভাবক/শিক্ষক/বড় শিক্ষার্থী)
+- 5 বছর ও কম, 6–8, 9–12 বয়স বাছাই করবেন না। ছোটদের বাছাই করলে Google Families Policy প্রযোজ্য হয়ে অনেক বাড়তি শর্ত আসে (ছোটদের অ্যাপে লোকেশন/FCM টোকেন ইত্যাদি নিয়ে কড়াকড়ি)।
+- Does your app appeal to children? → No (অ্যাপের নকশা অভিভাবক/শিক্ষকের জন্য; অ্যাকাউন্ট প্রতিষ্ঠান বানিয়ে দেয়)।
+- Ads in a children-targeted app: প্রযোজ্য নয়।
+
+==================================================
+৮) অন্যান্য ঘোষণা
+==================================================
+News app                       : No
+COVID-19 contact tracing/status: No
+Government app                 : No (বেসরকারি মাদরাসা)
+Financial features             : "My app doesn't provide any financial features" (অ্যাপ ব্যাংকিং/লোন/ওয়ালেট নয়; ফি পরিশোধ বাইরের গেটওয়ে পেজে হয়)। কনসোল ফর্ম যদি পেমেন্ট নিয়ে আলাদা প্রশ্ন করে, "ফি পরিশোধ, তৃতীয় পক্ষের গেটওয়ে" লিখুন।
+Health apps                    : No
+Social features / UGC          : No
+
+==================================================
+৯) Data safety (তথ্য সুরক্ষা) ফর্ম
+==================================================
+Does your app collect or share any of the required user data types?  → Yes
+Is all of the user data collected by your app encrypted in transit?   → Yes (HTTPS)
+Do you provide a way for users to request that their data is deleted? → Yes
+   Delete-account URL: https://sikkhaloy.com/Home/DarulHudaPrivacy.html#delete-account
+   (অ্যাকাউন্ট প্রতিষ্ঠান বানায়; অনুরোধে ৩০ দিনের মধ্যে মুছে ফেলা হয় — প্রাইভেসি পেজে লেখা আছে।)
+Independent security review: No
+Data is sold: No
+
+নিচের টেবিল: Data type → Collected? / Shared? / Optional? / Purpose
+(Shared = আমরা কেবল Google Firebase ও নিজেদের পোর্টাল সার্ভারকে "service provider" হিসেবে পাঠাই; Google এর নিয়মে এটা "share" ধরা হয় না। পেমেন্ট গেটওয়েতে অ্যাপ নিজে কিছু পাঠায় না, ব্যবহারকারী গেটওয়ের নিজস্ব পেজে দেয়।)
+
+Personal info
+- Name                          : Collected = Yes (পোর্টালে শিক্ষার্থী/অভিভাবকের নাম দেখানো) | Shared = No | Optional = No | Purpose = App functionality, Account management
+- User IDs (ইউজারনেম/আইডি)       : Collected = Yes | Shared = No | Optional = No | Purpose = App functionality, Account management
+- Phone number                  : Collected = Yes (পোর্টাল প্রোফাইল ও লগইন তথ্য) | Shared = No | Optional = No | Purpose = App functionality, Account management
+- Email address                 : Collected = Yes (পোর্টাল প্রোফাইলে থাকলে) | Shared = No | Optional = Yes | Purpose = App functionality
+- Address / Other info          : Collected = Yes (প্রোফাইলের ঠিকানা) | Shared = No | Optional = Yes | Purpose = App functionality
+Financial info
+- Purchase history / Other financial info: Collected = Yes (ফি, বকেয়া, পরিশোধের রেকর্ড পোর্টালে দেখা যায়) | Shared = No | Optional = No | Purpose = App functionality
+- Credit card / bank numbers    : Collected = No (গেটওয়ের নিজস্ব পেজে দেওয়া হয়, অ্যাপ রাখে না)
+Location
+- Approximate / Precise location: Collected = Yes (শুধু ফোরগ্রাউন্ডে, উপস্থিতি যাচাইয়ের জন্য, ব্যবহারকারী অনুমতি দিলে) | Shared = No | Optional = Yes | Purpose = App functionality
+Photos and videos
+- Photos                        : Collected = Yes (ক্যামেরা/ফাইল আপলোড ফিচারে, ব্যবহারকারী করলে) | Shared = No | Optional = Yes | Purpose = App functionality
+App activity / info and performance
+- নাই (কোনো অ্যানালিটিক্স/ক্র্যাশ SDK নেই)  → Collected = No
+Device or other IDs
+- Device or other IDs (Firebase push token): Collected = Yes | Shared = No (service provider) | Optional = Yes (নোটিফিকেশন বন্ধ রাখলে নয়) | Purpose = App functionality (পুশ নোটিফিকেশন ও ভয়েস ঘোষণা)
+Audio / Contacts / Calendar / Messages / Health / Web browsing: Collected = No
+  (ভয়েস ঘোষণা শুধু বাজে, অ্যাপ মাইক্রোফোন ব্যবহার করে না বা কণ্ঠ রেকর্ড করে না।)
+Messages note: "এসএমএস ইনবক্স" পোর্টালের নিজের বার্তা (স্কুল থেকে পাঠানো), ফোনের SMS পড়া হয় না → SMS permission নেই।
+
+==================================================
+১০) Permissions / Sensitive declarations (Policy → App content)
+==================================================
+Manifest-এ থাকা সংবেদনশীল অনুমতি ও কনসোলে কী লিখবেন:
+
+(ক) USE_FULL_SCREEN_INTENT (Android 14+ এ Google কনসোলে ঘোষণা চায়)
+   Core use: স্কুলের পাঠানো জরুরি ভয়েস ঘোষণা ইনকামিং-কলের মতো লক-স্ক্রিনে দেখানো ও বাজানো।
+   English text: "The app shows an incoming voice announcement from the school (urgent notices, attendance and fee voice calls) on the lock screen like an incoming call so that parents and staff can answer or dismiss it. It is triggered only by a push message sent by the school's portal."
+   ⚠ Google এই অনুমতি মূলত কল/অ্যালার্ম অ্যাপের জন্য রাখে। রিভিউতে আপত্তি আসতে পারে — তখন "voice call / calling" ব্যবহার-ক্ষেত্র ব্যাখ্যা করুন। প্রয়োজনে পরে এই অনুমতি বাদ দিয়ে সাধারণ উচ্চ-অগ্রাধিকার নোটিফিকেশনে নামাতে হতে পারে।
+
+(খ) FOREGROUND_SERVICE + FOREGROUND_SERVICE_SHORT_SERVICE (ইনকামিং ভয়েস ঘোষণা বাজানোর স্বল্প সেবা)
+   Foreground service type: shortService
+   English text: "A short foreground service keeps the incoming voice announcement ringing for a few seconds until the user answers or dismisses it."
+
+(গ) REQUEST_IGNORE_BATTERY_OPTIMIZATIONS  ⚠ ঝুঁকিপূর্ণ
+   Google এই অনুমতি শুধু বিশেষ কিছু অ্যাপের জন্য অনুমোদন দেয়। অ্যাপ এটা দিয়ে "ব্যাটারি অপটিমাইজেশন থেকে বাদ দিন" সেটিংস স্ক্রিন খোলে। রিভিউতে প্রত্যাখ্যাত হলে manifest থেকে এই এক লাইন সরিয়ে নতুন বিল্ড (নতুন versionCode) দিতে হবে। আমি এখন কিছু বদলাইনি; আপনি সিদ্ধান্ত দিলে সরিয়ে দেব।
+
+(ঘ) CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS, VIBRATE, WAKE_LOCK, MODIFY_AUDIO_SETTINGS, INTERNET, ACCESS_NETWORK_STATE
+   সাধারণ/রানটাইম অনুমতি; আলাদা ঘোষণা লাগে না। ব্যাকগ্রাউন্ড লোকেশন নেই — "Background location" ফর্ম আসবে না। লোকেশনের ব্যবহার Data safety ও প্রাইভেসি পেজে লেখা আছে।
+
+(ঙ) vivo/BBK badge অনুমতি (com.vivo..., com.bbk..., com.android.launcher.permission.*)
+   অ্যাপ আইকনে নোটিফিকেশন-সংখ্যা (badge) দেখানোর জন্য। ঘোষণা লাগে না।
+
+==================================================
+১১) App category & tags
+==================================================
+Application type: App (Game নয়)   |   Free   (ভবিষ্যতে Free থেকে Paid বদলানো যায় না; ফ্রি রাখুন)
+Category: Education   (বিকল্প: Productivity নয়)
+Tags: Education / School / Parenting না নিলেও চলে।

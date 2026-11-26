@@ -1,0 +1,20 @@
+Release 1.0.4 (versionCode 5)
+Play Console: paste each block inside its language tag (<bn-BD> ... </bn-BD>), limit 500 chars each.
+
+<bn-BD>
+দারুল হুদা মাদরাসার অফিসিয়াল অ্যাপের প্রথম রিলিজ।
+হালকা সবুজ ডিজাইন, হোম ও যোগাযোগ পেজ।
+হোম ও যোগাযোগ পেজ থেকেই এক ট্যাপে লগইন করুন।
+ইনকামিং ভয়েস ঘোষণা ও নোটিফিকেশন আরও নির্ভরযোগ্য।
+স্থিতিশীলতা বাড়ানো হয়েছে এবং ছোটখাটো ত্রুটি ঠিক করা হয়েছে।
+</bn-BD>
+(245/500 chars)
+
+<en-US>
+First release of the official Darul Huda Madrasah app.
+Light green design with Home and Contact pages.
+Sign in with one tap from the Home and Contact pages.
+More reliable incoming voice announcements and notifications.
+Improved stability and minor fixes.
+</en-US>
+(254/500 chars)
