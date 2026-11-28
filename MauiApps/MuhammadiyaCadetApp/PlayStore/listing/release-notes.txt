@@ -1,0 +1,20 @@
+Release 1.1.6 (versionCode 8)
+Play Console: paste each block inside its language tag, limit 500 chars each.
+
+<bn-BD>
+মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসার অফিসিয়াল অ্যাপ।
+নেটিভ হোম, যোগাযোগ, লগইন ও ফিচারসমূহ পেজ।
+প্রতিষ্ঠাকাল (জানুয়ারি ২০২৪) ও দ্বিতীয় মোবাইল নম্বর যোগ করা হয়েছে।
+ইনকামিং ভয়েস ঘোষণা ও নোটিফিকেশন আরও নির্ভরযোগ্য।
+স্থিতিশীলতা বাড়ানো হয়েছে এবং ছোটখাটো ত্রুটি ঠিক করা হয়েছে।
+</bn-BD>
+(283/500 chars)
+
+<en-US>
+Official app of Muhammadiya Shamsul Uloom Cadet Madrasha.
+Native Home, Contact, Login and Features pages.
+Founding date (January 2024) and a second phone number added.
+More reliable incoming voice announcements and notifications.
+Improved stability and minor fixes.
+</en-US>
+(265/500 chars)

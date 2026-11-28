@@ -1,4 +1,4 @@
-# MSUCM (Muhammadiya Cadet) signed Release APK + Play AAB (versionName 1.1.5, versionCode 7).
+# MSUCM (Muhammadiya Cadet) signed Release APK + Play AAB (versionName from the .csproj, currently 1.1.6 / versionCode 8).
 # Prompts for the upload-keystore password; never writes it to a file, the command line, or the transcript.
 # For a test APK only, prefer MuhammadiyaCadet-Build-SignedApk.ps1 (creates the keystore if needed).
 # Run (PowerShell):
@@ -11,8 +11,23 @@ $projectDir = "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp"
 $project = Join-Path $projectDir "MuhammadiyaCadetApp.csproj"
 $keystore = "F:\Keystores\MuhammadiyaCadetApp\muhammadiyacadet.keystore"
 $alias = "muhammadiyacadet"
-$versionName = "1.1.5"
+
+# Read the version the project will actually publish (do not hard-code a stale number).
+$csprojText = Get-Content -LiteralPath $project -Raw
+if ($csprojText -notmatch '<ApplicationDisplayVersion>([^<]+)</ApplicationDisplayVersion>') {
+    throw "Could not read ApplicationDisplayVersion from $project"
+}
+$versionName = $Matches[1].Trim()
+if ($csprojText -notmatch '<ApplicationVersion>([^<]+)</ApplicationVersion>') {
+    throw "Could not read ApplicationVersion from $project"
+}
+$versionCode = $Matches[1].Trim()
+if ($csprojText -notmatch '<TargetFrameworks>([^<]*net10\.0-android[^<]*)</TargetFrameworks>') {
+    throw "Project is not targeting net10.0-android (needed for 16 KB page-size support). Check $project"
+}
+
 $outputDir = Join-Path $projectDir "Output"
+$playOutputDir = Join-Path $projectDir "PlayStore\Output"
 $destApk = Join-Path $outputDir "MSUCM-v$versionName.apk"
 $destAab = Join-Path $outputDir "MSUCM-v$versionName-play.aab"
 $googleServices = Join-Path $projectDir "Platforms\Android\google-services.json"
@@ -35,12 +50,15 @@ if (-not (Test-Path -LiteralPath $googleServices)) {
 
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+New-Item -ItemType Directory -Force -Path $playOutputDir | Out-Null
 
 Write-Host "MSUCM (Muhammadiya Cadet) Release APK + Play AAB"
 Write-Host "  project : $project"
 Write-Host "  keystore: $keystore"
 Write-Host "  alias   : $alias"
 Write-Host "  apk     : $destApk"
+Write-Host "  version : $versionName (versionCode $versionCode)"
+Write-Host "  target  : net10.0-android (16 KB page size supported by this runtime)"
 Write-Host "  aab     : $destAab"
 Write-Host "Enter the upload keystore password (it will not be shown or saved)."
 $secure = Read-Host "Password" -AsSecureString
@@ -283,6 +301,37 @@ finally {
     Remove-Item -Path "Env:$keyEnv" -ErrorAction SilentlyContinue
 }
 
+
+function Test-16KbPageAlignment {
+    param([Parameter(Mandatory = $true)][string]$ApkPath)
+    $sdk = $env:ANDROID_HOME
+    if ([string]::IsNullOrWhiteSpace($sdk)) {
+        $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+    }
+    $zipalign = $null
+    if (Test-Path -LiteralPath $sdk) {
+        $zipalign = Get-ChildItem -LiteralPath (Join-Path $sdk "build-tools") -Filter "zipalign.exe" -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object { $_.Directory.Name } -Descending |
+            Select-Object -First 1
+    }
+    if ($null -eq $zipalign) {
+        Write-Host "NOTE: zipalign.exe not found; skipped 16 KB page-alignment check."
+        Write-Host "      After upload, confirm Play Console > App bundle explorer > Memory page size = Supports 16 KB."
+        return
+    }
+    Write-Host ""
+    Write-Host "Checking 16 KB page alignment with $($zipalign.FullName) ..."
+    & $zipalign.FullName -c -P 16 4 $ApkPath
+    $code = $LASTEXITCODE
+    if ($code -eq 0) {
+        Write-Host "zipalign -c -P 16: Verification successful."
+        Write-Host "NOTE: compressed .so files may not be fully checked by zipalign. Confirm in Play Console after upload."
+    } else {
+        Write-Host "WARNING: zipalign -c -P 16 exited $code. The APK may still be fine if .so files are compressed."
+        Write-Host "         Confirm Play Console > App bundle explorer > Memory page size = Supports 16 KB."
+    }
+}
+
 function Show-Artifact([string]$path) {
     $item = Get-Item -LiteralPath $path
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
@@ -295,6 +344,12 @@ function Show-Artifact([string]$path) {
 Write-Host ""
 Write-Host "Signed APK ready."
 Show-Artifact $destApk
+Test-16KbPageAlignment -ApkPath $destApk
 Write-Host ""
 Write-Host "Signed AAB ready."
 Show-Artifact $destAab
+
+Copy-Item -LiteralPath $destApk -Destination (Join-Path $playOutputDir (Split-Path $destApk -Leaf)) -Force
+Copy-Item -LiteralPath $destAab -Destination (Join-Path $playOutputDir (Split-Path $destAab -Leaf)) -Force
+Write-Host ""
+Write-Host "Also copied to $playOutputDir"
