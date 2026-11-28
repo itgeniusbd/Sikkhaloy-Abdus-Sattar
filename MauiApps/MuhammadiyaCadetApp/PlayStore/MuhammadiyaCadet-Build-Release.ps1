@@ -217,6 +217,69 @@ function Test-AndroidPackageSignature {
 }
 
 
+function Protect-PublishLog {
+    param([Parameter(Mandatory = $true)][string]$LogPath)
+    # Never leave a raw "pass:..." value in the publish log if MSBuild printed a command line.
+    foreach ($path in @($LogPath, "$LogPath.err")) {
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $raw = Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue
+        if ([string]::IsNullOrEmpty($raw)) { continue }
+        $clean = [regex]::Replace($raw, '(?i)(\bpass:)(?!env:|file:)\S+', '$1***REDACTED***')
+        $clean = [regex]::Replace($clean, '(?i)((?:store|key)?pass(?:word|wd)?\s*[=:]\s*)(?!env:)\S+', '$1***REDACTED***')
+        if ($clean -ne $raw) {
+            Set-Content -LiteralPath $path -Value $clean -Encoding UTF8
+        }
+    }
+}
+
+function Test-KeystoreUnlock {
+    $jdk = Get-AndroidJavaHome
+    $keytool = $null
+    if ($jdk) {
+        $candidate = Join-Path $jdk "bin\keytool.exe"
+        if (Test-Path -LiteralPath $candidate) { $keytool = $candidate }
+    }
+    if (-not $keytool) {
+        Write-Host "NOTE: keytool not found; skipped keystore password pre-check."
+        return
+    }
+    Write-Host "Checking the keystore password and alias (the password is not printed)..."
+    $outLog = Join-Path $env:TEMP ("msucm-keytool-check-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
+    $errLog = "$outLog.err"
+    try {
+        $p = Start-Process -FilePath $keytool -ArgumentList @(
+            "-list",
+            "-keystore", $keystore,
+            "-alias", $alias,
+            "-storepass:env", $storeEnv
+        ) -Wait -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+        $ktText = ""
+        foreach ($path in @($outLog, $errLog)) {
+            if (Test-Path -LiteralPath $path) {
+                $ktText += [string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)
+            }
+        }
+        $code = 1
+        if ($null -ne $p) { $code = $p.ExitCode }
+        if ($code -eq 0) {
+            Write-Host "Keystore password and alias '$alias' are OK."
+            return
+        }
+        if ($ktText -match 'password was incorrect|keystore was tampered') {
+            throw "The keystore password is not correct. Use the Muhammadiya Cadet upload-keystore password (the same one used to build MSUCM-v1.1.5 on 25 Nov 2026), not the Darul Huda password. Do not paste the password into chat."
+        }
+        if ($ktText -match 'Alias .+ does not exist|does not exist') {
+            throw "The keystore has no alias '$alias'. Check $keystore."
+        }
+        $safeLines = @($ktText -split "`r?`n" | Where-Object { $_ -and ($_ -notmatch '(?i)pass(word|wd)?\s*[=:]|pass:') } | Select-Object -First 6)
+        $hint = ($safeLines -join " | ")
+        throw "Could not open the keystore with the password and alias you entered (keytool exit $code). $hint"
+    }
+    finally {
+        Remove-Item -LiteralPath $outLog, $errLog -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-SignedPublish {
     param([Parameter(Mandatory = $true)][ValidateSet("apk", "aab")][string]$Format)
 
@@ -228,6 +291,7 @@ function Invoke-SignedPublish {
         "publish", $project, "-nodeReuse:false", "-p:UseSharedCompilation=false",
         "-c", "Release",
         "-f", "net10.0-android",
+        "-v:n",
         "-p:AndroidPackageFormat=$Format",
         "-p:AndroidKeyStore=true",
         "-p:AndroidSigningKeyStore=$keystore",
@@ -251,10 +315,19 @@ function Invoke-SignedPublish {
             Add-Content -LiteralPath $log -Value "`n---- stderr ----`n"
             Get-Content -LiteralPath $errLog | Add-Content -LiteralPath $log
         }
+        Protect-PublishLog -LogPath $log
 
         if ($code -ne 0) {
             Write-LogTail -LogPath $log
-            throw "dotnet publish ($Format) failed with exit code $code."
+            $logText = ""
+            if (Test-Path -LiteralPath $log) {
+                $logText = [string](Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue)
+            }
+            $hint = ""
+            if ($logText -match 'MSB6006') {
+                $hint = " Java/apksigner failed while signing. Most often the keystore password or alias is wrong, or the password was for a different app's keystore."
+            }
+            throw "dotnet publish ($Format) failed with exit code $code.$hint"
         }
 
         $filter = if ($Format -eq "apk") { "*-Signed.apk" } else { "*-Signed.aab" }
@@ -288,6 +361,9 @@ function Assert-BuiltFile {
 }
 
 try {
+    $jdk = Get-AndroidJavaHome
+    if ($jdk) { $env:JAVA_HOME = $jdk }
+    Test-KeystoreUnlock
     $apk = Invoke-SignedPublish -Format apk
     Assert-BuiltFile -File $apk -Kind "APK"
     Copy-Item -LiteralPath $apk.FullName -Destination $destApk -Force
