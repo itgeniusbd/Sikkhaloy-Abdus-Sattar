@@ -34,39 +34,56 @@ namespace Attendance_API.Controllers
                     var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
 
                     if (attSetting == null)
-                        return Ok(new AttendanceSyncResult { Message = "Attendance settings not found." });
+                        return Ok(AllUnmatched(logRecord, "disabled", "Attendance settings not found on the server."));
 
                     if (!attSetting.Is_Device_Attendance_Enable && !attSetting.Is_Student_Attendance_Enable)
-                        return Ok(new AttendanceSyncResult { Message = "Student attendance is disabled." });
+                        return Ok(AllUnmatched(logRecord, "disabled", "Student attendance is disabled on the server."));
 
                     var attendanceRecords = LoadStudentsForDeviceMatch(db, id);
+                    var studentByDevice = attendanceRecords
+                        .Where(s => s.SchoolID == id)
+                        .GroupBy(s => s.DeviceID)
+                        .ToDictionary(g => g.Key, g => g.First());
 
-                    var allRecords = (from s in attendanceRecords
-                                      join a in logRecord
-                                      on s.DeviceID equals a.DeviceID
-                                      where s.SchoolID == id
-                                      select new Attendance_Record
-                                      {
-                                          SchoolID = s.SchoolID,
-                                          ClassID = s.ClassID,
-                                          EducationYearID = s.EducationYearID,
-                                          StudentID = s.StudentID,
-                                          StudentClassID = s.StudentClassID,
-                                          Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
-                                          Attendance = a.AttendanceStatus,
-                                          AttendanceDate = a.AttendanceDate,
-                                          EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
-                                          ExitStatus = a.ExitStatus,
-                                          ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
-                                          Is_OUT = a.Is_OUT
-                                      }).ToList();
+                    // Keep the source line of every row so the client learns exactly which RecordIDs were saved.
+                    var unmatched = new List<AttendanceSyncUnmatched>();
+                    var sourceOf = new Dictionary<Attendance_Record, AttendanceRecordAPI>();
+                    var allRecords = new List<Attendance_Record>();
+                    foreach (var a in logRecord.Where(l => l != null))
+                    {
+                        VW_Attendance_Stu s;
+                        if (!studentByDevice.TryGetValue(a.DeviceID, out s))
+                        {
+                            unmatched.Add(Unmatched(a, "unknown_device", $"DeviceID {a.DeviceID} not found on server (student)"));
+                            continue;
+                        }
+
+                        var row = new Attendance_Record
+                        {
+                            SchoolID = s.SchoolID,
+                            ClassID = s.ClassID,
+                            EducationYearID = s.EducationYearID,
+                            StudentID = s.StudentID,
+                            StudentClassID = s.StudentClassID,
+                            Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
+                            Attendance = a.AttendanceStatus,
+                            AttendanceDate = a.AttendanceDate,
+                            EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
+                            ExitStatus = a.ExitStatus,
+                            ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
+                            Is_OUT = a.Is_OUT
+                        };
+                        allRecords.Add(row);
+                        sourceOf[row] = a;
+                    }
 
                     SanitizeIncomingStudentRecords(allRecords);
                     foreach (var row in allRecords) ReclassifyStudentFromSchedule(db, row);
 
+                    var corrected = new List<Attendance_Record>();
                     try
                     {
-                        BackfillStudentScheduleRows(db, allRecords);
+                        BackfillStudentScheduleRows(db, allRecords, corrected);
                     }
                     catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
                     {
@@ -75,49 +92,61 @@ namespace Attendance_API.Controllers
 
                     var newRecords = FilterNewStudentRecords(db, id, allRecords);
 
+                    // Rows without a schedule that already exist are not handled by the backfill: merge them
+                    // (monotonic merge, so a re-send never loses data) instead of silently ignoring them.
+                    foreach (var row in allRecords.Where(r => !r.Attendance_ScheduleID.HasValue).Except(newRecords).ToList())
+                        MergeStudentIntoExisting(db, row, corrected);
+
                     // One duplicate row used to roll back the whole batch while the device was told it was saved.
                     var failedRecords = InsertRowsWithFallback(
-                        db, db.Attendance_Records, newRecords, row => MergeStudentIntoExisting(db, row));
+                        db, db.Attendance_Records, newRecords, row => MergeStudentIntoExisting(db, row, corrected));
                     var savedNewRecords = newRecords.Except(failedRecords).ToList();
                     var insertedCount = savedNewRecords.Count;
-                    var failedDeviceIds = new HashSet<int>(attendanceRecords
-                        .Where(s => failedRecords.Any(f => f.StudentID == s.StudentID))
-                        .Select(s => s.DeviceID));
+                    var failedSet = new HashSet<Attendance_Record>(failedRecords);
+                    var failedDeviceIds = new HashSet<int>(failedRecords
+                        .Where(f => sourceOf.ContainsKey(f))
+                        .Select(f => sourceOf[f].DeviceID));
 
-                    var smsQueued = 0;
+                    foreach (var f in failedRecords.Where(f => sourceOf.ContainsKey(f)))
+                        unmatched.Add(Unmatched(sourceOf[f], "save_failed", "Server could not save this row (will retry)"));
+
+                    var result = new AttendanceSyncResult();
                     if (attSetting != null)
                     {
                         var smsRows = OnlyToday(savedNewRecords, r => r.AttendanceDate);
                         if (smsRows.Count > 0)
                         {
-                            smsQueued += AttendanceStudentSmsService.QueueStudentSms(
+                            result.SmsQueued += AttendanceStudentSmsService.QueueStudentSms(
                                 db, id, attSetting, schoolName, smsRows);
                         }
                     }
 
+                    // Fix 4: an existing Abs row corrected by this push -> drop its unsent Abs SMS, queue Pre/Late.
+                    ApplyStudentCorrectionSms(db, id, attSetting, schoolName, corrected, result);
+
                     var matchedDeviceIds = allRecords.Count > 0
-                        ? logRecord
-                            .Where(a => attendanceRecords.Any(s => s.DeviceID == a.DeviceID && s.SchoolID == id))
-                            .Select(a => a.DeviceID)
+                        ? allRecords
+                            .Where(r => !failedSet.Contains(r))
+                            .Select(r => sourceOf[r].DeviceID)
                             .Where(d => !failedDeviceIds.Contains(d))
                             .Distinct()
                             .ToArray()
                         : new int[0];
 
-                    return Ok(new AttendanceSyncResult
-                    {
-                        Matched = allRecords.Count - failedRecords.Count,
-                        Inserted = insertedCount,
-                        SmsQueued = smsQueued,
-                        MatchedDeviceIds = matchedDeviceIds,
-                        Message = allRecords.Count == 0
-                            ? "No student DeviceID matched in VW_Attendance_Stus."
-                            : matchedDeviceIds.Length < logRecord.Count
-                                ? $"{logRecord.Count - matchedDeviceIds.Length} punch(es) skipped: DeviceID not found on server."
-                                : smsQueued == 0 && allRecords.Count > 0
-                                    ? "Attendance saved but no SMS queued (check Pre/Abs flags, phone, or SMS settings)."
-                                    : null
-                    });
+                    result.Matched = allRecords.Count - failedRecords.Count;
+                    result.Inserted = insertedCount;
+                    result.MatchedDeviceIds = matchedDeviceIds;
+                    result.MatchedRecordIds = RecordIdsOf(allRecords.Where(r => !failedSet.Contains(r)).Select(r => sourceOf[r]));
+                    result.Unmatched = unmatched;
+                    result.Message = allRecords.Count == 0
+                        ? "No student DeviceID matched in VW_Attendance_Stus."
+                        : unmatched.Count > 0
+                            ? $"{unmatched.Count} punch(es) not saved: " + string.Join("; ", unmatched.Select(u => u.Reason).Distinct().Take(3))
+                            : result.SmsQueued == 0 && allRecords.Count > 0
+                                ? "Attendance saved but no SMS queued (check Pre/Abs flags, phone, or SMS settings)."
+                                : null;
+
+                    return Ok(result);
 
 
                     ////var newAttendanceRecords = newRecord.Where(na => !db.Attendance_Records.Any(sa => na.SchoolID == sa.SchoolID & na.StudentID == sa.StudentID & na.AttendanceDate == sa.AttendanceDate)).ToList();
@@ -311,91 +340,127 @@ namespace Attendance_API.Controllers
                     var attSetting = db.Attendance_Device_Settings.FirstOrDefault(s => s.SchoolID == id);
                     var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
 
-                    //var logForSms = new List<Attendance_Record>();
-                    if (attSetting != null && attSetting.Is_Device_Attendance_Enable)
+                    if (attSetting == null || !attSetting.Is_Device_Attendance_Enable)
+                        return Ok(AllUnmatched(logRecords, "disabled",
+                            attSetting == null ? "Attendance settings not found on the server." : "Device attendance is disabled on the server."));
+
+                    var studentList = LoadStudentsForDeviceMatch(db, id);
+                    var studentByDevice = studentList
+                        .Where(s => s.SchoolID == id)
+                        .GroupBy(s => s.DeviceID)
+                        .ToDictionary(g => g.Key, g => g.First());
+
+                    var corrected = new List<Attendance_Record>();
+                    var matchedLogs = new List<AttendanceRecordAPI>();
+                    var unmatched = new List<AttendanceSyncUnmatched>();
+
+                    foreach (var a in logRecords.Where(l => l != null))
                     {
-                        var studentList = LoadStudentsForDeviceMatch(db, id);
-
-                        var updatedRecords = from s in studentList
-                                             join a in logRecords
-                                             on s.DeviceID equals a.DeviceID
-                                             where s.SchoolID == id
-                                             select new Attendance_Record
-                                             {
-                                                 SchoolID = s.SchoolID,
-                                                 ClassID = s.ClassID,
-                                                 EducationYearID = s.EducationYearID,
-                                                 StudentID = s.StudentID,
-                                                 StudentClassID = s.StudentClassID,
-                                                 Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
-                                                 Attendance = a.AttendanceStatus,
-                                                 AttendanceDate = a.AttendanceDate,
-                                                 EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
-                                                 ExitStatus = a.ExitStatus,
-                                                 ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
-                                                 Is_OUT = a.Is_OUT
-                                             };
-
-                        var updateList = updatedRecords.ToList();
-                        SanitizeIncomingStudentRecords(updateList);
-                        foreach (var row in updateList) ReclassifyStudentFromSchedule(db, row);
-
-                        foreach (var log in updateList)
+                        VW_Attendance_Stu s;
+                        if (!studentByDevice.TryGetValue(a.DeviceID, out s))
                         {
-                            var updateLog = FindStudentUpdateRow(db, log);
+                            unmatched.Add(Unmatched(a, "unknown_device", $"DeviceID {a.DeviceID} not found on server (student)"));
+                            continue;
+                        }
 
-                            if (updateLog == null) continue;
+                        var log = new Attendance_Record
+                        {
+                            SchoolID = s.SchoolID,
+                            ClassID = s.ClassID,
+                            EducationYearID = s.EducationYearID,
+                            StudentID = s.StudentID,
+                            StudentClassID = s.StudentClassID,
+                            Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
+                            Attendance = a.AttendanceStatus,
+                            AttendanceDate = a.AttendanceDate,
+                            EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
+                            ExitStatus = a.ExitStatus,
+                            ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
+                            Is_OUT = a.Is_OUT
+                        };
+                        SanitizeIncomingStudentRecords(new List<Attendance_Record> { log });
+                        ReclassifyStudentFromSchedule(db, log);
 
-                            var previousAttendance = updateLog.Attendance;
-                            var wasOut = updateLog.Is_OUT;
+                        var updateLog = FindStudentUpdateRow(db, log);
+                        if (updateLog == null)
+                        {
+                            // The client sends it again as a new row (it resets Is_Sent for this code).
+                            unmatched.Add(Unmatched(a, "row_not_found", "No attendance row for this date on the server yet"));
+                            continue;
+                        }
 
-                            if (updateLog.Attendance_ScheduleID == null && log.Attendance_ScheduleID != null)
-                                updateLog.Attendance_ScheduleID = log.Attendance_ScheduleID;
+                        var previousAttendance = updateLog.Attendance;
+                        var previousEntry = updateLog.EntryTime;
+                        var wasOut = updateLog.Is_OUT;
 
-                            ApplyStudentUpdate(updateLog, log);
-                            ReclassifyStudentFromSchedule(db, updateLog);
+                        if (updateLog.Attendance_ScheduleID == null && log.Attendance_ScheduleID != null)
+                            updateLog.Attendance_ScheduleID = log.Attendance_ScheduleID;
 
-                            db.Entry(updateLog).State = EntityState.Modified;
+                        ApplyStudentUpdate(updateLog, log);
+                        ReclassifyStudentFromSchedule(db, updateLog);
+
+                        db.Entry(updateLog).State = EntityState.Modified;
+                        try
+                        {
                             try
                             {
                                 db.SaveChanges();
-
-                                if (attSetting != null)
-                                {
-                                    var statusChanged = previousAttendance != updateLog.Attendance || wasOut != updateLog.Is_OUT;
-                                    if (statusChanged)
-                                    {
-                                        smsCandidates.Add(new Attendance_Record
-                                        {
-                                            SchoolID = updateLog.SchoolID,
-                                            StudentID = updateLog.StudentID,
-                                            Attendance_ScheduleID = updateLog.Attendance_ScheduleID,
-                                            Attendance = updateLog.Attendance,
-                                            AttendanceDate = updateLog.AttendanceDate,
-                                            EntryTime = updateLog.EntryTime,
-                                            ExitTime = updateLog.ExitTime,
-                                            Is_OUT = updateLog.Is_OUT
-                                        });
-                                    }
-                                }
                             }
                             catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
                             {
                                 DetachAllTrackedEntities(db);
                             }
-                            catch
+
+                            matchedLogs.Add(a);
+
+                            var correctedBefore = corrected.Count;
+                            TrackStudentCorrection(updateLog, previousAttendance, previousEntry, corrected);
+                            var isCorrection = corrected.Count > correctedBefore;
+
+                            var statusChanged = previousAttendance != updateLog.Attendance || wasOut != updateLog.Is_OUT;
+                            // A correction gets its entry SMS via ApplyStudentCorrectionSms; add the plain
+                            // candidate only when it is something else (e.g. the exit).
+                            if (statusChanged && !(isCorrection && !updateLog.Is_OUT))
                             {
-                                // Skip rows that fail to update; do not fail the whole batch.
+                                smsCandidates.Add(new Attendance_Record
+                                {
+                                    SchoolID = updateLog.SchoolID,
+                                    StudentID = updateLog.StudentID,
+                                    Attendance_ScheduleID = updateLog.Attendance_ScheduleID,
+                                    Attendance = updateLog.Attendance,
+                                    AttendanceDate = updateLog.AttendanceDate,
+                                    EntryTime = updateLog.EntryTime,
+                                    ExitTime = updateLog.ExitTime,
+                                    Is_OUT = updateLog.Is_OUT
+                                });
                             }
+                        }
+                        catch (Exception ex)
+                        {
+                            // Skip rows that fail to update; do not fail the whole batch - but tell the client.
+                            DetachAllTrackedEntities(db);
+                            unmatched.Add(Unmatched(a, "save_failed", "Server could not save this update (will retry): " + (ex.InnerException?.Message ?? ex.Message)));
                         }
                     }
 
+                    var result = new AttendanceSyncResult();
                     smsCandidates = OnlyToday(smsCandidates, r => r.AttendanceDate);
-                    if (attSetting != null && smsCandidates.Count > 0)
+                    if (smsCandidates.Count > 0)
                     {
-                        smsQueued += AttendanceStudentSmsService.QueueStudentSms(
+                        result.SmsQueued += AttendanceStudentSmsService.QueueStudentSms(
                             db, id, attSetting, schoolName, smsCandidates);
                     }
+
+                    ApplyStudentCorrectionSms(db, id, attSetting, schoolName, corrected, result);
+
+                    result.Matched = matchedLogs.Count;
+                    result.MatchedDeviceIds = matchedLogs.Select(l => l.DeviceID).Distinct().ToArray();
+                    result.MatchedRecordIds = RecordIdsOf(matchedLogs);
+                    result.Unmatched = unmatched;
+                    result.Message = unmatched.Count > 0
+                        ? $"{unmatched.Count} update(s) not saved: " + string.Join("; ", unmatched.Select(u => u.Reason).Distinct().Take(3))
+                        : null;
+                    return Ok(result);
 
 
                     //if (logForSms.Count > 0)
@@ -476,8 +541,6 @@ namespace Attendance_API.Controllers
                     //    }
                     //}
                 }
-
-                return Ok(new AttendanceSyncResult { SmsQueued = smsQueued });
             }
             catch (Exception e)
             {
@@ -508,6 +571,8 @@ namespace Attendance_API.Controllers
                             : queueResult.Eligible > 0
                                 ? $"{queueResult.Eligible} eligible but not saved (check API logs)."
                                 : "No SMS queued (flags off, missing phone, or no eligible records).";
+                    if (queueResult.TooLate > 0)
+                        message += $" {queueResult.TooLate} skipped: SMS window passed (ScheduleTime + SMS_TimeOut_Minute).";
 
                     return Ok(new AttendanceSyncResult
                     {
@@ -546,6 +611,8 @@ namespace Attendance_API.Controllers
                             : queueResult.Eligible > 0
                                 ? $"{queueResult.Eligible} eligible but not saved."
                                 : "No employee SMS queued (Pre not supported; check Abs/Late flags or phone).";
+                    if (queueResult.TooLate > 0)
+                        message += $" {queueResult.TooLate} skipped: SMS window passed (ScheduleTime + SMS_TimeOut_Minute).";
 
                     return Ok(new AttendanceSyncResult
                     {
@@ -575,37 +642,55 @@ namespace Attendance_API.Controllers
                     var attSetting = db.Attendance_Device_Settings.FirstOrDefault(s => s.SchoolID == id);
 
                     if (attSetting == null)
-                        return Ok(new AttendanceSyncResult { Message = "Attendance settings not found." });
+                        return Ok(AllUnmatched(logRecord, "disabled", "Attendance settings not found on the server."));
 
                     if (!attSetting.Is_Device_Attendance_Enable && !attSetting.Is_Employee_Attendance_Enable)
-                        return Ok(new AttendanceSyncResult { Message = "Employee attendance is disabled." });
+                        return Ok(AllUnmatched(logRecord, "disabled", "Employee attendance is disabled on the server."));
 
                     var empList = db.VW_Emp_Infos.Where(a => a.SchoolID == id).ToList();
+                    var empByDevice = empList
+                        .GroupBy(e => e.DeviceID)
+                        .ToDictionary(g => g.Key, g => g.ToList());
 
-                    var allEmpRecords = (from e in empList
-                                      join a in logRecord
-                                      on e.DeviceID equals a.DeviceID
-                                      where e.SchoolID == id
-                                      select new Employee_Attendance_Record
-                                      {
-                                          SchoolID = e.SchoolID,
-                                          EmployeeID = e.EmployeeID,
-                                          RegistrationID = 0,
-                                          Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
-                                          AttendanceStatus = a.AttendanceStatus,
-                                          AttendanceDate = a.AttendanceDate,
-                                          EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
-                                          ExitStatus = a.ExitStatus,
-                                          ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
-                                          Is_OUT = a.Is_OUT
-                                      }).ToList();
+                    var unmatched = new List<AttendanceSyncUnmatched>();
+                    var sourceOf = new Dictionary<Employee_Attendance_Record, AttendanceRecordAPI>();
+                    var allEmpRecords = new List<Employee_Attendance_Record>();
+                    foreach (var a in logRecord.Where(l => l != null))
+                    {
+                        List<VW_Emp_Info> emps;
+                        if (!empByDevice.TryGetValue(a.DeviceID, out emps) || emps.Count == 0)
+                        {
+                            unmatched.Add(Unmatched(a, "unknown_device", $"DeviceID {a.DeviceID} not found on server (employee)"));
+                            continue;
+                        }
+
+                        foreach (var e in emps)
+                        {
+                            var row = new Employee_Attendance_Record
+                            {
+                                SchoolID = e.SchoolID,
+                                EmployeeID = e.EmployeeID,
+                                RegistrationID = 0,
+                                Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
+                                AttendanceStatus = a.AttendanceStatus,
+                                AttendanceDate = a.AttendanceDate,
+                                EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
+                                ExitStatus = a.ExitStatus,
+                                ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
+                                Is_OUT = a.Is_OUT
+                            };
+                            allEmpRecords.Add(row);
+                            sourceOf[row] = a;
+                        }
+                    }
 
                     SanitizeIncomingEmployeeRecords(allEmpRecords);
                     foreach (var row in allEmpRecords) ReclassifyEmployeeFromSchedule(db, row);
 
+                    var corrected = new List<Employee_Attendance_Record>();
                     try
                     {
-                        BackfillEmployeeScheduleRows(db, allEmpRecords);
+                        BackfillEmployeeScheduleRows(db, allEmpRecords, corrected);
                     }
                     catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
                     {
@@ -614,50 +699,58 @@ namespace Attendance_API.Controllers
 
                     var newRecords = FilterNewEmployeeRecords(db, id, allEmpRecords);
 
+                    foreach (var row in allEmpRecords.Where(r => !r.Attendance_ScheduleID.HasValue).Except(newRecords).ToList())
+                        MergeEmployeeIntoExisting(db, row, corrected);
+
                     // One duplicate row used to roll back the whole batch while the device was told it was saved.
                     var failedRecords = InsertRowsWithFallback(
-                        db, db.Employee_Attendance_Records, newRecords, row => MergeEmployeeIntoExisting(db, row));
+                        db, db.Employee_Attendance_Records, newRecords, row => MergeEmployeeIntoExisting(db, row, corrected));
                     var savedNewRecords = newRecords.Except(failedRecords).ToList();
                     var insertedCount = savedNewRecords.Count;
-                    var failedEmpDeviceIds = new HashSet<int>(empList
-                        .Where(e => failedRecords.Any(f => f.EmployeeID == e.EmployeeID))
-                        .Select(e => e.DeviceID));
+                    var failedSet = new HashSet<Employee_Attendance_Record>(failedRecords);
 
+                    // A punch line counts as saved only when every employee row built from it was saved.
+                    var failedLogs = new HashSet<AttendanceRecordAPI>(failedRecords
+                        .Where(f => sourceOf.ContainsKey(f))
+                        .Select(f => sourceOf[f]));
+                    foreach (var f in failedLogs)
+                        unmatched.Add(Unmatched(f, "save_failed", "Server could not save this row (will retry)"));
+
+                    var okLogs = allEmpRecords
+                        .Select(r => sourceOf[r])
+                        .Where(a => !failedLogs.Contains(a))
+                        .Distinct()
+                        .ToList();
+                    var failedEmpDeviceIds = new HashSet<int>(failedLogs.Select(f => f.DeviceID));
                     var matchedEmpDeviceIds = allEmpRecords.Count > 0
-                        ? logRecord
-                            .Where(a => empList.Any(e => e.DeviceID == a.DeviceID && e.SchoolID == id))
-                            .Select(a => a.DeviceID)
-                            .Where(d => !failedEmpDeviceIds.Contains(d))
-                            .Distinct()
-                            .ToArray()
+                        ? okLogs.Select(a => a.DeviceID).Where(d => !failedEmpDeviceIds.Contains(d)).Distinct().ToArray()
                         : new int[0];
 
-                    var smsQueued = 0;
-                    if (attSetting != null)
+                    var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
+                    var result = new AttendanceSyncResult();
+                    var smsRows = OnlyToday(savedNewRecords, r => r.AttendanceDate);
+                    if (smsRows.Count > 0)
                     {
-                        var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
-                        var smsRows = OnlyToday(savedNewRecords, r => r.AttendanceDate);
-                        if (smsRows.Count > 0)
-                        {
-                            smsQueued += AttendanceEmployeeSmsService.QueueEmployeeSms(
-                                db, id, attSetting, schoolName, smsRows);
-                        }
+                        result.SmsQueued += AttendanceEmployeeSmsService.QueueEmployeeSms(
+                            db, id, attSetting, schoolName, smsRows);
                     }
 
-                    return Ok(new AttendanceSyncResult
-                    {
-                        Matched = allEmpRecords.Count - failedRecords.Count,
-                        Inserted = insertedCount,
-                        SmsQueued = smsQueued,
-                        MatchedDeviceIds = matchedEmpDeviceIds,
-                        Message = allEmpRecords.Count == 0
-                            ? "No employee DeviceID matched in VW_Emp_Info."
-                            : matchedEmpDeviceIds.Length < logRecord.Count
-                                ? $"{logRecord.Count - matchedEmpDeviceIds.Length} punch(es) skipped: DeviceID not found on server."
-                                : smsQueued == 0 && allEmpRecords.Count > 0
-                                    ? "Attendance saved but no employee SMS queued (Pre not supported; check Abs/Late flags or phone)."
-                                    : null
-                    });
+                    ApplyEmployeeCorrectionSms(db, id, attSetting, schoolName, corrected, result);
+
+                    result.Matched = allEmpRecords.Count - failedRecords.Count;
+                    result.Inserted = insertedCount;
+                    result.MatchedDeviceIds = matchedEmpDeviceIds;
+                    result.MatchedRecordIds = RecordIdsOf(okLogs);
+                    result.Unmatched = unmatched;
+                    result.Message = allEmpRecords.Count == 0
+                        ? "No employee DeviceID matched in VW_Emp_Info."
+                        : unmatched.Count > 0
+                            ? $"{unmatched.Count} punch(es) not saved: " + string.Join("; ", unmatched.Select(u => u.Reason).Distinct().Take(3))
+                            : result.SmsQueued == 0 && allEmpRecords.Count > 0
+                                ? "Attendance saved but no employee SMS queued (Pre not supported; check Abs/Late flags or phone)."
+                                : null;
+
+                    return Ok(result);
 
                     //var newAttendanceRecord = newRecord.Where(na => !db.Employee_Attendance_Records.Any(sa => na.SchoolID == sa.SchoolID & na.EmployeeID == sa.EmployeeID & na.AttendanceDate == sa.AttendanceDate)).ToList();
 
@@ -756,7 +849,8 @@ namespace Attendance_API.Controllers
             }
             catch (Exception ex)
             {
-                return Ok(new AttendanceSyncResult { Message = ex.GetBaseException().Message });
+                // New clients keep every row pending (empty MatchedRecordIds); old clients see the same answer as before.
+                return Ok(AllUnmatched(logRecord, "save_failed", ex.GetBaseException().Message));
             }
         }
 
@@ -767,91 +861,130 @@ namespace Attendance_API.Controllers
             if (logRecord == null) return NotFound();
             if (logRecord.Count < 1) return NotFound();
 
-            var smsQueued = 0;
             using (var db = new EduContext())
             {
-                var today = DateTime.Now;
-
                 var attSetting = db.Attendance_Device_Settings.FirstOrDefault(s => s.SchoolID == id);
                 var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
                 var smsCandidates = new List<Employee_Attendance_Record>();
 
-                if (attSetting != null && attSetting.Is_Device_Attendance_Enable && attSetting.Is_Employee_Attendance_Enable)
+                if (attSetting == null || !attSetting.Is_Device_Attendance_Enable || !attSetting.Is_Employee_Attendance_Enable)
+                    return Ok(AllUnmatched(logRecord, "disabled",
+                        attSetting == null ? "Attendance settings not found on the server." : "Employee device attendance is disabled on the server."));
+
+                var empByDevice = db.VW_Emp_Infos.Where(a => a.SchoolID == id).ToList()
+                    .GroupBy(e => e.DeviceID)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+
+                var corrected = new List<Employee_Attendance_Record>();
+                var matchedLogs = new List<AttendanceRecordAPI>();
+                var unmatched = new List<AttendanceSyncUnmatched>();
+
+                foreach (var a in logRecord.Where(l => l != null))
                 {
-                    var empList = db.VW_Emp_Infos.Where(a => a.SchoolID == id).ToList();
-
-                    var updatedRecords = from e in empList
-                                         join a in logRecord
-                                         on e.DeviceID equals a.DeviceID
-                                         where e.SchoolID == id
-                                         select new Employee_Attendance_Record
-                                         {
-                                             SchoolID = e.SchoolID,
-                                             EmployeeID = e.EmployeeID,
-                                             RegistrationID = 0,
-                                             Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
-                                             AttendanceStatus = a.AttendanceStatus,
-                                             AttendanceDate = a.AttendanceDate,
-                                             EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
-                                             ExitStatus = a.ExitStatus,
-                                             ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
-                                             Is_OUT = a.Is_OUT
-                                         };
-
-                    foreach (var log in updatedRecords)
+                    List<VW_Emp_Info> emps;
+                    if (!empByDevice.TryGetValue(a.DeviceID, out emps) || emps.Count == 0)
                     {
-                        var updateLog = FindEmployeeUpdateRow(db, log);
+                        unmatched.Add(Unmatched(a, "unknown_device", $"DeviceID {a.DeviceID} not found on server (employee)"));
+                        continue;
+                    }
 
-                        if (updateLog == null) continue;
+                    var lineOk = true;
+                    var lineFound = false;
+                    foreach (var e in emps)
+                    {
+                        var log = new Employee_Attendance_Record
+                        {
+                            SchoolID = e.SchoolID,
+                            EmployeeID = e.EmployeeID,
+                            RegistrationID = 0,
+                            Attendance_ScheduleID = a.ScheduleID == 0 ? (int?)null : a.ScheduleID,
+                            AttendanceStatus = a.AttendanceStatus,
+                            AttendanceDate = a.AttendanceDate,
+                            EntryTime = a.EntryTime == _clearTime ? (TimeSpan?)null : a.EntryTime,
+                            ExitStatus = a.ExitStatus,
+                            ExitTime = a.ExitTime == _clearTime ? (TimeSpan?)null : a.ExitTime,
+                            Is_OUT = a.Is_OUT
+                        };
+
+                        var updateLog = FindEmployeeUpdateRow(db, log);
+                        if (updateLog == null)
+                            continue;
+                        lineFound = true;
 
                         var previousStatus = updateLog.AttendanceStatus;
+                        var previousEntry = updateLog.EntryTime;
 
                         if (updateLog.Attendance_ScheduleID == null && log.Attendance_ScheduleID != null)
                             updateLog.Attendance_ScheduleID = log.Attendance_ScheduleID;
 
                         ApplyEmployeeUpdate(updateLog, log);
-                            ReclassifyEmployeeFromSchedule(db, updateLog);
+                        ReclassifyEmployeeFromSchedule(db, updateLog);
 
                         db.Entry(updateLog).State = EntityState.Modified;
                         try
                         {
-                            db.SaveChanges();
-
-                            if (attSetting != null)
+                            try
                             {
-                                var statusChanged = previousStatus != updateLog.AttendanceStatus;
-                                if (statusChanged)
+                                db.SaveChanges();
+                            }
+                            catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
+                            {
+                                DetachAllTrackedEntities(db);
+                            }
+
+                            var correctedBefore = corrected.Count;
+                            TrackEmployeeCorrection(updateLog, previousStatus, previousEntry, corrected);
+                            var isCorrection = corrected.Count > correctedBefore;
+
+                            var statusChanged = previousStatus != updateLog.AttendanceStatus;
+                            if (statusChanged && !isCorrection)
+                            {
+                                smsCandidates.Add(new Employee_Attendance_Record
                                 {
-                                    smsCandidates.Add(new Employee_Attendance_Record
-                                    {
-                                        SchoolID = updateLog.SchoolID,
-                                        EmployeeID = updateLog.EmployeeID,
-                                        Attendance_ScheduleID = updateLog.Attendance_ScheduleID,
-                                        AttendanceStatus = updateLog.AttendanceStatus,
-                                        AttendanceDate = updateLog.AttendanceDate,
-                                        EntryTime = updateLog.EntryTime,
-                                        ExitTime = updateLog.ExitTime,
-                                        Is_OUT = updateLog.Is_OUT
-                                    });
-                                }
+                                    SchoolID = updateLog.SchoolID,
+                                    EmployeeID = updateLog.EmployeeID,
+                                    Attendance_ScheduleID = updateLog.Attendance_ScheduleID,
+                                    AttendanceStatus = updateLog.AttendanceStatus,
+                                    AttendanceDate = updateLog.AttendanceDate,
+                                    EntryTime = updateLog.EntryTime,
+                                    ExitTime = updateLog.ExitTime,
+                                    Is_OUT = updateLog.Is_OUT
+                                });
                             }
                         }
-                        catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
+                        catch (Exception ex)
                         {
                             DetachAllTrackedEntities(db);
+                            lineOk = false;
+                            unmatched.Add(Unmatched(a, "save_failed", "Server could not save this update (will retry): " + (ex.InnerException?.Message ?? ex.Message)));
                         }
                     }
+
+                    if (!lineFound)
+                        unmatched.Add(Unmatched(a, "row_not_found", "No attendance row for this date on the server yet"));
+                    else if (lineOk)
+                        matchedLogs.Add(a);
                 }
 
+                var result = new AttendanceSyncResult();
                 smsCandidates = OnlyToday(smsCandidates, r => r.AttendanceDate);
-                if (attSetting != null && smsCandidates.Count > 0)
+                if (smsCandidates.Count > 0)
                 {
-                    smsQueued += AttendanceEmployeeSmsService.QueueEmployeeSms(
+                    result.SmsQueued += AttendanceEmployeeSmsService.QueueEmployeeSms(
                         db, id, attSetting, schoolName, smsCandidates);
                 }
-            }
 
-            return Ok(new AttendanceSyncResult { SmsQueued = smsQueued });
+                ApplyEmployeeCorrectionSms(db, id, attSetting, schoolName, corrected, result);
+
+                result.Matched = matchedLogs.Count;
+                result.MatchedDeviceIds = matchedLogs.Select(l => l.DeviceID).Distinct().ToArray();
+                result.MatchedRecordIds = RecordIdsOf(matchedLogs);
+                result.Unmatched = unmatched;
+                result.Message = unmatched.Count > 0
+                    ? $"{unmatched.Count} update(s) not saved: " + string.Join("; ", unmatched.Select(u => u.Reason).Distinct().Take(3))
+                    : null;
+                return Ok(result);
+            }
         }
 
 
@@ -862,175 +995,219 @@ namespace Attendance_API.Controllers
             if (backupData == null) return NotFound();
             if (backupData.Count < 1) return NotFound();
 
+            // v4.0.94: answer with the RecordIDs that were really applied (older clients only read the status code).
+            var matchedIds = new HashSet<int>();
+            var unmatched = new List<AttendanceSyncUnmatched>();
+            var result = new AttendanceSyncResult();
+
+            // One RecordID can arrive as several punches (entry + exit). It is confirmed when at least one punch
+            // was applied and none failed to save; a save failure always wins so the row is re-sent.
+            var failedIds = new HashSet<int>();
+            Action<BackupDataAPI, string, string> reject = (d, code, reason) =>
+            {
+                if (d == null || d.RecordID <= 0)
+                    return;
+                if (code == "save_failed")
+                {
+                    failedIds.Add(d.RecordID);
+                    matchedIds.Remove(d.RecordID);
+                    unmatched.RemoveAll(u => u.RecordID == d.RecordID);
+                    unmatched.Add(new AttendanceSyncUnmatched { RecordID = d.RecordID, DeviceID = d.DeviceID, Code = code, Reason = reason });
+                    return;
+                }
+                if (!matchedIds.Contains(d.RecordID) && !unmatched.Any(u => u.RecordID == d.RecordID))
+                    unmatched.Add(new AttendanceSyncUnmatched { RecordID = d.RecordID, DeviceID = d.DeviceID, Code = code, Reason = reason });
+            };
+            Action<BackupDataAPI> accept = d =>
+            {
+                if (d == null || d.RecordID <= 0 || failedIds.Contains(d.RecordID))
+                    return;
+                matchedIds.Add(d.RecordID);
+                unmatched.RemoveAll(u => u.RecordID == d.RecordID);
+            };
+
             using (var db = new EduContext())
             {
                 var attSetting = db.Attendance_Device_Settings.FirstOrDefault(s => s.SchoolID == id);
+                var schoolName = db.SchoolInfos.Find(id)?.SchoolName;
+                var correctedStudents = new List<Attendance_Record>();
+                var correctedEmployees = new List<Employee_Attendance_Record>();
 
-                // Device Attendance Disable
-                if (attSetting.Is_Device_Attendance_Enable)
+                if (attSetting == null || !attSetting.Is_Device_Attendance_Enable)
                 {
-                    // Student Attendance Enabl
-                    if (attSetting.Is_Student_Attendance_Enable)
+                    foreach (var d in backupData)
+                        reject(d, "disabled", attSetting == null ? "Attendance settings not found on the server." : "Device attendance is disabled on the server.");
+                }
+                else
+                {
+                    // Student Attendance Enable
+                    if (!attSetting.Is_Student_Attendance_Enable)
+                    {
+                        foreach (var d in backupData.Where(b => b.Is_Student))
+                            reject(d, "disabled", "Student attendance is disabled on the server.");
+                    }
+                    else
                     {
                         var studentsByDevice = LoadStudentsForDeviceMatch(db, id)
                             .GroupBy(s => s.DeviceID)
                             .ToDictionary(g => g.Key, g => g.First());
 
-                        foreach (var data in backupData.Where(b => b.Is_Student).OrderBy(b => b.EntryDate).OrderBy(b => b.EntryTime))
+                        foreach (var data in backupData.Where(b => b.Is_Student).OrderBy(b => b.EntryDate).ThenBy(b => b.EntryTime))
                         {
                             var dt = data.EntryDate;
                             var time = data.EntryTime;
 
-                            var sDate = dt.ToShortDateString();
-
                             VW_Attendance_Stu sInfo;
                             studentsByDevice.TryGetValue(data.DeviceID, out sInfo);
-
 
                             var schedule = db.Attendance_Schedule_Days.FirstOrDefault(s =>
                                 s.Day == data.EntryDay && s.ScheduleID == data.ScheduleID);
 
                             var isHoliday = db.Holidays.Any(h => h.SchoolID == id && h.HolidayDate == dt);
-                            //student not found
+
                             if (sInfo == null)
                             {
+                                reject(data, "unknown_device", $"DeviceID {data.DeviceID} not found on server (student)");
                                 continue;
                             }
-                            //schedule not found
-                            else if (schedule == null)
+                            if (schedule == null)
                             {
+                                reject(data, "not_applicable", "Schedule not found on server for that day");
                                 continue;
                             }
-                            //Hodiday attendance disable
-                            else if (isHoliday && attSetting.Is_Holiday_As_Offday)
+                            if (isHoliday && attSetting.Is_Holiday_As_Offday)
                             {
+                                reject(data, "not_applicable", "Holiday on the server");
                                 continue;
                             }
-                            //Schedule Off day
-                            else if (!schedule.Is_OnDay)
+                            if (!schedule.Is_OnDay)
                             {
+                                reject(data, "not_applicable", "Schedule is off that day");
                                 continue;
                             }
-                            // Insert or Update Attendance Records
+
+                            int? scheduleId = data.ScheduleID == 0 ? (int?)null : data.ScheduleID;
+                            var attRecord = db.Attendance_Records.FirstOrDefault(s =>
+                                s.SchoolID == id &&
+                                s.StudentID == sInfo.StudentID &&
+                                s.AttendanceDate == dt &&
+                                s.Attendance_ScheduleID == scheduleId);
+                            var sStartTime = schedule.StartTime;
+                            var sLateTime = schedule.LateEntryTime;
+                            var sEndTime = schedule.EndTime;
+                            string beforeStatus = null;
+                            TimeSpan? beforeEntry = null;
+                            var trackCorrection = false;
+
+                            if (attRecord == null)
+                            {
+                                if (time > sEndTime)
+                                {
+                                    // Enroll after end time (as first enroll) - nothing to save.
+                                    reject(data, "not_applicable", "Punch after schedule end and no entry that day");
+                                    continue;
+                                }
+
+                                attRecord = new Attendance_Record
+                                {
+                                    SchoolID = sInfo.SchoolID,
+                                    ClassID = sInfo.ClassID,
+                                    EducationYearID = sInfo.EducationYearID,
+                                    StudentID = sInfo.StudentID,
+                                    StudentClassID = sInfo.StudentClassID,
+                                    Attendance_ScheduleID = scheduleId,
+                                    AttendanceDate = dt,
+                                    EntryTime = time,
+                                    Attendance = ClassifyEntryStatus(time, sStartTime, sLateTime, sEndTime)
+                                };
+
+                                db.Attendance_Records.Add(attRecord);
+                                db.Entry(attRecord).State = EntityState.Added;
+                                // A brand-new row of today gets its normal entry SMS.
+                                beforeStatus = "Abs";
+                                trackCorrection = true;
+                            }
                             else
                             {
-
-                                int? scheduleId = data.ScheduleID == 0 ? (int?)null : data.ScheduleID;
-                                var attRecord = db.Attendance_Records.FirstOrDefault(s =>
-                                    s.SchoolID == id &&
-                                    s.StudentID == sInfo.StudentID &&
-                                    s.AttendanceDate == dt &&
-                                    s.Attendance_ScheduleID == scheduleId);
-                                var sStartTime = schedule.StartTime;
-                                var sLateTime = schedule.LateEntryTime;
-                                var sEndTime = schedule.EndTime;
-
-                                if (attRecord == null)
+                                if (IsOverwritablePlaceholderRow(attRecord))
                                 {
-                                    attRecord = new Attendance_Record
-                                    {
-                                        SchoolID = sInfo.SchoolID,
-                                        ClassID = sInfo.ClassID,
-                                        EducationYearID = sInfo.EducationYearID,
-                                        StudentID = sInfo.StudentID,
-                                        StudentClassID = sInfo.StudentClassID,
-                                        Attendance_ScheduleID = scheduleId,
-                                        AttendanceDate = dt
-                                    };
+                                    beforeStatus = attRecord.Attendance;
+                                    beforeEntry = attRecord.EntryTime;
+                                    trackCorrection = true;
 
-                                    if (time > sEndTime)
-                                    {
-                                        //Enroll after end time (as first enroll)
-                                    }
+                                    if (time <= sStartTime)
+                                        attRecord.Attendance = "Pre";
+                                    else if (time <= sLateTime)
+                                        attRecord.Attendance = "Late";
                                     else
-                                    {
-                                        attRecord.EntryTime = time;
+                                        attRecord.Attendance = "Late Abs";
 
-                                        if (time <= sStartTime)
-                                        {
-                                            attRecord.Attendance = "Pre";
-                                        }
-                                        else if (time <= sLateTime)
-                                        {
-                                            attRecord.Attendance = "Late";
-                                        }
-                                        else if (time <= sEndTime)
-                                        {
-                                            attRecord.Attendance = "Late Abs";
-                                        }
-
-                                        db.Attendance_Records.Add(attRecord);
-                                        db.Entry(attRecord).State = EntityState.Added;
-                                    }
+                                    attRecord.EntryTime = time;
                                 }
                                 else
                                 {
-                                    if (IsOverwritablePlaceholderRow(attRecord))
+                                    if (time > sLateTime && time < sEndTime && !attRecord.Is_OUT &&
+                                        attRecord.EntryTime.GetValueOrDefault().TotalMinutes + 10 <
+                                        time.TotalMinutes)
                                     {
-                                        if (time <= sStartTime)
-                                            attRecord.Attendance = "Pre";
-                                        else if (time <= sLateTime)
-                                            attRecord.Attendance = "Late";
-                                        else if (time <= sEndTime)
-                                            attRecord.Attendance = "Late Abs";
-                                        else
-                                            attRecord.Attendance = "Late Abs";
-
-                                        attRecord.EntryTime = time;
+                                        attRecord.ExitStatus = "Early Leave";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
                                     }
-                                    else
+                                    else if (time > sLateTime && time < sEndTime && attRecord.Is_OUT &&
+                                             attRecord.ExitTime.GetValueOrDefault().TotalMinutes + 10 <
+                                             time.TotalMinutes)
                                     {
-                                        if (time > sLateTime && time < sEndTime && !attRecord.Is_OUT &&
-                                            attRecord.EntryTime.GetValueOrDefault().TotalMinutes + 10 <
-                                            time.TotalMinutes)
-                                        {
-                                            attRecord.ExitStatus = "Early Leave";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
-                                        else if (time > sLateTime && time < sEndTime && attRecord.Is_OUT &&
-                                                 attRecord.ExitTime.GetValueOrDefault().TotalMinutes + 10 <
-                                                 time.TotalMinutes)
-                                        {
-                                            attRecord.ExitStatus = "Early Leave";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
-                                        else if (time > sEndTime)
-                                        {
-                                            attRecord.ExitStatus = "Out";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
+                                        attRecord.ExitStatus = "Early Leave";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
                                     }
-
-                                    db.Entry(attRecord).State = EntityState.Modified;
+                                    else if (time > sEndTime)
+                                    {
+                                        attRecord.ExitStatus = "Out";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
+                                    }
                                 }
 
+                                db.Entry(attRecord).State = EntityState.Modified;
+                            }
+
+                            try
+                            {
                                 try
                                 {
                                     db.SaveChanges();
                                 }
-                                catch (Exception e)
+                                catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
                                 {
-                                    continue;
+                                    DetachAllTrackedEntities(db);
                                 }
 
+                                accept(data);
+                                if (trackCorrection)
+                                    TrackStudentCorrection(attRecord, beforeStatus, beforeEntry, correctedStudents);
                             }
-
+                            catch (Exception ex)
+                            {
+                                DetachAllTrackedEntities(db);
+                                reject(data, "save_failed", "Server could not save this punch (will retry): " + (ex.InnerException?.Message ?? ex.Message));
+                            }
                         }
                     }
 
                     // Employee Attendance Enable
-                    if (attSetting.Is_Employee_Attendance_Enable)
+                    if (!attSetting.Is_Employee_Attendance_Enable)
                     {
-                        foreach (var data in backupData.Where(b => !b.Is_Student).OrderBy(b => b.EntryDate).OrderBy(b => b.EntryTime))
+                        foreach (var d in backupData.Where(b => !b.Is_Student))
+                            reject(d, "disabled", "Employee attendance is disabled on the server.");
+                    }
+                    else
+                    {
+                        foreach (var data in backupData.Where(b => !b.Is_Student).OrderBy(b => b.EntryDate).ThenBy(b => b.EntryTime))
                         {
-
                             var dt = data.EntryDate;
                             var time = data.EntryTime;
-
-                            var sDate = dt.ToShortDateString();
 
                             var eInfo = db.VW_Emp_Infos.FirstOrDefault(a => a.SchoolID == id && a.DeviceID == data.DeviceID);
 
@@ -1039,136 +1216,146 @@ namespace Attendance_API.Controllers
 
                             var isHoliday = db.Holidays.Any(h => h.SchoolID == id && h.HolidayDate == dt);
 
-                            //student not found
                             if (eInfo == null)
                             {
+                                reject(data, "unknown_device", $"DeviceID {data.DeviceID} not found on server (employee)");
                                 continue;
                             }
-                            //schedule not found
-                            else if (schedule == null)
+                            if (schedule == null)
                             {
+                                reject(data, "not_applicable", "Schedule not found on server for that day");
                                 continue;
                             }
-                            //Holiday attendance disable
                             if (isHoliday && attSetting.Is_Holiday_As_Offday)
                             {
+                                reject(data, "not_applicable", "Holiday on the server");
                                 continue;
                             }
-                            //Schedule Off day
-                            else if (!schedule.Is_OnDay)
+                            if (!schedule.Is_OnDay)
                             {
+                                reject(data, "not_applicable", "Schedule is off that day");
                                 continue;
                             }
-                            // Insert or Update Attendance Records
+
+                            int? scheduleId = data.ScheduleID == 0 ? (int?)null : data.ScheduleID;
+                            var attRecord = db.Employee_Attendance_Records.FirstOrDefault(s =>
+                                s.SchoolID == id &&
+                                s.EmployeeID == eInfo.EmployeeID &&
+                                s.AttendanceDate == dt &&
+                                s.Attendance_ScheduleID == scheduleId);
+                            var sStartTime = schedule.StartTime;
+                            var sLateTime = schedule.LateEntryTime;
+                            var sEndTime = schedule.EndTime;
+                            string beforeStatus = null;
+                            TimeSpan? beforeEntry = null;
+                            var trackCorrection = false;
+
+                            if (attRecord == null)
+                            {
+                                if (time > sEndTime)
+                                {
+                                    reject(data, "not_applicable", "Punch after schedule end and no entry that day");
+                                    continue;
+                                }
+
+                                attRecord = new Employee_Attendance_Record
+                                {
+                                    SchoolID = eInfo.SchoolID,
+                                    EmployeeID = eInfo.EmployeeID,
+                                    RegistrationID = 0,
+                                    Attendance_ScheduleID = scheduleId,
+                                    AttendanceDate = dt,
+                                    EntryTime = time,
+                                    AttendanceStatus = ClassifyEntryStatus(time, sStartTime, sLateTime, sEndTime)
+                                };
+
+                                db.Employee_Attendance_Records.Add(attRecord);
+                                db.Entry(attRecord).State = EntityState.Added;
+                                beforeStatus = "Abs";
+                                trackCorrection = true;
+                            }
                             else
                             {
-
-                                int? scheduleId = data.ScheduleID == 0 ? (int?)null : data.ScheduleID;
-                                var attRecord = db.Employee_Attendance_Records.FirstOrDefault(s =>
-                                    s.SchoolID == id &&
-                                    s.EmployeeID == eInfo.EmployeeID &&
-                                    s.AttendanceDate == dt &&
-                                    s.Attendance_ScheduleID == scheduleId);
-                                var sStartTime = schedule.StartTime;
-                                var sLateTime = schedule.LateEntryTime;
-                                var sEndTime = schedule.EndTime;
-
-                                if (attRecord == null)
+                                if (IsOverwritablePlaceholderEmployeeRow(attRecord))
                                 {
-                                    attRecord = new Employee_Attendance_Record
-                                    {
-                                        SchoolID = eInfo.SchoolID,
-                                        EmployeeID = eInfo.EmployeeID,
-                                        RegistrationID = 0,
-                                        Attendance_ScheduleID = scheduleId,
-                                        AttendanceDate = dt
-                                    };
+                                    beforeStatus = attRecord.AttendanceStatus;
+                                    beforeEntry = attRecord.EntryTime;
+                                    trackCorrection = true;
 
-                                    if (time > sEndTime)
-                                    {
-                                        //Enroll after end time (as first enroll)
-                                    }
+                                    if (time <= sStartTime)
+                                        attRecord.AttendanceStatus = "Pre";
+                                    else if (time <= sLateTime)
+                                        attRecord.AttendanceStatus = "Late";
                                     else
-                                    {
-                                        attRecord.EntryTime = time;
+                                        attRecord.AttendanceStatus = "Late Abs";
 
-                                        if (time <= sStartTime)
-                                        {
-                                            attRecord.AttendanceStatus = "Pre";
-                                        }
-                                        else if (time <= sLateTime)
-                                        {
-                                            attRecord.AttendanceStatus = "Late";
-                                        }
-                                        else if (time <= sEndTime)
-                                        {
-                                            attRecord.AttendanceStatus = "Late Abs";
-                                        }
-
-                                        db.Employee_Attendance_Records.Add(attRecord);
-                                        db.Entry(attRecord).State = EntityState.Added;
-                                    }
+                                    attRecord.EntryTime = time;
                                 }
                                 else
                                 {
-                                    if (IsOverwritablePlaceholderEmployeeRow(attRecord))
+                                    if (time > sLateTime && time < sEndTime && !attRecord.Is_OUT &&
+                                        attRecord.EntryTime.GetValueOrDefault().TotalMinutes + 10 <
+                                        time.TotalMinutes)
                                     {
-                                        if (time <= sStartTime)
-                                            attRecord.AttendanceStatus = "Pre";
-                                        else if (time <= sLateTime)
-                                            attRecord.AttendanceStatus = "Late";
-                                        else if (time <= sEndTime)
-                                            attRecord.AttendanceStatus = "Late Abs";
-                                        else
-                                            attRecord.AttendanceStatus = "Late Abs";
-
-                                        attRecord.EntryTime = time;
+                                        attRecord.ExitStatus = "Early Leave";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
                                     }
-                                    else
+                                    else if (time > sLateTime && time < sEndTime && attRecord.Is_OUT &&
+                                             attRecord.ExitTime.GetValueOrDefault().TotalMinutes + 10 <
+                                             time.TotalMinutes)
                                     {
-                                        if (time > sLateTime && time < sEndTime && !attRecord.Is_OUT &&
-                                            attRecord.EntryTime.GetValueOrDefault().TotalMinutes + 10 <
-                                            time.TotalMinutes)
-                                        {
-                                            attRecord.ExitStatus = "Early Leave";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
-                                        else if (time > sLateTime && time < sEndTime && attRecord.Is_OUT &&
-                                                 attRecord.ExitTime.GetValueOrDefault().TotalMinutes + 10 <
-                                                 time.TotalMinutes)
-                                        {
-                                            attRecord.ExitStatus = "Early Leave";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
-                                        else if (time > sEndTime)
-                                        {
-                                            attRecord.ExitStatus = "Out";
-                                            attRecord.Is_OUT = true;
-                                            attRecord.ExitTime = time;
-                                        }
+                                        attRecord.ExitStatus = "Early Leave";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
                                     }
-
-                                    db.Entry(attRecord).State = EntityState.Modified;
+                                    else if (time > sEndTime)
+                                    {
+                                        attRecord.ExitStatus = "Out";
+                                        attRecord.Is_OUT = true;
+                                        attRecord.ExitTime = time;
+                                    }
                                 }
 
+                                db.Entry(attRecord).State = EntityState.Modified;
+                            }
+
+                            try
+                            {
                                 try
                                 {
                                     db.SaveChanges();
                                 }
-                                catch (Exception e)
+                                catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
                                 {
-                                    continue;
+                                    DetachAllTrackedEntities(db);
                                 }
+
+                                accept(data);
+                                if (trackCorrection)
+                                    TrackEmployeeCorrection(attRecord, beforeStatus, beforeEntry, correctedEmployees);
                             }
-
-
+                            catch (Exception ex)
+                            {
+                                DetachAllTrackedEntities(db);
+                                reject(data, "save_failed", "Server could not save this punch (will retry): " + (ex.InnerException?.Message ?? ex.Message));
+                            }
                         }
                     }
+
+                    // Fix 4: Abs placeholder corrected (or a new row of today) -> drop unsent Abs SMS, queue the right one.
+                    ApplyStudentCorrectionSms(db, id, attSetting, schoolName, correctedStudents, result);
+                    ApplyEmployeeCorrectionSms(db, id, attSetting, schoolName, correctedEmployees, result);
                 }
             }
-            return Ok();
+
+            result.Matched = matchedIds.Count;
+            result.MatchedRecordIds = matchedIds.ToArray();
+            result.Unmatched = unmatched;
+            result.Message = unmatched.Count > 0
+                ? $"{unmatched.Count} punch(es) not applied: " + string.Join("; ", unmatched.Select(u => u.Reason).Distinct().Take(3))
+                : null;
+            return Ok(result);
         }
 
         [Route("api/Attendance/{id}/GetTodayAttendance")]
@@ -1808,7 +1995,7 @@ WHERE rn = 1";
             return failed;
         }
 
-        private bool MergeStudentIntoExisting(EduContext db, Attendance_Record row)
+        private bool MergeStudentIntoExisting(EduContext db, Attendance_Record row, List<Attendance_Record> corrected = null)
         {
             try
             {
@@ -1817,11 +2004,14 @@ WHERE rn = 1";
                     return false;
                 if (IsManualRow(existing) && !HasRealPunch(row))
                     return true; // manual row protected; nothing to add
+                var beforeStatus = existing.Attendance;
+                var beforeEntry = existing.EntryTime;
                 if (existing.Attendance_ScheduleID == null && row.Attendance_ScheduleID != null)
                     existing.Attendance_ScheduleID = row.Attendance_ScheduleID;
                 ApplyStudentUpdate(existing, row);
                 ReclassifyStudentFromSchedule(db, existing);
                 db.SaveChanges();
+                TrackStudentCorrection(existing, beforeStatus, beforeEntry, corrected);
                 return true;
             }
             catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
@@ -1836,7 +2026,7 @@ WHERE rn = 1";
             }
         }
 
-        private bool MergeEmployeeIntoExisting(EduContext db, Employee_Attendance_Record row)
+        private bool MergeEmployeeIntoExisting(EduContext db, Employee_Attendance_Record row, List<Employee_Attendance_Record> corrected = null)
         {
             try
             {
@@ -1845,11 +2035,14 @@ WHERE rn = 1";
                     return false;
                 if (IsManualEmployeeRow(existing) && !HasRealEmployeePunch(row))
                     return true;
+                var beforeStatus = existing.AttendanceStatus;
+                var beforeEntry = existing.EntryTime;
                 if (existing.Attendance_ScheduleID == null && row.Attendance_ScheduleID != null)
                     existing.Attendance_ScheduleID = row.Attendance_ScheduleID;
                 ApplyEmployeeUpdate(existing, row);
                 ReclassifyEmployeeFromSchedule(db, existing);
                 db.SaveChanges();
+                TrackEmployeeCorrection(existing, beforeStatus, beforeEntry, corrected);
                 return true;
             }
             catch (Exception ex) when (IsIgnorableInsteadOfInsertException(ex))
@@ -1941,9 +2134,10 @@ WHERE rn = 1";
                 ek.ScheduleId == (na.Attendance_ScheduleID ?? 0))).ToList();
         }
 
-        private static void BackfillStudentScheduleRows(EduContext db, List<Attendance_Record> incoming)
+        private static void BackfillStudentScheduleRows(EduContext db, List<Attendance_Record> incoming, List<Attendance_Record> corrected = null)
         {
             var updated = false;
+            var pendingCorrections = new List<Tuple<Attendance_Record, string, TimeSpan?>>();
 
             foreach (var row in incoming.Where(r => r.Attendance_ScheduleID.HasValue))
             {
@@ -1962,6 +2156,7 @@ WHERE rn = 1";
 
                 if (scheduled != null)
                 {
+                    pendingCorrections.Add(Tuple.Create(scheduled, scheduled.Attendance, scheduled.EntryTime));
                     MergeStudentAttendanceRow(scheduled, row);
                     updated = true;
 
@@ -1981,6 +2176,7 @@ WHERE rn = 1";
                 var placeholder = dayRows.FirstOrDefault(sa => CanTakeOverPlaceholderRow(sa, row));
                 if (placeholder != null)
                 {
+                    pendingCorrections.Add(Tuple.Create(placeholder, placeholder.Attendance, placeholder.EntryTime));
                     placeholder.Attendance_ScheduleID = row.Attendance_ScheduleID;
                     MergeStudentAttendanceRow(placeholder, row);
                     updated = true;
@@ -1992,6 +2188,7 @@ WHERE rn = 1";
                 if (legacy == null)
                     continue;
 
+                pendingCorrections.Add(Tuple.Create(legacy, legacy.Attendance, legacy.EntryTime));
                 legacy.Attendance_ScheduleID = row.Attendance_ScheduleID;
                 MergeStudentAttendanceRow(legacy, row);
                 updated = true;
@@ -2007,6 +2204,10 @@ WHERE rn = 1";
                 {
                     DetachAllTrackedEntities(db);
                 }
+
+                // Recorded only after the save went through (a failed save throws to the caller).
+                foreach (var c in pendingCorrections)
+                    TrackStudentCorrection(c.Item1, c.Item2, c.Item3, corrected);
             }
         }
 
@@ -2015,9 +2216,10 @@ WHERE rn = 1";
             ApplyStudentUpdate(target, source);
         }
 
-        private static void BackfillEmployeeScheduleRows(EduContext db, List<Employee_Attendance_Record> incoming)
+        private static void BackfillEmployeeScheduleRows(EduContext db, List<Employee_Attendance_Record> incoming, List<Employee_Attendance_Record> corrected = null)
         {
             var updated = false;
+            var pendingCorrections = new List<Tuple<Employee_Attendance_Record, string, TimeSpan?>>();
 
             foreach (var row in incoming.Where(r => r.Attendance_ScheduleID.HasValue))
             {
@@ -2032,6 +2234,7 @@ WHERE rn = 1";
 
                 if (scheduled != null)
                 {
+                    pendingCorrections.Add(Tuple.Create(scheduled, scheduled.AttendanceStatus, scheduled.EntryTime));
                     MergeEmployeeAttendanceRow(scheduled, row);
                     updated = true;
 
@@ -2062,6 +2265,7 @@ WHERE rn = 1";
                 if (IsManualEmployeeRow(legacy) && !HasRealEmployeePunch(row))
                     continue;
 
+                pendingCorrections.Add(Tuple.Create(legacy, legacy.AttendanceStatus, legacy.EntryTime));
                 legacy.Attendance_ScheduleID = row.Attendance_ScheduleID;
                 MergeEmployeeAttendanceRow(legacy, row);
                 updated = true;
@@ -2077,12 +2281,146 @@ WHERE rn = 1";
                 {
                     DetachAllTrackedEntities(db);
                 }
+
+                foreach (var c in pendingCorrections)
+                    TrackEmployeeCorrection(c.Item1, c.Item2, c.Item3, corrected);
             }
         }
 
         private static void MergeEmployeeAttendanceRow(Employee_Attendance_Record target, Employee_Attendance_Record source)
         {
             ApplyEmployeeUpdate(target, source);
+        }
+
+        // ---- Fix 4: Abs -> Pre / Late / Late Abs corrections ------------------------------------------------
+
+        private static bool WasAbsentLike(string status, TimeSpan? entry)
+        {
+            return string.Equals(status, "Abs", StringComparison.OrdinalIgnoreCase)
+                   || (IsPlaceholderTime(entry) && !string.Equals(status, "Leave", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Adds a detached snapshot (Is_OUT = false, so the entry SMS type is used) when the row went from Abs / placeholder to a real entry.</summary>
+        private static void TrackStudentCorrection(Attendance_Record row, string beforeStatus, TimeSpan? beforeEntry, List<Attendance_Record> corrected)
+        {
+            if (corrected == null || row == null)
+                return;
+            if (!WasAbsentLike(beforeStatus, beforeEntry))
+                return;
+            if (IsPlaceholderTime(row.EntryTime) || !IsPresentLikeStatus(row.Attendance))
+                return;
+            if (corrected.Any(c => c.StudentID == row.StudentID && c.AttendanceDate.Date == row.AttendanceDate.Date &&
+                                   (c.Attendance_ScheduleID ?? 0) == (row.Attendance_ScheduleID ?? 0)))
+                return;
+
+            corrected.Add(new Attendance_Record
+            {
+                SchoolID = row.SchoolID,
+                StudentID = row.StudentID,
+                ClassID = row.ClassID,
+                StudentClassID = row.StudentClassID,
+                EducationYearID = row.EducationYearID,
+                Attendance_ScheduleID = row.Attendance_ScheduleID,
+                Attendance = row.Attendance,
+                AttendanceDate = row.AttendanceDate,
+                EntryTime = row.EntryTime,
+                Is_OUT = false
+            });
+        }
+
+        private static void TrackEmployeeCorrection(Employee_Attendance_Record row, string beforeStatus, TimeSpan? beforeEntry, List<Employee_Attendance_Record> corrected)
+        {
+            if (corrected == null || row == null)
+                return;
+            if (!WasAbsentLike(beforeStatus, beforeEntry))
+                return;
+            if (IsPlaceholderTime(row.EntryTime) || !IsPresentLikeStatus(row.AttendanceStatus))
+                return;
+            if (corrected.Any(c => c.EmployeeID == row.EmployeeID && c.AttendanceDate.Date == row.AttendanceDate.Date &&
+                                   (c.Attendance_ScheduleID ?? 0) == (row.Attendance_ScheduleID ?? 0)))
+                return;
+
+            corrected.Add(new Employee_Attendance_Record
+            {
+                SchoolID = row.SchoolID,
+                EmployeeID = row.EmployeeID,
+                Attendance_ScheduleID = row.Attendance_ScheduleID,
+                AttendanceStatus = row.AttendanceStatus,
+                AttendanceDate = row.AttendanceDate,
+                EntryTime = row.EntryTime,
+                Is_OUT = false
+            });
+        }
+
+        /// <summary>Cancel the unsent Abs SMS of corrected rows (any date) and queue the right SMS (today only).</summary>
+        private static void ApplyStudentCorrectionSms(
+            EduContext db, int schoolId, Attendance_Device_Setting attSetting, string schoolName,
+            List<Attendance_Record> corrected, AttendanceSyncResult result)
+        {
+            if (corrected == null || corrected.Count == 0)
+                return;
+            try
+            {
+                result.SmsCancelled += AttendanceStudentSmsService.CancelAbsentSmsForCorrectedRecords(db, schoolId, corrected);
+                var todayRows = OnlyToday(corrected, r => r.AttendanceDate);
+                if (attSetting != null && todayRows.Count > 0)
+                    result.SmsQueued += AttendanceStudentSmsService.QueueStudentSms(db, schoolId, attSetting, schoolName, todayRows);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("student correction SMS: " + ex.Message);
+            }
+        }
+
+        private static void ApplyEmployeeCorrectionSms(
+            EduContext db, int schoolId, Attendance_Device_Setting attSetting, string schoolName,
+            List<Employee_Attendance_Record> corrected, AttendanceSyncResult result)
+        {
+            if (corrected == null || corrected.Count == 0)
+                return;
+            try
+            {
+                result.SmsCancelled += AttendanceEmployeeSmsService.CancelAbsentSmsForCorrectedRecords(db, schoolId, corrected);
+                var todayRows = OnlyToday(corrected, r => r.AttendanceDate);
+                if (attSetting != null && todayRows.Count > 0)
+                    result.SmsQueued += AttendanceEmployeeSmsService.QueueEmployeeSms(db, schoolId, attSetting, schoolName, todayRows);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("employee correction SMS: " + ex.Message);
+            }
+        }
+
+        private static AttendanceSyncUnmatched Unmatched(AttendanceRecordAPI log, string code, string reason)
+        {
+            return new AttendanceSyncUnmatched
+            {
+                RecordID = log?.RecordID ?? 0,
+                DeviceID = log?.DeviceID ?? 0,
+                Code = code,
+                Reason = reason
+            };
+        }
+
+        private static AttendanceSyncResult AllUnmatched(IEnumerable<AttendanceRecordAPI> logs, string code, string reason)
+        {
+            var list = (logs ?? Enumerable.Empty<AttendanceRecordAPI>()).Where(l => l != null).ToList();
+            return new AttendanceSyncResult
+            {
+                Message = reason,
+                // MatchedDeviceIds stays null: older clients keep their previous behaviour for this answer.
+                MatchedRecordIds = new int[0],
+                Unmatched = list.Select(l => Unmatched(l, code, reason)).ToList()
+            };
+        }
+
+        private static int[] RecordIdsOf(IEnumerable<AttendanceRecordAPI> logs)
+        {
+            return (logs ?? Enumerable.Empty<AttendanceRecordAPI>())
+                .Where(l => l != null && l.RecordID > 0)
+                .Select(l => l.RecordID)
+                .Distinct()
+                .ToArray();
         }
 
         private static void DetachAllTrackedEntities(EduContext db)

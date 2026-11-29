@@ -26,6 +26,9 @@ namespace Attendance_API.Helpers
 
         public int Skipped { get; set; }
 
+        /// <summary>Not queued because the record arrived after the SMS window (not today, or now &gt;= ScheduleTime + SMS_TimeOut).</summary>
+        public int TooLate { get; set; }
+
         public string SaveError { get; set; }
 
     }
@@ -229,6 +232,16 @@ namespace Attendance_API.Helpers
 
                 }
 
+                // Same cutoff as the SMS sender: today only, and only before ScheduleTime + SMS_TimeOut_Minute.
+                // Late uploads (PC opened late, retries, backfill, Abs corrections) save attendance but send no SMS.
+                var smsScheduleTime = GetScheduleTime(record, stuSetting, attendanceType);
+                if (!AttendanceSmsScheduleHelper.IsWithinSendWindow(record.AttendanceDate, smsScheduleTime, settings.SMS_TimeOut_Minute))
+                {
+                    result.Skipped++;
+                    result.TooLate++;
+                    continue;
+                }
+
 
 
                 result.Eligible++;
@@ -326,9 +339,7 @@ namespace Attendance_API.Helpers
 
 
                 var now = DateTime.Now;
-                var scheduleTime = AttendanceSmsScheduleHelper.EnsureSendableScheduleTime(
-                    GetScheduleTime(record, stuSetting, attendanceType),
-                    settings.SMS_TimeOut_Minute);
+                var scheduleTime = smsScheduleTime; // no longer moved to "now" (that sent stale SMS)
 
                 smsRows.Add(new Attendance_SMS
 
@@ -379,6 +390,53 @@ namespace Attendance_API.Helpers
         }
 
 
+
+        /// <summary>
+        /// Fix 4: rows that were "Abs" (or a placeholder) and are now Pre / Late / Late Abs - drop their unsent
+        /// Abs SMS. Call AFTER SaveChanges. If the student is still Abs in another schedule that day only the
+        /// Abs SMS of the corrected schedule (ScheduleTime = that schedule's LateEntryTime) is removed.
+        /// </summary>
+        public static int CancelAbsentSmsForCorrectedRecords(
+            EduContext db,
+            int schoolId,
+            IEnumerable<Attendance_Record> corrected)
+        {
+            var list = corrected?.Where(r => r != null && r.StudentID > 0).ToList();
+            if (list == null || list.Count == 0)
+                return 0;
+
+            var cancelled = 0;
+            List<VW_Attendance_Stu_Setting> stuSettings = null;
+
+            foreach (var group in list.GroupBy(r => new { r.StudentID, Day = r.AttendanceDate.Date }))
+            {
+                var day = group.Key.Day;
+                var next = day.AddDays(1);
+                var studentId = group.Key.StudentID;
+
+                var stillAbsent = db.Attendance_Records.Any(r =>
+                    r.SchoolID == schoolId &&
+                    r.StudentID == studentId &&
+                    r.AttendanceDate >= day && r.AttendanceDate < next &&
+                    r.Attendance == "Abs");
+
+                if (!stillAbsent)
+                {
+                    cancelled += AttendanceSmsQueueWriter.CancelUnsentAbsentSms(db, schoolId, studentId, 0, day);
+                    continue;
+                }
+
+                stuSettings = stuSettings ?? LoadStudentSmsSettings(db, schoolId);
+                foreach (var scheduleId in group.Select(r => r.Attendance_ScheduleID ?? 0).Where(id => id > 0).Distinct())
+                {
+                    var setting = stuSettings.FirstOrDefault(s => s.StudentID == studentId && s.ScheduleID == scheduleId);
+                    if (setting != null)
+                        cancelled += AttendanceSmsQueueWriter.CancelUnsentAbsentSms(db, schoolId, studentId, 0, day, setting.LateEntryTime);
+                }
+            }
+
+            return cancelled;
+        }
 
         private static List<VW_Attendance_Stu_Setting> LoadStudentSmsSettings(EduContext db, int schoolId)
 

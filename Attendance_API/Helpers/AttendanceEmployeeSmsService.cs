@@ -106,6 +106,15 @@ namespace Attendance_API.Helpers
                     continue;
                 }
 
+                // Same cutoff as the SMS sender: today only, and only before ScheduleTime + SMS_TimeOut_Minute.
+                var smsScheduleTime = GetScheduleTime(record, empSetting, attendanceType);
+                if (!AttendanceSmsScheduleHelper.IsWithinSendWindow(record.AttendanceDate, smsScheduleTime, settings.SMS_TimeOut_Minute))
+                {
+                    result.Skipped++;
+                    result.TooLate++;
+                    continue;
+                }
+
                 result.Eligible++;
 
                 if (HasQueuedSmsToday(
@@ -157,9 +166,7 @@ namespace Attendance_API.Helpers
                 }
 
                 var now = DateTime.Now;
-                var scheduleTime = AttendanceSmsScheduleHelper.EnsureSendableScheduleTime(
-                    GetScheduleTime(record, empSetting, attendanceType),
-                    settings.SMS_TimeOut_Minute);
+                var scheduleTime = smsScheduleTime; // no longer moved to "now" (that sent stale SMS)
 
                 smsRows.Add(new Attendance_SMS
                 {
@@ -186,6 +193,52 @@ namespace Attendance_API.Helpers
             result.SaveError = saveResult.SaveError;
 
             return result;
+        }
+
+        /// <summary>
+        /// Fix 4: employee rows corrected from Abs to Pre / Late / Late Abs - drop their unsent Abs SMS. Call
+        /// AFTER SaveChanges. Still Abs in another schedule that day: only the corrected schedule's Abs SMS goes.
+        /// </summary>
+        public static int CancelAbsentSmsForCorrectedRecords(
+            EduContext db,
+            int schoolId,
+            IEnumerable<Employee_Attendance_Record> corrected)
+        {
+            var list = corrected?.Where(r => r != null && r.EmployeeID > 0).ToList();
+            if (list == null || list.Count == 0)
+                return 0;
+
+            var cancelled = 0;
+            List<VW_Attendance_Emp_Setting> empSettings = null;
+
+            foreach (var group in list.GroupBy(r => new { r.EmployeeID, Day = r.AttendanceDate.Date }))
+            {
+                var day = group.Key.Day;
+                var next = day.AddDays(1);
+                var employeeId = group.Key.EmployeeID;
+
+                var stillAbsent = db.Employee_Attendance_Records.Any(r =>
+                    r.SchoolID == schoolId &&
+                    r.EmployeeID == employeeId &&
+                    r.AttendanceDate >= day && r.AttendanceDate < next &&
+                    r.AttendanceStatus == "Abs");
+
+                if (!stillAbsent)
+                {
+                    cancelled += AttendanceSmsQueueWriter.CancelUnsentAbsentSms(db, schoolId, 0, employeeId, day);
+                    continue;
+                }
+
+                empSettings = empSettings ?? LoadEmployeeSmsSettings(db, schoolId);
+                foreach (var scheduleId in group.Select(r => r.Attendance_ScheduleID ?? 0).Where(id => id > 0).Distinct())
+                {
+                    var setting = empSettings.FirstOrDefault(s => s.EmployeeID == employeeId && s.ScheduleID == scheduleId);
+                    if (setting != null)
+                        cancelled += AttendanceSmsQueueWriter.CancelUnsentAbsentSms(db, schoolId, 0, employeeId, day, setting.LateEntryTime);
+                }
+            }
+
+            return cancelled;
         }
 
         private static List<VW_Attendance_Emp_Setting> LoadEmployeeSmsSettings(EduContext db, int schoolId)

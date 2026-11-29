@@ -132,6 +132,56 @@ namespace Attendance_API.Helpers
                 || HasSentAttendanceSmsToday(db, schoolId, studentId, employeeId, attendanceDate, smsText);
         }
 
+        /// <summary>
+        /// Remove the not-yet-sent "Abs" SMS of one student / employee for a date (Fix 4: the row was corrected
+        /// to Pre / Late / Late Abs). When <paramref name="onlyScheduleTime"/> is given only the Abs SMS of that
+        /// schedule (ScheduleTime minute) is removed, so an Abs of another schedule the same day stays queued.
+        /// Sent SMS (Is_Send = 1) are never touched. Returns the number of rows removed (0 on error).
+        /// </summary>
+        public static int CancelUnsentAbsentSms(
+            EduContext db,
+            int schoolId,
+            int studentId,
+            int employeeId,
+            DateTime attendanceDate,
+            TimeSpan? onlyScheduleTime = null)
+        {
+            if (db == null || schoolId <= 0 || (studentId <= 0 && employeeId <= 0))
+                return 0;
+
+            var day = attendanceDate.Date;
+            var sql = @"
+DELETE FROM dbo.Attendance_SMS
+WHERE SchoolID = @SchoolID
+  AND AttendanceDate >= @Day AND AttendanceDate < @NextDay
+  AND Is_Send = 0
+  AND AttendanceStatus = N'Abs'
+  AND " + (studentId > 0 ? "StudentID = @PersonID" : "EmployeeID = @PersonID") +
+                (onlyScheduleTime.HasValue
+                    ? "\n  AND (DATEPART(HOUR, ScheduleTime) * 60 + DATEPART(MINUTE, ScheduleTime)) = @SchedMin"
+                    : string.Empty);
+
+            try
+            {
+                var parameters = new List<SqlParameter>
+                {
+                    new SqlParameter("@SchoolID", schoolId),
+                    new SqlParameter("@Day", day),
+                    new SqlParameter("@NextDay", day.AddDays(1)),
+                    new SqlParameter("@PersonID", studentId > 0 ? studentId : employeeId)
+                };
+                if (onlyScheduleTime.HasValue)
+                    parameters.Add(new SqlParameter("@SchedMin", onlyScheduleTime.Value.Hours * 60 + onlyScheduleTime.Value.Minutes));
+
+                return db.Database.ExecuteSqlCommand(sql, parameters.Cast<object>().ToArray());
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("CancelUnsentAbsentSms failed: " + ex.Message);
+                return 0;
+            }
+        }
+
         private static int CountPersistedQueueRows(EduContext db, IEnumerable<Attendance_SMS> smsRows)
         {
             return smsRows.Count(r => IsPersisted(db, r));
