@@ -170,68 +170,84 @@
                     <thead>
                         <tr>
                             <th>@Locale.T("hifz.date")</th>
-                            <th>@Locale.T("hifz.sabak")</th>
-                            <th>@Locale.T("hifz.satSabak")</th>
-                            <th>@Locale.T("hifz.amukhta")</th>
-                            <th>@Locale.T("hifz.tilawat")</th>
-                            <th>@Locale.T("hifz.sabina")</th>
+                            @if (ShowSabakCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.sabak")</span>
+                                    <span class="hifz-th-short">@(Locale.IsBengali ? "সবক" : "Sabak")</span>
+                                </th>
+                            }
+                            @if (ShowSatCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.satSabak")</span>
+                                    <span class="hifz-th-short">@(Locale.IsBengali ? "সাত" : "Sat")</span>
+                                </th>
+                            }
+                            @if (ShowAmukhtaCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.amukhta")</span>
+                                    <span class="hifz-th-short">@(Locale.IsBengali ? "আমুখ" : "Amukh")</span>
+                                </th>
+                            }
+                            @if (ShowTilawatCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.tilawat")</span>
+                                    <span class="hifz-th-short">@(Locale.IsBengali ? "তিলা" : "Tilawat")</span>
+                                </th>
+                            }
+                            @if (ShowSabinaCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.sabina")</span>
+                                    <span class="hifz-th-short">@(Locale.IsBengali ? "সবিনা" : "Sabina")</span>
+                                </th>
+                            }
+                            @if (!ShowAnyDayMetric)
+                            {
+                                <th></th>
+                            }
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var d in data.LastDays)
                         {
                             <tr>
-                                <td>@d.Date.ToString("dd MMM") · @d.Weekday</td>
-                                <td class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</td>
-                                <td>@SatText(d)</td>
-                                <td class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</td>
-                                <td class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</td>
-                                <td>@d.SabinaText</td>
+                                <td class="hifz-day-when">@d.Date.ToString("dd MMM") · @d.Weekday</td>
+                                @if (ShowSabakCol)
+                                {
+                                    <td class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</td>
+                                }
+                                @if (ShowSatCol)
+                                {
+                                    <td>@SatText(d)</td>
+                                }
+                                @if (ShowAmukhtaCol)
+                                {
+                                    <td class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</td>
+                                }
+                                @if (ShowTilawatCol)
+                                {
+                                    <td class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</td>
+                                }
+                                @if (ShowSabinaCol)
+                                {
+                                    <td>@d.SabinaText</td>
+                                }
+                                @if (!ShowAnyDayMetric)
+                                {
+                                    <td>—</td>
+                                }
                             </tr>
                         }
                         @if (data.LastDays.Count == 0)
                         {
-                            <tr><td colspan="6">—</td></tr>
+                            <tr><td colspan="@DayColSpan">—</td></tr>
                         }
                     </tbody>
                 </table>
-            </div>
-            <div class="hifz-days-cards">
-                @if (data.LastDays.Count == 0)
-                {
-                    <p class="hifz-muted">—</p>
-                }
-                else
-                {
-                    @foreach (var d in data.LastDays)
-                    {
-                        <article class="hifz-day-card">
-                            <h3>@d.Date.ToString("dd MMM") · @d.Weekday</h3>
-                            <dl>
-                                <div>
-                                    <dt>@Locale.T("hifz.sabak")</dt>
-                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</dd>
-                                </div>
-                                <div>
-                                    <dt>@Locale.T("hifz.satSabak")</dt>
-                                    <dd>@SatText(d)</dd>
-                                </div>
-                                <div>
-                                    <dt>@Locale.T("hifz.amukhta")</dt>
-                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</dd>
-                                </div>
-                                <div>
-                                    <dt>@Locale.T("hifz.tilawat")</dt>
-                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</dd>
-                                </div>
-                                <div>
-                                    <dt>@Locale.T("hifz.sabina")</dt>
-                                    <dd>@d.SabinaText</dd>
-                                </div>
-                            </dl>
-                        </article>
-                    }
-                }
             </div>
         </section>
         </div>
@@ -351,6 +367,30 @@
     private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
 
     private IReadOnlyList<HifzDayRowDto> PeriodDays => data?.LastDays ?? [];
+
+    private bool ShowSabakCol => PeriodDays.Any(HasSabak);
+    private bool ShowSatCol => PeriodDays.Any(HasSat);
+    private bool ShowAmukhtaCol => PeriodDays.Any(HasAmukhta);
+    private bool ShowTilawatCol => PeriodDays.Any(HasTilawat);
+    private bool ShowSabinaCol => PeriodDays.Any(HasSabina);
+    private bool ShowAnyDayMetric => ShowSabakCol || ShowSatCol || ShowAmukhtaCol || ShowTilawatCol || ShowSabinaCol;
+    private int DayColSpan =>
+        1
+        + (ShowSabakCol ? 1 : 0)
+        + (ShowSatCol ? 1 : 0)
+        + (ShowAmukhtaCol ? 1 : 0)
+        + (ShowTilawatCol ? 1 : 0)
+        + (ShowSabinaCol ? 1 : 0)
+        + (ShowAnyDayMetric ? 0 : 1);
+
+    private static bool HasAmukhta(HifzDayRowDto d) =>
+        d.AmukhtaParas > 0 || !string.IsNullOrWhiteSpace(d.NoAmukhtaReason);
+
+    private static bool HasTilawat(HifzDayRowDto d) =>
+        d.TilawatParas > 0 || !string.IsNullOrWhiteSpace(d.NoTilawatReason);
+
+    private static bool HasSabina(HifzDayRowDto d) =>
+        !string.IsNullOrWhiteSpace(d.SabinaText) && d.SabinaText.Trim() != "—";
 
     private bool ChartCompact => PeriodDays.Count > 14;
 

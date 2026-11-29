@@ -271,21 +271,32 @@
 .hifz-spage-menu button svg { flex: 0 0 auto; }
 .hifz-spage-menu button.is-on { background: #0f766e; border-color: #0f766e; color: #fff; }
 
-.hifz-days-cards { display: none; }
-.hifz-day-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; background: #f8fafc; min-width: 0; }
-.hifz-day-card h3 { margin: 0 0 8px; font-size: .95rem; color: #134e4a; }
-.hifz-day-card dl { margin: 0; display: grid; gap: 6px; }
-.hifz-day-card dl > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 8px; align-items: start; }
-.hifz-day-card dt { margin: 0; color: #64748b; font-size: .8rem; font-weight: 600; }
-.hifz-day-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.hifz-th-short { display: none; }
+.hifz-table .hifz-day-when { font-weight: 650; color: #134e4a; white-space: nowrap; }
 @media (max-width: 720px) {
-  .hifz-table-wrap { display: none; }
-  .hifz-days-cards { display: flex; flex-direction: column; gap: 8px; }
+  .hifz-table-wrap { display: block; max-width: 100%; overflow-x: auto; }
+  .hifz-table { width: 100%; table-layout: fixed; min-width: 0; }
+  .hifz-table th, .hifz-table td {
+    padding: 6px 4px;
+    font-size: .78rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .hifz-table th { font-size: .68rem; }
+  .hifz-th-full { display: none; }
+  .hifz-th-short { display: inline; }
+  .hifz-table .hifz-day-when {
+    width: 5.6rem;
+    white-space: normal;
+  }
 }
 @media print {
-  .hifz-num-back, .hifz-num-pop, .hifz-spage-back, .hifz-spage-menu, .hifz-days-cards { display: none !important; }
+  .hifz-num-back, .hifz-num-pop, .hifz-spage-back, .hifz-spage-menu { display: none !important; }
   .hifz-table-wrap { display: block !important; overflow: visible; }
-  .hifz-table { min-width: 0; }
+  .hifz-table { min-width: 0; table-layout: auto; }
+  .hifz-th-full { display: inline; }
+  .hifz-th-short { display: none; }
+  .hifz-table .hifz-day-when { white-space: nowrap; }
   .hifz-entry-cards { grid-template-columns: 1fr; grid-auto-rows: auto; }
 }
 
