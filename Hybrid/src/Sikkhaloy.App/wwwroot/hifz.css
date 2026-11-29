@@ -69,6 +69,16 @@
   flex-direction: column;
   box-sizing: border-box;
 }
+.hifz-entry-cards .hifz-notes-card .hifz-field {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.hifz-entry-cards .hifz-notes-card textarea {
+  flex: 1 1 auto;
+  min-height: 72px;
+  height: 100%;
+}
 .hifz-lesson-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 10px; }
 .hifz-lesson { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; min-width: 0; }
 .hifz-lesson .hifz-card { margin-bottom: 0; }
@@ -102,9 +112,19 @@
 .hifz-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.4em; height: 1.4em; padding: 0 .4em; border-radius: 999px; background: #0f766e; color: #fff; font-style: normal; font-size: .75rem; font-weight: 700; }
 .hifz-badge.is-soft { background: #ccfbf1; color: #115e59; font-weight: 600; }
 .hifz-total { font-weight: 700; letter-spacing: 0; word-spacing: .12em; color: #0f766e; }
-.hifz-q-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
-.hifz-q-row > span { font-size: .85rem; color: #475569; font-weight: 600; }
-.hifz-q { display: flex; flex-wrap: wrap; gap: 6px; }
+.hifz-q-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.hifz-q-row > span { font-size: .85rem; color: #475569; font-weight: 600; flex: 0 0 auto; white-space: nowrap; }
+.hifz-q { display: flex; flex-wrap: nowrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.hifz-entry-cards .hifz-para-grid,
+.hifz-entry-cards .hifz-page-grid { margin-top: 2px; margin-bottom: 4px; }
 .hifz-para-grid, .hifz-page-grid, .hifz-sabak-pages {
   display: grid; gap: 4px; width: 100%; min-width: 0; box-sizing: border-box;
 }

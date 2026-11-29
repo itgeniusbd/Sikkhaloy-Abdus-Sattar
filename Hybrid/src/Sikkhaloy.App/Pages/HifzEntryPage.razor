@@ -220,14 +220,14 @@
                     }
                 </div>
             </section>
-        </div>
 
-        <section class="hifz-card">
-            <label class="hifz-field">
-                <span>@Locale.T("hifz.notes")</span>
-                <textarea rows="2" @bind="notes"></textarea>
-            </label>
-        </section>
+            <section class="hifz-card hifz-notes-card">
+                <label class="hifz-field">
+                    <span>@Locale.T("hifz.notes")</span>
+                    <textarea rows="2" @bind="notes"></textarea>
+                </label>
+            </section>
+        </div>
 
         <div class="hifz-footer hifz-noprint">
             <button type="button" class="hifz-btn is-primary" disabled="@busy" @onclick="SaveAsync">@SaveIco <span>@Locale.T("hifz.save")</span></button>
