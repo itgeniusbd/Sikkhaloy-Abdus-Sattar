@@ -215,30 +215,33 @@
                         @foreach (var d in data.LastDays)
                         {
                             <tr>
-                                <td class="hifz-day-when">@d.Date.ToString("dd MMM") · @d.Weekday</td>
+                                <td class="hifz-day-when">
+                                    <span class="hifz-day-date">@d.Date.ToString("dd MMM")</span>
+                                    <span class="hifz-day-week">@d.Weekday</span>
+                                </td>
                                 @if (ShowSabakCol)
                                 {
-                                    <td class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</td>
+                                    <td class="@MetricClass(d.SabakText, d.NoSabakReason)">@d.SabakText</td>
                                 }
                                 @if (ShowSatCol)
                                 {
-                                    <td>@SatText(d)</td>
+                                    <td class="@MetricClass(SatText(d))">@SatText(d)</td>
                                 }
                                 @if (ShowAmukhtaCol)
                                 {
-                                    <td class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</td>
+                                    <td class="@MetricClass(d.AmukhtaText, d.NoAmukhtaReason)">@d.AmukhtaText</td>
                                 }
                                 @if (ShowTilawatCol)
                                 {
-                                    <td class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</td>
+                                    <td class="@MetricClass(d.TilawatText, d.NoTilawatReason)">@d.TilawatText</td>
                                 }
                                 @if (ShowSabinaCol)
                                 {
-                                    <td>@d.SabinaText</td>
+                                    <td class="@MetricClass(d.SabinaText)">@d.SabinaText</td>
                                 }
                                 @if (!ShowAnyDayMetric)
                                 {
-                                    <td>—</td>
+                                    <td class="hifz-empty">—</td>
                                 }
                             </tr>
                         }
@@ -382,6 +385,15 @@
         + (ShowTilawatCol ? 1 : 0)
         + (ShowSabinaCol ? 1 : 0)
         + (ShowAnyDayMetric ? 0 : 1);
+
+    private static string? MetricClass(string? text, string? reason = null)
+    {
+        if (!string.IsNullOrWhiteSpace(reason))
+            return "hifz-miss";
+        if (string.IsNullOrWhiteSpace(text) || text.Trim() == "—")
+            return "hifz-empty";
+        return null;
+    }
 
     private static bool HasAmukhta(HifzDayRowDto d) =>
         d.AmukhtaParas > 0 || !string.IsNullOrWhiteSpace(d.NoAmukhtaReason);
