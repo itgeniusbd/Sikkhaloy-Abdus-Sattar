@@ -137,8 +137,10 @@
 .hifz-footer { position: sticky; bottom: 0; background: linear-gradient(transparent, #f8fafc 30%); padding: 16px 0 8px; display: flex; justify-content: flex-end; gap: 8px; z-index: 5; }
 .hifz-ok { color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 10px; }
 .hifz-warn { color: #991b1b; background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 10px; }
-.hifz-modal-back { position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.hifz-modal { background: #fff; border-radius: 20px; width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: 20px 22px; box-shadow: 0 20px 50px rgba(15,23,42,.22); color: #134e4a; }
+.hifz-modal-back { position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+.hifz-modal-back.is-stack { z-index: 90; }
+.hifz-modal-back:focus { outline: none; }
+.hifz-modal { background: #fff; border-radius: 20px; width: min(560px, 100%); max-width: 100%; min-width: 0; max-height: 90vh; overflow: auto; padding: 20px 22px; box-sizing: border-box; box-shadow: 0 20px 50px rgba(15,23,42,.22); color: #134e4a; }
 .hifz-modal.is-wide { width: min(720px, 100%); }
 .hifz-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .hifz-modal-head h2 { margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
@@ -239,4 +241,25 @@
   .hifz-num-back, .hifz-num-pop, .hifz-spage-back, .hifz-spage-menu, .hifz-days-cards { display: none !important; }
   .hifz-table-wrap { display: block !important; overflow: visible; }
   .hifz-table { min-width: 0; }
+}
+
+.hifz-lesson-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hifz-modal-summary { margin: 12px 0 0; }
+.hifz-modal-summary .hifz-total, .hifz-modal-summary .hifz-total-sub { overflow-wrap: anywhere; }
+.hifz-portion-modal { width: min(420px, 100%); }
+.hifz-portion-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.hifz-portion-list button {
+  display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px;
+  width: 100%; box-sizing: border-box; min-width: 0;
+  border: 1px solid #d1d5db; border-radius: 12px; background: #fff;
+  padding: 12px 14px; font: inherit; font-weight: 650; color: #134e4a; cursor: pointer;
+}
+.hifz-portion-list button svg { flex: 0 0 auto; }
+.hifz-portion-list button.is-on { background: #0f766e; border-color: #0f766e; color: #fff; }
+.hifz-portion-list button.is-clear { color: #b91c1c; }
+@media (max-width: 430px) {
+  .hifz-modal-back { padding: 10px; align-items: flex-end; }
+  .hifz-modal, .hifz-modal.is-wide, .hifz-modal-alert, .hifz-portion-modal {
+    width: 100%; padding: 14px 12px; border-radius: 16px 16px 12px 12px;
+  }
 }

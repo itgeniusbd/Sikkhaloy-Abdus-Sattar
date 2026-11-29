@@ -152,8 +152,8 @@ public static class HifzFormat
     public static string PagePortionLabel(string? portion, bool bangla) => portion switch
     {
         "Full" => bangla ? "পূর্ণ" : "Full",
-        "FirstHalf" => bangla ? "প্রথম" : "First half",
-        "SecondHalf" => bangla ? "দ্বিতীয়" : "Second half",
+        "FirstHalf" => bangla ? "১ম আধা" : "1st half",
+        "SecondHalf" => bangla ? "২য় আধা" : "2nd half",
         _ => ""
     };
 

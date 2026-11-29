@@ -59,18 +59,15 @@
                             </button>
                         }
                     </div>
-                    @if (sabakPara is >= 1 and <= 30)
-                    {
-                        <p class="hifz-range-lbl" style="margin-top:14px">@Locale.T("hifz.page") · @Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(sabakPara) : sabakPara.ToString())</p>
-                        <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
-                        <HifzSabakPageGrid Pages="sabakPages" Changed="TouchSabak" />
-                    }
                     <div class="hifz-lesson-bar">
                         <div class="hifz-total-block">
                             <p class="hifz-total">@SabakSelectionText</p>
                             <p class="hifz-total-sub">@SabakTotalText</p>
                         </div>
-                        <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
+                        <div class="hifz-lesson-actions">
+                            <button type="button" class="hifz-btn" disabled="@(sabakPara is < 1 or > 30)" @onclick="OpenSabakPages">@PagesIco <span>@Locale.T("hifz.choosePages")</span></button>
+                            <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
+                        </div>
                     </div>
                     @if (!string.IsNullOrWhiteSpace(lastHint))
                     {
@@ -279,6 +276,45 @@
     </div>
 }
 
+@if (showSabakPages)
+{
+    <div class="hifz-modal-back" role="presentation" tabindex="-1" @ref="sabakPagesBack" @onkeydown="OnSabakModalKey" @onclick="CloseSabakPages">
+        <div class="hifz-modal is-wide" role="dialog" aria-modal="true" aria-labelledby="hifz-pages-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="hifz-pages-title">@PagesIco @Locale.T("hifz.pickPagesTitle", SabakParaText)</h2>
+                <button type="button" class="hifz-icon-btn" @onclick="CloseSabakPages" title="@Locale.T("hifz.close")">@CloseIco</button>
+            </div>
+            <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
+            <HifzSabakPageGrid Pages="sabakPages" PageClick="OnSabakPageClick" />
+            <div class="hifz-modal-summary">
+                <p class="hifz-total">@SabakSelectionText</p>
+                <p class="hifz-total-sub">@SabakTotalText</p>
+            </div>
+            <div class="hifz-modal-foot">
+                <button type="button" class="hifz-btn is-primary" @onclick="CloseSabakPages">@PagesDoneIco <span>@Locale.T("hifz.pagesDone")</span></button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (portionPage is int pickedPage)
+{
+    <div class="hifz-modal-back is-stack" role="presentation" tabindex="-1" @ref="portionBack" @onkeydown="OnSabakModalKey" @onclick="ClosePortion">
+        <div class="hifz-modal hifz-portion-modal" role="dialog" aria-modal="true" aria-labelledby="hifz-portion-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="hifz-portion-title">@PagesIco @Locale.T("hifz.pickPortionTitle", Locale.IsBengali ? HifzFormat.ToBn(pickedPage) : pickedPage.ToString())</h2>
+                <button type="button" class="hifz-icon-btn" @onclick="ClosePortion" title="@Locale.T("hifz.close")">@CloseIco</button>
+            </div>
+            <div class="hifz-portion-list">
+                <button type="button" class="@(PortionOf(pickedPage) == "Full" ? "is-on" : null)" @onclick='() => SetSabakPortion(pickedPage, "Full")'>@FullPageIco <span>@Locale.T("hifz.pageFull")</span></button>
+                <button type="button" class="@(PortionOf(pickedPage) == "FirstHalf" ? "is-on" : null)" @onclick='() => SetSabakPortion(pickedPage, "FirstHalf")'>@FirstPageIco <span>@Locale.T("hifz.pageFirst")</span></button>
+                <button type="button" class="@(PortionOf(pickedPage) == "SecondHalf" ? "is-on" : null)" @onclick='() => SetSabakPortion(pickedPage, "SecondHalf")'>@SecondPageIco <span>@Locale.T("hifz.pageSecond")</span></button>
+                <button type="button" class="is-clear" @onclick="() => SetSabakPortion(pickedPage, null)">@CloseIco <span>@Locale.T("hifz.pageClear")</span></button>
+            </div>
+        </div>
+    </div>
+}
+
 <HifzPopup Text="@popupText" Error="popupError" OnClose="() => popupText = null" />
 
 @code {
@@ -294,6 +330,12 @@
     private HifzSabakDto? lastSabak;
     private int sabakPara = 1;
     private Dictionary<int, string> sabakPages = new();
+    private bool showSabakPages;
+    private int? portionPage;
+    private ElementReference sabakPagesBack;
+    private ElementReference portionBack;
+    private bool focusPages;
+    private bool focusPortion;
     private string sabakQuality = "Uttam";
     private string? lastHint;
     private int satPara = 1;
@@ -332,11 +374,18 @@
         sabakPages.Select(kv => new HifzSabakPageDto { PageNo = kv.Key, Portion = kv.Value });
     private string SabakSelectionText => HifzFormat.FormatSabakPages(sabakPara, SabakPageList, Locale.IsBengali);
     private string SabakTotalText => HifzFormat.FormatSabakPageTotal(SabakPageList, Locale.IsBengali);
+    private string SabakParaText => Locale.IsBengali ? HifzFormat.ToBn(sabakPara) : sabakPara.ToString();
+    private string? PortionOf(int page) => sabakPages.TryGetValue(page, out var p) ? p : null;
 
     private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
     private static readonly MarkupString SaveIco = Ico("""<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>""");
     private static readonly MarkupString SetupIco = Ico("""<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 4v16M16 4v16M4 8h16M4 16h16"/>""");
     private static readonly MarkupString CloseIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static readonly MarkupString PagesIco = Ico("""<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>""");
+    private static readonly MarkupString PagesDoneIco = Ico("""<path d="m5 12 5 5 9-10"/>""");
+    private static readonly MarkupString FullPageIco = Ico("""<rect x="5" y="5" width="14" height="14" rx="2"/>""");
+    private static readonly MarkupString FirstPageIco = Ico("""<path d="M5 5h7v14H5z"/><rect x="5" y="5" width="14" height="14" rx="2"/>""");
+    private static readonly MarkupString SecondPageIco = Ico("""<path d="M12 5h7v14h-7z"/><rect x="5" y="5" width="14" height="14" rx="2"/>""");
     private static readonly MarkupString FromLastIco = Ico("""<path d="M4 12h16M11 5l7 7-7 7"/>""");
     private static readonly MarkupString SabakIco = Ico("""<path d="M5 5h14v14H5z"/><path d="M9 9h6M9 12h6M9 15h3"/>""");
     private static readonly MarkupString SatIco = Ico("""<path d="M5 7h14M5 12h14M5 17h8"/>""");
@@ -498,6 +547,7 @@
         sabakGiven = false;
         if (!HifzFormat.IsNoSabakReason(noSabakReason))
             noSabakReason = "Deyni";
+        CloseSabakPages();
         RefreshSatLimits();
     }
 
@@ -509,8 +559,68 @@
         {
             sabakPara = para;
             sabakPages = new Dictionary<int, string>();
+            lastHint = null;
         }
+        OpenSabakPages();
         RefreshSatLimits();
+    }
+
+    private void OpenSabakPages()
+    {
+        if (sabakPara is < 1 or > 30) return;
+        showSabakPages = true;
+        portionPage = null;
+        focusPages = true;
+    }
+
+    private void CloseSabakPages()
+    {
+        showSabakPages = false;
+        portionPage = null;
+    }
+
+    private void OnSabakPageClick(int page)
+    {
+        portionPage = page;
+        focusPortion = true;
+    }
+
+    private void ClosePortion()
+    {
+        portionPage = null;
+        if (showSabakPages)
+            focusPages = true;
+    }
+
+    private void SetSabakPortion(int page, string? portion)
+    {
+        if (portion is null)
+            sabakPages.Remove(page);
+        else
+            sabakPages[page] = portion;
+        ClosePortion();
+        TouchSabak();
+    }
+
+    private void OnSabakModalKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape") return;
+        if (portionPage is not null) ClosePortion();
+        else CloseSabakPages();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusPortion && portionPage is not null)
+        {
+            focusPortion = false;
+            await portionBack.FocusAsync();
+        }
+        else if (focusPages && showSabakPages)
+        {
+            focusPages = false;
+            await sabakPagesBack.FocusAsync();
+        }
     }
 
     private static List<HifzSabakPageDto> PagesOf(HifzSabakDto sabak)
