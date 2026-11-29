@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8"/>
+<title>অথরিটি — হিফজ মডিউল অ্যাসাইন</title>
+<style>
+@font-face {
+  font-family: "Anek Bangla";
+  src: url("fonts/AnekBangla.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 1600px; height: 620px; overflow: hidden;
+  background: #e8eef4; color: #0f172a;
+  font-family: "Anek Bangla", sans-serif;
+  font-synthesis: none; -webkit-font-smoothing: antialiased;
+}
+.stage { width: 1600px; height: 620px; padding: 18px 22px 14px; }
+.caption { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.caption h1 { font-size: 20px; font-weight: 700; }
+.caption p { color: #475569; font-size: 13px; font-weight: 500; }
+.app { background: #f8fafc; border: 1px solid #d7dee8; border-radius: 16px; overflow: hidden;
+  box-shadow: 0 14px 32px rgba(15,23,42,.10); height: 554px; display: flex; flex-direction: column; }
+.topbar { background: linear-gradient(90deg, #3730a3, #4f46e5); color: #fff; height: 46px;
+  display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: rgba(255,255,255,.16); display: grid; place-items: center; }
+.brand-mark svg { width: 14px; height: 14px; }
+.topbar .name { font-weight: 700; font-size: 15px; }
+.topbar .sub { opacity: .85; font-size: 12.5px; font-weight: 500; margin-left: auto; }
+.body { padding: 12px 16px 14px; }
+.crumb { color: #64748b; font-size: 12px; font-weight: 500; margin-bottom: 6px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.head h2 { font-size: 18px; font-weight: 700; }
+.head .muted { font-size: 12.5px; color: #475569; font-weight: 500; margin-top: 2px; }
+.picker { display: flex; align-items: center; gap: 8px; height: 36px; min-width: 360px;
+  border: 1px solid #c7d2fe; background: #fff; border-radius: 9px; padding: 0 12px;
+  box-shadow: 0 0 0 3px #eef2ff; }
+.picker svg { width: 15px; height: 15px; color: #4f46e5; }
+.picker .nm { font-size: 13.5px; font-weight: 700; }
+.picker .id { font-size: 12px; color: #64748b; font-weight: 500; margin-left: auto; }
+.mod { display: flex; align-items: center; gap: 14px; background: #eef2ff; border: 1px solid #c7d2fe;
+  border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; }
+.mod h3 { font-size: 15px; font-weight: 800; color: #3730a3; }
+.mod p { font-size: 12.5px; color: #4338ca; font-weight: 500; margin-top: 1px; line-height: 1.4; }
+.mod .grow { flex: 1; }
+.toggle { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.track { width: 44px; height: 24px; border-radius: 999px; background: #4f46e5; position: relative; }
+.knob { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+.tlab { font-size: 13.5px; font-weight: 800; color: #3730a3; }
+.badge { background: #dcfce7; color: #15803d; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 700; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff;
+  border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+th { background: #e6e6e6; color: #111; font-weight: 800; text-align: left; padding: 7px 10px; font-size: 12px; }
+td { padding: 7px 10px; border-bottom: 1px solid #eef2f7; }
+tr:last-child td { border-bottom: 0; }
+.cat { background: #f5f3ff; font-weight: 800; color: #3730a3; font-size: 12.5px; }
+.onlab { color: #15803d; font-weight: 700; font-size: 12.5px; }
+.track2 { width: 38px; height: 20px; border-radius: 999px; background: #4f46e5; position: relative; display: inline-block; vertical-align: middle; margin-right: 6px; }
+.knob2 { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.foot { margin-top: 8px; font-size: 12px; color: #475569; font-weight: 500; }
+</style></head>
+<body>
+<div class="stage">
+  <div class="caption">
+    <h1>অথরিটি প্যানেল — হিফজ মডিউল অ্যাসাইন / আনঅ্যাসাইন</h1>
+    <p>আগের প্রতিষ্ঠানের লিংক পেজই ব্যবহার হবে  ·  ডিফল্টে সব স্কুলে হিফজ বন্ধ</p>
+  </div>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5h12l4 4v10H4z"/><path d="M16 5v4h4M8 13h8M8 17h5"/></svg></div>
+      <div class="name">হাইব্রিড শিক্ষালয়  ·  অথরিটি</div>
+      <div class="sub">প্রতিষ্ঠানের লিংক</div>
+    </div>
+    <div class="body">
+      <div class="crumb">অথরিটি  ·  প্রতিষ্ঠানের লিংক  ·  /authority/school-links</div>
+      <div class="head">
+        <div>
+          <h2>প্রতিষ্ঠানের লিংক</h2>
+          <p class="muted">লুকানো লিংক সেই প্রতিষ্ঠানের সবার মেনু থেকে সরে যায়, অ্যাডমিনসহ। হিফজ ডিফল্টে লুকানো — অ্যাসাইন করলেই দেখাবে।</p>
+        </div>
+        <div class="picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3-3"/></svg><span class="nm">মুহাম্মাদিয়া ক্যাডেট মাদরাসা</span><span class="id">School ID ১১৯০</span></div>
+      </div>
+      <div class="mod">
+        <div class="grow">
+          <h3>হিফজ মডিউল</h3>
+          <p>শুধু মাদরাসার জন্য। আনঅ্যাসাইন করলে মেনু লিংক, প্রোফাইল ট্যাব, অভিভাবক ভিউ ও API সব বন্ধ — ডেটা মুছে যাবে না।</p>
+        </div>
+        <div class="toggle">
+          <div class="track"><div class="knob"></div></div>
+          <span class="tlab">অ্যাসাইন করা</span>
+          <span class="badge">চালু</span>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th style="width:44px">#</th><th>সাব মেনু</th><th>লিংক</th><th>রাউট</th><th>অবস্থা</th></tr></thead>
+        <tbody>
+          <tr><td colspan="5" class="cat">হিফজ</td></tr>
+          <tr>
+            <td>১</td><td>—</td><td>দৈনিক এন্ট্রি</td><td>/hifz/entry</td>
+            <td><span class="track2"><span class="knob2"></span></span><span class="onlab">দেখাবে</span></td>
+          </tr>
+          <tr>
+            <td>২</td><td>—</td><td>অগ্রগতি ও রিপোর্ট</td><td>/hifz/progress</td>
+            <td><span class="track2"><span class="knob2"></span></span><span class="onlab">দেখাবে</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="foot">একই পেজে অন্য লিংকও লুকানো/দেখানো যায়। সাধারণ স্কুলে হিফজ টগল বন্ধ রাখলে মেনুতেই আসবে না।</p>
+    </div>
+  </div>
+</div>
+</body></html>

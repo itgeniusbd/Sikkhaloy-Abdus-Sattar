@@ -30,6 +30,12 @@ public sealed class MenuTreeDto
     /// </summary>
     public List<string> HiddenRoutes { get; set; } = [];
 
+    /// <summary>
+    /// True when the Authority assigned the Hifz module for this school (default-hidden links are shown).
+    /// Used by the student profile tab and /student/hifz, which are not Link_Pages rows.
+    /// </summary>
+    public bool HifzAssigned { get; set; }
+
     /// <summary>True when the page (or a secondary page whose every parent page) is hidden for this school.</summary>
     public bool IsHiddenRoute(string? route)
     {
@@ -394,7 +400,10 @@ public static class HybridMenuRoutes
         new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
         new("/accounts/sync-conflicts", "Sync Conflicts", "Accounts", "Income"),
         new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts", "All Session Report"),
-        new("/sms/push", "Push Notification", "SMS", "")
+        new("/sms/push", "Push Notification", "SMS", ""),
+        // Hifz module (Hybrid\Database\Hifz_Pages_Register.sql). Default-hidden; Authority assigns per school.
+        new("/hifz/entry", "Daily Entry", "Hifz", ""),
+        new("/hifz/progress", "Progress & Reports", "Hifz", "")
     ];
 
     /// <summary>

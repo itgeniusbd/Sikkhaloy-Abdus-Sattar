@@ -1,0 +1,194 @@
+namespace Sikkhaloy.Shared.Hifz;
+
+public static class HifzRoutes
+{
+    public const string Entry = "hifz/entry";
+    public const string Progress = "hifz/progress";
+    public const string EntryPath = "/hifz/entry";
+    public const string ProgressPath = "/hifz/progress";
+    public const string StudentPath = "/student/hifz";
+    public const string Category = "Hifz";
+
+    public static bool IsHifzRoute(string? route)
+    {
+        var p = (route ?? "").Trim().Trim('/').ToLowerInvariant();
+        return p is Entry or Progress || p.StartsWith("hifz/", StringComparison.Ordinal);
+    }
+}
+
+public sealed class HifzAssignedDto
+{
+    public bool Assigned { get; set; }
+}
+
+public sealed class HifzResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string? Message { get; set; }
+    public int Id { get; set; }
+}
+
+public sealed class HifzStudentPickDto
+{
+    public int StudentID { get; set; }
+    public int StudentClassID { get; set; }
+    public int ClassID { get; set; }
+    public string ID { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string RollNo { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string? Section { get; set; }
+}
+
+public sealed class HifzOpeningDto
+{
+    public int OpeningID { get; set; }
+    public int StudentID { get; set; }
+    public List<int> CompletedParas { get; set; } = [];
+    public int? CurrentPara { get; set; }
+    public int? CurrentPage { get; set; }
+    public int? CurrentLine { get; set; }
+    public string? Notes { get; set; }
+    public string? SetBy { get; set; }
+    public string? SetAt { get; set; }
+}
+
+public sealed class SaveHifzOpeningRequest
+{
+    public int StudentID { get; set; }
+    public List<int> CompletedParas { get; set; } = [];
+    public int? CurrentPara { get; set; }
+    public int? CurrentPage { get; set; }
+    public int? CurrentLine { get; set; }
+    public string? Notes { get; set; }
+}
+
+public sealed class HifzSabakDto
+{
+    public int StartPara { get; set; }
+    public int StartPage { get; set; }
+    public int StartLine { get; set; }
+    public int EndPara { get; set; }
+    public int EndPage { get; set; }
+    public int EndLine { get; set; }
+    public int TotalLines { get; set; }
+    public string Quality { get; set; } = "Uttam";
+}
+
+public sealed class HifzSatSabakDto
+{
+    public int ParaNo { get; set; }
+    public List<int> Pages { get; set; } = [];
+    public string Quality { get; set; } = "Uttam";
+}
+
+public sealed class HifzRevisionDto
+{
+    public string Kind { get; set; } = "";
+    public int ParaNo { get; set; }
+    public string Portion { get; set; } = "Full";
+}
+
+public sealed class HifzEntryDto
+{
+    public int HifzEntryID { get; set; }
+    public int StudentID { get; set; }
+    public string StudentName { get; set; } = "";
+    public string StudentCode { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string RollNo { get; set; } = "";
+    public DateTime EntryDate { get; set; }
+    public string? Notes { get; set; }
+    public HifzSabakDto? Sabak { get; set; }
+    public HifzSatSabakDto? SatSabak { get; set; }
+    public List<HifzRevisionDto> Revisions { get; set; } = [];
+    public HifzSabakDto? LastSabak { get; set; }
+    public int CurrentPara { get; set; }
+    public int CurrentPage { get; set; }
+    public int CompletedParas { get; set; }
+}
+
+public sealed class SaveHifzEntryRequest
+{
+    public int StudentID { get; set; }
+    public int StudentClassID { get; set; }
+    public int ClassID { get; set; }
+    public DateTime EntryDate { get; set; }
+    public string? Notes { get; set; }
+    public HifzSabakDto? Sabak { get; set; }
+    public HifzSatSabakDto? SatSabak { get; set; }
+    public List<HifzRevisionDto> Revisions { get; set; } = [];
+}
+
+public sealed class HifzParaStatusDto
+{
+    public int ParaNo { get; set; }
+    /// <summary>Complete, InProgress, Remaining, Weak.</summary>
+    public string Status { get; set; } = "Remaining";
+    /// <summary>Opening, Sabak, Both, or empty.</summary>
+    public string Source { get; set; } = "";
+    public int CoveredLines { get; set; }
+}
+
+public sealed class HifzDayPointDto
+{
+    public DateTime Date { get; set; }
+    public int SabakLines { get; set; }
+    public int SatPages { get; set; }
+    public string? SatQuality { get; set; }
+    public double AmukhtaParas { get; set; }
+}
+
+public sealed class HifzWeekPointDto
+{
+    public string Label { get; set; } = "";
+    public double AmukhtaParas { get; set; }
+}
+
+public sealed class HifzDayRowDto
+{
+    public DateTime Date { get; set; }
+    public string Weekday { get; set; } = "";
+    public int SabakLines { get; set; }
+    public string SabakText { get; set; } = "";
+    public int SatPages { get; set; }
+    public string? SatQuality { get; set; }
+    public double AmukhtaParas { get; set; }
+}
+
+public sealed class HifzProgressDto
+{
+    public bool Assigned { get; set; }
+    public bool Found { get; set; }
+    public int StudentID { get; set; }
+    public string StudentName { get; set; } = "";
+    public string StudentCode { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string RollNo { get; set; } = "";
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public int CoveredLines { get; set; }
+    public int CompleteParas { get; set; }
+    public int CompletionPercent { get; set; }
+    public string CoveredText { get; set; } = "";
+    public string CoveredLinesText { get; set; } = "";
+    public int CurrentPara { get; set; }
+    public int CurrentPage { get; set; }
+    public int CurrentLine { get; set; }
+    public int MonthSabakLines { get; set; }
+    public string MonthSabakText { get; set; } = "";
+    public string MonthSabakLinesText { get; set; } = "";
+    public int MonthEntryDays { get; set; }
+    public string MonthAverageText { get; set; } = "";
+    public double MonthAmukhtaParas { get; set; }
+    public int UttamDays { get; set; }
+    public int MadhyamDays { get; set; }
+    public int PunorabrittiDays { get; set; }
+    public string OpeningSummary { get; set; } = "";
+    public string SabakAddedSummary { get; set; } = "";
+    public List<HifzParaStatusDto> Paras { get; set; } = [];
+    public List<HifzDayPointDto> Daily { get; set; } = [];
+    public List<HifzWeekPointDto> WeeklyAmukhta { get; set; } = [];
+    public List<HifzDayRowDto> LastDays { get; set; } = [];
+}
