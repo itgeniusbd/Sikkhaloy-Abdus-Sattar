@@ -89,6 +89,10 @@
             <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
             <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
             <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
+            @if (hifzOn)
+            {
+                <a class="sp-act" href="student/hifz"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.dashTitle")</span></a>
+            }
         </div>
         <div class="sp-tutor-banner">
             <TutorLaunchButton Student="true" NextPath="/tutors" />
@@ -267,6 +271,7 @@
     private StudentPortalAccountsBundleDto? accounts;
     private StudentPortalExamDto? lastExam;
     private bool loading = true;
+    private bool hifzOn;
 
     private static readonly MarkupString CapIco = Icon("M22 10 12 5 2 10l10 5 10-5Zm-6.5 3.3v4.2L12 20l-3.5-2.5v-4.2");
     private static readonly MarkupString BookIco = Icon("M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z");
@@ -278,6 +283,7 @@
     private static readonly MarkupString ChatIco = ActIcon("""<path d="M4.4 6.2h15.2A1.8 1.8 0 0 1 21.4 8v8.2a1.8 1.8 0 0 1-1.8 1.8H9.2L4.2 21.2V8A1.8 1.8 0 0 1 6 6.2Z" fill="currentColor" opacity=".2"/><path d="M4.4 6.2h15.2A1.8 1.8 0 0 1 21.4 8v8.2a1.8 1.8 0 0 1-1.8 1.8H9.2L4.2 21.2V8A1.8 1.8 0 0 1 6 6.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 10.4h8M8 13.6h5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>""");
     private static readonly MarkupString CalIco = ActIcon("""<rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="currentColor" opacity=".2"/><rect x="3.5" y="5" width="17" height="15.5" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.5v3.4M16 3.5v3.4M3.5 10h17M9 14.2l2 2 4.2-4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
     private static readonly MarkupString ResultIco = ActIcon("""<circle cx="12" cy="8.2" r="4.2" fill="currentColor" opacity=".2"/><circle cx="12" cy="8.2" r="4.2" stroke="currentColor" stroke-width="1.8"/><path d="M8.4 11.8 7 20l5-2.4L17 20l-1.4-8.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 6.4v1.8l1.3.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
+    private static readonly MarkupString HifzIco = ActIcon("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z" fill="currentColor" opacity=".2"/><path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M5 16.3h11.5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>""");
     private static readonly MarkupString PayIco = (MarkupString)"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/></svg>""";
     private static readonly MarkupString InfoIco = (MarkupString)"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>""";
     private static readonly MarkupString SubIco = (MarkupString)"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>""";
@@ -323,6 +329,8 @@
                     .FirstOrDefault();
             }
             catch { lastExam = null; }
+            try { hifzOn = (await Api.GetHifzAssignedAsync(Session.AccessToken)).Assigned; }
+            catch { hifzOn = false; }
         }
         catch { }
         finally { loading = false; }
