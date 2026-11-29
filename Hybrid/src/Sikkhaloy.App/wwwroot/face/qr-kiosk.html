@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0d6e6e" />
+    <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
+    <title>QR gate attendance</title>
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=4" />
+</head>
+<body class="qrk">
+<div class="qrk-wrap">
+    <header class="qrk-top">
+        <h1 id="title">QR</h1>
+        <span class="qrk-clock" id="clock"></span>
+        <a href="/attendance/gate-kiosk" id="faceLink"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.9-4 3.8-6 7.5-6s6.6 2 7.5 6"/></svg><span></span></a>
+    </header>
+    <div id="err" class="qrk-err" hidden></div>
+    <div id="scanner"></div>
+</div>
+<script type="module">
+    // Gate tablet QR mode: the same device token as the face kiosk (made on /attendance/face-devices), cards instead of faces.
+    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=4';
+    import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
+    const TOKEN_KEY = 'face.kiosk.token';
+    const params = new URLSearchParams(location.search);
+    let token = params.get('t') || params.get('token') || '';
+    try { if (token) localStorage.setItem(TOKEN_KEY, token); else token = localStorage.getItem(TOKEN_KEY) || ''; } catch { /* private mode */ }
+    let lang = 'bn';
+    try { lang = localStorage.getItem('face.kiosk.lang') === 'en' ? 'en' : 'bn'; } catch { /* default */ }
+    const TX = {
+        en: { title: 'QR gate attendance', face: 'Face mode', noToken: 'This tablet is not registered. Open the gate kiosk first with the link from the Face Gate Devices page.', off: 'QR attendance is off for this institution.' },
+        bn: { title: 'QR \u0997\u09c7\u099f \u09b9\u09be\u099c\u09bf\u09b0\u09be', face: '\u09ab\u09c7\u09b8 \u09ae\u09cb\u09a1', noToken: '\u098f\u0987 \u099f\u09cd\u09af\u09be\u09ac\u099f\u09bf \u09b0\u09c7\u099c\u09bf\u09b8\u09cd\u099f\u09be\u09b0 \u0995\u09b0\u09be \u09a8\u09c7\u0987\u0964 \u0986\u0997\u09c7 \u09ab\u09c7\u09b8 \u0997\u09c7\u099f \u09a1\u09bf\u09ad\u09be\u0987\u09b8 \u09aa\u09c7\u0987\u099c\u09c7\u09b0 \u09b2\u09bf\u0982\u0995 \u09a6\u09bf\u09af\u09bc\u09c7 \u0997\u09c7\u099f \u0995\u09bf\u09af\u09bc\u09b8\u09cd\u0995 \u0996\u09c1\u09b2\u09c1\u09a8\u0964', off: 'QR \u09b9\u09be\u099c\u09bf\u09b0\u09be \u09ac\u09a8\u09cd\u09a7 \u0986\u099b\u09c7\u0964' }
+    }[lang];
+    document.documentElement.lang = lang;
+    document.getElementById('title').textContent = TX.title;
+    document.querySelector('#faceLink span').textContent = TX.face;
+    const clock = () => { const d = new Date(); let h = d.getHours(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; document.getElementById('clock').textContent = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`; };
+    clock(); setInterval(clock, 15000);
+
+    async function api(path, method = 'GET', body = null, timeout = 25000) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeout);
+        try {
+            const r = await fetch('/face-api/kiosk' + path, {
+                method, cache: 'no-store', signal: controller.signal,
+                headers: { 'X-Face-Device': token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+                body: body ? JSON.stringify(body) : undefined
+            });
+            let json = null; try { json = await r.json(); } catch { json = null; }
+            return { status: r.status, json };
+        } catch { return { status: 0, json: null }; } finally { clearTimeout(timer); }
+    }
+
+    if (!token) {
+        const e = document.getElementById('err'); e.hidden = false; e.textContent = TX.noToken;
+    } else {
+        // the natural voice of the school, when chosen (same as the face kiosk); the browser voice otherwise
+        async function fetchLine(text, l, warm) {
+            const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), warm ? 20000 : 12000);
+            try {
+                const r = await fetch('/face-api/kiosk/tts', { method: 'POST', headers: { 'X-Face-Device': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: l, warm: !!warm }), cache: 'no-store', signal: controller.signal });
+                if (r.status === 200 && !warm) return { status: 200, blob: await r.blob(), fallback: r.headers.get('X-Voice-Fallback') === '1' };
+                return { status: r.status };
+            } catch { return { status: 0 }; } finally { clearTimeout(timer); }
+        }
+        const neural = createNeural({ fetchLine });
+        const cfg = await api('/config');
+        if (cfg.status === 200 && cfg.json) {
+            neural.configure({ provider: cfg.json.voiceProvider || '', tag: cfg.json.voiceTag || '', warm: false });
+            if (cfg.json.qrEnabled === false) { const e = document.getElementById('err'); e.hidden = false; e.textContent = TX.off; }
+        }
+        const ctl = await mount(document.getElementById('scanner'), {
+            mode: 'kiosk', lang, neural,
+            send: body => api('/punch', 'POST', body),
+            roster: () => api('/qr-roster')
+        });
+        ctl.start();      // a gate tablet scans all day; the first tap anywhere unlocks the voice
+        document.addEventListener('click', () => { }, { once: true });
+    }
+</script>
+</body>
+</html>

@@ -1,0 +1,226 @@
+@page "/attendance/qr-settings"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using Sikkhaloy.Shared.Face
+
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/qr-scan.css?v=4" />
+<div class="card sa-page qr-set-page">
+    <header class="sa-head">
+        <div>
+            <p class="sa-kicker">@Locale.T("menu.Face Attendance")</p>
+            <h1>@Locale.T("qr.set.title")</h1>
+        </div>
+    </header>
+    @if (model is null)
+    {
+        <p class="muted">@Locale.T("qr.card.loading")</p>
+    }
+    else if (!model.SchemaReady)
+    {
+        <p class="qrs-msg is-bad">@Locale.T("qr.set.schema")</p>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(model.LoadError))
+        {
+            <NetBanner Text="@FaceText.ErrorText(Locale, model.LoadError)" />
+        }
+        @if (!model.GeofenceSet)
+        {
+            <p class="qrs-msg">@Locale.T("qr.set.noGeo")</p>
+        }
+        <div class="qr-set-form">
+            <label class="choice-inline">
+                <input type="checkbox" @bind="enabled" />
+                <span>@Locale.T("qr.set.enabled")</span>
+            </label>
+            <label>
+                <span>@Locale.T("qr.set.cooldown")</span>
+                <input type="number" min="0" max="120" @bind="cooldown" style="max-width:7rem" />
+            </label>
+            <p>@Locale.T("qr.set.version"): <b>@model.CardVersion</b>@(model.RotatedAt is { } at ? $" ({at:dd/MM/yyyy} {ClockText.Format(at.ToString("HH:mm"))})" : "")</p>
+            <div class="qr-set-acts">
+                <button type="button" class="btn-serial" disabled="@busy" @onclick="() => SaveAsync(false)">@Locale.T("qr.set.save")</button>
+            </div>
+            @if (!string.IsNullOrEmpty(note))
+            {
+                <p class="qrs-msg @(noteBad ? "is-bad" : "")" style="@(noteBad ? "" : "background:#e4f5ee;color:#12805c")">@note</p>
+            }
+            <p class="qrs-note">@Locale.T("qr.set.note")</p>
+            <p class="qrs-note">@Locale.T("qr.page.kiosk")</p>
+        </div>
+
+        <section class="qr-set-form qr-cancel">
+            <h2>@Locale.T("qr.cancel.title")</h2>
+            <p class="qrs-note">@Locale.T("qr.cancel.help")</p>
+            @if (cards is { SchemaReady: false })
+            {
+                <p class="qrs-msg">@Locale.T("qr.cancel.schema")</p>
+            }
+            else
+            {
+                <div class="qr-cancel-find">
+                    <input type="search" placeholder="@Locale.T("qr.cancel.search")" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                    <button type="button" class="btn-serial" disabled="@busy" @onclick="SearchAsync">@Locale.T("qr.cancel.find")</button>
+                </div>
+                @if (searched && cards is not null && cards.People.Count == 0)
+                {
+                    <p class="muted">@Locale.T("qr.cancel.none")</p>
+                }
+                @if (cards is not null && cards.People.Count > 0)
+                {
+                    <div class="qr-cancel-list">
+                        @foreach (var p in cards.People)
+                        {
+                            <div class="qr-cancel-row">
+                                <span><b>@p.Name</b> <small>@p.Code · @p.Info</small></span>
+                                <span class="qr-cancel-ver">@Locale.T("qr.set.version"): <b>@p.Version</b></span>
+                                <button type="button" class="link-btn qr-danger" disabled="@busy" @onclick="() => CancelOneAsync(p)">@Locale.T("qr.cancel.btn")</button>
+                                <a class="link-btn" href="@PrintLink(p)">@Locale.T("qr.cancel.print")</a>
+                            </div>
+                        }
+                    </div>
+                }
+                <h3>@Locale.T("qr.cancel.list")</h3>
+                @if (cards is null || cards.Cancelled.Count == 0)
+                {
+                    <p class="muted">@Locale.T("qr.cancel.empty")</p>
+                }
+                else
+                {
+                    <div class="qr-cancel-list">
+                        @foreach (var p in cards.Cancelled)
+                        {
+                            <div class="qr-cancel-row">
+                                <span><b>@p.Name</b> <small>@p.Code · @p.Info</small></span>
+                                <span class="qr-cancel-ver">@Locale.T("qr.set.version"): <b>@p.Version</b>@(p.CancelledAt is { } cAt ? $" · {cAt:dd/MM/yyyy} {ClockText.Format(cAt.ToString("HH:mm"))}" : "")@(string.IsNullOrEmpty(p.CancelledBy) ? "" : " · " + p.CancelledBy)</span>
+                                <a class="link-btn" href="@PrintLink(p)">@Locale.T("qr.cancel.print")</a>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </section>
+
+        <section class="qr-set-form qr-all">
+            <h2>@Locale.T("qr.all.title")</h2>
+            <p class="qrs-msg is-bad">@Locale.T("qr.all.warn")</p>
+            <div class="qr-cancel-find">
+                <input type="text" autocomplete="off" placeholder="@Locale.T("qr.all.type")" @bind="confirmWord" @bind:event="oninput" />
+                <button type="button" class="link-btn qr-danger" disabled="@(busy || confirmWord.Trim() != "CONFIRM")" @onclick="RotateAsync">@Locale.T("qr.all.btn")</button>
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private QrSettingsDto? model;
+    private bool enabled;
+    private int cooldown = 2;
+    private bool busy;
+    private string? note;
+    private bool noteBad;
+
+    private QrCardSearchDto? cards;
+    private string search = "";
+    private bool searched;
+    private string confirmWord = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (model is { SchemaReady: true })
+            cards = await FaceApi.SearchQrCardsAsync(Session.AccessToken, null);
+    }
+
+    private static string PrintLink(QrCardStateDto p) =>
+        $"attendance/qr-cards?kind={p.UserType}&q={Uri.EscapeDataString(string.IsNullOrEmpty(p.Code) ? p.Name : p.Code)}";
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        busy = true;
+        try
+        {
+            cards = await FaceApi.SearchQrCardsAsync(Session.AccessToken, search);
+            searched = true;
+            if (cards.Error is not null)
+            {
+                noteBad = true;
+                note = FaceText.ErrorText(Locale, cards.Error);
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CancelOneAsync(QrCardStateDto p)
+    {
+        var who = $"{p.Name} ({p.Code})";
+        bool ok;
+        try { ok = await Js.InvokeAsync<bool>("confirm", Locale.T("qr.cancel.confirm", who)); }
+        catch (JSException) { ok = false; }
+        if (!ok)
+            return;
+        busy = true;
+        try
+        {
+            var r = await FaceApi.CancelQrCardAsync(Session.AccessToken, new QrCardCancelRequest { UserType = p.UserType, PersonID = p.PersonID });
+            noteBad = !r.Succeeded;
+            note = r.Succeeded ? Locale.T("qr.cancel.done", who) : FaceText.ErrorText(Locale, r.Error);
+        }
+        finally
+        {
+            busy = false;
+        }
+        await SearchAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        model = await FaceApi.GetQrSettingsAsync(Session.AccessToken);
+        enabled = model.Enabled;
+        cooldown = model.CooldownMinutes;
+    }
+
+    private async Task RotateAsync()
+    {
+        bool ok;
+        if (confirmWord.Trim() != "CONFIRM")
+            return;
+        try { ok = await Js.InvokeAsync<bool>("confirm", Locale.T("qr.all.confirm")); }
+        catch (JSException) { ok = false; }
+        if (ok)
+            await SaveAsync(true);
+    }
+
+    private async Task SaveAsync(bool rotate)
+    {
+        busy = true;
+        note = null;
+        try
+        {
+            var r = await FaceApi.SaveQrSettingsAsync(Session.AccessToken,
+                new QrSettingsSaveRequest { Enabled = enabled, CooldownMinutes = Math.Clamp(cooldown, 0, 120), Rotate = rotate, ConfirmText = rotate ? confirmWord.Trim() : null });
+            if (rotate)
+                confirmWord = "";
+            noteBad = !r.Succeeded;
+            note = r.Succeeded ? Locale.T(rotate ? "qr.set.rotated" : "qr.set.saved") : FaceText.ErrorText(Locale, r.Error);
+            if (r.Succeeded)
+                await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
