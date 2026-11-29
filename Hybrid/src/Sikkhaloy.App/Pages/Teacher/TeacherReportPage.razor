@@ -36,7 +36,6 @@
             </div>
             <div class="tch-rpt-acts">
                 <button type="button" class="sp-card-go tch-rpt-single" disabled="@busy" @onclick="OpenSingleModal">@Locale.T("tch.addSingle")</button>
-                <button type="button" class="sp-card-go tch-rpt-bulk" disabled="@busy" @onclick="OpenBulkModalAsync">@Locale.T("tch.addBulk")</button>
             </div>
         }
     </article>
@@ -216,57 +215,6 @@
         </div>
     }
 
-    @if (showBulkModal)
-    {
-        <div class="acc-result-back no-print tch-rpt-back" @onclick="CloseBulkModal">
-            <div class="fault-modal fault-bulk-modal" @onclick:stopPropagation="true">
-                <header class="fault-modal-head">
-                    <h3>@Locale.T("tch.addBulk")</h3>
-                    <button type="button" class="fault-modal-x" @onclick="CloseBulkModal">×</button>
-                </header>
-                @if (!string.IsNullOrWhiteSpace(studentName) || !string.IsNullOrWhiteSpace(studentCode))
-                {
-                    <div class="tch-rpt-picked">
-                        @StudentPhoto
-                        <div>@StudentDetails</div>
-                    </div>
-                }
-                <p class="fault-bulk-hint">@Locale.T("report.bulkHint")</p>
-                <label class="fault-field">
-                    <span>@Locale.T("report.date")</span>
-                    <input type="date" @bind="bulkDate" disabled="@bulkSaving" />
-                </label>
-                <div class="fault-bulk-rows">
-                    @for (var i = 0; i < bulkRows.Count; i++)
-                    {
-                        var index = i;
-                        <div class="fault-bulk-row">
-                            <div class="fault-bulk-title">
-                                <span class="fault-bulk-num">@(index + 1).</span>
-                                <input type="text" placeholder="@Locale.T("tch.reportTitle")" @bind="bulkRows[index].Title" disabled="@bulkSaving" />
-                            </div>
-                            <textarea class="fault-bulk-body" rows="1" placeholder="@Locale.T("tch.reportBody")" @bind="bulkRows[index].Body" disabled="@bulkSaving"></textarea>
-                            @if (bulkRows.Count > 1)
-                            {
-                                <button type="button" class="fault-bulk-remove" disabled="@bulkSaving" @onclick="() => RemoveBulkRow(index)">×</button>
-                            }
-                        </div>
-                    }
-                </div>
-                <button type="button" class="fault-bulk-more" disabled="@bulkSaving" @onclick="AddBulkRow">+ @Locale.T("report.bulkAddRow")</button>
-                @if (!string.IsNullOrWhiteSpace(bulkError))
-                {
-                    <div class="error">@bulkError</div>
-                }
-                <footer class="fault-modal-foot">
-                    <button type="button" class="fault-cancel" disabled="@bulkSaving" @onclick="CloseBulkModal">@Locale.T("cls.cancel")</button>
-                    <button type="button" class="fault-save" disabled="@bulkSaving" @onclick="SaveBulkAsync">
-                        @(bulkSaving ? Locale.T("stu.loading") : Locale.T("report.bulkSave"))
-                    </button>
-                </footer>
-            </div>
-        </div>
-    }
 </div>
 
 @if (!string.IsNullOrWhiteSpace(popupText))
@@ -283,10 +231,8 @@
     private string title = "";
     private string body = "";
     private DateTime faultDate = DateTime.Today;
-    private DateTime bulkDate = DateTime.Today;
     private readonly List<TeacherPortalStudentHitDto> hits = [];
     private IReadOnlyList<StudentPortalFaultReportDto> rows = [];
-    private List<FaultBulkRow> bulkRows = [];
     private DateTime? fromDate;
     private DateTime? toDate;
     private string viewMode = "daily";
@@ -295,13 +241,10 @@
     private int editId;
     private int? confirmDeleteId;
     private bool showSingleModal;
-    private bool showBulkModal;
     private bool singleSaving;
-    private bool bulkSaving;
     private bool popupError;
     private string? error;
     private string? singleError;
-    private string? bulkError;
     private string? popupText;
     private CancellationTokenSource? searchCts;
 
@@ -403,7 +346,7 @@
         studentCode = studentName = "";
         picked = null;
         studentPhoto = null;
-        showSingleModal = showBulkModal = false;
+        showSingleModal = false;
         loading = false;
     }
 
@@ -475,7 +418,6 @@
         body = "";
         faultDate = DateTime.Today;
         singleError = null;
-        showBulkModal = false;
         showSingleModal = true;
     }
 
@@ -495,7 +437,6 @@
         body = row.Body ?? "";
         faultDate = row.Date?.Date ?? DateTime.Today;
         singleError = null;
-        showBulkModal = false;
         showSingleModal = true;
     }
 
@@ -568,94 +509,6 @@
         }
     }
 
-    private async Task OpenBulkModalAsync()
-    {
-        error = null;
-        if (!EnsureStudent())
-        {
-            error = Locale.T("tch.needStudent");
-            return;
-        }
-
-        bulkDate = DateTime.Today;
-        bulkRows = DefaultBulkRows();
-        bulkError = null;
-        showSingleModal = false;
-        showBulkModal = true;
-        await LoadLastBulkAsync();
-    }
-
-    private void CloseBulkModal()
-    {
-        if (bulkSaving)
-            return;
-        showBulkModal = false;
-        bulkError = null;
-    }
-
-    private void AddBulkRow() => bulkRows.Add(new FaultBulkRow());
-
-    private void RemoveBulkRow(int index)
-    {
-        if (index < 0 || index >= bulkRows.Count)
-            return;
-        bulkRows.RemoveAt(index);
-    }
-
-    private async Task SaveBulkAsync()
-    {
-        if (string.IsNullOrWhiteSpace(studentCode))
-        {
-            bulkError = Locale.T("tch.needStudent");
-            return;
-        }
-
-        var items = bulkRows
-            .Select(x => new StudentFaultReportLineRequest
-            {
-                Title = (x.Title ?? "").Trim(),
-                Body = (x.Body ?? "").Trim()
-            })
-            .Where(x => x.Title.Length > 0 && x.Body.Length > 0)
-            .ToList();
-        if (items.Count == 0)
-        {
-            bulkError = Locale.T("report.faultNeedBody");
-            return;
-        }
-
-        bulkSaving = true;
-        bulkError = null;
-        await InvokeAsync(StateHasChanged);
-        try
-        {
-            var result = await Api.SaveTeacherPortalReportsBulkAsync(Session.AccessToken, new SaveStudentFaultReportsBulkRequest
-            {
-                StudentCode = studentCode,
-                Date = bulkDate,
-                Items = items
-            });
-            if (!result.Succeeded)
-            {
-                bulkError = Locale.T(result.Error ?? "report.faultFailed");
-                return;
-            }
-
-            showBulkModal = false;
-            await SaveLastBulkAsync();
-            ShowPopup(Locale.T("report.bulkSaved", result.Count > 0 ? result.Count : items.Count), false);
-            await LoadReportsAsync();
-        }
-        catch (Exception ex)
-        {
-            bulkError = ex.Message;
-        }
-        finally
-        {
-            bulkSaving = false;
-        }
-    }
-
     private async Task DeleteAsync(int id)
     {
         confirmDeleteId = null;
@@ -707,80 +560,6 @@
             .Where(x => !string.IsNullOrWhiteSpace(x.Value))
             .Select(x => $"{x.Label} {x.Value!.Trim()}"));
 
-    private List<FaultBulkRow> DefaultBulkRows() =>
-    [
-        new() { Title = Locale.T("report.faultPreset1") },
-        new() { Title = Locale.T("report.faultPreset2") },
-        new() { Title = Locale.T("report.faultPreset3") },
-        new() { Title = Locale.T("report.faultPreset4") },
-        new() { Title = Locale.T("report.faultPreset5") }
-    ];
-
-    private string BulkDraftKey(string? code = null)
-    {
-        var session = Session.Current;
-        var student = (code ?? studentCode).Trim();
-        if (session is null || student.Length == 0)
-            return "";
-        return $"t:{session.SchoolID}:{session.EducationYearID}:{session.RegistrationID}:{student}";
-    }
-
-    private string BulkLastKey()
-    {
-        var session = Session.Current;
-        if (session is null)
-            return "";
-        return $"t:{session.SchoolID}:{session.EducationYearID}:{session.RegistrationID}:last";
-    }
-
-    private async Task LoadLastBulkAsync()
-    {
-        try
-        {
-            var draft = await JS.InvokeAsync<FaultBulkDraft?>("sikkhaloyFaultBulkLoad", BulkDraftKey());
-            if (draft?.Rows is not { Count: > 0 })
-                draft = await JS.InvokeAsync<FaultBulkDraft?>("sikkhaloyFaultBulkLoad", BulkLastKey());
-            if (draft?.Rows is { Count: > 0 } saved)
-                bulkRows = saved.Select(x => new FaultBulkRow
-                {
-                    Title = x.Title ?? "",
-                    Body = x.Body ?? ""
-                }).ToList();
-        }
-        catch
-        {
-        }
-    }
-
-    private async Task SaveLastBulkAsync()
-    {
-        var draft = new FaultBulkDraft
-        {
-            Rows = bulkRows
-                .Select(x => new FaultBulkDraftRow
-                {
-                    Title = (x.Title ?? "").Trim(),
-                    Body = (x.Body ?? "").Trim()
-                })
-                .Where(x => x.Title.Length > 0 || x.Body.Length > 0)
-                .ToList()
-        };
-        if (draft.Rows.Count == 0)
-            return;
-        try
-        {
-            var studentKey = BulkDraftKey();
-            if (studentKey.Length > 0)
-                await JS.InvokeVoidAsync("sikkhaloyFaultBulkSave", studentKey, draft);
-            var lastKey = BulkLastKey();
-            if (lastKey.Length > 0)
-                await JS.InvokeVoidAsync("sikkhaloyFaultBulkSave", lastKey, draft);
-        }
-        catch
-        {
-        }
-    }
-
     private async Task PrintAsync() => await JS.InvokeVoidAsync("sikkhaloyPrint");
 
     private static string FmtDate(DateTime? value) =>
@@ -797,23 +576,6 @@
 
     private static MarkupString Icon(string d) =>
         (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{d}"/></svg>""";
-
-    private sealed class FaultBulkRow
-    {
-        public string Title { get; set; } = "";
-        public string Body { get; set; } = "";
-    }
-
-    private sealed class FaultBulkDraft
-    {
-        public List<FaultBulkDraftRow> Rows { get; set; } = [];
-    }
-
-    private sealed class FaultBulkDraftRow
-    {
-        public string Title { get; set; } = "";
-        public string Body { get; set; } = "";
-    }
 
     private sealed record DailyFaultGroup(DateTime Day, IReadOnlyList<StudentPortalFaultReportDto> Items)
     {

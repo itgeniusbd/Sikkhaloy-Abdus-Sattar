@@ -18,7 +18,6 @@
         </div>
         <div class="srp-head-acts">
             <button type="button" class="fault-add" data-agent="sr-add" disabled="@(!booted || saving)" @onclick="() => OpenAddAsync(daily: false)">+ @Locale.T("report.addReport")</button>
-            <button type="button" class="fault-bulk" disabled="@(!booted || saving)" @onclick="() => OpenAddAsync(daily: true)">@Locale.T("report.bulkAdd")</button>
         </div>
     </header>
 
