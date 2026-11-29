@@ -1,0 +1,131 @@
+/* Authority > School links: compact bar + one table. Page itself never gets an inner scrollbar;
+   only the table may scroll sideways on phones. Everything inside a label stays on one line. */
+.asl-page { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; max-width: 100%; }
+.asl-muted { margin: 0.2rem 0 0; color: #64748b; font-size: 0.82rem; }
+.asl-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.55rem 0.7rem; min-width: 0; box-sizing: border-box; }
+
+/* ---- top bar ---- */
+.asl-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+    position: sticky; top: 0.4rem; z-index: 6;
+}
+.asl-bar.is-dirty { border-color: #6366f1; box-shadow: 0 4px 14px rgba(79, 70, 229, 0.12); }
+.asl-picker { position: relative; flex: 0 1 400px; min-width: min(320px, 100%); }
+.asl-backdrop { position: fixed; inset: 0; z-index: 19; background: transparent; }
+.asl-schools {
+    position: absolute !important; left: 0; top: calc(100% + 4px); z-index: 20;
+    width: 100% !important; min-width: min(360px, calc(100vw - 16px)); max-width: calc(100vw - 16px);
+    max-height: min(60vh, 420px); overflow-y: auto; overflow-x: hidden; box-sizing: border-box;
+    list-style: none !important; margin: 0 !important; padding: 0.3rem !important; background: #fff;
+    border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+    display: block !important; text-align: left;
+}
+.asl-schools li { display: block !important; position: static !important; width: 100% !important; margin: 0 !important; padding: 0 !important; float: none !important; }
+.asl-schools .asl-opt {
+    display: flex !important; flex-direction: row !important; align-items: center; justify-content: space-between; gap: 0.5rem;
+    position: static !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; height: auto !important;
+    box-sizing: border-box; margin: 0 !important; padding: 0.4rem 0.55rem !important;
+    border: 0 !important; border-radius: 6px; background: transparent; color: #0f172a; box-shadow: none !important;
+    text-align: left !important; cursor: pointer; font: inherit; font-size: 0.86rem; font-weight: 500; line-height: 1.3;
+}
+.asl-schools .asl-opt:hover, .asl-schools .asl-opt:focus-visible, .asl-schools .asl-opt.is-on { background: #eef2ff; outline: none; }
+.asl-schools .asl-opt.is-on { font-weight: 700; }
+.asl-sname { position: static !important; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.asl-ometa { position: static !important; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; margin-left: auto; }
+.asl-sid { position: static !important; color: #64748b; font-size: 0.76rem; font-weight: 500; white-space: nowrap; }
+.asl-school { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; min-width: 0; font-size: 0.9rem; }
+.asl-count { color: #475569; font-size: 0.8rem; white-space: nowrap; }
+.asl-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.7rem; }
+.asl-radio {
+    display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 0.3rem;
+    margin: 0; white-space: nowrap; cursor: pointer; font-size: 0.84rem; color: #334155;
+}
+.asl-radio input { margin: 0; width: 15px; height: 15px; flex: 0 0 auto; accent-color: #4f46e5; }
+.asl-actions { display: flex; gap: 0.4rem; margin-left: auto; }
+.asl-btn {
+    display: inline-flex; align-items: center; gap: 0.35rem; height: 36px; padding: 0 0.8rem;
+    border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155;
+    font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.asl-btn svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.asl-btn.is-primary { border-color: #4f46e5; background: #4f46e5; color: #fff; }
+.asl-btn:disabled { opacity: 0.5; cursor: default; }
+.asl-ok, .asl-warn { flex-basis: 100%; margin: 0; font-size: 0.84rem; }
+.asl-ok { color: #15803d; }
+.asl-warn { color: #b91c1c; }
+
+/* ---- table ---- */
+.asl-tablewrap { padding: 0; overflow: hidden; }
+.asl-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.asl-table th {
+    background: #e6e6e6; color: #111; font-weight: 800; text-align: left;
+    padding: 0.45rem 0.6rem; border-bottom: 1px solid #cbd5e1; white-space: nowrap;
+}
+.asl-table td { padding: 0.32rem 0.6rem; border-bottom: 1px solid #eef2f7; vertical-align: middle; text-align: left; }
+.asl-table tbody tr:not(.asl-cat):hover td { background: #f5f7ff; }
+.asl-table .c-no { width: 3.2rem; text-align: center; color: #64748b; }
+.asl-table .c-sub { color: #475569; }
+.asl-table .c-title { font-weight: 600; color: #0f172a; }
+.asl-table .c-url { color: #94a3b8; font-size: 0.76rem; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.asl-table .c-state { width: 9.5rem; white-space: nowrap; }
+.asl-table tr.is-hidden td { background: #fafafa; }
+.asl-table tr.is-hidden .c-title, .asl-table tr.is-hidden .c-sub { color: #94a3b8; text-decoration: line-through; }
+.asl-cat td { background: #f1f5f9; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; }
+.asl-catname { font-weight: 800; color: #1e293b; margin-right: 0.6rem; }
+.asl-catcount { color: #64748b; font-size: 0.78rem; white-space: nowrap; }
+.asl-empty { text-align: center !important; color: #64748b; padding: 1rem !important; }
+
+.asl-toggle {
+    position: relative; display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 0.45rem;
+    margin: 0; white-space: nowrap; cursor: pointer; text-align: left;
+}
+.asl-toggle input { position: absolute; opacity: 0; width: 34px; height: 19px; margin: 0; left: 0; cursor: pointer; }
+.asl-track { position: relative; flex: 0 0 34px; width: 34px; height: 19px; border-radius: 999px; background: #cbd5e1; transition: background-color 0.15s ease; }
+.asl-track::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 0.15s ease;
+}
+.asl-toggle input:checked + .asl-track { background: #16a34a; }
+.asl-toggle input:checked + .asl-track::after { transform: translateX(15px); }
+.asl-toggle input:focus-visible + .asl-track { outline: 2px solid #6366f1; outline-offset: 2px; }
+.asl-tlabel { font-size: 0.8rem; color: #15803d; font-weight: 600; }
+.asl-badge { padding: 0.05rem 0.45rem; border-radius: 999px; background: #fee2e2; color: #b91c1c; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+
+/* ---- audit ---- */
+.asl-audit summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.asl-audit ul { list-style: none; margin: 0.45rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0.25rem 1rem; }
+.asl-audit li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; font-size: 0.8rem; min-width: 0; }
+.asl-act { padding: 0 0.4rem; border-radius: 6px; font-size: 0.72rem; }
+.asl-act.is-hide { background: #fee2e2; color: #b91c1c; }
+.asl-act.is-show { background: #dcfce7; color: #15803d; }
+
+/* ---- small screens ---- */
+@media (max-width: 900px) {
+    .asl-picker { flex: 1 1 100%; }
+    .asl-actions { margin-left: 0; }
+    .asl-table .c-url { display: none; }
+}
+@media (max-width: 640px) {
+    .asl-bar { top: 0; }
+    .asl-actions { flex-basis: 100%; }
+    .asl-actions .asl-btn { flex: 1; justify-content: center; }
+    .asl-tablewrap { overflow-x: auto; }
+    .asl-table { min-width: 520px; }
+    .asl-audit ul { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* SVG sizing: never let a page icon grow (global svg rules) */
+.asl-page svg { width: 16px !important; height: 16px !important; max-width: 16px; max-height: 16px; flex: none !important; display: inline-block; }
+.asl-input { position: relative; padding-left: 2rem !important; }
+.asl-input svg { position: absolute !important; left: 0.6rem; top: 50%; transform: translateY(-50%); margin: 0 !important; pointer-events: none; }
+.asl-hint { margin: 0; padding: 0.5rem 0.7rem; color: #64748b; font-size: 0.86rem; background: #fff; border: 1px dashed #cbd5e1; border-radius: 8px; }
+/* the input itself is the box (global input styles keep their own border), icon sits inside it */
+.asl-input { border: 0 !important; background: transparent !important; padding: 0 !important; height: 36px; }
+.asl-input input {
+    width: 100% !important; height: 36px !important; box-sizing: border-box; margin: 0 !important;
+    padding: 0 0.6rem 0 2rem !important; border: 1px solid #cbd5e1 !important; border-radius: 8px !important;
+    background: #f8fafc !important; box-shadow: none !important; font-size: 0.88rem;
+}
+.asl-input input:focus { border-color: #6366f1 !important; background: #fff !important; outline: none; }
+.asl-input svg { z-index: 1; color: #64748b; }
+.asl-btn svg { position: static !important; }
