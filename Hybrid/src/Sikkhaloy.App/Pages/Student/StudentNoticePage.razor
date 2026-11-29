@@ -5,37 +5,45 @@
 @inject NavigationManager Nav
 @inject StudentNoticeInbox Inbox
 
-<div class="sp-page">
-    <div class="sp-page-h">
-        <h1>@Locale.T("stu.hwNotice")</h1>
-        <button type="button" class="sp-mark-all" disabled="@(!HasUnread)" @onclick="MarkAllAsync">
-            @Locale.T("stu.markAllRead")
-        </button>
+<div class="sp-page hwk-page">
+    <div class="hwk-head">
+        <h1 class="hwk-title">@Locale.T(tab == 0 ? "stu.homework" : "stu.notice")</h1>
+        @if (tab == 0)
+        {
+            <button type="button" class="hwk-old @(showOld ? "is-on" : null)" @onclick="() => showOld = !showOld">
+                @HistIco
+                <span>@Locale.T("hwk.old")</span>
+            </button>
+        }
+        else if (HasUnread)
+        {
+            <button type="button" class="hwk-old" disabled="@(!HasUnread)" @onclick="MarkAllAsync">
+                @Locale.T("stu.markAllRead")
+            </button>
+        }
     </div>
+
+    <div class="hwk-tabs">
+        <button type="button" class="@(tab == 0 ? "is-on" : null)" @onclick="() => tab = 0">@Locale.T("stu.homework")</button>
+        <button type="button" class="@(tab == 1 ? "is-on" : null)" @onclick="() => tab = 1">@Locale.T("stu.notice")</button>
+    </div>
+
     @if (loading)
     {
-        <article class="sp-card"><p class="sp-empty">@Locale.T("stu.loading")</p></article>
+        <article class="attm-card"><p class="sp-empty">@Locale.T("stu.loading")</p></article>
     }
-    else if (Inbox.Notices.Count == 0)
+    else if (tab == 1)
     {
-        <article class="sp-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
-    }
-    else
-    {
-        <div class="sp-tabs">
-            <button type="button" class="@(tab == 0 ? "is-on" : null)" @onclick="() => tab = 0">@Locale.T("stu.homework")</button>
-            <button type="button" class="@(tab == 1 ? "is-on" : null)" @onclick="() => tab = 1">@Locale.T("stu.notice")</button>
-        </div>
-        @if (VisibleRows.Count == 0)
+        @if (NoticeRows.Count == 0)
         {
-            <article class="sp-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
+            <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
         }
         else
         {
-            @foreach (var row in VisibleRows)
+            @foreach (var row in NoticeRows)
             {
                 var unread = !Inbox.IsRead(row);
-                <article class="sp-card @(unread ? "is-unread" : null)" style="margin-bottom:0.7rem">
+                <article class="attm-card @(unread ? "is-unread" : null)">
                     <div class="sp-notice">
                         <button type="button" class="sp-notice-title @(unread ? "is-new" : null)" @onclick="() => MarkAsync(row)">@row.Title</button>
                         <small>@(row.Date?.ToString("d MMM yyyy") ?? "")</small>
@@ -45,14 +53,111 @@
             }
         }
     }
+    else
+    {
+        <div class="hwk-filters">
+            <label class="hwk-field">
+                <span>@Locale.T("hwk.subject")</span>
+                <div class="hwk-field-row">
+                    @BookIco
+                    <select @bind="subject">
+                        <option value="">@Locale.T("hwk.allSubjects")</option>
+                        @foreach (var name in Subjects)
+                        {
+                            <option value="@name">@name</option>
+                        }
+                    </select>
+                </div>
+            </label>
+            <label class="hwk-field">
+                <span>@Locale.T("hwk.date")</span>
+                <div class="hwk-field-row">
+                    @CalIco
+                    <input type="date" @bind="date" @bind:format="yyyy-MM-dd" />
+                </div>
+            </label>
+        </div>
+
+        @if (TodayRows.Count > 0 && TodayRows.All(x => Inbox.IsRead(x)))
+        {
+            <div class="hwk-ok">@OkIco <span>@Locale.T("hwk.received")</span></div>
+        }
+
+        <h2 class="hwk-section-h">@BookIco @HomeworkSectionTitle</h2>
+        @if (TodayRows.Count == 0)
+        {
+            <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
+        }
+        else
+        {
+            @foreach (var row in TodayRows)
+            {
+                var unread = !Inbox.IsRead(row);
+                <button type="button" class="hwk-card @(unread ? null : "is-read")" @onclick="() => MarkAsync(row)">
+                    <span class="hwk-ico" aria-hidden="true">@WorkIco(row.Title)</span>
+                    <div>
+                        <p><b>@Locale.T("hwk.subject") :</b> @row.Title</p>
+                        <p><b>@Locale.T("hwk.work") :</b> @row.Body</p>
+                        @if (HasClock(row.Date))
+                        {
+                            <p><b>@Locale.T("hwk.time") :</b> @TimeText(row.Date)</p>
+                        }
+                    </div>
+                </button>
+            }
+        }
+
+        @if (showOld)
+        {
+            <h2 class="hwk-section-h">@HistIco @Locale.T("hwk.old")</h2>
+            @if (OldRows.Count == 0)
+            {
+                <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
+            }
+            else
+            {
+                @foreach (var row in OldRows)
+                {
+                    var unread = !Inbox.IsRead(row);
+                    <button type="button" class="hwk-card @(unread ? null : "is-read")" @onclick="() => MarkAsync(row)">
+                        <span class="hwk-ico" aria-hidden="true">@WorkIco(row.Title)</span>
+                        <div>
+                            <p><b>@Locale.T("hwk.subject") :</b> @row.Title</p>
+                            <p><b>@Locale.T("hwk.work") :</b> @row.Body</p>
+                            <p><b>@Locale.T("hwk.date") :</b> @DateText(row.Date)</p>
+                        </div>
+                    </button>
+                }
+            }
+        }
+    }
 </div>
 
 @code {
     private bool loading = true;
     private int tab;
+    private bool showOld;
+    private string subject = "";
+    private DateTime date = DateTime.Today;
 
-    private IReadOnlyList<StudentPortalNoticeDto> VisibleRows =>
-        Inbox.Notices.Where(x => tab == 0 ? x.IsHomeWork : !x.IsHomeWork).ToList();
+    private IEnumerable<StudentPortalNoticeDto> Homework => Inbox.Notices.Where(x => x.IsHomeWork);
+    private IReadOnlyList<StudentPortalNoticeDto> NoticeRows => Inbox.Notices.Where(x => !x.IsHomeWork).ToList();
+
+    private IReadOnlyList<string> Subjects =>
+        Homework.Select(x => x.Title.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
+
+    private IReadOnlyList<StudentPortalNoticeDto> TodayRows =>
+        Homework.Where(MatchesSubject).Where(x => IsOnDate(x.Date, date)).ToList();
+
+    private IReadOnlyList<StudentPortalNoticeDto> OldRows =>
+        Homework.Where(MatchesSubject).Where(x => x.Date is DateTime d && d.Date < date.Date)
+            .OrderByDescending(x => x.Date).ToList();
+
+    private bool MatchesSubject(StudentPortalNoticeDto row) =>
+        string.IsNullOrWhiteSpace(subject) || row.Title.Trim().Equals(subject, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsOnDate(DateTime? value, DateTime day) =>
+        value is DateTime d && d.Date == day.Date;
 
     protected override void OnInitialized()
     {
@@ -89,4 +194,34 @@
         Inbox.Changed -= OnInboxChanged;
         base.Dispose();
     }
+
+    private static bool HasClock(DateTime? value) =>
+        value is DateTime d && d.TimeOfDay > TimeSpan.Zero;
+
+    private string TimeText(DateTime? value) =>
+        value is DateTime d ? d.ToString("h:mm tt") : "—";
+
+    private string DateText(DateTime? value) =>
+        value is DateTime d ? d.ToString("d MMM yyyy") : "—";
+
+    private string HomeworkSectionTitle =>
+        date.Date == DateTime.Today ? Locale.T("hwk.today") : DateText(date);
+
+    private static MarkupString WorkIco(string title)
+    {
+        var t = (title ?? "").ToLowerInvariant();
+        if (t.Contains("quran") || t.Contains("কুরআন") || t.Contains("quraan") || t.Contains("islamic") || t.Contains("deen"))
+            return BookStandIco;
+        return NoteIco;
+    }
+
+    private static readonly MarkupString HistIco = Ico("""<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/>""");
+    private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
+    private static readonly MarkupString CalIco = Ico("""<rect x="3.5" y="5" width="17" height="15.5" rx="2.4"/><path d="M8 3.2v3.6M16 3.2v3.6M3.5 10h17"/>""");
+    private static readonly MarkupString OkIco = Ico("""<circle cx="12" cy="12" r="8.2"/><path d="M8 12.2l2.6 2.6L16.2 9.4"/>""");
+    private static readonly MarkupString BookStandIco = Ico("""<path d="M5 18h14M7 18V9l5-3 5 3v9"/><path d="M12 6v12"/>""");
+    private static readonly MarkupString NoteIco = Ico("""<path d="M6 4h9l3 3v13H6z"/><path d="M15 4v3h3M8 11h8M8 15h5"/>""");
+
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
 }

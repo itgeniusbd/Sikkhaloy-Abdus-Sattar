@@ -1,0 +1,498 @@
+@using System.Globalization
+@inherits LocaleAwareComponent
+
+<div class="attm-page">
+    <h1 class="attm-title">@Title</h1>
+    @if (Loading)
+    {
+        <article class="attm-card"><p class="sp-empty">@Locale.T("stu.loading")</p></article>
+    }
+    else
+    {
+        <article class="attm-card attm-today">
+            <div class="attm-today-date">
+                <span class="attm-today-cal" aria-hidden="true">@CalIco</span>
+                <div>
+                    <strong>@TodayHeading</strong>
+                    <small>@TodayWeekday</small>
+                </div>
+            </div>
+            <div class="attm-tiles">
+                <div class="attm-tile @(HasTime(TodayEntry) ? "is-ok" : "is-empty")">
+                    <span class="attm-tile-ico" aria-hidden="true">@(HasTime(TodayEntry) ? InIco : DashIco)</span>
+                    <span class="attm-tile-lbl">@Locale.T("att.inTime")</span>
+                    <b>@OrDash(TodayEntry)</b>
+                </div>
+                <div class="attm-tile @(HasTime(TodayExit) ? "is-ok" : "is-empty")">
+                    <span class="attm-tile-ico" aria-hidden="true">@(HasTime(TodayExit) ? OutIco : DashIco)</span>
+                    <span class="attm-tile-lbl">@Locale.T("att.outTime")</span>
+                    <b>@OrDash(TodayExit)</b>
+                </div>
+                <div class="attm-tile @(HasStay ? "is-ok" : "is-empty")">
+                    <span class="attm-tile-ico" aria-hidden="true">@(HasStay ? StayIco : DashIco)</span>
+                    <span class="attm-tile-lbl">@Locale.T("att.stay")</span>
+                    <b>@StayText</b>
+                </div>
+            </div>
+        </article>
+
+        <article class="attm-card attm-sum">
+            <h2>@Locale.T("att.monthSummary")</h2>
+            <div class="attm-sum-grid">
+                <div class="attm-donut-wrap">
+                    <div class="attm-donut" style="--pct:@MonthPct.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%">
+                        <span>
+                            <strong>@Num(MonthPct)%</strong>
+                            <small>@Locale.T("stu.present")</small>
+                        </span>
+                    </div>
+                </div>
+                <div class="attm-kpis">
+                    <div class="attm-kpi is-pre">
+                        <span class="attm-kpi-ico" aria-hidden="true">@PersonIco</span>
+                        <div>
+                            <b>@Locale.T("stu.present")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthPresent))</strong>
+                        </div>
+                    </div>
+                    <div class="attm-kpi is-abs">
+                        <span class="attm-kpi-ico" aria-hidden="true">@AbsentIco</span>
+                        <div>
+                            <b>@Locale.T("stu.absent")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthAbsent))</strong>
+                        </div>
+                    </div>
+                    <div class="attm-kpi is-leave">
+                        <span class="attm-kpi-ico" aria-hidden="true">@LeaveIco</span>
+                        <div>
+                            <b>@Locale.T("stu.leave")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthLeave))</strong>
+                        </div>
+                    </div>
+                    <div class="attm-kpi is-late">
+                        <span class="attm-kpi-ico" aria-hidden="true">@LateIco</span>
+                        <div>
+                            <b>@Locale.T("stu.late")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthLate))</strong>
+                        </div>
+                    </div>
+                    <div class="attm-kpi is-lateabs">
+                        <span class="attm-kpi-ico" aria-hidden="true">@LateAbsIco</span>
+                        <div>
+                            <b>@Locale.T("stu.lateAbs")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthLateAbsent))</strong>
+                        </div>
+                    </div>
+                    <div class="attm-kpi is-hol">
+                        <span class="attm-kpi-ico" aria-hidden="true">@HolIco</span>
+                        <div>
+                            <b>@Locale.T("stu.holidays")</b>
+                            <strong>@Locale.T("att.daysValue", Num(MonthHolidays))</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </article>
+
+        <article class="attm-card attm-cal-card">
+            <div class="attm-cal-nav">
+                <button type="button" @onclick="PrevMonth" aria-label="@Locale.T("stu.prevMonth")">@PrevIco</button>
+                <strong>@MonthTitle</strong>
+                <button type="button" @onclick="NextMonth" aria-label="@Locale.T("stu.nextMonth")">@NextIco</button>
+            </div>
+            <div class="attm-cal-head">
+                @foreach (var day in WeekDays)
+                {
+                    <span>@day</span>
+                }
+            </div>
+            <div class="attm-cal-grid">
+                @foreach (var cell in CalendarCells)
+                {
+                    @if (cell.Date is null)
+                    {
+                        <div class="attm-cell is-empty"></div>
+                    }
+                    else
+                    {
+                        <button type="button" class="attm-cell @cell.Css" title="@cell.Title" @onclick="() => OpenDay(cell)">
+                            <span class="attm-num">@DayNum(cell.Date.Value.Day)</span>
+                            @if (cell.Mark is MarkKind.Present)
+                            {
+                                <span class="attm-mark is-pre" aria-hidden="true">@CheckIco</span>
+                            }
+                            else if (cell.Mark is MarkKind.Absent)
+                            {
+                                <span class="attm-mark is-abs" aria-hidden="true">@CrossIco</span>
+                            }
+                            else if (cell.Mark is MarkKind.Late)
+                            {
+                                <span class="attm-mark is-late" aria-hidden="true">@LateIco</span>
+                            }
+                            else if (cell.Mark is MarkKind.LateAbsent)
+                            {
+                                <span class="attm-mark is-lateabs" aria-hidden="true">@LateAbsIco</span>
+                            }
+                            else if (cell.Mark is MarkKind.Leave)
+                            {
+                                <span class="attm-mark is-leave" aria-hidden="true">@LeaveIco</span>
+                            }
+                            else if (cell.Mark is MarkKind.Holiday)
+                            {
+                                <span class="attm-mark is-hol" aria-hidden="true">@HolIco</span>
+                            }
+                        </button>
+                    }
+                }
+            </div>
+        </article>
+    }
+</div>
+
+@if (selected is { Date: not null })
+{
+    <div class="attm-back" @onclick="CloseDay">
+        <div class="attm-pop @selected.Css" @onclick:stopPropagation="true">
+            <header class="attm-pop-head">
+                <div>
+                    <small>@Locale.T("stu.dayDetails")</small>
+                    <h3>@DayTitle(selected)</h3>
+                </div>
+                <button type="button" class="attm-pop-x" @onclick="CloseDay" aria-label="@Locale.T("stu.close")">@CloseIco</button>
+            </header>
+            <dl class="attm-pop-rows">
+                <div>
+                    <dt>@Locale.T("stu.status")</dt>
+                    <dd>@(StatusLabel(selected.Status) ?? (selected.Mark == MarkKind.Holiday ? Locale.T("stu.holidays") : Locale.T("stu.empty")))</dd>
+                </div>
+                <div>
+                    <dt>@Locale.T("att.inTime")</dt>
+                    <dd>@OrDash(selected.Entry)</dd>
+                </div>
+                <div>
+                    <dt>@Locale.T("att.outTime")</dt>
+                    <dd>@OrDash(selected.Exit)</dd>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(selected.Note))
+                {
+                    <div>
+                        <dt>@NoteLabel(selected)</dt>
+                        <dd>@selected.Note</dd>
+                    </div>
+                }
+            </dl>
+            <button type="button" class="attm-pop-ok" @onclick="CloseDay">@Locale.T("stu.close")</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public StudentPortalAttendanceDto Data { get; set; } = new();
+    [Parameter] public bool Loading { get; set; }
+
+    private DateTime calMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private CalCell? selected;
+    private bool monthInit;
+
+    protected override void OnParametersSet()
+    {
+        if (monthInit)
+            return;
+        calMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        monthInit = true;
+    }
+
+    private void PrevMonth() => calMonth = calMonth.AddMonths(-1);
+    private void NextMonth() => calMonth = calMonth.AddMonths(1);
+    private void OpenDay(CalCell cell) => selected = cell;
+    private void CloseDay() => selected = null;
+
+    private static readonly string[] BnMonths =
+    [
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    ];
+
+    private static readonly string[] BnWeekdays =
+    [
+        "রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"
+    ];
+
+    private IReadOnlyList<string> WeekDays =>
+    [
+        Locale.T("att.wd.Sun"), Locale.T("att.wd.Mon"), Locale.T("att.wd.Tue"),
+        Locale.T("att.wd.Wed"), Locale.T("att.wd.Thu"), Locale.T("att.wd.Fri"), Locale.T("att.wd.Sat")
+    ];
+
+    private string MonthTitle => Locale.IsBengali
+        ? ToBnDigits($"{BnMonths[calMonth.Month - 1]}-{calMonth.Year}")
+        : calMonth.ToString("MMMM-yyyy", CultureInfo.InvariantCulture);
+
+    private string TodayHeading
+    {
+        get
+        {
+            var day = DateTime.Today;
+            var date = Locale.IsBengali
+                ? ToBnDigits($"{day.Day} {BnMonths[day.Month - 1]} {day.Year}")
+                : day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+            return Locale.T("att.todayDate", date);
+        }
+    }
+
+    private string TodayWeekday => Locale.IsBengali
+        ? BnWeekdays[(int)DateTime.Today.DayOfWeek]
+        : DateTime.Today.ToString("dddd", CultureInfo.InvariantCulture);
+
+    private StudentPortalAttendanceDayDto? TodayRow
+    {
+        get
+        {
+            var today = DateTime.Today;
+            var rows = Data.Days.Where(x => x.Date.Date == today).ToList();
+            return rows.Count == 0 ? null : MergeDay(rows.GroupBy(_ => today).First());
+        }
+    }
+
+    private string? TodayEntry => CompactTime(TodayRow?.EntryTime);
+    private string? TodayExit => CompactTime(TodayRow?.ExitTime);
+    private bool HasStay => StayMinutes() is int;
+    private string StayText => StayMinutes() is int mins
+        ? FormatStay(mins)
+        : "—";
+
+    private decimal MonthPct
+    {
+        get
+        {
+            var counted = MonthPresent + MonthLate + MonthAbsent + MonthLateAbsent;
+            return counted <= 0 ? 0 : Math.Round(100m * (MonthPresent + MonthLate) / counted, 1);
+        }
+    }
+
+    private int MonthPresent => CalendarCells.Count(x => x.Mark == MarkKind.Present);
+    private int MonthAbsent => CalendarCells.Count(x => x.Mark == MarkKind.Absent);
+    private int MonthLate => CalendarCells.Count(x => x.Mark == MarkKind.Late);
+    private int MonthLateAbsent => CalendarCells.Count(x => x.Mark == MarkKind.LateAbsent);
+    private int MonthLeave => CalendarCells.Count(x => x.Mark == MarkKind.Leave);
+    private int MonthHolidays => CalendarCells.Count(x => x.Mark == MarkKind.Holiday);
+
+    private List<CalCell> CalendarCells
+    {
+        get
+        {
+            var first = new DateTime(calMonth.Year, calMonth.Month, 1);
+            var startOffset = (int)first.DayOfWeek;
+            var daysInMonth = DateTime.DaysInMonth(calMonth.Year, calMonth.Month);
+            var att = Data.Days
+                .Where(x => x.Date > DateTime.MinValue)
+                .GroupBy(x => x.Date.Date)
+                .ToDictionary(g => g.Key, MergeDay);
+            var hol = Data.Holidays
+                .Where(x => x.Date > DateTime.MinValue)
+                .GroupBy(x => x.Date.Date)
+                .ToDictionary(g => g.Key, g => g.First());
+            var cells = new List<CalCell>(42);
+            for (var i = 0; i < startOffset; i++)
+                cells.Add(new CalCell());
+            for (var d = 1; d <= daysInMonth; d++)
+            {
+                var date = new DateTime(calMonth.Year, calMonth.Month, d);
+                var cell = new CalCell { Date = date };
+                var css = date.Date == DateTime.Today ? "is-today" : "";
+                if (hol.TryGetValue(date, out var holiday))
+                {
+                    cell.Mark = MarkKind.Holiday;
+                    cell.Note = holiday.Name;
+                    css = $"{css} is-hol".Trim();
+                }
+                else if (att.TryGetValue(date, out var day) && !string.IsNullOrWhiteSpace(day.Status))
+                {
+                    cell.Status = day.Status;
+                    cell.Entry = CompactTime(day.EntryTime);
+                    cell.Exit = CompactTime(day.ExitTime);
+                    cell.Mark = MarkOf(day.Status);
+                    css = $"{css} {CssClass(cell.Mark)}".Trim();
+                }
+                else
+                {
+                    var lv = Data.Leaves.FirstOrDefault(x =>
+                        x.StartDate > DateTime.MinValue && date >= x.StartDate.Date && date <= x.EndDate.Date);
+                    if (lv is not null)
+                    {
+                        cell.Mark = MarkKind.Leave;
+                        cell.Status = Locale.T("stu.leave");
+                        if (!string.IsNullOrWhiteSpace(lv.LeaveType))
+                            cell.Note = lv.LeaveType;
+                        css = $"{css} is-leave".Trim();
+                    }
+                }
+                cell.Css = css.Trim();
+                cell.Title = string.Join(" · ", new[] { date.ToString("d MMM yyyy"), StatusLabel(cell.Status), cell.Entry, cell.Exit, cell.Note }
+                    .Where(x => !string.IsNullOrWhiteSpace(x)));
+                cells.Add(cell);
+            }
+            while (cells.Count % 7 != 0)
+                cells.Add(new CalCell());
+            return cells;
+        }
+    }
+
+    private string DayTitle(CalCell cell)
+    {
+        if (cell.Date is not DateTime date)
+            return "";
+        if (Locale.IsBengali)
+            return ToBnDigits($"{BnWeekdays[(int)date.DayOfWeek]}, {date.Day} {BnMonths[date.Month - 1]} {date.Year}");
+        return date.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
+    }
+
+    private string? StatusLabel(string? status)
+    {
+        var key = (status ?? "").Trim();
+        if (key.Length == 0) return null;
+        if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.present");
+        if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.absent");
+        if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.late");
+        if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase) || key == Locale.T("stu.leave"))
+            return Locale.T("stu.leave");
+        if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("stu.lateAbs");
+        return key;
+    }
+
+    private string NoteLabel(CalCell cell) =>
+        cell.Mark == MarkKind.Holiday ? Locale.T("stu.holidays")
+        : cell.Mark == MarkKind.Leave ? Locale.T("stu.leave")
+        : Locale.T("stu.notice");
+
+    private string DayNum(int day) => Locale.IsBengali ? ToBnDigits(day.ToString()) : day.ToString();
+    private string Num(decimal value) => Locale.IsBengali ? ToBnDigits(value.ToString("0.##", CultureInfo.InvariantCulture)) : value.ToString("0.##", CultureInfo.InvariantCulture);
+    private string Num(int value) => Locale.IsBengali ? ToBnDigits(value.ToString(CultureInfo.InvariantCulture)) : value.ToString(CultureInfo.InvariantCulture);
+
+    private static MarkKind MarkOf(string status)
+    {
+        var key = (status ?? "").Trim();
+        if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase) || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return MarkKind.Present;
+        if (key.Equals("Abs", StringComparison.OrdinalIgnoreCase) || key.Equals("Absent", StringComparison.OrdinalIgnoreCase))
+            return MarkKind.Absent;
+        if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return MarkKind.Late;
+        if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return MarkKind.Leave;
+        if (key.Contains("Late", StringComparison.OrdinalIgnoreCase))
+            return MarkKind.LateAbsent;
+        return MarkKind.None;
+    }
+
+    private static string CssClass(MarkKind mark) => mark switch
+    {
+        MarkKind.Present => "is-pre",
+        MarkKind.Absent => "is-abs",
+        MarkKind.Late => "is-late",
+        MarkKind.LateAbsent => "is-lateabs",
+        MarkKind.Leave => "is-leave",
+        MarkKind.Holiday => "is-hol",
+        _ => ""
+    };
+
+    private int? StayMinutes()
+    {
+        if (!TryTime(TodayEntry, out var start) || !TryTime(TodayExit, out var end))
+            return null;
+        if (end < start)
+            end = end.AddDays(1);
+        var mins = (int)Math.Round((end - start).TotalMinutes);
+        return mins >= 0 ? mins : null;
+    }
+
+    private string FormatStay(int mins)
+    {
+        var h = mins / 60;
+        var m = mins % 60;
+        if (h > 0 && m > 0)
+            return Locale.T("att.stayHm", Num(h), Num(m));
+        if (h > 0)
+            return Locale.T("att.stayH", Num(h));
+        return Locale.T("att.stayM", Num(m));
+    }
+
+    private static bool TryTime(string? value, out DateTime time)
+    {
+        time = default;
+        var text = CompactTime(value);
+        return !string.IsNullOrWhiteSpace(text) && DateTime.TryParse(text, out time);
+    }
+
+    private static bool HasTime(string? value) => !string.IsNullOrWhiteSpace(CompactTime(value));
+    private static string OrDash(string? value) => HasTime(value) ? CompactTime(value)! : "—";
+    private static string? CompactTime(string? value) => ClockText.FormatOrNull(value);
+
+    private static string ToBnDigits(string value)
+    {
+        var chars = value.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= '0' and <= '9')
+                chars[i] = (char)('০' + (chars[i] - '0'));
+        }
+        return new string(chars);
+    }
+
+    private static StudentPortalAttendanceDayDto MergeDay(IGrouping<DateTime, StudentPortalAttendanceDayDto> rows)
+    {
+        var list = rows.ToList();
+        var pick = list.Last();
+        var entries = list.Select(x => CompactTime(x.EntryTime)).OfType<string>().ToList();
+        var exits = list.Select(x => CompactTime(x.ExitTime)).OfType<string>().ToList();
+        return new StudentPortalAttendanceDayDto
+        {
+            Date = pick.Date,
+            Status = string.IsNullOrWhiteSpace(pick.Status)
+                ? list.Select(x => x.Status).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? ""
+                : pick.Status,
+            EntryTime = entries.FirstOrDefault(),
+            ExitTime = exits.LastOrDefault(),
+            ScheduleName = pick.ScheduleName
+        };
+    }
+
+    private enum MarkKind { None, Present, Absent, Late, LateAbsent, Leave, Holiday }
+
+    private sealed class CalCell
+    {
+        public DateTime? Date { get; set; }
+        public string Css { get; set; } = "";
+        public string? Status { get; set; }
+        public string? Entry { get; set; }
+        public string? Exit { get; set; }
+        public string? Note { get; set; }
+        public string Title { get; set; } = "";
+        public MarkKind Mark { get; set; }
+    }
+
+    private static readonly MarkupString CalIco = Ico("""<rect x="3.5" y="5" width="17" height="15.5" rx="2.4"/><path d="M8 3.2v3.6M16 3.2v3.6M3.5 10h17"/>""");
+    private static readonly MarkupString InIco = Ico("""<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>""");
+    private static readonly MarkupString OutIco = Ico("""<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>""");
+    private static readonly MarkupString StayIco = Ico("""<circle cx="12" cy="12" r="8.2"/><path d="M12 8v4.3l3 1.7"/>""");
+    private static readonly MarkupString DashIco = Ico("""<path d="M7 12h10"/>""");
+    private static readonly MarkupString PersonIco = Ico("""<circle cx="12" cy="8" r="3.2"/><path d="M5 19.2a7 7 0 0 1 14 0"/>""");
+    private static readonly MarkupString AbsentIco = Ico("""<circle cx="12" cy="12" r="8"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/>""");
+    private static readonly MarkupString LeaveIco = Ico("""<rect x="3.5" y="5" width="17" height="15.5" rx="2.4"/><path d="M8 3.2v3.6M16 3.2v3.6M3.5 10h17M9 15h6"/>""");
+    private static readonly MarkupString LateIco = Ico("""<circle cx="12" cy="12" r="8.2"/><path d="M12 7.5v5l3.2 1.8"/>""");
+    private static readonly MarkupString LateAbsIco = Ico("""<circle cx="12" cy="12" r="8.2"/><path d="M12 7.5v5l3.2 1.8M9 16.5h6"/>""");
+    private static readonly MarkupString HolIco = Ico("""<path d="M12 3v3M8 8c0-2 1.8-3.5 4-3.5S16 6 16 8c0 4-4 4-4 8"/><path d="M12 18.5h.01"/>""");
+    private static readonly MarkupString CheckIco = Ico("""<path d="M5 12.5l4.2 4.2L19 7.2"/>""");
+    private static readonly MarkupString CrossIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static readonly MarkupString PrevIco = Ico("""<path d="M14.5 6 9 12l5.5 6"/>""");
+    private static readonly MarkupString NextIco = Ico("""<path d="M9.5 6 15 12l-5.5 6"/>""");
+    private static readonly MarkupString CloseIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+}
