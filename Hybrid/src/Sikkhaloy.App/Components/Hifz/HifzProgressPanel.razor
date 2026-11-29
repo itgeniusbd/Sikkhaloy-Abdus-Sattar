@@ -14,19 +14,22 @@
     }
     else if (data is { Found: true })
     {
-        <div class="hifz-head hifz-noprint">
-            <div class="hifz-row">
-                <label class="hifz-field">
-                    <span>@Locale.T("hifz.date")</span>
-                    <input type="month" value="@($"{year:0000}-{month:00}")" @onchange="OnMonth" />
-                </label>
-                <button type="button" class="hifz-btn" @onclick="ThisMonth">@Locale.T("hifz.thisMonth")</button>
-                @if (AllowPrint)
-                {
-                    <button type="button" class="hifz-btn" @onclick="PrintAsync">@PrintIco <span>@Locale.T("hifz.print")</span></button>
-                }
+        @if (ShowPeriod)
+        {
+            <div class="hifz-head hifz-noprint">
+                <div class="hifz-row">
+                    <label class="hifz-field is-inline">
+                        <span>@Locale.T("hifz.month")</span>
+                        <input type="month" value="@($"{year:0000}-{month:00}")" @onchange="OnMonth" />
+                    </label>
+                    <button type="button" class="hifz-btn" @onclick="ThisMonth">@Locale.T("hifz.thisMonth")</button>
+                    @if (AllowPrint)
+                    {
+                        <button type="button" class="hifz-btn" @onclick="PrintAsync">@PrintIco <span>@Locale.T("hifz.print")</span></button>
+                    }
+                </div>
             </div>
-        </div>
+        }
         @if (ShowName)
         {
             <h2 class="hifz-print-name">@data.StudentName · @data.StudentCode</h2>
@@ -121,7 +124,7 @@
                         {
                             <tr>
                                 <td>@d.Date.ToString("dd MMM") · @d.Weekday</td>
-                                <td>@d.SabakText</td>
+                                <td class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</td>
                                 <td>@(d.SatPages > 0 ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali) : "—")</td>
                                 <td>@(d.AmukhtaParas > 0 ? d.AmukhtaParas.ToString(d.AmukhtaParas % 1 == 0 ? "0" : "0.0") : "—")</td>
                             </tr>
@@ -146,6 +149,9 @@
     [Parameter] public int StudentId { get; set; }
     [Parameter] public bool ShowName { get; set; } = true;
     [Parameter] public bool AllowPrint { get; set; } = true;
+    [Parameter] public bool ShowPeriod { get; set; } = true;
+    [Parameter] public int Year { get; set; }
+    [Parameter] public int Month { get; set; }
 
     private HifzProgressDto? data;
     private bool busy;
@@ -161,6 +167,11 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        if (Year is >= 2000 && Month is >= 1 and <= 12)
+        {
+            year = Year;
+            month = Month;
+        }
         if (StudentId <= 0)
         {
             data = null;

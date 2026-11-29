@@ -100,6 +100,7 @@ public sealed class HifzEntryDto
     public string RollNo { get; set; } = "";
     public DateTime EntryDate { get; set; }
     public string? Notes { get; set; }
+    public string? NoSabakReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -116,6 +117,7 @@ public sealed class SaveHifzEntryRequest
     public int ClassID { get; set; }
     public DateTime EntryDate { get; set; }
     public string? Notes { get; set; }
+    public string? NoSabakReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -135,6 +137,7 @@ public sealed class HifzDayPointDto
 {
     public DateTime Date { get; set; }
     public int SabakLines { get; set; }
+    public string? NoSabakReason { get; set; }
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
     public double AmukhtaParas { get; set; }
@@ -152,6 +155,7 @@ public sealed class HifzDayRowDto
     public string Weekday { get; set; } = "";
     public int SabakLines { get; set; }
     public string SabakText { get; set; } = "";
+    public string? NoSabakReason { get; set; }
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
     public double AmukhtaParas { get; set; }

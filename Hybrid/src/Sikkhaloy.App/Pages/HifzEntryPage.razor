@@ -25,7 +25,7 @@
 
     <section class="hifz-toolbar hifz-noprint">
         <HifzStudentSearch Selected="picked" SelectedChanged="OnPickedAsync" />
-        <label class="hifz-field hifz-date-field">
+        <label class="hifz-field is-inline hifz-date-field">
             <span>@Locale.T("hifz.date")</span>
             <input type="date" @bind="date" @bind:after="OnDateAsync" />
         </label>
@@ -36,37 +36,59 @@
         <div class="hifz-lesson">
             <section class="hifz-card">
                 <h2>@SabakIco @Locale.T("hifz.sabak")</h2>
-                <div class="hifz-split">
-                    <div class="hifz-range">
-                        <p class="hifz-range-lbl">@Locale.T("hifz.start")</p>
-                        <div class="hifz-grid3">
-                            <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="sPara" @bind:after="TouchSabak" /></label>
-                            <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="sPage" @bind:after="TouchSabak" /></label>
-                            <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="sLine" @bind:after="TouchSabak" /></label>
-                        </div>
-                    </div>
-                    <div class="hifz-range">
-                        <p class="hifz-range-lbl">@Locale.T("hifz.end")</p>
-                        <div class="hifz-grid3">
-                            <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="ePara" @bind:after="TouchSabak" /></label>
-                            <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="ePage" @bind:after="TouchSabak" /></label>
-                            <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="eLine" @bind:after="TouchSabak" /></label>
-                        </div>
-                    </div>
-                </div>
-                <div class="hifz-lesson-bar">
-                    <span class="hifz-total">@Locale.T("hifz.total"): @SabakTotalText</span>
-                    <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
-                </div>
                 <div class="hifz-q-row">
-                    <span>@Locale.T("hifz.quality")</span>
+                    <span>@Locale.T("hifz.sabakStatus")</span>
                     <div class="hifz-q">
-                        @foreach (var (key, label) in Qualities)
-                        {
-                            <button type="button" class="hifz-chip @(sabakQuality == key ? "is-on" : null)" @onclick="() => sabakQuality = key">@label</button>
-                        }
+                        <button type="button" class="hifz-chip @(sabakGiven ? "is-on" : null)" @onclick="SetSabakGiven">@Locale.T("hifz.sabakYes")</button>
+                        <button type="button" class="hifz-chip @(!sabakGiven ? "is-on" : null)" @onclick="SetSabakMissing">@Locale.T("hifz.sabakNo")</button>
                     </div>
                 </div>
+                @if (sabakGiven)
+                {
+                    <div class="hifz-split">
+                        <div class="hifz-range">
+                            <p class="hifz-range-lbl">@Locale.T("hifz.start")</p>
+                            <div class="hifz-grid3">
+                                <HifzNumSelect Label="@Locale.T("hifz.para")" @bind-Value="sPara" Changed="TouchSabak" Min="1" Max="30" />
+                                <HifzNumSelect Label="@Locale.T("hifz.page")" @bind-Value="sPage" Changed="TouchSabak" Min="1" Max="20" />
+                                <HifzNumSelect Label="@Locale.T("hifz.line")" @bind-Value="sLine" Changed="TouchSabak" Min="1" Max="20" />
+                            </div>
+                        </div>
+                        <div class="hifz-range">
+                            <p class="hifz-range-lbl">@Locale.T("hifz.end")</p>
+                            <div class="hifz-grid3">
+                                <HifzNumSelect Label="@Locale.T("hifz.para")" @bind-Value="ePara" Changed="TouchSabak" Min="1" Max="30" />
+                                <HifzNumSelect Label="@Locale.T("hifz.page")" @bind-Value="ePage" Changed="TouchSabak" Min="1" Max="20" />
+                                <HifzNumSelect Label="@Locale.T("hifz.line")" @bind-Value="eLine" Changed="TouchSabak" Min="1" Max="20" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hifz-lesson-bar">
+                        <span class="hifz-total">@Locale.T("hifz.total"): @SabakTotalText</span>
+                        <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
+                    </div>
+                    <div class="hifz-q-row">
+                        <span>@Locale.T("hifz.quality")</span>
+                        <div class="hifz-q">
+                            @foreach (var (key, label) in Qualities)
+                            {
+                                <button type="button" class="hifz-chip @(sabakQuality == key ? "is-on" : null)" @onclick="() => sabakQuality = key">@label</button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="hifz-q-row">
+                        <span>@Locale.T("hifz.noSabakWhy")</span>
+                        <div class="hifz-q">
+                            @foreach (var key in HifzFormat.NoSabakReasons)
+                            {
+                                <button type="button" class="hifz-chip @(noSabakReason == key ? "is-on" : null)" @onclick="() => noSabakReason = key">@HifzFormat.NoSabakLabel(key, Locale.IsBengali)</button>
+                            }
+                        </div>
+                    </div>
+                }
             </section>
 
             <section class="hifz-card">
@@ -192,9 +214,9 @@
             </div>
             <p class="hifz-range-lbl" style="margin-top:14px">@Locale.T("hifz.openingCurrent")</p>
             <div class="hifz-grid3">
-                <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="openPara" /></label>
-                <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="openPage" /></label>
-                <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="openLine" /></label>
+                <HifzNumSelect Label="@Locale.T("hifz.para")" Value="openPara ?? 0" ValueChanged="v => openPara = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="30" />
+                <HifzNumSelect Label="@Locale.T("hifz.page")" Value="openPage ?? 0" ValueChanged="v => openPage = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="20" />
+                <HifzNumSelect Label="@Locale.T("hifz.line")" Value="openLine ?? 0" ValueChanged="v => openLine = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="20" />
             </div>
             <div class="hifz-modal-foot">
                 <button type="button" class="hifz-btn" @onclick="CloseSetup">@Locale.T("hifz.close")</button>
@@ -230,6 +252,9 @@
     private string notes = "";
     private HashSet<int> openingParas = [];
     private int? openPara, openPage, openLine;
+    private bool sabakGiven = true;
+    private string? noSabakReason;
+    private int cursorPara, cursorPage;
 
     private IEnumerable<(string Key, string Label)> Qualities =>
     [
@@ -317,6 +342,18 @@
             var entry = await Api.GetHifzEntryAsync(Session.AccessToken, studentId, date);
             lastSabak = entry.LastSabak;
             notes = entry.Notes ?? "";
+            cursorPara = entry.CurrentPara;
+            cursorPage = entry.CurrentPage;
+            if (!string.IsNullOrWhiteSpace(entry.NoSabakReason) && entry.Sabak is null)
+            {
+                sabakGiven = false;
+                noSabakReason = HifzFormat.IsNoSabakReason(entry.NoSabakReason) ? entry.NoSabakReason : "Deyni";
+            }
+            else
+            {
+                sabakGiven = true;
+                noSabakReason = null;
+            }
             if (entry.Sabak is { } sabak)
             {
                 sPara = sabak.StartPara; sPage = sabak.StartPage; sLine = sabak.StartLine;
@@ -343,14 +380,11 @@
                 sPara = sPage = sLine = ePara = ePage = eLine = 1;
                 sabakQuality = "Uttam";
             }
-            satPara = entry.SatSabak?.ParaNo > 0 ? entry.SatSabak.ParaNo : (ePara > 0 ? ePara : Math.Max(entry.CurrentPara, 1));
-            satMaxPage = satPara == entry.CurrentPara ? Math.Clamp(entry.CurrentPage, 1, 20) : 20;
-            if (satPara == ePara)
-                satMaxPage = Math.Max(satMaxPage, ePage);
+            satQuality = entry.SatSabak?.Quality ?? "Uttam";
             satPages = entry.SatSabak is { Pages.Count: > 0 } sat
                 ? sat.Pages.ToHashSet()
-                : Enumerable.Range(1, satMaxPage).ToHashSet();
-            satQuality = entry.SatSabak?.Quality ?? "Uttam";
+                : [];
+            RefreshSatLimits();
             amukhta = entry.Revisions.Where(r => r.Kind == "Amukhta").ToDictionary(r => r.ParaNo, r => r.Portion);
             amukhtaFocus = amukhta.Keys.LastOrDefault();
             tilawat = entry.Revisions.Where(r => r.Kind == "Tilawat").Select(r => r.ParaNo).ToHashSet();
@@ -373,10 +407,37 @@
         finally { busy = false; }
     }
 
-    private void TouchSabak()
+    private void SetSabakGiven()
     {
-        satPara = ePara;
-        satMaxPage = Math.Clamp(ePage, 1, 20);
+        sabakGiven = true;
+        noSabakReason = null;
+        RefreshSatLimits();
+    }
+
+    private void SetSabakMissing()
+    {
+        sabakGiven = false;
+        if (!HifzFormat.IsNoSabakReason(noSabakReason))
+            noSabakReason = "Deyni";
+        RefreshSatLimits();
+    }
+
+    private void TouchSabak() => RefreshSatLimits();
+
+    private void RefreshSatLimits()
+    {
+        var para = sabakGiven && ePara is >= 1 and <= 30
+            ? ePara
+            : (lastSabak?.EndPara > 0 ? lastSabak.EndPara : Math.Max(cursorPara, 1));
+        satPara = Math.Clamp(para, 1, 30);
+        var reached = 0;
+        if (sabakGiven && ePara == satPara)
+            reached = Math.Max(reached, ePage);
+        if (cursorPara == satPara)
+            reached = Math.Max(reached, cursorPage);
+        if (lastSabak is { EndPara: var lp, EndPage: var lpg } && lp == satPara)
+            reached = Math.Max(reached, lpg);
+        satMaxPage = Math.Clamp(reached, 0, 20);
         satPages.RemoveWhere(p => p > satMaxPage);
     }
 
@@ -420,6 +481,11 @@
             ShowPopup(Locale.T("hifz.needStudent"), true);
             return;
         }
+        if (!sabakGiven && !HifzFormat.IsNoSabakReason(noSabakReason))
+        {
+            ShowPopup(Locale.T("hifz.needReason"), true);
+            return;
+        }
         busy = true;
         try
         {
@@ -434,12 +500,15 @@
                 ClassID = studentClassClassId,
                 EntryDate = date,
                 Notes = notes,
-                Sabak = new HifzSabakDto
-                {
-                    StartPara = sPara, StartPage = sPage, StartLine = sLine,
-                    EndPara = ePara, EndPage = ePage, EndLine = eLine,
-                    Quality = sabakQuality
-                },
+                NoSabakReason = sabakGiven ? null : noSabakReason,
+                Sabak = sabakGiven
+                    ? new HifzSabakDto
+                    {
+                        StartPara = sPara, StartPage = sPage, StartLine = sLine,
+                        EndPara = ePara, EndPage = ePage, EndLine = eLine,
+                        Quality = sabakQuality
+                    }
+                    : null,
                 SatSabak = new HifzSatSabakDto { ParaNo = satPara, Pages = satPages.OrderBy(x => x).ToList(), Quality = satQuality },
                 Revisions = revisions
             });

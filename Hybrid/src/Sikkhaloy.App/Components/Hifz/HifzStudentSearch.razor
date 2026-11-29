@@ -3,67 +3,69 @@
 @inject AppLocale Locale
 @implements IDisposable
 
-<div class="hifz-search">
-    <label class="hifz-search-field">
-        <span class="hifz-search-ico">@SearchIco</span>
-        <input type="search"
-               autocomplete="off"
-               spellcheck="false"
-               value="@query"
-               @oninput="OnInput"
-               @onkeydown="OnKey"
-               @onfocus="OnFocus"
-               placeholder="@Locale.T("hifz.searchId")"
-               aria-label="@Locale.T("hifz.searchId")"
-               aria-autocomplete="list"
-               aria-expanded="@open" />
-        @if (!string.IsNullOrEmpty(query))
+<div class="hifz-search-wrap">
+    <div class="hifz-search">
+        <label class="hifz-search-field">
+            <span class="hifz-search-ico">@SearchIco</span>
+            <input type="search"
+                   autocomplete="off"
+                   spellcheck="false"
+                   value="@query"
+                   @oninput="OnInput"
+                   @onkeydown="OnKey"
+                   @onfocus="OnFocus"
+                   placeholder="@Locale.T("hifz.searchId")"
+                   aria-label="@Locale.T("hifz.searchId")"
+                   aria-autocomplete="list"
+                   aria-expanded="@open" />
+            @if (!string.IsNullOrEmpty(query))
+            {
+                <button type="button" class="hifz-icon-btn" @onclick="ClearQuery" title="@Locale.T("hifz.changeStudent")">@CloseIco</button>
+            }
+        </label>
+        @if (open && !string.IsNullOrWhiteSpace(query))
         {
-            <button type="button" class="hifz-icon-btn" @onclick="ClearQuery" title="@Locale.T("hifz.changeStudent")">@CloseIco</button>
-        }
-    </label>
-    @if (open && !string.IsNullOrWhiteSpace(query))
-    {
-        <div class="hifz-suggest" role="listbox">
-            @if (searching)
-            {
-                <p class="hifz-muted">@Locale.T("stu.loading")</p>
-            }
-            else if (suggestions.Count == 0)
-            {
-                <p class="hifz-muted">@Locale.T("hifz.noMatch")</p>
-            }
-            else
-            {
-                @for (var i = 0; i < suggestions.Count; i++)
+            <div class="hifz-suggest" role="listbox">
+                @if (searching)
                 {
-                    var s = suggestions[i];
-                    var idx = i;
-                    <button type="button"
-                            class="hifz-suggest-item @(idx == active ? "is-on" : null)"
-                            role="option"
-                            @onclick="() => PickAsync(s)">
-                        <strong>@s.ID</strong>
-                        <span class="hifz-suggest-name">@s.Name</span>
-                        <span class="hifz-muted">@Meta(s)</span>
-                    </button>
+                    <p class="hifz-muted">@Locale.T("stu.loading")</p>
                 }
-            }
+                else if (suggestions.Count == 0)
+                {
+                    <p class="hifz-muted">@Locale.T("hifz.noMatch")</p>
+                }
+                else
+                {
+                    @for (var i = 0; i < suggestions.Count; i++)
+                    {
+                        var s = suggestions[i];
+                        var idx = i;
+                        <button type="button"
+                                class="hifz-suggest-item @(idx == active ? "is-on" : null)"
+                                role="option"
+                                @onclick="() => PickAsync(s)">
+                            <strong>@s.ID</strong>
+                            <span class="hifz-suggest-name">@s.Name</span>
+                            <span class="hifz-muted">@Meta(s)</span>
+                        </button>
+                    }
+                }
+            </div>
+        }
+    </div>
+
+    @if (Selected is { } picked)
+    {
+        <div class="hifz-who">
+            <span class="hifz-avatar">@Initial(picked.Name)</span>
+            <div class="hifz-who-text">
+                <strong>@picked.Name</strong>
+                <span>@picked.ID · @Meta(picked)</span>
+            </div>
+            <button type="button" class="hifz-icon-btn" @onclick="ClearSelected" title="@Locale.T("hifz.changeStudent")">@CloseIco</button>
         </div>
     }
 </div>
-
-@if (Selected is { } picked)
-{
-    <div class="hifz-who">
-        <span class="hifz-avatar">@Initial(picked.Name)</span>
-        <div>
-            <strong>@picked.Name</strong>
-            <span>@picked.ID · @Meta(picked)</span>
-        </div>
-        <button type="button" class="hifz-btn" @onclick="ClearSelected">@Locale.T("hifz.changeStudent")</button>
-    </div>
-}
 
 @code {
     [Parameter] public HifzStudentPickDto? Selected { get; set; }
@@ -120,17 +122,11 @@
         if (!open || suggestions.Count == 0)
             return;
         if (e.Key == "ArrowDown")
-        {
             active = Math.Min(active + 1, suggestions.Count - 1);
-        }
         else if (e.Key == "ArrowUp")
-        {
             active = Math.Max(active - 1, 0);
-        }
         else if (e.Key is "Enter")
-        {
             await PickAsync(suggestions[active]);
-        }
     }
 
     private async Task SearchSoonAsync()
@@ -175,13 +171,13 @@
     private async Task PickAsync(HifzStudentPickDto s)
     {
         open = false;
-        query = s.ID;
+        query = "";
         suggestions = [];
         Selected = s;
         await SelectedChanged.InvokeAsync(s);
     }
 
-    private async Task ClearQuery()
+    private void ClearQuery()
     {
         query = "";
         suggestions = [];
