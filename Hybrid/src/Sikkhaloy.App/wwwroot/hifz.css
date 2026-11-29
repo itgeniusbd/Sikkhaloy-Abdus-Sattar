@@ -475,3 +475,23 @@
 .hifz-teacher-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; flex: 1 1 220px; min-width: 0; }
 .hifz-teacher-chips .hifz-chip { flex: 0 0 auto; }
 .hifz-hint { margin: 10px 0 0; color: #475569; font-size: .86rem; }
+
+/* Hifz teacher settings page */
+.hifz-head h1 svg,
+.hifz-btn svg { width: 18px; height: 18px; }
+.hifz-settings-sub { margin: 4px 0 0; color: #64748b; font-size: .92rem; max-width: 40rem; }
+.hifz-settings-card .hifz-note { margin: 0 0 14px; }
+.hifz-settings-card .hifz-teacher-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  flex: none;
+  min-width: 0;
+}
+.hifz-settings-card .hifz-teacher-chips .hifz-chip { flex: 0 0 auto; }
+.hifz-settings-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.hifz-settings-card .hifz-ok { margin: 12px 0 0; }
+.hifz-settings-page .hifz-card > .hifz-muted,
+.hifz-settings-page .hifz-card > .hifz-note,
+.hifz-settings-page .hifz-card > .hifz-warn { margin: 0; }

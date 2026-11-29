@@ -4,11 +4,12 @@
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
 
-<div class="hifz-page">
+<div class="hifz-page hifz-settings-page">
     <header class="hifz-head">
         <div>
             <p class="hifz-kicker">@Locale.Menu("Hifz")</p>
             <h1>@UserIco @Locale.T("hifz.teachersTitle")</h1>
+            <p class="hifz-settings-sub">@Locale.T("hifz.teachersLabel")</p>
         </div>
         <div class="hifz-head-actions">
             <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
@@ -18,54 +19,59 @@
 
     @if (busy && access is null)
     {
-        <p class="hifz-empty">@Locale.T("stu.loading")</p>
+        <section class="hifz-card">
+            <p class="hifz-muted">@Locale.T("stu.loading")</p>
+        </section>
     }
     else if (!string.IsNullOrWhiteSpace(error))
     {
-        <p class="hifz-empty">@error</p>
+        <section class="hifz-card">
+            <p class="hifz-warn">@error</p>
+        </section>
     }
     else if (access is null || !access.SchoolAssigned)
     {
-        <p class="hifz-empty">@Locale.T("hifz.closed")</p>
+        <section class="hifz-card">
+            <p class="hifz-note">@Locale.T("hifz.closed")</p>
+        </section>
     }
     else if (!access.ScriptReady)
     {
-        <p class="hifz-empty">@Locale.T("hifz.teachersNeedScript")</p>
+        <section class="hifz-card">
+            <p class="hifz-note">@Locale.T("hifz.teachersNeedScript")</p>
+        </section>
     }
     else
     {
-        <section class="hifz-card">
-            <div class="hifz-q-row hifz-teacher-row">
-                <span>@Locale.T("hifz.teachersLabel")</span>
-                <div class="hifz-teacher-chips">
-                    @if (access.Teachers.Count == 0)
+        <section class="hifz-card hifz-settings-card">
+            <p class="hifz-note">@Locale.T("hifz.teachersHint")</p>
+            <div class="hifz-teacher-chips">
+                @if (access.Teachers.Count == 0)
+                {
+                    <em>@Locale.T("hifz.teachersNone")</em>
+                }
+                else
+                {
+                    @foreach (var teacher in access.Teachers)
                     {
-                        <em>@Locale.T("hifz.teachersNone")</em>
+                        var row = teacher;
+                        <button type="button"
+                                class="hifz-chip @(row.Allowed ? "is-on" : null)"
+                                @onclick="() => Toggle(row)">
+                            @row.Name
+                        </button>
                     }
-                    else
-                    {
-                        @foreach (var teacher in access.Teachers)
-                        {
-                            var row = teacher;
-                            <button type="button"
-                                    class="hifz-chip @(row.Allowed ? "is-on" : null)"
-                                    @onclick="() => Toggle(row)">
-                                @row.Name
-                            </button>
-                        }
-                    }
-                </div>
+                }
             </div>
-            <p class="hifz-hint">@Locale.T("hifz.teachersHint")</p>
-            <div class="hifz-head-actions">
-                <button type="button" class="hifz-btn is-setup" disabled="@busy" @onclick="SaveAsync">
+            <div class="hifz-settings-actions">
+                <button type="button" class="hifz-btn is-primary" disabled="@busy" @onclick="SaveAsync">
                     @SaveIco
                     <span>@Locale.T("hifz.teachersSave")</span>
                 </button>
             </div>
             @if (!string.IsNullOrWhiteSpace(saved))
             {
-                <p class="hifz-hint">@saved</p>
+                <p class="hifz-ok">@saved</p>
             }
         </section>
     }
@@ -151,5 +157,5 @@
     }
 
     private static MarkupString Ico(string inner) =>
-        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
 }
