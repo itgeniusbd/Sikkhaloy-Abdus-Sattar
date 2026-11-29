@@ -367,7 +367,8 @@ public static class HifzFormat
 
 
     /// <summary>
-    /// True when a class name is the Hifz class (Hifz / হিফজ and short variants).
+    /// True when a class name is a Hifz class: the name, or its first word,
+    /// is Hifz / হিফজ / Hifzh. Extra words (বালক, বালিকা, (হফ), Class, etc.) are allowed.
     /// Nazera and other Quran classes do not match.
     /// </summary>
     public static bool IsHifzClassName(string? raw)
@@ -376,40 +377,17 @@ public static class HifzFormat
         if (text.Length == 0)
             return false;
         text = text.Trim().Trim('.', '-', '_');
-        if (text.Equals("Hifz", StringComparison.OrdinalIgnoreCase)
-            || text.Equals("হিফজ", StringComparison.Ordinal)
-            || text.Equals("Hifzh", StringComparison.OrdinalIgnoreCase))
+        if (IsHifzToken(text))
             return true;
 
-        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0)
-            return false;
-        var first = parts[0].Trim('.', '-', '_');
-        if (!first.Equals("Hifz", StringComparison.OrdinalIgnoreCase)
-            && !first.Equals("হিফজ", StringComparison.Ordinal)
-            && !first.Equals("Hifzh", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (parts.Length == 1)
-            return true;
-
-        for (var i = 1; i < parts.Length; i++)
-        {
-            var w = parts[i].Trim().Trim('.', '-', '_');
-            if (w.Length == 0)
-                continue;
-            if (w.Equals("Class", StringComparison.OrdinalIgnoreCase)
-                || w.Equals("ক্লাস", StringComparison.Ordinal)
-                || w.Equals("ক্লাশ", StringComparison.Ordinal)
-                || w.Equals("শ্রেণি", StringComparison.Ordinal)
-                || w.Equals("শ্রেণী", StringComparison.Ordinal)
-                || w.Equals("Section", StringComparison.OrdinalIgnoreCase)
-                || w.Equals("Sec", StringComparison.OrdinalIgnoreCase)
-                || Regex.IsMatch(w, @"^[0-9০-৯]+[A-Za-z]?$"))
-                continue;
-            return false;
-        }
-        return true;
+        var first = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        first = first.Trim('.', '-', '_', ',', '(', ')');
+        return IsHifzToken(first);
     }
+
+    static bool IsHifzToken(string text) =>
+        text.Equals("Hifz", StringComparison.OrdinalIgnoreCase)
+        || text.Equals("হিফজ", StringComparison.Ordinal)
+        || text.Equals("Hifzh", StringComparison.OrdinalIgnoreCase);
 
 }
