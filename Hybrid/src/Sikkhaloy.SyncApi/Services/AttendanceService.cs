@@ -1087,6 +1087,56 @@ ORDER BY ar.AttendanceDate DESC, s.ID
             .ToList();
     }
 
+    public async Task<IReadOnlyList<EmployeeLeavePickDto>> ListEmployeeRecordPicksAsync(
+        SessionSnapshot session, string? type, int scheduleId,
+        IReadOnlyCollection<int>? scheduleIds, CancellationToken cancellationToken)
+    {
+        var employeeType = string.IsNullOrWhiteSpace(type) || type == "%" ? "%" : type.Trim();
+        var schedules = ReportSchedules(scheduleId, scheduleIds);
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+        await using var cmd = new SqlCommand { Connection = con };
+        var scheduleSql = "1 = 1";
+        if (schedules.Count > 0)
+        {
+            var names = new List<string>(schedules.Count);
+            for (var i = 0; i < schedules.Count; i++)
+            {
+                var name = "@PickSch" + i.ToString(CultureInfo.InvariantCulture);
+                cmd.Parameters.Add(name, SqlDbType.Int).Value = schedules[i];
+                names.Add(name);
+            }
+            var inn = string.Join(", ", names);
+            scheduleSql =
+                "(EXISTS (SELECT 1 FROM dbo.Employee_Attendance_Schedule_Assign AS a " +
+                "WHERE a.SchoolID = v.SchoolID AND a.EmployeeID = v.EmployeeID AND ISNULL(a.ScheduleID, 0) IN (" + inn + ")) " +
+                "OR EXISTS (SELECT 1 FROM dbo.Employee_Attendance_Record AS r " +
+                "WHERE r.SchoolID = v.SchoolID AND r.EmployeeID = v.EmployeeID AND ISNULL(r.Attendance_ScheduleID, 0) IN (" + inn + ")))";
+        }
+        cmd.CommandText =
+            "SELECT v.EmployeeID, v.ID, v.Designation, v.EmployeeType, " +
+            "LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) AS Name " +
+            "FROM dbo.VW_Emp_Info AS v " +
+            "WHERE v.SchoolID = @SchoolID AND v.Job_Status = N'Active' AND ISNULL(v.EmployeeType, N'') LIKE @Type AND " +
+            scheduleSql + " ORDER BY v.ID, Name";
+        cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+        cmd.Parameters.AddWithValue("@Type", employeeType);
+        var items = new List<EmployeeLeavePickDto>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(new EmployeeLeavePickDto
+            {
+                EmployeeID = Convert.ToInt32(reader["EmployeeID"]),
+                ID = reader["ID"]?.ToString() ?? "",
+                Name = reader["Name"]?.ToString() ?? "",
+                Designation = reader["Designation"]?.ToString() ?? "",
+                EmployeeType = reader["EmployeeType"]?.ToString() ?? ""
+            });
+        }
+        return items;
+    }
+
     public async Task<IReadOnlyList<EmployeeAttendanceRecordDto>> ListEmployeeRecordsAsync(
         SessionSnapshot session, string? type, string? status, int scheduleId, int employeeId,
         DateTime from, DateTime to, CancellationToken cancellationToken,
@@ -1100,7 +1150,7 @@ ORDER BY ar.AttendanceDate DESC, s.ID
 SELECT CAST(r.AttendanceDate AS DATE) AS AttendanceDate, r.AttendanceStatus,
        CONVERT(varchar(8), r.EntryTime, 108) AS EntryTime,
        CONVERT(varchar(8), r.ExitTime, 108) AS ExitTime,
-       v.ID, v.Designation, v.EmployeeType,
+       r.ExitStatus, r.EmployeeID, v.ID, v.Designation, v.EmployeeType,
        LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) AS Name
 FROM dbo.Employee_Attendance_Record AS r
 INNER JOIN dbo.VW_Emp_Info AS v ON r.EmployeeID = v.EmployeeID
@@ -1128,9 +1178,11 @@ ORDER BY r.AttendanceDate DESC, v.ID
             items.Add(new EmployeeAttendanceRecordDto
             {
                 AttendanceDate = Convert.ToDateTime(reader["AttendanceDate"]).Date,
+                EmployeeID = Convert.ToInt32(reader["EmployeeID"]),
                 Attendance = reader["AttendanceStatus"]?.ToString() ?? "",
-                EntryTime = TrimTime(reader["EntryTime"]),
-                ExitTime = TrimTime(reader["ExitTime"]),
+                EntryTime = ClockOrBlank(reader["EntryTime"]),
+                ExitTime = ClockOrBlank(reader["ExitTime"]),
+                ExitStatus = NullString(reader["ExitStatus"]),
                 ID = reader["ID"]?.ToString() ?? "",
                 Name = reader["Name"]?.ToString() ?? "",
                 Designation = reader["Designation"]?.ToString() ?? "",
@@ -2002,6 +2054,13 @@ VALUES (@ScheduleID, @SchoolID, @RegistrationID, @Day, @Late, @Start, @End, GETD
         if (string.IsNullOrWhiteSpace(text))
             return "";
         return text.Length >= 5 ? text[..5] : text;
+    }
+
+    /// <summary>Blank when the punch has no time (NULL or 00:00), matching the V2 record report.</summary>
+    private static string ClockOrBlank(object value)
+    {
+        var text = TrimTime(value);
+        return text is "00:00" or "00:00:00" ? "" : text;
     }
 
     private static string? NullString(object value)

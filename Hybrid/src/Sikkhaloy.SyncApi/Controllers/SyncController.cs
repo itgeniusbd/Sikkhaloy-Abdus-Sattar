@@ -1330,6 +1330,15 @@ public sealed class SyncController : ControllerBase
             ParseScheduleIds(scheduleIds)));
     }
 
+    [HttpGet("attendance/employee/record-picks")]
+    public async Task<ActionResult<IReadOnlyList<EmployeeLeavePickDto>>> AttEmployeeRecordPicks(
+        string? type, int scheduleId, CancellationToken cancellationToken, string? scheduleIds = null)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _attendance.ListEmployeeRecordPicksAsync(
+            session, type, scheduleId, ParseScheduleIds(scheduleIds), cancellationToken));
+    }
+
     [HttpGet("attendance/employee/records")]
     public async Task<ActionResult<IReadOnlyList<EmployeeAttendanceRecordDto>>> AttEmployeeRecords(
         string? type, string? status, int scheduleId, int employeeId, DateTime from, DateTime to,

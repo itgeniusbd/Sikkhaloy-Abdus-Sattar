@@ -250,6 +250,7 @@ public sealed class StudentAttendanceSummaryDto
 public sealed class EmployeeAttendanceRecordDto
 {
     public DateTime AttendanceDate { get; set; }
+    public int EmployeeID { get; set; }
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
     public string Designation { get; set; } = "";
@@ -257,6 +258,7 @@ public sealed class EmployeeAttendanceRecordDto
     public string Attendance { get; set; } = "";
     public string? EntryTime { get; set; }
     public string? ExitTime { get; set; }
+    public string? ExitStatus { get; set; }
 }
 
 public sealed class EmployeeAttendanceSummaryDto

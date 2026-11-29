@@ -295,6 +295,9 @@ public interface ISyncApiClient
     Task<IReadOnlyList<StudentAttendanceSummaryDto>> GetStudentAttendanceSummaryAsync(
         string accessToken, int classId, int groupId, int sectionId, int shiftId, int scheduleId,
         DateTime from, DateTime to, IReadOnlyCollection<int>? scheduleIds = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<EmployeeLeavePickDto>> GetEmployeeRecordPicksAsync(
+        string accessToken, string? type, int scheduleId,
+        IReadOnlyCollection<int>? scheduleIds = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<EmployeeAttendanceRecordDto>> GetEmployeeAttendanceRecordsAsync(
         string accessToken, string? type, string? status, int scheduleId, int employeeId, DateTime from, DateTime to,
         IReadOnlyCollection<int>? scheduleIds = null, CancellationToken cancellationToken = default);
@@ -2877,6 +2880,14 @@ public sealed class SyncApiClient : ISyncApiClient
         GetListAsync<StudentAttendanceSummaryDto>(
             accessToken,
             $"api/sync/attendance/student/summary?classId={classId}&groupId={groupId}&sectionId={sectionId}&shiftId={shiftId}&scheduleId={scheduleId}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}" + ScheduleIdsQuery(scheduleIds),
+            cancellationToken);
+
+    public Task<IReadOnlyList<EmployeeLeavePickDto>> GetEmployeeRecordPicksAsync(
+        string accessToken, string? type, int scheduleId,
+        IReadOnlyCollection<int>? scheduleIds = null, CancellationToken cancellationToken = default) =>
+        GetListAsync<EmployeeLeavePickDto>(
+            accessToken,
+            $"api/sync/attendance/employee/record-picks?type={Uri.EscapeDataString(type ?? "%")}&scheduleId={scheduleId}" + ScheduleIdsQuery(scheduleIds),
             cancellationToken);
 
     public Task<IReadOnlyList<EmployeeAttendanceRecordDto>> GetEmployeeAttendanceRecordsAsync(

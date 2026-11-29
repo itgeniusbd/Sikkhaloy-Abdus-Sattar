@@ -10324,6 +10324,110 @@ a.cls-act { text-decoration: none; color: inherit; }
     .att-records-page .mgrid th,
     .att-records-page .mgrid td { padding: 3px 6px !important; }
 }
+.att-emp-records-page .sal-ico-btn,
+.att-emp-records-page .att-month-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    white-space: nowrap;
+    width: auto;
+    flex: 0 0 auto;
+}
+.att-emp-records-page .sal-ico-btn svg,
+.att-emp-records-page .att-month-btn svg {
+    width: 1.05em;
+    height: 1.05em;
+    flex: 0 0 auto;
+}
+.att-emp-records-page .sal-box.is-emp,
+.att-emp-records-page .sal-box.is-month { min-width: min(100%, 16rem); }
+.att-emp-pick {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 12rem;
+}
+.att-emp-pick select,
+.att-emp-search,
+.att-month-row input[type="month"] { width: 100%; }
+.att-month-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+.att-month-row input[type="month"] { min-width: 9.5rem; flex: 1 1 9.5rem; }
+.att-emp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+    margin: 0.15rem 0 0.75rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid #cce3de;
+    border-radius: 12px;
+    background: #f0fdfa;
+}
+.att-emp-who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem 0.7rem;
+    min-width: 0;
+}
+.att-emp-who strong { font-size: 1.05rem; color: #134e4a; }
+.att-emp-meta { color: #475569; }
+.att-emp-total { font-weight: 800; color: #0f766e; }
+.att-emp-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.att-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 800;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+.att-badge.pre { background: #16a34a; }
+.att-badge.late { background: #ea580c; }
+.att-badge.lateabs { background: #b45309; }
+.att-badge.abs { background: #dc2626; }
+.att-badge.leave { background: #7c3aed; }
+@media print {
+    .att-emp-head {
+        background: #fff !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        padding: 0 0 0.45rem !important;
+        margin: 0 0 0.5rem !important;
+    }
+    .att-emp-who strong { color: #000 !important; font-size: 14px; }
+    .att-emp-meta, .att-emp-total { color: #111 !important; }
+    .att-badge {
+        background: #fff !important;
+        color: #0f172a !important;
+        border: 1px solid #64748b !important;
+        border-radius: 3px !important;
+        font-weight: 700 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+@media (max-width: 720px) {
+    .att-emp-pick { width: 100%; }
+    .att-emp-records-page .sal-box.is-emp,
+    .att-emp-records-page .sal-box.is-month { min-width: 100%; }
+    .att-emp-records-page .mgrid { min-width: 640px; }
+}
+
 .att-set-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

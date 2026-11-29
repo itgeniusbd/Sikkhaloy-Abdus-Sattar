@@ -40,6 +40,19 @@
                 </label>
             </span>
         </section>
+        <section class="sal-box is-emp">
+            <span class="sal-box-h">@Locale.T("att.employee")</span>
+            <div class="att-emp-pick">
+                <input type="search" class="att-emp-search" value="@empQuery" @oninput="OnEmpQuery" placeholder="@Locale.T("att.searchEmployee")" disabled="@busy" autocomplete="off" />
+                <select @bind="employeeId" @bind:after="LoadAsync" disabled="@busy">
+                    <option value="0">@Locale.T("att.allEmployees")</option>
+                    @foreach (var person in VisibleEmployees)
+                    {
+                        <option value="@person.EmployeeID">@person.ID — @person.Name</option>
+                    }
+                </select>
+            </div>
+        </section>
         <section class="sal-box">
             <span class="sal-box-h">@Locale.T("att.status")</span>
             <select @bind="status" @bind:after="LoadAsync" disabled="@busy">
@@ -50,6 +63,16 @@
                 }
             </select>
         </section>
+        <section class="sal-box is-month">
+            <span class="sal-box-h">@Locale.T("att.month")</span>
+            <div class="att-month-row">
+                <input type="month" value="@MonthValue" @onchange="OnMonthChanged" disabled="@busy" />
+                <button type="button" class="sal-gen att-month-btn" disabled="@busy" @onclick="ThisMonthAsync">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+                    <span>@Locale.T("att.thisMonth")</span>
+                </button>
+            </div>
+        </section>
         <section class="sal-box">
             <span class="sal-box-h">@Locale.T("att.from")</span>
             <input type="date" @bind="from" @bind:after="LoadAsync" disabled="@busy" />
@@ -59,7 +82,10 @@
             <input type="date" @bind="to" @bind:after="LoadAsync" disabled="@busy" />
         </section>
         <div class="sal-actions">
-            <button type="button" class="sal-gen" disabled="@busy" @onclick="PrintAsync">@Locale.T("si.print")</button>
+            <button type="button" class="sal-gen sal-ico-btn" disabled="@busy" @onclick="PrintAsync">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg>
+                <span>@Locale.T("si.print")</span>
+            </button>
         </div>
     </div>
 
@@ -72,6 +98,23 @@
         </button>
     </div>
 
+    @if (SelectedPerson is not null)
+    {
+        <div class="att-emp-head">
+            <div class="att-emp-who">
+                <strong>@SelectedPerson.Name.</strong>
+                <span class="att-emp-meta">@SelectedPerson.ID@(string.IsNullOrWhiteSpace(SelectedPerson.Designation) ? "" : " · " + SelectedPerson.Designation)</span>
+                <span class="att-emp-total">@Locale.T("att.totalRecords", records.Count)</span>
+            </div>
+            <div class="att-emp-badges">
+                @foreach (var badge in PersonBadges)
+                {
+                    <span class="att-badge @badge.Css"><span class="att-badge-l">@badge.Label</span> <span class="att-badge-n">@Locale.T("att.badgeDays", badge.Count)</span></span>
+                }
+            </div>
+        </div>
+    }
+
     <div class="sj-grid att-table-wrap">
     @if (tab == "records")
     {
@@ -79,31 +122,41 @@
             <thead>
                 <tr>
                     <th>@Locale.T("att.date")</th>
-                    <th>@Locale.T("emp.id")</th>
-                    <th>@Locale.T("si.name")</th>
-                    <th>@Locale.T("emp.designation")</th>
+                    @if (employeeId == 0)
+                    {
+                        <th>@Locale.T("emp.id")</th>
+                        <th>@Locale.T("si.name")</th>
+                        <th>@Locale.T("emp.designation")</th>
+                        <th>@Locale.T("att.type")</th>
+                    }
                     <th>@Locale.T("att.status")</th>
                     <th>@Locale.T("att.entry")</th>
                     <th>@Locale.T("att.exit")</th>
+                    <th>@Locale.T("att.exitStatus")</th>
                 </tr>
             </thead>
             <tbody>
             @if (records.Count == 0 && !busy)
             {
-                <tr><td colspan="7" class="empty-row">@Locale.T("att.empty")</td></tr>
+                <tr><td colspan="@RecordColSpan" class="empty-row">@Locale.T("att.empty")</td></tr>
             }
             else
             {
-                @foreach (var row in records)
+                @foreach (var row in VisibleRecords)
                 {
                     <tr>
                         <td data-label="@Locale.T("att.date")">@row.AttendanceDate.ToString("dd MMM yyyy")</td>
-                        <td data-label="@Locale.T("emp.id")">@row.ID</td>
-                        <td data-label="@Locale.T("si.name")" class="att-wrap">@row.Name</td>
-                        <td data-label="@Locale.T("emp.designation")" class="att-wrap">@row.Designation</td>
+                        @if (employeeId == 0)
+                        {
+                            <td data-label="@Locale.T("emp.id")">@row.ID</td>
+                            <td data-label="@Locale.T("si.name")" class="att-wrap">@row.Name</td>
+                            <td data-label="@Locale.T("emp.designation")" class="att-wrap">@row.Designation</td>
+                            <td data-label="@Locale.T("att.type")">@TypeLabel(row.EmployeeType)</td>
+                        }
                         <td data-label="@Locale.T("att.status")"><span class="att-pill @Pill(row.Attendance)">@StatusLabel(row.Attendance)</span></td>
                         <td data-label="@Locale.T("att.entry")">@ClockText.Format(row.EntryTime)</td>
                         <td data-label="@Locale.T("att.exit")">@ClockText.Format(row.ExitTime)</td>
+                        <td data-label="@Locale.T("att.exitStatus")">@ExitStatusLabel(row.ExitStatus)</td>
                     </tr>
                 }
             }
@@ -159,8 +212,11 @@
 }
 
 @code {
+    private sealed record Badge(string Label, int Count, string Css);
+
     private static readonly string[] Statuses = ["Pre", "Abs", "Late", "Late Abs", "Leave", "Bunk"];
     private readonly List<AttendanceScheduleDto> schedules = [];
+    private readonly List<EmployeeLeavePickDto> people = [];
     private readonly List<EmployeeAttendanceRecordDto> records = [];
     private readonly List<EmployeeAttendanceSummaryDto> summary = [];
     private List<int> scheduleIds = [];   // ticked schedules (empty = all)
@@ -169,8 +225,10 @@
     private string tab = "records";
     private string busyTitle = "";
     private string popupText = "";
+    private string empQuery = "";
     private DateTime from = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime to = DateTime.Today;
+    private int employeeId;
     private bool busy;
     private bool popupError;
     private string? error;
@@ -181,10 +239,45 @@
     private int ScheduleId => ReportScheduleIds.Count == 1 ? ReportScheduleIds[0] : 0;
     private string ScheduleNames => string.Join(", ",
         schedules.Where(x => ReportScheduleIds.Contains(x.ScheduleID)).Select(x => x.ScheduleName));
-    // print header: title, date range and the chosen schedules
+    private string MonthValue => from.ToString("yyyy-MM");
+    private EmployeeLeavePickDto? SelectedPerson =>
+        employeeId <= 0 ? null : people.FirstOrDefault(x => x.EmployeeID == employeeId);
+    private IEnumerable<EmployeeLeavePickDto> VisibleEmployees
+    {
+        get
+        {
+            var q = empQuery.Trim();
+            if (q.Length == 0)
+                return people;
+            return people.Where(x =>
+                (x.ID?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (x.Name?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (x.Designation?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+    }
+    private IEnumerable<EmployeeAttendanceRecordDto> VisibleRecords =>
+        employeeId > 0 ? records.OrderBy(x => x.AttendanceDate) : records;
+    private int RecordColSpan => employeeId == 0 ? 9 : 5;
+    private IEnumerable<Badge> PersonBadges
+    {
+        get
+        {
+            var row = summary.Count == 1 ? summary[0] : null;
+            if (row is null)
+                yield break;
+            if (row.Present > 0) yield return new Badge(Locale.T("att.pre"), row.Present, "pre");
+            if (row.Late > 0) yield return new Badge(Locale.T("att.lateStatus"), row.Late, "late");
+            if (row.LateAbs > 0) yield return new Badge(Locale.T("att.lateAbs"), row.LateAbs, "lateabs");
+            if (row.Absent > 0) yield return new Badge(Locale.T("att.abs"), row.Absent, "abs");
+            if (row.Leave > 0) yield return new Badge(Locale.T("att.leave"), row.Leave, "leave");
+        }
+    }
+    // print header: title, date range, chosen person and the chosen schedules
     private string PrintSubtitle(string title)
     {
         var text = title + " (" + from.ToString("dd MMM yyyy") + (to.Date != from.Date ? " - " + to.ToString("dd MMM yyyy") : "") + ")";
+        if (SelectedPerson is not null)
+            text += " | " + SelectedPerson.Name;
         return ReportScheduleIds.Count == 0 ? text : text + " | " + Locale.T("att.scheduleLabel") + ": " + ScheduleNames;
     }
 
@@ -192,6 +285,35 @@
     {
         scheduleIds = ids.ToList();
         return LoadAsync();
+    }
+
+    private void OnEmpQuery(ChangeEventArgs e)
+    {
+        empQuery = e.Value?.ToString() ?? "";
+    }
+
+    private Task OnMonthChanged(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(value) || !DateTime.TryParse(value + "-01", out var start))
+            return Task.CompletedTask;
+        ApplyMonth(start);
+        return LoadAsync();
+    }
+
+    private Task ThisMonthAsync()
+    {
+        ApplyMonth(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1));
+        return LoadAsync();
+    }
+
+    private void ApplyMonth(DateTime start)
+    {
+        from = new DateTime(start.Year, start.Month, 1);
+        var last = from.AddMonths(1).AddDays(-1);
+        to = from.Year == DateTime.Today.Year && from.Month == DateTime.Today.Month && last > DateTime.Today
+            ? DateTime.Today
+            : last;
     }
 
     protected override async Task OnInitializedAsync()
@@ -222,6 +344,8 @@
     private Task ChangeTypeAsync(string value)
     {
         type = value;
+        employeeId = 0;
+        empQuery = "";
         return LoadAsync();
     }
 
@@ -251,12 +375,20 @@
     {
         if (!await EnsureOnlineAsync())
             return;
+        people.Clear();
+        people.AddRange(await Api.GetEmployeeRecordPicksAsync(
+            Session.AccessToken!, type, ScheduleId, ReportScheduleIds));
+        if (employeeId > 0 && people.All(x => x.EmployeeID != employeeId))
+        {
+            employeeId = 0;
+            empQuery = "";
+        }
         records.Clear();
         summary.Clear();
         records.AddRange(await Api.GetEmployeeAttendanceRecordsAsync(
-            Session.AccessToken!, type, status, ScheduleId, 0, from, to, ReportScheduleIds));
+            Session.AccessToken!, type, status, ScheduleId, employeeId, from, to, ReportScheduleIds));
         summary.AddRange(await Api.GetEmployeeAttendanceSummaryAsync(
-            Session.AccessToken!, type, ScheduleId, 0, from, to, ReportScheduleIds));
+            Session.AccessToken!, type, ScheduleId, employeeId, from, to, ReportScheduleIds));
     }
 
     // no forced page size / orientation: the print dialog decides
@@ -272,6 +404,16 @@
         "Bunk" => Locale.T("att.bunk"),
         _ => value
     };
+
+    private string TypeLabel(string value) => value switch
+    {
+        "Teacher" => Locale.T("emp.teacher"),
+        "Staff" => Locale.T("emp.staff"),
+        _ => value
+    };
+
+    private string ExitStatusLabel(string? value) =>
+        string.Equals(value, "Out", StringComparison.OrdinalIgnoreCase) ? Locale.T("att.exitOut") : (value ?? "");
 
     private static string Pill(string value) => value switch
     {
