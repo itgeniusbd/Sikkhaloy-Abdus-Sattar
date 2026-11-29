@@ -13,6 +13,10 @@
   Widening NoSabakReason to allow SabinaChilo may drop and recreate only
   the CHECK constraint CK_Hifz_Daily_Entry_NoSabakReason (no data is lost).
 
+  CHECK constraints that name these columns are added via EXEC(...) so the
+  batch still compiles when the columns do not exist yet (SQL Server compiles
+  the whole batch; IF @Apply = 0 RETURN would not skip that compile step).
+
   RUN YOURSELF in SSMS on local EduHybrid first (then local Edu if you use it).
   Do not run this on live Edu.
     1. Run as-is: @Apply = 0 -> READ-ONLY preview.
@@ -81,8 +85,10 @@ BEGIN
     PRINT 'Dropped CK_Hifz_Daily_Entry_NoSabakReason so SabinaChilo can be allowed.';
 END
 
-ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoSabakReason
-    CHECK (NoSabakReason IS NULL OR NoSabakReason IN (N'Deyni', N'Nai', N'SabinaChilo', N'ParaChole'));
+-- Dynamic SQL: CHECK names the columns, so a static ALTER would fail to compile
+-- when the columns are still missing (even if this branch is not executed).
+EXEC(N'ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoSabakReason
+    CHECK (NoSabakReason IS NULL OR NoSabakReason IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole''));');
 PRINT 'Added CK_Hifz_Daily_Entry_NoSabakReason (Deyni, Nai, SabinaChilo, ParaChole)';
 
 IF NOT EXISTS (
@@ -91,8 +97,8 @@ IF NOT EXISTS (
       AND parent_object_id = OBJECT_ID(N'dbo.Hifz_Daily_Entry')
 )
 BEGIN
-    ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoAmukhtaReason
-        CHECK (NoAmukhtaReason IS NULL OR NoAmukhtaReason IN (N'Deyni', N'Nai', N'SabinaChilo', N'ParaChole'));
+    EXEC(N'ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoAmukhtaReason
+        CHECK (NoAmukhtaReason IS NULL OR NoAmukhtaReason IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole''));');
     PRINT 'Added CK_Hifz_Daily_Entry_NoAmukhtaReason';
 END
 
@@ -102,8 +108,8 @@ IF NOT EXISTS (
       AND parent_object_id = OBJECT_ID(N'dbo.Hifz_Daily_Entry')
 )
 BEGIN
-    ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoTilawatReason
-        CHECK (NoTilawatReason IS NULL OR NoTilawatReason IN (N'Deyni', N'Nai', N'SabinaChilo', N'ParaChole'));
+    EXEC(N'ALTER TABLE dbo.Hifz_Daily_Entry ADD CONSTRAINT CK_Hifz_Daily_Entry_NoTilawatReason
+        CHECK (NoTilawatReason IS NULL OR NoTilawatReason IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole''));');
     PRINT 'Added CK_Hifz_Daily_Entry_NoTilawatReason';
 END
 
