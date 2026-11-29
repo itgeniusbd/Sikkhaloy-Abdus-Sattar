@@ -65,17 +65,100 @@ public sealed class SchoolLinkAccessService
         }
     }
 
-    private async Task<int[]> LoadHiddenAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+    private async Task<bool> TableExistsAsync(SqlConnection con, SqlTransaction? tx, string name, CancellationToken ct)
     {
-        if (!await ReadyAsync(con, ct))
-            return [];
-        await using var cmd = new SqlCommand("SELECT LinkID FROM dbo.Hybrid_School_Link_Hidden WHERE SchoolID = @SchoolID", con, tx);
-        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        await using var cmd = new SqlCommand("SELECT CASE WHEN OBJECT_ID(@N, N'U') IS NOT NULL THEN 1 ELSE 0 END", con, tx);
+        cmd.Parameters.Add("@N", SqlDbType.NVarChar, 128).Value = name;
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+    }
+
+    private async Task<int[]> LoadIdsAsync(SqlConnection con, SqlTransaction? tx, string sql, int? schoolId, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand(sql, con, tx);
+        if (schoolId is int s)
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = s;
         var list = new List<int>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
             list.Add(r.GetInt32(0));
         return [.. list];
+    }
+
+    /// <summary>Rows actually stored in Hybrid_School_Link_Hidden (not including default-hidden).</summary>
+    private async Task<int[]> LoadHiddenRowsAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+    {
+        if (!await ReadyAsync(con, ct))
+            return [];
+        return await LoadIdsAsync(con, tx, "SELECT LinkID FROM dbo.Hybrid_School_Link_Hidden WHERE SchoolID = @SchoolID", schoolId, ct);
+    }
+
+    private async Task<int[]> LoadDefaultHiddenAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (!await TableExistsAsync(con, tx, "dbo.Hybrid_Link_DefaultHidden", ct))
+            return [];
+        return await LoadIdsAsync(con, tx, "SELECT LinkID FROM dbo.Hybrid_Link_DefaultHidden", null, ct);
+    }
+
+    private async Task<int[]> LoadShownAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+    {
+        if (!await TableExistsAsync(con, tx, "dbo.Hybrid_School_Link_Shown", ct))
+            return [];
+        return await LoadIdsAsync(con, tx, "SELECT LinkID FROM dbo.Hybrid_School_Link_Shown WHERE SchoolID = @SchoolID", schoolId, ct);
+    }
+
+    /// <summary>Effective hidden = Hidden ∪ (DefaultHidden − Shown).</summary>
+    private async Task<int[]> LoadHiddenAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+    {
+        var hidden = (await LoadHiddenRowsAsync(con, tx, schoolId, ct)).ToHashSet();
+        var defaults = await LoadDefaultHiddenAsync(con, tx, ct);
+        if (defaults.Length == 0)
+            return [.. hidden];
+        var shown = (await LoadShownAsync(con, tx, schoolId, ct)).ToHashSet();
+        foreach (var id in defaults)
+            if (!shown.Contains(id))
+                hidden.Add(id);
+        return [.. hidden];
+    }
+
+    public async Task<bool> IsHifzAssignedAsync(int schoolId, CancellationToken ct)
+    {
+        if (schoolId <= 0)
+            return false;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            var ids = await LoadHifzLinkIdsAsync(con, null, ct);
+            if (ids.Count == 0)
+                return false;
+            var hidden = (await LoadHiddenAsync(con, null, schoolId, ct)).ToHashSet();
+            return ids.Any(id => !hidden.Contains(id));
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "School links: Hifz assignment of school {SchoolID} could not be read.", schoolId);
+            return false;
+        }
+    }
+
+    private static async Task<List<int>> LoadHifzLinkIdsAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand("""
+SELECT LinkID, LTRIM(RTRIM(ISNULL(PageURL, N''))) AS PageURL
+FROM dbo.Link_Pages
+""", con, tx);
+        var ids = new List<int>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var url = r.GetString(1).Replace('\\', '/');
+            if (url.Contains("/hifz/entry", StringComparison.OrdinalIgnoreCase)
+                || url.Contains("/hifz/progress", StringComparison.OrdinalIgnoreCase)
+                || url.Equals("hifz/entry", StringComparison.OrdinalIgnoreCase)
+                || url.Equals("hifz/progress", StringComparison.OrdinalIgnoreCase))
+                ids.Add(r.GetInt32(0));
+        }
+        return ids;
     }
 
     public async Task<SchoolLinkSearchDto> SearchAsync(string? q, CancellationToken ct)
@@ -94,9 +177,20 @@ ORDER BY {(dto.Ready ? "CASE WHEN EXISTS (SELECT 1 FROM dbo.Hybrid_School_Link_H
 """;
         await using var cmd = new SqlCommand(sql, con);
         cmd.Parameters.Add("@Q", SqlDbType.NVarChar, 200).Value = text.Length > 200 ? text[..200] : text;
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            dto.Schools.Add(new SchoolLinkSchoolDto { SchoolID = r.GetInt32(0), Name = r.GetString(1), Hidden = Convert.ToInt32(r["Hidden"]) });
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            while (await r.ReadAsync(ct))
+                dto.Schools.Add(new SchoolLinkSchoolDto { SchoolID = r.GetInt32(0), Name = r.GetString(1), Hidden = Convert.ToInt32(r["Hidden"]) });
+        }
+        var hifzIds = await LoadHifzLinkIdsAsync(con, null, ct);
+        if (hifzIds.Count > 0)
+        {
+            foreach (var s in dto.Schools)
+            {
+                var hidden = (await LoadHiddenAsync(con, null, s.SchoolID, ct)).ToHashSet();
+                s.HifzAssigned = hifzIds.Any(id => !hidden.Contains(id));
+            }
+        }
         return dto;
     }
 
@@ -113,6 +207,9 @@ ORDER BY {(dto.Ready ? "CASE WHEN EXISTS (SELECT 1 FROM dbo.Hybrid_School_Link_H
             dto.SchoolName = (await n.ExecuteScalarAsync(ct)) as string ?? "";
         }
         var hidden = new HashSet<int>(await LoadHiddenAsync(con, null, schoolId, ct));
+        dto.HifzLinkIds = await LoadHifzLinkIdsAsync(con, null, ct);
+        dto.HifzReady = dto.HifzLinkIds.Count > 0;
+        dto.HifzAssigned = dto.HifzReady && dto.HifzLinkIds.Any(id => !hidden.Contains(id));
         foreach (var c in fullAdminTree.Categories)
         {
             if (c.Links.Count > 0)
@@ -168,7 +265,7 @@ ORDER BY a.AuditID DESC
             while (await r.ReadAsync(ct))
                 valid.Add(r.GetInt32(0));
         var want = request.HiddenLinkIds.Where(valid.Contains).ToHashSet();
-        var have = (await LoadHiddenAsync(con, tx, request.SchoolID, ct)).ToHashSet();
+        var have = (await LoadHiddenRowsAsync(con, tx, request.SchoolID, ct)).ToHashSet();
         var user = string.IsNullOrWhiteSpace(session.UserName) ? "authority" : session.UserName.Trim();
         if (user.Length > 256) user = user[..256];
         var added = want.Except(have).ToList();
@@ -183,13 +280,43 @@ INSERT INTO dbo.Hybrid_School_Link_Audit (SchoolID, LinkID, Action, ChangedBy, C
 DELETE FROM dbo.Hybrid_School_Link_Hidden WHERE SchoolID = @S AND LinkID = @L;
 INSERT INTO dbo.Hybrid_School_Link_Audit (SchoolID, LinkID, Action, ChangedBy, ChangedAt) VALUES (@S, @L, N'Show', @U, SYSDATETIME());
 """, request.SchoolID, id, user, ct);
+        var shownChanged = 0;
+        if (await TableExistsAsync(con, tx, "dbo.Hybrid_Link_DefaultHidden", ct)
+            && await TableExistsAsync(con, tx, "dbo.Hybrid_School_Link_Shown", ct))
+        {
+            var defaults = (await LoadDefaultHiddenAsync(con, tx, ct)).ToHashSet();
+            var shownHave = (await LoadShownAsync(con, tx, request.SchoolID, ct)).ToHashSet();
+            foreach (var id in defaults)
+            {
+                if (!valid.Contains(id))
+                    continue;
+                var shouldShow = !want.Contains(id);
+                if (shouldShow && !shownHave.Contains(id))
+                {
+                    await RunAsync(con, tx, """
+INSERT INTO dbo.Hybrid_School_Link_Shown (SchoolID, LinkID, ShownBy, ShownAt) VALUES (@S, @L, @U, SYSDATETIME());
+INSERT INTO dbo.Hybrid_School_Link_Audit (SchoolID, LinkID, Action, ChangedBy, ChangedAt) VALUES (@S, @L, N'Show', @U, SYSDATETIME());
+""", request.SchoolID, id, user, ct);
+                    shownChanged++;
+                }
+                else if (!shouldShow && shownHave.Contains(id))
+                {
+                    await RunAsync(con, tx, """
+DELETE FROM dbo.Hybrid_School_Link_Shown WHERE SchoolID = @S AND LinkID = @L;
+INSERT INTO dbo.Hybrid_School_Link_Audit (SchoolID, LinkID, Action, ChangedBy, ChangedAt) VALUES (@S, @L, N'Hide', @U, SYSDATETIME());
+""", request.SchoolID, id, user, ct);
+                    shownChanged++;
+                }
+            }
+        }
         await tx.CommitAsync(ct);
         Invalidate(request.SchoolID);
+        var total = added.Count + removed.Count + shownChanged;
         return new AuthorityResult
         {
             Succeeded = true,
             Id = want.Count,
-            Message = added.Count + removed.Count == 0 ? "কোনো পরিবর্তন নেই।" : $"সংরক্ষণ হয়েছে: {added.Count}টি লুকানো, {removed.Count}টি দেখানো হলো।"
+            Message = total == 0 ? "কোনো পরিবর্তন নেই।" : $"সংরক্ষণ হয়েছে: {added.Count}টি লুকানো, {removed.Count + shownChanged}টি দেখানো হলো।"
         };
     }
 

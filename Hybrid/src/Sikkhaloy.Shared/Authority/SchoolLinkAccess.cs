@@ -59,6 +59,7 @@ public sealed class SchoolLinkSchoolDto
     public int SchoolID { get; set; }
     public string Name { get; set; } = "";
     public int Hidden { get; set; }
+    public bool HifzAssigned { get; set; }
 }
 
 public sealed class SchoolLinkSearchDto
@@ -100,6 +101,11 @@ public sealed class SchoolLinkPageDto
     public string SchoolName { get; set; } = "";
     public List<SchoolLinkGroupDto> Groups { get; set; } = [];
     public List<SchoolLinkAuditDto> Audit { get; set; } = [];
+    /// <summary>True when the Hifz pages are registered and shown for this school.</summary>
+    public bool HifzAssigned { get; set; }
+    /// <summary>True when /hifz/entry and /hifz/progress exist in Link_Pages.</summary>
+    public bool HifzReady { get; set; }
+    public List<int> HifzLinkIds { get; set; } = [];
 }
 
 public sealed class SchoolLinkSaveRequest

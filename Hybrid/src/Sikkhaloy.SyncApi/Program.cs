@@ -41,6 +41,7 @@ builder.Services.AddScoped<AccountsService>();
 builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<BalanceSubmissionService>();
 builder.Services.AddSingleton<SchoolLinkAccessService>();
+builder.Services.AddScoped<HifzService>();
 builder.Services.AddScoped<MasterDataService>();
 builder.Services.AddScoped<ExamService>();
 builder.Services.AddScoped<DashboardService>();

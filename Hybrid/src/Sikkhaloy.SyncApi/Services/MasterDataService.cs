@@ -226,6 +226,7 @@ IF COL_LENGTH(N'dbo.SchoolInfo', N'HeaderColor') IS NULL
         var tree = await BuildMenuAsync(isAdmin, session.RegistrationID, cancellationToken);
         if (_schoolLinks is not null && session.SchoolID > 0 && !session.IsAuthority)
         {
+            tree.HifzAssigned = await _schoolLinks.IsHifzAssignedAsync(session.SchoolID, cancellationToken);
             var hidden = await _schoolLinks.HiddenAsync(session.SchoolID, cancellationToken);
             if (hidden.Count > 0)
             {

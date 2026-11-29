@@ -25,6 +25,7 @@ using Sikkhaloy.Shared.Students;
 using Sikkhaloy.Shared.Subjects;
 using Sikkhaloy.Shared.Sync;
 using Sikkhaloy.Shared.Teachers;
+using Sikkhaloy.Shared.Hifz;
 
 namespace Sikkhaloy.LocalData.Sync;
 
@@ -763,6 +764,13 @@ public interface ISyncApiClient
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default);
+    Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default);
+    Task<HifzOpeningDto> GetHifzOpeningAsync(string accessToken, int studentId, CancellationToken cancellationToken = default);
+    Task<HifzResult> SaveHifzOpeningAsync(string accessToken, SaveHifzOpeningRequest request, CancellationToken cancellationToken = default);
+    Task<HifzEntryDto> GetHifzEntryAsync(string accessToken, int studentId, DateTime date, CancellationToken cancellationToken = default);
+    Task<HifzResult> SaveHifzEntryAsync(string accessToken, SaveHifzEntryRequest request, CancellationToken cancellationToken = default);
+    Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, int year, int month, string? lang = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class SyncApiClient : ISyncApiClient
@@ -5412,6 +5420,38 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
         if (target.CopyToExams.Count == 0) target.CopyToExams = extra.CopyToExams;
         if (target.CumulativeExams.Count == 0) target.CumulativeExams = extra.CumulativeExams;
         if (target.Schedules.Count == 0) target.Schedules = extra.Schedules;
+    }
+
+
+    public Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<HifzAssignedDto>(accessToken, "api/sync/hifz/assigned", cancellationToken);
+
+    public Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/hifz/students?classId={classId}&take={take}";
+        if (!string.IsNullOrWhiteSpace(q))
+            url += "&q=" + Uri.EscapeDataString(q.Trim());
+        return GetListAsync<HifzStudentPickDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HifzOpeningDto> GetHifzOpeningAsync(string accessToken, int studentId, CancellationToken cancellationToken = default) =>
+        GetItemAsync<HifzOpeningDto>(accessToken, $"api/sync/hifz/opening?studentId={studentId}", cancellationToken);
+
+    public Task<HifzResult> SaveHifzOpeningAsync(string accessToken, SaveHifzOpeningRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<SaveHifzOpeningRequest, HifzResult>(accessToken, "api/sync/hifz/opening", request, cancellationToken);
+
+    public Task<HifzEntryDto> GetHifzEntryAsync(string accessToken, int studentId, DateTime date, CancellationToken cancellationToken = default) =>
+        GetItemAsync<HifzEntryDto>(accessToken, $"api/sync/hifz/entry?studentId={studentId}&date={date:yyyy-MM-dd}", cancellationToken);
+
+    public Task<HifzResult> SaveHifzEntryAsync(string accessToken, SaveHifzEntryRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<SaveHifzEntryRequest, HifzResult>(accessToken, "api/sync/hifz/entry", request, cancellationToken);
+
+    public Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, int year, int month, string? lang = null, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/hifz/progress?studentId={studentId}&year={year}&month={month}";
+        if (!string.IsNullOrWhiteSpace(lang))
+            url += "&lang=" + Uri.EscapeDataString(lang);
+        return GetItemAsync<HifzProgressDto>(accessToken, url, cancellationToken);
     }
 
     private async Task<TRes> PostForAsync<TReq, TRes>(string accessToken, string url, TReq request, CancellationToken cancellationToken)
