@@ -1,0 +1,85 @@
+@inject AppLocale Locale
+
+<div class="hifz-page-grid hifz-sabak-pages">
+    @for (var p = 1; p <= 20; p++)
+    {
+        var page = p;
+        var portion = PortionOf(page);
+        <div class="hifz-spage @(Css(portion)) @(menu == page ? "is-open" : null)">
+            <button type="button" class="hifz-spage-btn" @onclick="() => OnPageAsync(page)">
+                <span class="hifz-spage-no">@(Locale.IsBengali ? HifzFormat.ToBn(page) : page.ToString())</span>
+                @if (portion is not null)
+                {
+                    <span class="hifz-spage-tag">@TagIco(portion)<span>@HifzFormat.PagePortionLabel(portion, Locale.IsBengali)</span></span>
+                }
+            </button>
+            @if (menu == page)
+            {
+                <div class="hifz-spage-menu" @onclick:stopPropagation="true">
+                    <button type="button" class="@(portion == "Full" ? "is-on" : null)" @onclick='() => SetAsync(page, "Full")'>@FullIco <span>@Locale.T("hifz.pageFull")</span></button>
+                    <button type="button" class="@(portion == "FirstHalf" ? "is-on" : null)" @onclick='() => SetAsync(page, "FirstHalf")'>@FirstIco <span>@Locale.T("hifz.pageFirst")</span></button>
+                    <button type="button" class="@(portion == "SecondHalf" ? "is-on" : null)" @onclick='() => SetAsync(page, "SecondHalf")'>@SecondIco <span>@Locale.T("hifz.pageSecond")</span></button>
+                    <button type="button" @onclick="() => SetAsync(page, null)">@ClearIco <span>@Locale.T("hifz.pageClear")</span></button>
+                </div>
+            }
+        </div>
+    }
+</div>
+@if (menu > 0)
+{
+    <div class="hifz-spage-back" @onclick="CloseMenu" role="presentation"></div>
+}
+
+@code {
+    [Parameter] public Dictionary<int, string> Pages { get; set; } = new();
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private int menu;
+
+    private string? PortionOf(int page) => Pages.TryGetValue(page, out var p) ? p : null;
+
+    private static string Css(string? p) => p switch
+    {
+        "Full" => "is-full",
+        "FirstHalf" => "is-first",
+        "SecondHalf" => "is-second",
+        _ => ""
+    };
+
+    private static readonly MarkupString FullIco = Ico("""<rect x="5" y="5" width="14" height="14" rx="2"/>""");
+    private static readonly MarkupString FirstIco = Ico("""<path d="M5 5h7v14H5z"/><rect x="5" y="5" width="14" height="14" rx="2"/>""");
+    private static readonly MarkupString SecondIco = Ico("""<path d="M12 5h7v14h-7z"/><rect x="5" y="5" width="14" height="14" rx="2"/>""");
+    private static readonly MarkupString ClearIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static MarkupString TagIco(string? portion) => portion switch
+    {
+        "FirstHalf" => FirstIco,
+        "SecondHalf" => SecondIco,
+        _ => FullIco
+    };
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private async Task OnPageAsync(int page)
+    {
+        if (!Pages.ContainsKey(page))
+        {
+            Pages[page] = "Full";
+            menu = 0;
+            await Changed.InvokeAsync();
+            return;
+        }
+        menu = menu == page ? 0 : page;
+    }
+
+    private async Task SetAsync(int page, string? portion)
+    {
+        if (portion is null)
+            Pages.Remove(page);
+        else
+            Pages[page] = portion;
+        menu = 0;
+        await Changed.InvokeAsync();
+    }
+
+    private void CloseMenu() => menu = 0;
+}

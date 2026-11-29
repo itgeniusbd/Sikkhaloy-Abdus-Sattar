@@ -64,8 +64,17 @@ public sealed class SaveHifzOpeningRequest
     public string? Notes { get; set; }
 }
 
+public sealed class HifzSabakPageDto
+{
+    public int PageNo { get; set; }
+    /// <summary>Full, FirstHalf, or SecondHalf.</summary>
+    public string Portion { get; set; } = "Full";
+}
+
 public sealed class HifzSabakDto
 {
+    public int ParaNo { get; set; }
+    public List<HifzSabakPageDto> Pages { get; set; } = [];
     public int StartPara { get; set; }
     public int StartPage { get; set; }
     public int StartLine { get; set; }
@@ -101,6 +110,8 @@ public sealed class HifzEntryDto
     public DateTime EntryDate { get; set; }
     public string? Notes { get; set; }
     public string? NoSabakReason { get; set; }
+    public string? NoAmukhtaReason { get; set; }
+    public string? NoTilawatReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -118,6 +129,8 @@ public sealed class SaveHifzEntryRequest
     public DateTime EntryDate { get; set; }
     public string? Notes { get; set; }
     public string? NoSabakReason { get; set; }
+    public string? NoAmukhtaReason { get; set; }
+    public string? NoTilawatReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -141,6 +154,9 @@ public sealed class HifzDayPointDto
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
     public double AmukhtaParas { get; set; }
+    public string? NoAmukhtaReason { get; set; }
+    public double TilawatParas { get; set; }
+    public string? NoTilawatReason { get; set; }
 }
 
 public sealed class HifzWeekPointDto
@@ -159,6 +175,11 @@ public sealed class HifzDayRowDto
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
     public double AmukhtaParas { get; set; }
+    public string AmukhtaText { get; set; } = "";
+    public string? NoAmukhtaReason { get; set; }
+    public double TilawatParas { get; set; }
+    public string TilawatText { get; set; } = "";
+    public string? NoTilawatReason { get; set; }
 }
 
 public sealed class HifzProgressDto

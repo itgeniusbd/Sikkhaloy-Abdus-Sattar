@@ -45,28 +45,37 @@
                 </div>
                 @if (sabakGiven)
                 {
-                    <div class="hifz-split">
-                        <div class="hifz-range">
-                            <p class="hifz-range-lbl">@Locale.T("hifz.start")</p>
-                            <div class="hifz-grid3">
-                                <HifzNumSelect Label="@Locale.T("hifz.para")" @bind-Value="sPara" Changed="TouchSabak" Min="1" Max="30" />
-                                <HifzNumSelect Label="@Locale.T("hifz.page")" @bind-Value="sPage" Changed="TouchSabak" Min="1" Max="20" />
-                                <HifzNumSelect Label="@Locale.T("hifz.line")" @bind-Value="sLine" Changed="TouchSabak" Min="1" Max="20" />
-                            </div>
-                        </div>
-                        <div class="hifz-range">
-                            <p class="hifz-range-lbl">@Locale.T("hifz.end")</p>
-                            <div class="hifz-grid3">
-                                <HifzNumSelect Label="@Locale.T("hifz.para")" @bind-Value="ePara" Changed="TouchSabak" Min="1" Max="30" />
-                                <HifzNumSelect Label="@Locale.T("hifz.page")" @bind-Value="ePage" Changed="TouchSabak" Min="1" Max="20" />
-                                <HifzNumSelect Label="@Locale.T("hifz.line")" @bind-Value="eLine" Changed="TouchSabak" Min="1" Max="20" />
-                            </div>
-                        </div>
+                    <p class="hifz-range-lbl">@Locale.T("hifz.para")</p>
+                    <div class="hifz-para-grid" role="listbox" aria-label="@Locale.T("hifz.para")">
+                        @for (var p = 1; p <= 30; p++)
+                        {
+                            var para = p;
+                            <button type="button"
+                                    class="hifz-cell @(sabakPara == para ? "is-on" : null)"
+                                    role="option"
+                                    aria-selected="@(sabakPara == para)"
+                                    @onclick="() => SetSabakPara(para)">
+                                @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                            </button>
+                        }
                     </div>
+                    @if (sabakPara is >= 1 and <= 30)
+                    {
+                        <p class="hifz-range-lbl" style="margin-top:14px">@Locale.T("hifz.page") · @Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(sabakPara) : sabakPara.ToString())</p>
+                        <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
+                        <HifzSabakPageGrid Pages="sabakPages" Changed="TouchSabak" />
+                    }
                     <div class="hifz-lesson-bar">
-                        <span class="hifz-total">@Locale.T("hifz.total"): @SabakTotalText</span>
+                        <div class="hifz-total-block">
+                            <p class="hifz-total">@SabakSelectionText</p>
+                            <p class="hifz-total-sub">@SabakTotalText</p>
+                        </div>
                         <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
                     </div>
+                    @if (!string.IsNullOrWhiteSpace(lastHint))
+                    {
+                        <p class="hifz-muted">@lastHint</p>
+                    }
                     <div class="hifz-q-row">
                         <span>@Locale.T("hifz.quality")</span>
                         <div class="hifz-q">
@@ -124,23 +133,45 @@
         <div class="hifz-revs">
             <section class="hifz-card">
                 <h2>@RevIco @Locale.T("hifz.amukhta")</h2>
-                <div class="hifz-para-grid">
-                    @for (var p = 1; p <= 30; p++)
-                    {
-                        var para = p;
-                        <button type="button" class="hifz-cell @(amukhta.ContainsKey(para) ? "is-on" : null)" @onclick="() => ToggleAmukhta(para)">
-                            @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
-                        </button>
-                    }
+                <div class="hifz-q-row">
+                    <span>@Locale.T("hifz.amukhtaStatus")</span>
+                    <div class="hifz-q">
+                        <button type="button" class="hifz-chip @(amukhtaGiven ? "is-on" : null)" @onclick="SetAmukhtaGiven">@Locale.T("hifz.amukhtaYes")</button>
+                        <button type="button" class="hifz-chip @(!amukhtaGiven ? "is-on" : null)" @onclick="SetAmukhtaMissing">@Locale.T("hifz.amukhtaNo")</button>
+                    </div>
                 </div>
-                @if (amukhtaFocus > 0)
+                @if (amukhtaGiven)
+                {
+                    <div class="hifz-para-grid">
+                        @for (var p = 1; p <= 30; p++)
+                        {
+                            var para = p;
+                            <button type="button" class="hifz-cell @(amukhta.ContainsKey(para) ? "is-on" : null)" @onclick="() => ToggleAmukhta(para)">
+                                @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                            </button>
+                        }
+                    </div>
+                    @if (amukhtaFocus > 0)
+                    {
+                        <div class="hifz-q-row">
+                            <span>@Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(amukhtaFocus) : amukhtaFocus.ToString())</span>
+                            <div class="hifz-q">
+                                @foreach (var (key, label) in Portions)
+                                {
+                                    <button type="button" class="hifz-chip @(amukhta.GetValueOrDefault(amukhtaFocus) == key ? "is-on" : null)" @onclick="() => SetPortion(key)">@label</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+                else
                 {
                     <div class="hifz-q-row">
-                        <span>@Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(amukhtaFocus) : amukhtaFocus.ToString())</span>
+                        <span>@Locale.T("hifz.noSabakWhy")</span>
                         <div class="hifz-q">
-                            @foreach (var (key, label) in Portions)
+                            @foreach (var key in HifzFormat.NoSabakReasons)
                             {
-                                <button type="button" class="hifz-chip @(amukhta.GetValueOrDefault(amukhtaFocus) == key ? "is-on" : null)" @onclick="() => SetPortion(key)">@label</button>
+                                <button type="button" class="hifz-chip @(noAmukhtaReason == key ? "is-on" : null)" @onclick="() => noAmukhtaReason = key">@HifzFormat.NoSabakLabel(key, Locale.IsBengali)</button>
                             }
                         </div>
                     </div>
@@ -149,15 +180,37 @@
 
             <section class="hifz-card">
                 <h2>@TilawatIco @Locale.T("hifz.tilawat")</h2>
-                <div class="hifz-para-grid">
-                    @for (var p = 1; p <= 30; p++)
-                    {
-                        var para = p;
-                        <button type="button" class="hifz-cell @(tilawat.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(tilawat, para)">
-                            @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
-                        </button>
-                    }
+                <div class="hifz-q-row">
+                    <span>@Locale.T("hifz.tilawatStatus")</span>
+                    <div class="hifz-q">
+                        <button type="button" class="hifz-chip @(tilawatGiven ? "is-on" : null)" @onclick="SetTilawatGiven">@Locale.T("hifz.tilawatYes")</button>
+                        <button type="button" class="hifz-chip @(!tilawatGiven ? "is-on" : null)" @onclick="SetTilawatMissing">@Locale.T("hifz.tilawatNo")</button>
+                    </div>
                 </div>
+                @if (tilawatGiven)
+                {
+                    <div class="hifz-para-grid">
+                        @for (var p = 1; p <= 30; p++)
+                        {
+                            var para = p;
+                            <button type="button" class="hifz-cell @(tilawat.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(tilawat, para)">
+                                @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="hifz-q-row">
+                        <span>@Locale.T("hifz.noSabakWhy")</span>
+                        <div class="hifz-q">
+                            @foreach (var key in HifzFormat.NoSabakReasons)
+                            {
+                                <button type="button" class="hifz-chip @(noTilawatReason == key ? "is-on" : null)" @onclick="() => noTilawatReason = key">@HifzFormat.NoSabakLabel(key, Locale.IsBengali)</button>
+                            }
+                        </div>
+                    </div>
+                }
             </section>
 
             <section class="hifz-card">
@@ -239,15 +292,21 @@
     private bool busy;
     private bool showOpening;
     private HifzSabakDto? lastSabak;
-    private int sPara = 1, sPage = 1, sLine = 1, ePara = 1, ePage = 1, eLine = 1;
+    private int sabakPara = 1;
+    private Dictionary<int, string> sabakPages = new();
     private string sabakQuality = "Uttam";
+    private string? lastHint;
     private int satPara = 1;
     private int satMaxPage = 20;
     private HashSet<int> satPages = [];
     private string satQuality = "Uttam";
     private Dictionary<int, string> amukhta = new();
     private int amukhtaFocus;
+    private bool amukhtaGiven = true;
+    private string? noAmukhtaReason;
     private HashSet<int> tilawat = [];
+    private bool tilawatGiven = true;
+    private string? noTilawatReason;
     private HashSet<int> sabina = [];
     private string notes = "";
     private HashSet<int> openingParas = [];
@@ -269,10 +328,10 @@
         ("SecondHalf", Locale.T("hifz.portionSecond"))
     ];
 
-    private int SabakLines => HifzFormat.SabakLines(sPara, sPage, sLine, ePara, ePage, eLine);
-    private string SabakTotalText =>
-        HifzFormat.FormatParaPageLine(SabakLines, Locale.IsBengali) +
-        (SabakLines > 20 ? " · " + HifzFormat.FormatLinesCount(SabakLines, Locale.IsBengali) + (Locale.IsBengali ? " লাইন" : " lines") : "");
+    private IEnumerable<HifzSabakPageDto> SabakPageList =>
+        sabakPages.Select(kv => new HifzSabakPageDto { PageNo = kv.Key, Portion = kv.Value });
+    private string SabakSelectionText => HifzFormat.FormatSabakPages(sabakPara, SabakPageList, Locale.IsBengali);
+    private string SabakTotalText => HifzFormat.FormatSabakPageTotal(SabakPageList, Locale.IsBengali);
 
     private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
     private static readonly MarkupString SaveIco = Ico("""<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>""");
@@ -356,38 +415,58 @@
             }
             if (entry.Sabak is { } sabak)
             {
-                sPara = sabak.StartPara; sPage = sabak.StartPage; sLine = sabak.StartLine;
-                ePara = sabak.EndPara; ePage = sabak.EndPage; eLine = sabak.EndLine;
-                sabakQuality = sabak.Quality;
+                ApplySavedSabak(sabak);
             }
             else if (lastSabak is { } last)
             {
-                var n = HifzFormat.After(last.EndPara, last.EndPage, last.EndLine);
-                sPara = n.Para; sPage = n.Page; sLine = n.Line;
-                ePara = sPara; ePage = sPage; eLine = sLine;
+                ApplyNextFrom(last);
                 sabakQuality = "Uttam";
             }
             else if (entry.CurrentPara > 0)
             {
-                sPara = entry.CurrentPara;
-                sPage = Math.Max(entry.CurrentPage, 1);
-                sLine = 1;
-                ePara = sPara; ePage = sPage; eLine = sLine;
+                sabakPara = entry.CurrentPara;
+                sabakPages = new Dictionary<int, string>();
                 sabakQuality = "Uttam";
+                lastHint = null;
             }
             else
             {
-                sPara = sPage = sLine = ePara = ePage = eLine = 1;
+                sabakPara = 1;
+                sabakPages = new Dictionary<int, string>();
                 sabakQuality = "Uttam";
+                lastHint = null;
             }
             satQuality = entry.SatSabak?.Quality ?? "Uttam";
             satPages = entry.SatSabak is { Pages.Count: > 0 } sat
                 ? sat.Pages.ToHashSet()
                 : [];
             RefreshSatLimits();
-            amukhta = entry.Revisions.Where(r => r.Kind == "Amukhta").ToDictionary(r => r.ParaNo, r => r.Portion);
-            amukhtaFocus = amukhta.Keys.LastOrDefault();
-            tilawat = entry.Revisions.Where(r => r.Kind == "Tilawat").Select(r => r.ParaNo).ToHashSet();
+            if (!string.IsNullOrWhiteSpace(entry.NoAmukhtaReason) && !entry.Revisions.Any(r => r.Kind == "Amukhta"))
+            {
+                amukhtaGiven = false;
+                noAmukhtaReason = HifzFormat.IsNoSabakReason(entry.NoAmukhtaReason) ? entry.NoAmukhtaReason : "Deyni";
+                amukhta = new Dictionary<int, string>();
+                amukhtaFocus = 0;
+            }
+            else
+            {
+                amukhtaGiven = true;
+                noAmukhtaReason = null;
+                amukhta = entry.Revisions.Where(r => r.Kind == "Amukhta").ToDictionary(r => r.ParaNo, r => r.Portion);
+                amukhtaFocus = amukhta.Keys.LastOrDefault();
+            }
+            if (!string.IsNullOrWhiteSpace(entry.NoTilawatReason) && !entry.Revisions.Any(r => r.Kind == "Tilawat"))
+            {
+                tilawatGiven = false;
+                noTilawatReason = HifzFormat.IsNoSabakReason(entry.NoTilawatReason) ? entry.NoTilawatReason : "Deyni";
+                tilawat = [];
+            }
+            else
+            {
+                tilawatGiven = true;
+                noTilawatReason = null;
+                tilawat = entry.Revisions.Where(r => r.Kind == "Tilawat").Select(r => r.ParaNo).ToHashSet();
+            }
             sabina = entry.Revisions.Where(r => r.Kind == "Sabina").Select(r => r.ParaNo).ToHashSet();
 
             var opening = await Api.GetHifzOpeningAsync(Session.AccessToken, studentId);
@@ -424,19 +503,77 @@
 
     private void TouchSabak() => RefreshSatLimits();
 
+    private void SetSabakPara(int para)
+    {
+        if (sabakPara != para)
+        {
+            sabakPara = para;
+            sabakPages = new Dictionary<int, string>();
+        }
+        RefreshSatLimits();
+    }
+
+    private static List<HifzSabakPageDto> PagesOf(HifzSabakDto sabak)
+    {
+        var pages = HifzFormat.NormalizePages(sabak.Pages);
+        if (pages.Count > 0)
+            return pages;
+        return HifzFormat.PagesFromRange(sabak.StartPara, sabak.StartPage, sabak.StartLine, sabak.EndPara, sabak.EndPage, sabak.EndLine);
+    }
+
+    private void ApplySavedSabak(HifzSabakDto sabak)
+    {
+        sabakPara = sabak.ParaNo is >= 1 and <= 30 ? sabak.ParaNo : sabak.StartPara;
+        sabakPages = PagesOf(sabak).ToDictionary(p => p.PageNo, p => p.Portion);
+        sabakQuality = sabak.Quality;
+        lastHint = null;
+    }
+
+    private void ApplyNextFrom(HifzSabakDto last)
+    {
+        var pages = PagesOf(last);
+        var para = last.ParaNo is >= 1 and <= 30 ? last.ParaNo : last.EndPara;
+        var next = pages.Count > 0
+            ? HifzFormat.AfterPages(para, pages)
+            : AfterLegacy(last);
+        sabakPara = next.Para;
+        sabakPages = new Dictionary<int, string>();
+        var lastText = pages.Count > 0
+            ? HifzFormat.FormatSabakPages(para, pages, Locale.IsBengali)
+            : HifzFormat.FormatParaPageLine(last.TotalLines > 0 ? last.TotalLines : HifzFormat.SabakLines(last.StartPara, last.StartPage, last.StartLine, last.EndPara, last.EndPage, last.EndLine), Locale.IsBengali);
+        var half = next.Portion is "SecondHalf";
+        var nextPage = Locale.IsBengali
+            ? $"পরবর্তী: পারা {HifzFormat.ToBn(next.Para)}, পৃষ্ঠা {HifzFormat.ToBn(next.Page)}" + (half ? " দ্বিতীয়" : "")
+            : $"Next: para {next.Para}, page {next.Page}" + (half ? " second half" : "");
+        lastHint = lastText + " · " + nextPage;
+    }
+
+    private static (int Para, int Page, string? Portion) AfterLegacy(HifzSabakDto last)
+    {
+        var cur = HifzFormat.After(last.EndPara, last.EndPage, last.EndLine);
+        return (cur.Para, cur.Page, cur.Line > 10 ? "SecondHalf" : null);
+    }
+
     private void RefreshSatLimits()
     {
-        var para = sabakGiven && ePara is >= 1 and <= 30
-            ? ePara
-            : (lastSabak?.EndPara > 0 ? lastSabak.EndPara : Math.Max(cursorPara, 1));
+        var para = sabakGiven && sabakPara is >= 1 and <= 30
+            ? sabakPara
+            : (lastSabak is { } last ? (last.ParaNo is >= 1 and <= 30 ? last.ParaNo : last.EndPara) : Math.Max(cursorPara, 1));
         satPara = Math.Clamp(para, 1, 30);
         var reached = 0;
-        if (sabakGiven && ePara == satPara)
-            reached = Math.Max(reached, ePage);
+        if (sabakGiven && sabakPara == satPara && sabakPages.Count > 0)
+            reached = Math.Max(reached, sabakPages.Keys.Max());
         if (cursorPara == satPara)
             reached = Math.Max(reached, cursorPage);
-        if (lastSabak is { EndPara: var lp, EndPage: var lpg } && lp == satPara)
-            reached = Math.Max(reached, lpg);
+        if (lastSabak is { } prev)
+        {
+            var lp = prev.ParaNo is >= 1 and <= 30 ? prev.ParaNo : prev.EndPara;
+            if (lp == satPara)
+            {
+                var lastPages = PagesOf(prev);
+                reached = Math.Max(reached, lastPages.Count > 0 ? lastPages.Max(p => p.PageNo) : prev.EndPage);
+            }
+        }
         satMaxPage = Math.Clamp(reached, 0, 20);
         satPages.RemoveWhere(p => p > satMaxPage);
     }
@@ -444,9 +581,7 @@
     private void FromLast()
     {
         if (lastSabak is null) return;
-        var n = HifzFormat.After(lastSabak.EndPara, lastSabak.EndPage, lastSabak.EndLine);
-        sPara = n.Para; sPage = n.Page; sLine = n.Line;
-        ePara = sPara; ePage = sPage; eLine = sLine;
+        ApplyNextFrom(lastSabak);
         TouchSabak();
     }
 
@@ -454,6 +589,35 @@
     {
         if (page > satMaxPage) return;
         if (!satPages.Add(page)) satPages.Remove(page);
+    }
+
+    private void SetAmukhtaGiven()
+    {
+        amukhtaGiven = true;
+        noAmukhtaReason = null;
+    }
+
+    private void SetAmukhtaMissing()
+    {
+        amukhtaGiven = false;
+        amukhta = new Dictionary<int, string>();
+        amukhtaFocus = 0;
+        if (!HifzFormat.IsNoSabakReason(noAmukhtaReason))
+            noAmukhtaReason = "Deyni";
+    }
+
+    private void SetTilawatGiven()
+    {
+        tilawatGiven = true;
+        noTilawatReason = null;
+    }
+
+    private void SetTilawatMissing()
+    {
+        tilawatGiven = false;
+        tilawat = [];
+        if (!HifzFormat.IsNoSabakReason(noTilawatReason))
+            noTilawatReason = "Deyni";
     }
 
     private void ToggleAmukhta(int para)
@@ -486,12 +650,29 @@
             ShowPopup(Locale.T("hifz.needReason"), true);
             return;
         }
+        if (sabakGiven && sabakPages.Count == 0)
+        {
+            ShowPopup(Locale.T("hifz.needPages"), true);
+            return;
+        }
+        if (!amukhtaGiven && !HifzFormat.IsNoSabakReason(noAmukhtaReason))
+        {
+            ShowPopup(Locale.T("hifz.needAmukhtaReason"), true);
+            return;
+        }
+        if (!tilawatGiven && !HifzFormat.IsNoSabakReason(noTilawatReason))
+        {
+            ShowPopup(Locale.T("hifz.needTilawatReason"), true);
+            return;
+        }
         busy = true;
         try
         {
             var revisions = new List<HifzRevisionDto>();
-            revisions.AddRange(amukhta.Select(kv => new HifzRevisionDto { Kind = "Amukhta", ParaNo = kv.Key, Portion = kv.Value }));
-            revisions.AddRange(tilawat.Select(p => new HifzRevisionDto { Kind = "Tilawat", ParaNo = p, Portion = "Full" }));
+            if (amukhtaGiven)
+                revisions.AddRange(amukhta.Select(kv => new HifzRevisionDto { Kind = "Amukhta", ParaNo = kv.Key, Portion = kv.Value }));
+            if (tilawatGiven)
+                revisions.AddRange(tilawat.Select(p => new HifzRevisionDto { Kind = "Tilawat", ParaNo = p, Portion = "Full" }));
             revisions.AddRange(sabina.Select(p => new HifzRevisionDto { Kind = "Sabina", ParaNo = p, Portion = "Full" }));
             var r = await Api.SaveHifzEntryAsync(Session.AccessToken, new SaveHifzEntryRequest
             {
@@ -501,11 +682,13 @@
                 EntryDate = date,
                 Notes = notes,
                 NoSabakReason = sabakGiven ? null : noSabakReason,
+                NoAmukhtaReason = amukhtaGiven ? null : noAmukhtaReason,
+                NoTilawatReason = tilawatGiven ? null : noTilawatReason,
                 Sabak = sabakGiven
                     ? new HifzSabakDto
                     {
-                        StartPara = sPara, StartPage = sPage, StartLine = sLine,
-                        EndPara = ePara, EndPage = ePage, EndLine = eLine,
+                        ParaNo = sabakPara,
+                        Pages = sabakPages.Select(kv => new HifzSabakPageDto { PageNo = kv.Key, Portion = kv.Value }).ToList(),
                         Quality = sabakQuality
                     }
                     : null,

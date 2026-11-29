@@ -112,17 +112,176 @@ public static class HifzFormat
 
     public static bool IsQuality(string? quality) =>
         quality is "Uttam" or "Madhyam" or "Punorabritti";
-    public static readonly string[] NoSabakReasons = ["Deyni", "Nai", "ParaChole"];
+    public static readonly string[] NoSabakReasons = ["Deyni", "Nai", "SabinaChilo", "ParaChole"];
 
     public static bool IsNoSabakReason(string? value) =>
-        value is "Deyni" or "Nai" or "ParaChole";
+        value is "Deyni" or "Nai" or "SabinaChilo" or "ParaChole";
 
     public static string NoSabakLabel(string? value, bool bangla) => value switch
     {
         "Deyni" => bangla ? "দেয়নি" : "Not given",
         "Nai" => bangla ? "নাই" : "None",
+        "SabinaChilo" => bangla ? "সবিনা ছিলো" : "There was sabina",
         "ParaChole" => bangla ? "ছবকের পারা চলে" : "The sabak para has moved",
-        _ => bangla ? "সবক হয়নি" : "No sabak"
+        _ => bangla ? "দেওয়া হয়নি" : "Not given"
     };
+
+    public static string FormatRevisionAmount(double paras, string? reason, bool bangla)
+    {
+        if (IsNoSabakReason(reason))
+            return NoSabakLabel(reason, bangla);
+        if (paras <= 0)
+            return "—";
+        if (paras % 1 == 0)
+            return bangla ? ToBn((int)paras) : paras.ToString("0");
+        return bangla ? ToBn((int)paras) + ".৫" : paras.ToString("0.0");
+    }
+
+    public const int LinesPerHalfPage = 10;
+
+    public static bool IsPagePortion(string? portion) =>
+        portion is "Full" or "FirstHalf" or "SecondHalf";
+
+    public static int PortionLines(string? portion) => portion switch
+    {
+        "Full" => LinesPerPage,
+        "FirstHalf" or "SecondHalf" => LinesPerHalfPage,
+        _ => 0
+    };
+
+    public static string PagePortionLabel(string? portion, bool bangla) => portion switch
+    {
+        "Full" => bangla ? "পূর্ণ" : "Full",
+        "FirstHalf" => bangla ? "প্রথম" : "First half",
+        "SecondHalf" => bangla ? "দ্বিতীয়" : "Second half",
+        _ => ""
+    };
+
+    public static int TotalPortionLines(IEnumerable<HifzSabakPageDto>? pages) =>
+        pages is null ? 0 : pages.Sum(p => PortionLines(p.Portion));
+
+    public static List<HifzSabakPageDto> NormalizePages(IEnumerable<HifzSabakPageDto>? pages) =>
+        (pages ?? [])
+            .Where(p => p.PageNo is >= 1 and <= PagesPerPara && IsPagePortion(p.Portion))
+            .GroupBy(p => p.PageNo)
+            .Select(g => new HifzSabakPageDto { PageNo = g.Key, Portion = g.Last().Portion })
+            .OrderBy(p => p.PageNo)
+            .ToList();
+
+    public static string? PortionFromLines(int startLine, int endLine)
+    {
+        var sl = Math.Clamp(startLine, 1, LinesPerPage);
+        var el = Math.Clamp(endLine, 1, LinesPerPage);
+        if (el < sl)
+            return null;
+        if (sl <= 1 && el >= LinesPerPage)
+            return "Full";
+        if (sl <= 1 && el <= LinesPerHalfPage)
+            return "FirstHalf";
+        if (sl > LinesPerHalfPage && el >= LinesPerPage)
+            return "SecondHalf";
+        if (sl <= 1)
+            return el <= LinesPerHalfPage ? "FirstHalf" : "Full";
+        if (sl > LinesPerHalfPage)
+            return "SecondHalf";
+        if (el <= LinesPerHalfPage)
+            return "FirstHalf";
+        return "Full";
+    }
+
+    public static List<HifzSabakPageDto> PagesFromRange(
+        int startPara, int startPage, int startLine, int endPara, int endPage, int endLine)
+    {
+        var list = new List<HifzSabakPageDto>();
+        if (startPara is < 1 or > TotalParas || endPara is < 1 or > TotalParas)
+            return list;
+        // The daily UI is one para. Map every page of the start–end range that
+        // belongs to startPara; a rare cross-para row still keeps its TotalLines.
+        var lastPage = startPara == endPara ? endPage : PagesPerPara;
+        for (var page = startPage; page <= lastPage && page <= PagesPerPara; page++)
+        {
+            var sl = page == startPage ? startLine : 1;
+            var el = startPara == endPara && page == endPage ? endLine : LinesPerPage;
+            var portion = PortionFromLines(sl, el);
+            if (portion is null)
+                continue;
+            list.Add(new HifzSabakPageDto { PageNo = page, Portion = portion });
+        }
+        return list;
+    }
+
+    public static (int StartPage, int StartLine, int EndPage, int EndLine, int TotalLines) RangeFromPages(
+        IEnumerable<HifzSabakPageDto>? pages)
+    {
+        var ordered = NormalizePages(pages);
+        if (ordered.Count == 0)
+            return (1, 1, 1, 1, 0);
+        var first = ordered[0];
+        var last = ordered[^1];
+        return (
+            first.PageNo,
+            first.Portion == "SecondHalf" ? LinesPerHalfPage + 1 : 1,
+            last.PageNo,
+            last.Portion == "FirstHalf" ? LinesPerHalfPage : LinesPerPage,
+            ordered.Sum(p => PortionLines(p.Portion)));
+    }
+
+    public static string FormatSabakPages(int para, IEnumerable<HifzSabakPageDto>? pages, bool bangla)
+    {
+        var list = NormalizePages(pages);
+        if (para is < 1 or > TotalParas || list.Count == 0)
+            return bangla ? "কোনো পৃষ্ঠা বাছা হয়নি" : "No pages selected";
+        var head = bangla ? $"পারা {ToBn(para)}" : $"Para {para}";
+        var groups = new List<string>();
+        for (var i = 0; i < list.Count; )
+        {
+            var start = list[i];
+            var j = i;
+            while (j + 1 < list.Count
+                   && list[j + 1].PageNo == list[j].PageNo + 1
+                   && list[j + 1].Portion == start.Portion)
+                j++;
+            var a = start.PageNo;
+            var b = list[j].PageNo;
+            var pl = PagePortionLabel(start.Portion, bangla);
+            if (bangla)
+                groups.Add(a == b ? $"পৃষ্ঠা {ToBn(a)} {pl}" : $"পৃষ্ঠা {ToBn(a)}–{ToBn(b)} {pl}");
+            else
+                groups.Add(a == b ? $"page {a} {pl}" : $"pages {a}–{b} {pl}");
+            i = j + 1;
+        }
+        return head + ", " + string.Join(", ", groups);
+    }
+
+    public static string FormatSabakPageTotal(IEnumerable<HifzSabakPageDto>? pages, bool bangla)
+    {
+        var lines = TotalPortionLines(pages);
+        var full = lines / LinesPerPage;
+        var rem = lines % LinesPerPage;
+        if (lines <= 0)
+            return bangla ? "মোট: ০ পৃষ্ঠা" : "Total: 0 pages";
+        if (rem == 0)
+            return bangla ? $"মোট: {ToBn(full)} পৃষ্ঠা" : $"Total: {full} page{(full == 1 ? "" : "s")}";
+        if (full == 0)
+            return bangla ? "মোট: ১ অর্ধেক পৃষ্ঠা" : "Total: 1 half page";
+        return bangla ? $"মোট: {ToBn(full)} পৃষ্ঠা ও ১ অর্ধেক" : $"Total: {full} pages and 1 half";
+    }
+
+    public static (int Para, int Page, string? Portion) AfterPages(int para, IEnumerable<HifzSabakPageDto>? pages)
+    {
+        var list = NormalizePages(pages);
+        if (para is < 1 or > TotalParas)
+            return (1, 1, null);
+        if (list.Count == 0)
+            return (para, 1, null);
+        var last = list[^1];
+        if (last.Portion == "FirstHalf")
+            return (para, last.PageNo, "SecondHalf");
+        if (last.PageNo < PagesPerPara)
+            return (para, last.PageNo + 1, null);
+        if (para < TotalParas)
+            return (para + 1, 1, null);
+        return (TotalParas, PagesPerPara, null);
+    }
 
 }

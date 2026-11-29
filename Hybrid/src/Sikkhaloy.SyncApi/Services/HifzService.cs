@@ -11,6 +11,9 @@ public sealed class HifzService
     private readonly EduConnectionFactory _connections;
     private readonly SchoolLinkAccessService _schoolLinks;
     private int _hasNoSabakReason = -1;
+    private int _hasNoAmukhtaReason = -1;
+    private int _hasNoTilawatReason = -1;
+    private int _hasSabakPages = -1;
 
     public HifzService(EduConnectionFactory connections, SchoolLinkAccessService schoolLinks)
     {
@@ -227,7 +230,7 @@ public sealed class HifzService
             SELECT HifzEntryID, Notes{reason}
             FROM dbo.Hifz_Daily_Entry
             WHERE SchoolID = @SchoolID AND StudentID = @StudentID AND EntryDate = @Date
-            """.Replace("{reason}", await HasNoSabakReasonAsync(con, null, ct) ? ", NoSabakReason" : ""), con))
+            """.Replace("{reason}", await ReasonColumnsSql(con, null, "", ct)), con))
         {
             cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
             cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
@@ -238,10 +241,11 @@ public sealed class HifzService
             entryId = r.GetInt32(0);
             dto.HifzEntryID = entryId;
             dto.Notes = r.IsDBNull(1) ? null : r.GetString(1);
-            if (r.FieldCount > 2 && !r.IsDBNull(2))
-                dto.NoSabakReason = r.GetString(2);
+            dto.NoSabakReason = ReadReason(r, "NoSabakReason");
+            dto.NoAmukhtaReason = ReadReason(r, "NoAmukhtaReason");
+            dto.NoTilawatReason = ReadReason(r, "NoTilawatReason");
         }
-        dto.Sabak = await LoadSabakAsync(con, entryId, ct);
+        dto.Sabak = await LoadSabakAsync(con, null, entryId, ct);
         dto.SatSabak = await LoadSatAsync(con, entryId, ct);
         dto.Revisions = await LoadRevisionsAsync(con, entryId, ct);
         return dto;
@@ -255,6 +259,8 @@ public sealed class HifzService
             return new HifzResult { Error = "শিক্ষার্থী পাওয়া যায়নি।" };
         var day = request.EntryDate == default ? DateTime.Today : request.EntryDate.Date;
         var noSabak = HifzFormat.IsNoSabakReason(request.NoSabakReason) ? request.NoSabakReason : null;
+        var noAmukhta = HifzFormat.IsNoSabakReason(request.NoAmukhtaReason) ? request.NoAmukhtaReason : null;
+        var noTilawat = HifzFormat.IsNoSabakReason(request.NoTilawatReason) ? request.NoTilawatReason : null;
         HifzSabakDto? sabak = null;
         if (noSabak is not null)
         {
@@ -264,9 +270,9 @@ public sealed class HifzService
         {
             sabak = NormalizeSabak(request.Sabak);
             if (sabak is null)
-                return new HifzResult { Error = "সবকের পারা, পৃষ্ঠা ও লাইন সঠিক নয়।" };
+                return new HifzResult { Error = "সবকের পারা ও পৃষ্ঠা সঠিক নয়।" };
             if (sabak.TotalLines <= 0)
-                return new HifzResult { Error = "সবকের শেষ অবস্থান শুরুর আগে হতে পারে না।" };
+                return new HifzResult { Error = "অন্তত একটি পৃষ্ঠা বেছে নিন।" };
         }
         else
             return new HifzResult { Error = "সবক দিন, অথবা সবক না হলে কারণ বেছে নিন।" };
@@ -274,8 +280,17 @@ public sealed class HifzService
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         var noSabakCol = await HasNoSabakReasonAsync(con, null, ct);
+        var noAmukhtaCol = await HasNoAmukhtaReasonAsync(con, null, ct);
+        var noTilawatCol = await HasNoTilawatReasonAsync(con, null, ct);
         if (noSabak is not null && !noSabakCol)
             return new HifzResult { Error = "সবক না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
+        if (noAmukhta is not null && !noAmukhtaCol)
+            return new HifzResult { Error = "আমুখতা না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
+        if (noTilawat is not null && !noTilawatCol)
+            return new HifzResult { Error = "তিলাওয়াত না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
+        var hasPages = await HasSabakPagesAsync(con, null, ct);
+        if (sabak is { Pages.Count: > 0 } && !hasPages)
+            return new HifzResult { Error = "সবকের পৃষ্ঠা সেভ করতে Hifz_SabakPages.sql স্ক্রিপ্টটা প্রথমে চালান।" };
         await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
         try
         {
@@ -301,9 +316,9 @@ public sealed class HifzService
                         (SchoolID, EducationYearID, StudentID, StudentClassID, ClassID, EntryDate, RegistrationID, Notes, InsertDate{cols})
                     VALUES (@SchoolID, @Year, @StudentID, @SC, @ClassID, @Date, @Reg, @Notes, SYSDATETIME(){vals});
                     SELECT CAST(SCOPE_IDENTITY() AS INT);
-                    """.Replace("{cols}", noSabakCol ? ", NoSabakReason" : "")
-                      .Replace("{vals}", noSabakCol ? ", @NoSabak" : ""), con, tx);
-                AddEntryParams(ins, session, request, day, noSabakCol);
+                    """.Replace("{cols}", ReasonWriteCols(noSabakCol, noAmukhtaCol, noTilawatCol))
+                      .Replace("{vals}", ReasonWriteVals(noSabakCol, noAmukhtaCol, noTilawatCol)), con, tx);
+                AddEntryParams(ins, session, request, day, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
                 entryId = Convert.ToInt32(await ins.ExecuteScalarAsync(ct));
             }
             else
@@ -313,16 +328,19 @@ public sealed class HifzService
                     UPDATE dbo.Hifz_Daily_Entry
                     SET StudentClassID = @SC, ClassID = @ClassID, Notes = @Notes, UpdatedAt = SYSDATETIME(){reason}
                     WHERE HifzEntryID = @Id
-                    """.Replace("{reason}", noSabakCol ? ", NoSabakReason = @NoSabak" : ""), con, tx);
+                    """.Replace("{reason}", ReasonWriteSets(noSabakCol, noAmukhtaCol, noTilawatCol)), con, tx);
                 upd.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
                 upd.Parameters.Add("@SC", SqlDbType.Int).Value = request.StudentClassID > 0 ? request.StudentClassID : DBNull.Value;
                 upd.Parameters.Add("@ClassID", SqlDbType.Int).Value = request.ClassID > 0 ? request.ClassID : DBNull.Value;
                 upd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (object?)EmptyToNull(request.Notes) ?? DBNull.Value;
-                if (noSabakCol)
-                    upd.Parameters.Add("@NoSabak", SqlDbType.NVarChar, 40).Value = (object?)noSabak ?? DBNull.Value;
+                AddReasonParams(upd, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
                 await upd.ExecuteNonQueryAsync(ct);
                 await using var wipe = new SqlCommand(
+                    (hasPages
+                        ? """
+                    DELETE FROM dbo.Hifz_Sabak_Page WHERE SabakID IN (SELECT SabakID FROM dbo.Hifz_Sabak WHERE HifzEntryID = @Id);
                     """
+                        : "") + """
                     DELETE FROM dbo.Hifz_SatSabak_Page WHERE SatSabakID IN (SELECT SatSabakID FROM dbo.Hifz_SatSabak WHERE HifzEntryID = @Id);
                     DELETE FROM dbo.Hifz_SatSabak WHERE HifzEntryID = @Id;
                     DELETE FROM dbo.Hifz_Sabak WHERE HifzEntryID = @Id;
@@ -334,22 +352,35 @@ public sealed class HifzService
 
             if (sabak is not null)
             {
-                await using var s = new SqlCommand(
+                await using var insSabak = new SqlCommand(
                     """
                     INSERT INTO dbo.Hifz_Sabak
                         (HifzEntryID, StartPara, StartPage, StartLine, EndPara, EndPage, EndLine, TotalLines, Quality)
-                    VALUES (@Id, @SP, @SPg, @SL, @EP, @EPg, @EL, @Lines, @Q)
+                    VALUES (@Id, @SP, @SPg, @SL, @EP, @EPg, @EL, @Lines, @Q);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
                     """, con, tx);
-                s.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
-                s.Parameters.Add("@SP", SqlDbType.TinyInt).Value = sabak.StartPara;
-                s.Parameters.Add("@SPg", SqlDbType.TinyInt).Value = sabak.StartPage;
-                s.Parameters.Add("@SL", SqlDbType.TinyInt).Value = sabak.StartLine;
-                s.Parameters.Add("@EP", SqlDbType.TinyInt).Value = sabak.EndPara;
-                s.Parameters.Add("@EPg", SqlDbType.TinyInt).Value = sabak.EndPage;
-                s.Parameters.Add("@EL", SqlDbType.TinyInt).Value = sabak.EndLine;
-                s.Parameters.Add("@Lines", SqlDbType.Int).Value = sabak.TotalLines;
-                s.Parameters.Add("@Q", SqlDbType.NVarChar, 20).Value = sabak.Quality;
-                await s.ExecuteNonQueryAsync(ct);
+                insSabak.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
+                insSabak.Parameters.Add("@SP", SqlDbType.TinyInt).Value = sabak.StartPara;
+                insSabak.Parameters.Add("@SPg", SqlDbType.TinyInt).Value = sabak.StartPage;
+                insSabak.Parameters.Add("@SL", SqlDbType.TinyInt).Value = sabak.StartLine;
+                insSabak.Parameters.Add("@EP", SqlDbType.TinyInt).Value = sabak.EndPara;
+                insSabak.Parameters.Add("@EPg", SqlDbType.TinyInt).Value = sabak.EndPage;
+                insSabak.Parameters.Add("@EL", SqlDbType.TinyInt).Value = sabak.EndLine;
+                insSabak.Parameters.Add("@Lines", SqlDbType.Int).Value = sabak.TotalLines;
+                insSabak.Parameters.Add("@Q", SqlDbType.NVarChar, 20).Value = sabak.Quality;
+                var sabakId = Convert.ToInt32(await insSabak.ExecuteScalarAsync(ct));
+                if (hasPages)
+                {
+                    foreach (var page in sabak.Pages)
+                    {
+                        await using var pg = new SqlCommand(
+                            "INSERT INTO dbo.Hifz_Sabak_Page (SabakID, PageNo, Portion) VALUES (@Id, @P, @Po)", con, tx);
+                        pg.Parameters.Add("@Id", SqlDbType.Int).Value = sabakId;
+                        pg.Parameters.Add("@P", SqlDbType.TinyInt).Value = page.PageNo;
+                        pg.Parameters.Add("@Po", SqlDbType.NVarChar, 20).Value = page.Portion;
+                        await pg.ExecuteNonQueryAsync(ct);
+                    }
+                }
             }
 
             if (request.SatSabak is { ParaNo: >= 1 and <= 30 } sat)
@@ -378,6 +409,8 @@ public sealed class HifzService
             foreach (var rev in request.Revisions ?? [])
             {
                 if (rev.Kind is not ("Amukhta" or "Tilawat" or "Sabina")) continue;
+                if (rev.Kind == "Amukhta" && noAmukhta is not null) continue;
+                if (rev.Kind == "Tilawat" && noTilawat is not null) continue;
                 if (rev.ParaNo is < 1 or > 30) continue;
                 var portion = rev.Portion is "FirstHalf" or "SecondHalf" ? rev.Portion : "Full";
                 await using var rv = new SqlCommand(
@@ -469,7 +502,7 @@ public sealed class HifzService
             LEFT JOIN dbo.Hifz_SatSabak AS sat ON sat.HifzEntryID = e.HifzEntryID
             WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
               AND e.EntryDate >= @From AND e.EntryDate < @To
-            """.Replace("{reason}", await HasNoSabakReasonAsync(con, null, ct) ? ", e.NoSabakReason" : ""), con))
+            """.Replace("{reason}", await ReasonColumnsSql(con, null, "e", ct)), con))
         {
             cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
             cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
@@ -484,9 +517,7 @@ public sealed class HifzService
                 slot.SabakLines = Convert.ToInt32(r["Lines"]);
                 if (!r.IsDBNull(r.GetOrdinal("Quality")))
                     slot.SatQuality = r["Quality"]?.ToString();
-                var reasonOrd = SafeOrdinal(r, "NoSabakReason");
-                if (reasonOrd >= 0 && !r.IsDBNull(reasonOrd))
-                    slot.NoSabakReason = r.GetString(reasonOrd);
+                ApplyReasons(r, slot);
             }
         }
 
@@ -516,11 +547,11 @@ public sealed class HifzService
 
         await using (var am = new SqlCommand(
             """
-            SELECT e.EntryDate, rv.Portion
+            SELECT e.EntryDate, rv.Kind, rv.Portion
             FROM dbo.Hifz_Daily_Entry AS e
             INNER JOIN dbo.Hifz_ParaRevision AS rv ON rv.HifzEntryID = e.HifzEntryID
             WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
-              AND e.EntryDate >= @From AND e.EntryDate < @To AND rv.Kind = N'Amukhta'
+              AND e.EntryDate >= @From AND e.EntryDate < @To AND rv.Kind IN (N'Amukhta', N'Tilawat')
             """, con))
         {
             am.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
@@ -532,14 +563,17 @@ public sealed class HifzService
             {
                 var day = ((DateTime)r[0]).Date;
                 if (day.Month != month) continue;
-                var portion = r[1]?.ToString();
-                daily[day.Day - 1].AmukhtaParas += portion is "FirstHalf" or "SecondHalf" ? 0.5 : 1;
+                var add = r[2]?.ToString() is "FirstHalf" or "SecondHalf" ? 0.5 : 1;
+                if (r[1]?.ToString() == "Tilawat")
+                    daily[day.Day - 1].TilawatParas += add;
+                else
+                    daily[day.Day - 1].AmukhtaParas += add;
             }
         }
 
         dto.Daily = daily.ToList();
         dto.MonthSabakLines = daily.Sum(d => d.SabakLines);
-        dto.MonthEntryDays = daily.Count(d => d.SabakLines > 0 || d.SatPages > 0 || d.AmukhtaParas > 0);
+        dto.MonthEntryDays = daily.Count(d => d.SabakLines > 0 || d.SatPages > 0 || d.AmukhtaParas > 0 || d.TilawatParas > 0);
         dto.MonthSabakText = HifzFormat.FormatParaPageLine(dto.MonthSabakLines, bangla);
         dto.MonthSabakLinesText = HifzFormat.FormatLinesCount(dto.MonthSabakLines, bangla);
         var avg = dto.MonthEntryDays > 0 ? (int)Math.Round(dto.MonthSabakLines / (double)dto.MonthEntryDays) : 0;
@@ -580,7 +614,12 @@ public sealed class HifzService
                     : HifzFormat.FormatParaPageLine(d.SabakLines, bangla, bangla ? "—" : "—"),
                 SatPages = d.SatPages,
                 SatQuality = d.SatQuality,
-                AmukhtaParas = d.AmukhtaParas
+                AmukhtaParas = d.AmukhtaParas,
+                NoAmukhtaReason = d.NoAmukhtaReason,
+                AmukhtaText = HifzFormat.FormatRevisionAmount(d.AmukhtaParas, d.NoAmukhtaReason, bangla),
+                TilawatParas = d.TilawatParas,
+                NoTilawatReason = d.NoTilawatReason,
+                TilawatText = HifzFormat.FormatRevisionAmount(d.TilawatParas, d.NoTilawatReason, bangla)
             })
             .ToList();
 
@@ -631,13 +670,16 @@ public sealed class HifzService
                     WHERE x.HifzEntryID = e.HifzEntryID) AS Pages,
                    (SELECT SUM(CASE WHEN rv.Portion IN (N'FirstHalf', N'SecondHalf') THEN 0.5 ELSE 1 END)
                     FROM dbo.Hifz_ParaRevision AS rv
-                    WHERE rv.HifzEntryID = e.HifzEntryID AND rv.Kind = N'Amukhta') AS Amukhta{reason}
+                    WHERE rv.HifzEntryID = e.HifzEntryID AND rv.Kind = N'Amukhta') AS Amukhta,
+                   (SELECT SUM(CASE WHEN rv.Portion IN (N'FirstHalf', N'SecondHalf') THEN 0.5 ELSE 1 END)
+                    FROM dbo.Hifz_ParaRevision AS rv
+                    WHERE rv.HifzEntryID = e.HifzEntryID AND rv.Kind = N'Tilawat') AS Tilawat{reason}
             FROM dbo.Hifz_Daily_Entry AS e
             LEFT JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
             LEFT JOIN dbo.Hifz_SatSabak AS sat ON sat.HifzEntryID = e.HifzEntryID
             WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
               AND e.EntryDate >= @From AND e.EntryDate < @MonthStart
-            """.Replace("{reason}", await HasNoSabakReasonAsync(con, null, ct) ? ", e.NoSabakReason" : ""), con);
+            """.Replace("{reason}", await ReasonColumnsSql(con, null, "e", ct)), con);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
         cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
         cmd.Parameters.Add("@From", SqlDbType.Date).Value = from.Date;
@@ -652,8 +694,9 @@ public sealed class HifzService
                 SatQuality = r["Quality"] is DBNull ? null : r["Quality"]?.ToString(),
                 SatPages = r["Pages"] is DBNull ? 0 : Convert.ToInt32(r["Pages"]),
                 AmukhtaParas = r["Amukhta"] is DBNull ? 0 : Convert.ToDouble(r["Amukhta"]),
-                NoSabakReason = SafeOrdinal(r, "NoSabakReason") is var ro and >= 0 && !r.IsDBNull(ro) ? r.GetString(ro) : null
+                TilawatParas = SafeOrdinal(r, "Tilawat") is var to and >= 0 && !r.IsDBNull(to) ? Convert.ToDouble(r[to]) : 0
             });
+            ApplyReasons(r, extra[^1]);
         }
         return extra;
     }
@@ -721,9 +764,11 @@ public sealed class HifzService
             }
         }
 
+        var hasPages = await HasSabakPagesAsync(con, null, ct);
+        var sabakRows = new List<(int Id, int Sp, int SPg, int SL, int Ep, int EPg, int EL)>();
         await using (var sab = new SqlCommand(
             """
-            SELECT s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine
+            SELECT s.SabakID, s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine
             FROM dbo.Hifz_Daily_Entry AS e
             INNER JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
             WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
@@ -734,26 +779,73 @@ public sealed class HifzService
             await using var r = await sab.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                var sp = Convert.ToInt32(r[0]);
-                var sPg = Convert.ToInt32(r[1]);
-                var sL = Convert.ToInt32(r[2]);
-                var ep = Convert.ToInt32(r[3]);
-                var ePg = Convert.ToInt32(r[4]);
-                var eL = Convert.ToInt32(r[5]);
-                for (var p = sp; p <= ep && p <= 30; p++)
+                sabakRows.Add((
+                    Convert.ToInt32(r[0]),
+                    Convert.ToInt32(r[1]),
+                    Convert.ToInt32(r[2]),
+                    Convert.ToInt32(r[3]),
+                    Convert.ToInt32(r[4]),
+                    Convert.ToInt32(r[5]),
+                    Convert.ToInt32(r[6])));
+            }
+        }
+
+        var pagesBySabak = new Dictionary<int, List<(int Page, string Portion)>>();
+        if (hasPages && sabakRows.Count > 0)
+        {
+            var ids = string.Join(",", sabakRows.Select(x => x.Id));
+            await using var pc = new SqlCommand(
+                "SELECT SabakID, PageNo, Portion FROM dbo.Hifz_Sabak_Page WHERE SabakID IN (" + ids + ")", con);
+            await using var pr = await pc.ExecuteReaderAsync(ct);
+            while (await pr.ReadAsync(ct))
+            {
+                var id = Convert.ToInt32(pr[0]);
+                if (!pagesBySabak.TryGetValue(id, out var list))
                 {
-                    int endLines;
-                    if (p < ep)
-                        endLines = HifzFormat.LinesPerPara;
-                    else
-                        endLines = (ePg - 1) * 20 + eL;
-                    if (p == sp && p == ep)
-                        endLines = Math.Max(endLines, (ePg - 1) * 20 + eL);
-                    if (endLines > covered[p])
-                        covered[p] = Math.Min(endLines, HifzFormat.LinesPerPara);
-                    if (covered[p] >= HifzFormat.LinesPerPara)
-                        pos.SabakCompletedParas.Add(p);
+                    list = [];
+                    pagesBySabak[id] = list;
                 }
+                list.Add((Convert.ToInt32(pr[1]), pr[2]?.ToString() ?? "Full"));
+            }
+        }
+
+        foreach (var row in sabakRows)
+        {
+            if (pagesBySabak.TryGetValue(row.Id, out var pgs) && pgs.Count > 0)
+            {
+                var para = row.Sp is >= 1 and <= 30 ? row.Sp : row.Ep;
+                foreach (var (page, portion) in pgs)
+                {
+                    if (page is < 1 or > 20 || para is < 1 or > 30)
+                        continue;
+                    var endLines = (page - 1) * 20 + (portion == "FirstHalf" ? 10 : 20);
+                    if (endLines > covered[para])
+                        covered[para] = Math.Min(endLines, HifzFormat.LinesPerPara);
+                    if (covered[para] >= HifzFormat.LinesPerPara)
+                        pos.SabakCompletedParas.Add(para);
+                }
+                continue;
+            }
+
+            var sp = row.Sp;
+            var sPg = row.SPg;
+            var sL = row.SL;
+            var ep = row.Ep;
+            var ePg = row.EPg;
+            var eL = row.EL;
+            for (var p = sp; p <= ep && p <= 30; p++)
+            {
+                int endLines;
+                if (p < ep)
+                    endLines = HifzFormat.LinesPerPara;
+                else
+                    endLines = (ePg - 1) * 20 + eL;
+                if (p == sp && p == ep)
+                    endLines = Math.Max(endLines, (ePg - 1) * 20 + eL);
+                if (endLines > covered[p])
+                    covered[p] = Math.Min(endLines, HifzFormat.LinesPerPara);
+                if (covered[p] >= HifzFormat.LinesPerPara)
+                    pos.SabakCompletedParas.Add(p);
             }
         }
 
@@ -845,7 +937,7 @@ public sealed class HifzService
         await con.OpenAsync(ct);
         await using var cmd = new SqlCommand(
             """
-            SELECT TOP (1) s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine, s.TotalLines, s.Quality
+            SELECT TOP (1) e.HifzEntryID, s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine, s.TotalLines, s.Quality
             FROM dbo.Hifz_Daily_Entry AS e
             INNER JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
             WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID AND e.EntryDate < @Date
@@ -854,34 +946,75 @@ public sealed class HifzService
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
         cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
         cmd.Parameters.Add("@Date", SqlDbType.Date).Value = before.Date;
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        if (!await r.ReadAsync(ct))
-            return null;
-        return ReadSabak(r);
+        int lastEntryId;
+        HifzSabakDto? last;
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (!await r.ReadAsync(ct))
+                return null;
+            lastEntryId = Convert.ToInt32(r[0]);
+            last = ReadSabak(r, 1);
+        }
+        await FillSabakPagesAsync(con, null, last, lastEntryId, ct);
+        return last;
     }
 
-    private static async Task<HifzSabakDto?> LoadSabakAsync(SqlConnection con, int entryId, CancellationToken ct)
+    private async Task<HifzSabakDto?> LoadSabakAsync(SqlConnection con, SqlTransaction? tx, int entryId, CancellationToken ct)
     {
         await using var cmd = new SqlCommand(
             """
             SELECT StartPara, StartPage, StartLine, EndPara, EndPage, EndLine, TotalLines, Quality
             FROM dbo.Hifz_Sabak WHERE HifzEntryID = @Id
-            """, con);
+            """, con, tx);
         cmd.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct) ? ReadSabak(r) : null;
+        HifzSabakDto? dto;
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            dto = await r.ReadAsync(ct) ? ReadSabak(r) : null;
+        if (dto is not null)
+            await FillSabakPagesAsync(con, tx, dto, entryId, ct);
+        return dto;
     }
 
-    private static HifzSabakDto ReadSabak(SqlDataReader r) => new()
+    private async Task FillSabakPagesAsync(SqlConnection con, SqlTransaction? tx, HifzSabakDto dto, int entryId, CancellationToken ct)
     {
-        StartPara = Convert.ToInt32(r[0]),
-        StartPage = Convert.ToInt32(r[1]),
-        StartLine = Convert.ToInt32(r[2]),
-        EndPara = Convert.ToInt32(r[3]),
-        EndPage = Convert.ToInt32(r[4]),
-        EndLine = Convert.ToInt32(r[5]),
-        TotalLines = Convert.ToInt32(r[6]),
-        Quality = r[7]?.ToString() ?? "Uttam"
+        dto.ParaNo = dto.StartPara is >= 1 and <= 30 ? dto.StartPara : dto.EndPara;
+        dto.Pages = [];
+        if (await HasSabakPagesAsync(con, tx, ct))
+        {
+            await using var cmd = new SqlCommand(
+                """
+                SELECT p.PageNo, p.Portion
+                FROM dbo.Hifz_Sabak_Page AS p
+                INNER JOIN dbo.Hifz_Sabak AS s ON s.SabakID = p.SabakID
+                WHERE s.HifzEntryID = @Id
+                ORDER BY p.PageNo
+                """, con, tx);
+            cmd.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                dto.Pages.Add(new HifzSabakPageDto
+                {
+                    PageNo = Convert.ToInt32(r[0]),
+                    Portion = r[1]?.ToString() ?? "Full"
+                });
+            }
+            dto.Pages = HifzFormat.NormalizePages(dto.Pages);
+        }
+        if (dto.Pages.Count == 0)
+            dto.Pages = HifzFormat.PagesFromRange(dto.StartPara, dto.StartPage, dto.StartLine, dto.EndPara, dto.EndPage, dto.EndLine);
+    }
+
+    private static HifzSabakDto ReadSabak(SqlDataReader r, int i = 0) => new()
+    {
+        StartPara = Convert.ToInt32(r[i]),
+        StartPage = Convert.ToInt32(r[i + 1]),
+        StartLine = Convert.ToInt32(r[i + 2]),
+        EndPara = Convert.ToInt32(r[i + 3]),
+        EndPage = Convert.ToInt32(r[i + 4]),
+        EndLine = Convert.ToInt32(r[i + 5]),
+        TotalLines = Convert.ToInt32(r[i + 6]),
+        Quality = r[i + 7]?.ToString() ?? "Uttam"
     };
 
     private static async Task<HifzSatSabakDto?> LoadSatAsync(SqlConnection con, int entryId, CancellationToken ct)
@@ -932,6 +1065,30 @@ public sealed class HifzService
 
     private static HifzSabakDto? NormalizeSabak(HifzSabakDto raw)
     {
+        var quality = HifzFormat.IsQuality(raw.Quality) ? raw.Quality : "Uttam";
+        var pages = HifzFormat.NormalizePages(raw.Pages);
+        if (pages.Count > 0)
+        {
+            var para = InRange(raw.ParaNo, 1, 30) ? raw.ParaNo
+                : InRange(raw.StartPara, 1, 30) ? raw.StartPara
+                : 0;
+            if (!InRange(para, 1, 30))
+                return null;
+            var range = HifzFormat.RangeFromPages(pages);
+            return new HifzSabakDto
+            {
+                ParaNo = para,
+                Pages = pages,
+                StartPara = para,
+                StartPage = range.StartPage,
+                StartLine = range.StartLine,
+                EndPara = para,
+                EndPage = range.EndPage,
+                EndLine = range.EndLine,
+                TotalLines = range.TotalLines,
+                Quality = quality
+            };
+        }
         if (!InRange(raw.StartPara, 1, 30) || !InRange(raw.EndPara, 1, 30)
             || !InRange(raw.StartPage, 1, 20) || !InRange(raw.EndPage, 1, 20)
             || !InRange(raw.StartLine, 1, 20) || !InRange(raw.EndLine, 1, 20))
@@ -939,6 +1096,8 @@ public sealed class HifzService
         var lines = HifzFormat.SabakLines(raw.StartPara, raw.StartPage, raw.StartLine, raw.EndPara, raw.EndPage, raw.EndLine);
         return new HifzSabakDto
         {
+            ParaNo = raw.StartPara,
+            Pages = HifzFormat.PagesFromRange(raw.StartPara, raw.StartPage, raw.StartLine, raw.EndPara, raw.EndPage, raw.EndLine),
             StartPara = raw.StartPara,
             StartPage = raw.StartPage,
             StartLine = raw.StartLine,
@@ -946,7 +1105,7 @@ public sealed class HifzService
             EndPage = raw.EndPage,
             EndLine = raw.EndLine,
             TotalLines = lines,
-            Quality = HifzFormat.IsQuality(raw.Quality) ? raw.Quality : "Uttam"
+            Quality = quality
         };
     }
 
@@ -966,7 +1125,10 @@ public sealed class HifzService
         cmd.Parameters.Add("@User", SqlDbType.NVarChar, 256).Value = user;
     }
 
-    private static void AddEntryParams(SqlCommand cmd, SessionSnapshot session, SaveHifzEntryRequest request, DateTime day, bool noSabakCol = false)
+    private static void AddEntryParams(
+        SqlCommand cmd, SessionSnapshot session, SaveHifzEntryRequest request, DateTime day,
+        string? noSabak, string? noAmukhta, string? noTilawat,
+        bool noSabakCol, bool noAmukhtaCol, bool noTilawatCol)
     {
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
         cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
@@ -976,19 +1138,98 @@ public sealed class HifzService
         cmd.Parameters.Add("@Date", SqlDbType.Date).Value = day;
         cmd.Parameters.Add("@Reg", SqlDbType.Int).Value = session.RegistrationID;
         cmd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (object?)EmptyToNull(request.Notes) ?? DBNull.Value;
-        if (noSabakCol)
-            cmd.Parameters.Add("@NoSabak", SqlDbType.NVarChar, 40).Value = (object?)(HifzFormat.IsNoSabakReason(request.NoSabakReason) ? request.NoSabakReason : null) ?? DBNull.Value;
+        AddReasonParams(cmd, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
     }
 
-    private async Task<bool> HasNoSabakReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    private static string ReasonWriteCols(bool sabak, bool amukhta, bool tilawat) =>
+        (sabak ? ", NoSabakReason" : "") + (amukhta ? ", NoAmukhtaReason" : "") + (tilawat ? ", NoTilawatReason" : "");
+
+    private static string ReasonWriteVals(bool sabak, bool amukhta, bool tilawat) =>
+        (sabak ? ", @NoSabak" : "") + (amukhta ? ", @NoAmukhta" : "") + (tilawat ? ", @NoTilawat" : "");
+
+    private static string ReasonWriteSets(bool sabak, bool amukhta, bool tilawat) =>
+        (sabak ? ", NoSabakReason = @NoSabak" : "") + (amukhta ? ", NoAmukhtaReason = @NoAmukhta" : "") + (tilawat ? ", NoTilawatReason = @NoTilawat" : "");
+
+    private static void AddReasonParams(SqlCommand cmd, string? noSabak, string? noAmukhta, string? noTilawat, bool sabak, bool amukhta, bool tilawat)
     {
-        if (_hasNoSabakReason >= 0)
-            return _hasNoSabakReason == 1;
+        if (sabak)
+            cmd.Parameters.Add("@NoSabak", SqlDbType.NVarChar, 40).Value = (object?)noSabak ?? DBNull.Value;
+        if (amukhta)
+            cmd.Parameters.Add("@NoAmukhta", SqlDbType.NVarChar, 40).Value = (object?)noAmukhta ?? DBNull.Value;
+        if (tilawat)
+            cmd.Parameters.Add("@NoTilawat", SqlDbType.NVarChar, 40).Value = (object?)noTilawat ?? DBNull.Value;
+    }
+
+    private async Task<string> ReasonColumnsSql(SqlConnection con, SqlTransaction? tx, string alias, CancellationToken ct)
+    {
+        var prefix = string.IsNullOrEmpty(alias) ? "" : alias + ".";
+        var parts = new List<string>();
+        if (await HasNoSabakReasonAsync(con, tx, ct))
+            parts.Add(prefix + "NoSabakReason");
+        if (await HasNoAmukhtaReasonAsync(con, tx, ct))
+            parts.Add(prefix + "NoAmukhtaReason");
+        if (await HasNoTilawatReasonAsync(con, tx, ct))
+            parts.Add(prefix + "NoTilawatReason");
+        return parts.Count == 0 ? "" : ", " + string.Join(", ", parts);
+    }
+
+    private static string? ReadReason(SqlDataReader r, string name)
+    {
+        var o = SafeOrdinal(r, name);
+        return o >= 0 && !r.IsDBNull(o) ? r.GetString(o) : null;
+    }
+
+    private static void ApplyReasons(SqlDataReader r, HifzDayPointDto slot)
+    {
+        slot.NoSabakReason = ReadReason(r, "NoSabakReason");
+        slot.NoAmukhtaReason = ReadReason(r, "NoAmukhtaReason");
+        slot.NoTilawatReason = ReadReason(r, "NoTilawatReason");
+    }
+
+    private async Task<bool> HasNoSabakReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
+        await HasReasonColumnAsync(con, tx, "NoSabakReason", ct);
+
+    private async Task<bool> HasNoAmukhtaReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
+        await HasReasonColumnAsync(con, tx, "NoAmukhtaReason", ct);
+
+    private async Task<bool> HasNoTilawatReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
+        await HasReasonColumnAsync(con, tx, "NoTilawatReason", ct);
+
+    private async Task<bool> HasReasonColumnAsync(SqlConnection con, SqlTransaction? tx, string column, CancellationToken ct)
+    {
+        var cache = column switch
+        {
+            "NoSabakReason" => _hasNoSabakReason,
+            "NoAmukhtaReason" => _hasNoAmukhtaReason,
+            "NoTilawatReason" => _hasNoTilawatReason,
+            _ => -2
+        };
+        if (cache == -2)
+            return false;
+        if (cache >= 0)
+            return cache == 1;
         await using var cmd = new SqlCommand(
-            "SELECT CASE WHEN COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'NoSabakReason') IS NULL THEN 0 ELSE 1 END",
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'" + column + "') IS NULL THEN 0 ELSE 1 END",
             con, tx);
-        _hasNoSabakReason = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
-        return _hasNoSabakReason == 1;
+        var found = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        switch (column)
+        {
+            case "NoSabakReason": _hasNoSabakReason = found; break;
+            case "NoAmukhtaReason": _hasNoAmukhtaReason = found; break;
+            case "NoTilawatReason": _hasNoTilawatReason = found; break;
+        }
+        return found == 1;
+    }
+
+    private async Task<bool> HasSabakPagesAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_hasSabakPages >= 0)
+            return _hasSabakPages == 1;
+        await using var cmd = new SqlCommand(
+            "SELECT CASE WHEN OBJECT_ID(N'dbo.Hifz_Sabak_Page', N'U') IS NULL THEN 0 ELSE 1 END",
+            con, tx);
+        _hasSabakPages = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+        return _hasSabakPages == 1;
     }
 
     private static int SafeOrdinal(SqlDataReader r, string name)

@@ -117,6 +117,7 @@
                             <th>@Locale.T("hifz.sabak")</th>
                             <th>@Locale.T("hifz.satSabak")</th>
                             <th>@Locale.T("hifz.amukhta")</th>
+                            <th>@Locale.T("hifz.tilawat")</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -125,16 +126,50 @@
                             <tr>
                                 <td>@d.Date.ToString("dd MMM") · @d.Weekday</td>
                                 <td class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</td>
-                                <td>@(d.SatPages > 0 ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali) : "—")</td>
-                                <td>@(d.AmukhtaParas > 0 ? d.AmukhtaParas.ToString(d.AmukhtaParas % 1 == 0 ? "0" : "0.0") : "—")</td>
+                                <td>@SatText(d)</td>
+                                <td class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</td>
+                                <td class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</td>
                             </tr>
                         }
                         @if (data.LastDays.Count == 0)
                         {
-                            <tr><td colspan="4">—</td></tr>
+                            <tr><td colspan="5">—</td></tr>
                         }
                     </tbody>
                 </table>
+            </div>
+            <div class="hifz-days-cards">
+                @if (data.LastDays.Count == 0)
+                {
+                    <p class="hifz-muted">—</p>
+                }
+                else
+                {
+                    @foreach (var d in data.LastDays)
+                    {
+                        <article class="hifz-day-card">
+                            <h3>@d.Date.ToString("dd MMM") · @d.Weekday</h3>
+                            <dl>
+                                <div>
+                                    <dt>@Locale.T("hifz.sabak")</dt>
+                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoSabakReason) ? null : "hifz-miss")">@d.SabakText</dd>
+                                </div>
+                                <div>
+                                    <dt>@Locale.T("hifz.satSabak")</dt>
+                                    <dd>@SatText(d)</dd>
+                                </div>
+                                <div>
+                                    <dt>@Locale.T("hifz.amukhta")</dt>
+                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</dd>
+                                </div>
+                                <div>
+                                    <dt>@Locale.T("hifz.tilawat")</dt>
+                                    <dd class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</dd>
+                                </div>
+                            </dl>
+                        </article>
+                    }
+                }
             </div>
         </section>
         </div>
@@ -243,6 +278,11 @@
         var days = data?.Daily ?? [];
         return b => b.AddMarkupContent(0, SvgBars(days.Select(d => (double)d.SatPages), days.Select(d => d.SatQuality), days.Select(d => d.Date.Day.ToString())));
     }
+
+    private string SatText(HifzDayRowDto d) =>
+        d.SatPages > 0
+            ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali)
+            : "—";
 
     private RenderFragment AmukhtaChart()
     {
