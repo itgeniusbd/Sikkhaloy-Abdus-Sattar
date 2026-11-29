@@ -211,6 +211,13 @@
                                     <span class="hifz-th-short">@(Locale.IsBengali ? "সবিনা" : "Sabina")</span>
                                 </th>
                             }
+                            @if (ShowNotesCol)
+                            {
+                                <th>
+                                    <span class="hifz-th-full">@Locale.T("hifz.notes")</span>
+                                    <span class="hifz-th-short">@Locale.T("hifz.notes")</span>
+                                </th>
+                            }
                             @if (!ShowAnyDayMetric)
                             {
                                 <th></th>
@@ -244,6 +251,10 @@
                                 @if (ShowSabinaCol)
                                 {
                                     <td class="@MetricClass(d.SabinaText)">@d.SabinaText</td>
+                                }
+                                @if (ShowNotesCol)
+                                {
+                                    <td class="@MetricClass(NoteText(d))" title="@NoteTitle(d)">@NoteText(d)</td>
                                 }
                                 @if (!ShowAnyDayMetric)
                                 {
@@ -382,7 +393,8 @@
     private bool ShowAmukhtaCol => PeriodDays.Any(HasAmukhta);
     private bool ShowTilawatCol => PeriodDays.Any(HasTilawat);
     private bool ShowSabinaCol => PeriodDays.Any(HasSabina);
-    private bool ShowAnyDayMetric => ShowSabakCol || ShowSatCol || ShowAmukhtaCol || ShowTilawatCol || ShowSabinaCol;
+    private bool ShowNotesCol => PeriodDays.Any(HasNotes);
+    private bool ShowAnyDayMetric => ShowSabakCol || ShowSatCol || ShowAmukhtaCol || ShowTilawatCol || ShowSabinaCol || ShowNotesCol;
     private int DayColSpan =>
         1
         + (ShowSabakCol ? 1 : 0)
@@ -390,6 +402,7 @@
         + (ShowAmukhtaCol ? 1 : 0)
         + (ShowTilawatCol ? 1 : 0)
         + (ShowSabinaCol ? 1 : 0)
+        + (ShowNotesCol ? 1 : 0)
         + (ShowAnyDayMetric ? 0 : 1);
 
     private static string? MetricClass(string? text, string? reason = null)
@@ -409,6 +422,15 @@
 
     private static bool HasSabina(HifzDayRowDto d) =>
         !string.IsNullOrWhiteSpace(d.SabinaText) && d.SabinaText.Trim() != "—";
+
+    private static bool HasNotes(HifzDayRowDto d) =>
+        !string.IsNullOrWhiteSpace(d.Notes);
+
+    private static string NoteText(HifzDayRowDto d) =>
+        string.IsNullOrWhiteSpace(d.Notes) ? "—" : d.Notes.Trim();
+
+    private static string? NoteTitle(HifzDayRowDto d) =>
+        string.IsNullOrWhiteSpace(d.Notes) ? null : d.Notes.Trim();
 
     private bool ChartCompact => PeriodDays.Count > 14;
 

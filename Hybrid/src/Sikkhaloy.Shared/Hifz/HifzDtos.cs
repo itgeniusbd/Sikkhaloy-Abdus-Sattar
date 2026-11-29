@@ -157,6 +157,7 @@ public sealed class HifzDayPointDto
     public string? NoAmukhtaReason { get; set; }
     public double TilawatParas { get; set; }
     public string? NoTilawatReason { get; set; }
+    public string? Notes { get; set; }
 }
 
 public sealed class HifzWeekPointDto
@@ -181,6 +182,7 @@ public sealed class HifzDayRowDto
     public string TilawatText { get; set; } = "";
     public string? NoTilawatReason { get; set; }
     public string SabinaText { get; set; } = "";
+    public string? Notes { get; set; }
 }
 
 public sealed class HifzProgressDto

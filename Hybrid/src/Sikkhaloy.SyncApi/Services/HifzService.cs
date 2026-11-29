@@ -498,7 +498,7 @@ public sealed class HifzService
         await using (var cmd = new SqlCommand(
             """
             SELECT e.HifzEntryID, e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines,
-                   sat.ParaNo, sat.Quality{reason}
+                   sat.ParaNo, sat.Quality, e.Notes{reason}
             FROM dbo.Hifz_Daily_Entry AS e
             LEFT JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
             LEFT JOIN dbo.Hifz_SatSabak AS sat ON sat.HifzEntryID = e.HifzEntryID
@@ -519,6 +519,7 @@ public sealed class HifzService
                 if (!r.IsDBNull(r.GetOrdinal("Quality")))
                     slot.SatQuality = r["Quality"]?.ToString();
                 ApplyReasons(r, slot);
+                slot.Notes = ReadReason(r, "Notes");
             }
         }
 
@@ -615,7 +616,8 @@ public sealed class HifzService
                 TilawatParas = d.TilawatParas,
                 NoTilawatReason = d.NoTilawatReason,
                 TilawatText = HifzFormat.FormatRevisionAmount(d.TilawatParas, d.NoTilawatReason, bangla),
-                SabinaText = HifzFormat.FormatParaList(sabinaByDate.GetValueOrDefault(d.Date), bangla)
+                SabinaText = HifzFormat.FormatParaList(sabinaByDate.GetValueOrDefault(d.Date), bangla),
+                Notes = d.Notes
             })
             .ToList();
 
@@ -657,7 +659,7 @@ public sealed class HifzService
         var extra = new List<HifzDayPointDto>();
         await using var cmd = new SqlCommand(
             """
-            SELECT e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines, sat.Quality,
+            SELECT e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines, sat.Quality, e.Notes,
                    (SELECT COUNT(*) FROM dbo.Hifz_SatSabak_Page AS p
                     INNER JOIN dbo.Hifz_SatSabak AS x ON x.SatSabakID = p.SatSabakID
                     WHERE x.HifzEntryID = e.HifzEntryID) AS Pages,
@@ -690,6 +692,7 @@ public sealed class HifzService
                 TilawatParas = SafeOrdinal(r, "Tilawat") is var to and >= 0 && !r.IsDBNull(to) ? Convert.ToDouble(r[to]) : 0
             });
             ApplyReasons(r, extra[^1]);
+            extra[^1].Notes = ReadReason(r, "Notes");
         }
         return extra;
     }
