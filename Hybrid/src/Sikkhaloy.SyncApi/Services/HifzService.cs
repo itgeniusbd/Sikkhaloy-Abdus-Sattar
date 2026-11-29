@@ -35,8 +35,9 @@ public sealed class HifzService
 
     public async Task<bool> TableReadyAsync(CancellationToken ct)
     {
-        if (_hasTeacherTable >= 0)
-            return _hasTeacherTable == 1;
+        // Remember a positive result, but re-check if the table was missing when this process started.
+        if (_hasTeacherTable == 1)
+            return true;
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await using var cmd = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Hifz_Teacher', N'U') IS NOT NULL THEN 1 ELSE 0 END", con);
@@ -44,9 +45,32 @@ public sealed class HifzService
         return _hasTeacherTable == 1;
     }
 
+    private async Task<int> ResolveTeacherIdAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.TeacherID > 0)
+            return session.TeacherID;
+        if (session.SchoolID <= 0 || session.RegistrationID <= 0)
+            return 0;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT TOP 1 TeacherID
+FROM dbo.Teacher
+WHERE SchoolID = @SchoolID AND TeacherRegistrationID = @RegistrationID
+ORDER BY TeacherID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@RegistrationID", SqlDbType.Int).Value = session.RegistrationID;
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
     public async Task<bool> IsTeacherAllowedAsync(SessionSnapshot session, CancellationToken ct)
     {
-        if (session.SchoolID <= 0 || session.TeacherID <= 0)
+        if (session.SchoolID <= 0)
+            return false;
+        var teacherId = await ResolveTeacherIdAsync(session, ct);
+        if (teacherId <= 0)
             return false;
         if (!await TableReadyAsync(ct))
             return false;
@@ -58,7 +82,7 @@ FROM dbo.Hybrid_Hifz_Teacher
 WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID
 """, con);
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
-        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = teacherId;
         var found = await cmd.ExecuteScalarAsync(ct);
         return found is not null && found is not DBNull;
     }

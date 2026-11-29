@@ -30,7 +30,7 @@ else
             }
         </a>
         <div class="sp-top-actions">
-            <select class="sp-year" @bind="selectedYearId" @bind:after="OnYearChanged" disabled="@yearBusy" title="@Locale.T("stu.session")">
+            <select class="sp-year" value="@selectedYearId" @onchange="OnYearSelected" disabled="@yearBusy" title="@Locale.T("stu.session")">
                 @if (years.Count == 0)
                 {
                     <option value="0">@Locale.T("sidebar.session", "—")</option>
@@ -71,7 +71,7 @@ else
             <NavLink href="attendance/my-punch" @onclick="CloseMenu" class="sp-side-go">@CalIco @Locale.T("face.go.title")</NavLink>
             <label class="sp-year-side">
                 <span>@Locale.T("stu.session")</span>
-                <select @bind="selectedYearId" @bind:after="OnYearChanged" disabled="@yearBusy">
+                <select value="@selectedYearId" @onchange="OnYearSelected" disabled="@yearBusy">
                     @if (years.Count == 0)
                     {
                         <option value="0">—</option>
@@ -147,6 +147,7 @@ else
     private CancellationTokenSource? _voiceWatch;
     private bool yearBusy;
     private string selectedYearId = "0";
+    private int committedYearId;
     private string? photoUrl;
     private string? yearName;
     private string schoolName = "";
@@ -214,7 +215,8 @@ else
         Session.Changed += OnChanged;
         FeedbackInbox.Changed += OnChanged;
         PushInbox.Changed += OnChanged;
-        selectedYearId = (Session.Current?.EducationYearID ?? 0).ToString();
+        committedYearId = Session.Current?.EducationYearID ?? 0;
+        selectedYearId = committedYearId.ToString();
         LoadSchoolHeader();
         ready = true;
         try
@@ -287,7 +289,15 @@ else
                     }
                 ];
             }
-            selectedYearId = (Session.Current?.EducationYearID ?? 0).ToString();
+            if (!yearBusy)
+            {
+                var sessionYear = Session.Current?.EducationYearID ?? 0;
+                if (committedYearId <= 0 || selectedYearId == committedYearId.ToString() || selectedYearId == "0")
+                {
+                    committedYearId = sessionYear;
+                    selectedYearId = committedYearId.ToString();
+                }
+            }
             yearName = years.FirstOrDefault(x => x.EducationYearID.ToString() == selectedYearId)?.Name ?? yearName;
             await InvokeAsync(StateHasChanged);
         }
@@ -296,28 +306,39 @@ else
         }
     }
 
-    private async Task OnYearChanged()
+    private async Task OnYearSelected(ChangeEventArgs e)
     {
-        if (Session.Current is null || yearBusy)
-            return;
-        if (!int.TryParse(selectedYearId, out var yearId) || yearId <= 0)
-            return;
-        if (yearId == Session.Current.EducationYearID)
+        if (Session.Current is null)
             return;
 
+        if (!int.TryParse(Convert.ToString(e.Value), out var yearId) || yearId <= 0)
+        {
+            selectedYearId = committedYearId.ToString();
+            return;
+        }
+
+        // Two selects share one value. Changing one can let the other fire onchange
+        // with the previous year; ignore that write-back so a successful switch stays.
+        if (yearBusy || yearId == committedYearId)
+        {
+            selectedYearId = committedYearId.ToString();
+            return;
+        }
+
+        selectedYearId = yearId.ToString();
         yearBusy = true;
         try
         {
             if (string.IsNullOrWhiteSpace(Session.AccessToken))
             {
-                selectedYearId = Session.Current.EducationYearID.ToString();
+                selectedYearId = committedYearId.ToString();
                 return;
             }
 
             var result = await Api.SwitchYearAsync(Session.AccessToken, yearId);
             if (!result.Succeeded || result.Session is null)
             {
-                selectedYearId = Session.Current.EducationYearID.ToString();
+                selectedYearId = committedYearId.ToString();
                 return;
             }
 
@@ -325,12 +346,15 @@ else
             Session.Set(result, notify: false);
             await OfflineAuth.UpdateCachedSessionAsync(result);
             yearName = years.FirstOrDefault(x => x.EducationYearID == yearId)?.Name ?? yearName;
-            selectedYearId = Session.Current.EducationYearID.ToString();
+            committedYearId = result.Session.EducationYearID > 0 ? result.Session.EducationYearID : yearId;
+            selectedYearId = committedYearId.ToString();
+            await InvokeAsync(StateHasChanged);
+            await Task.Yield();
             Session.NotifyChanged();
         }
         catch
         {
-            selectedYearId = Session.Current?.EducationYearID.ToString() ?? "0";
+            selectedYearId = committedYearId.ToString();
         }
         finally
         {

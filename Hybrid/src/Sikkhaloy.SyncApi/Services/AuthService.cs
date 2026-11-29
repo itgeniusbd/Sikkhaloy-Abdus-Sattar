@@ -403,10 +403,7 @@ SELECT TOP 1
 FROM dbo.Registration
 INNER JOIN dbo.SchoolInfo ON Registration.SchoolID = SchoolInfo.SchoolID
 INNER JOIN dbo.Teacher ON Teacher.SchoolID = Registration.SchoolID
-    AND (
-        Teacher.TeacherRegistrationID = Registration.RegistrationID
-        OR Teacher.RegistrationID = Registration.RegistrationID
-    )
+    AND Teacher.TeacherRegistrationID = Registration.RegistrationID
 LEFT JOIN dbo.Education_Year_User ON Registration.RegistrationID = Education_Year_User.RegistrationID
     AND Education_Year_User.SchoolID = Registration.SchoolID
 OUTER APPLY (
@@ -418,7 +415,7 @@ OUTER APPLY (
 ) AS CurrentYear
 WHERE Registration.UserName = @UserName
   AND Registration.Validation = N'Valid'
-ORDER BY CASE WHEN Education_Year_User.EducationYearID IS NULL THEN 1 ELSE 0 END
+ORDER BY Teacher.TeacherID
 """;
         await using var cmd = new SqlCommand(sql, con);
         cmd.Parameters.AddWithValue("@UserName", userName);
@@ -744,7 +741,7 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID";
                     DisplayName = string.IsNullOrWhiteSpace(teacher.Value.DisplayName)
                         ? session.UserName
                         : teacher.Value.DisplayName,
-                    TeacherID = teacher.Value.TeacherID,
+                    TeacherID = session.TeacherID > 0 ? session.TeacherID : teacher.Value.TeacherID,
                     EmployeeID = teacher.Value.EmployeeID
                 }
             };
