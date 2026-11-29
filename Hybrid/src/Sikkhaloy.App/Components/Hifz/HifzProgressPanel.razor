@@ -78,7 +78,10 @@
                     @foreach (var row in SabakSeries())
                     {
                         <div class="hifz-series-day @row.Css">
-                            <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                            <span class="hifz-series-when">
+                                <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                                <span class="hifz-series-week">@DayWeekday(row.Date)</span>
+                            </span>
                             @SeriesLine(row.Css, row.Share, row.Label)
                         </div>
                     }
@@ -100,7 +103,10 @@
                     @foreach (var row in SatSeries())
                     {
                         <div class="hifz-series-day @row.Css">
-                            <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                            <span class="hifz-series-when">
+                                <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                                <span class="hifz-series-week">@DayWeekday(row.Date)</span>
+                            </span>
                             @SeriesLine(row.Css, row.Share, row.Label)
                         </div>
                     }
@@ -140,6 +146,7 @@
         <div class="hifz-bottom">
         <section class="hifz-card">
             <h2>@Locale.T("hifz.paraMap")</h2>
+            <div class="hifz-map-body">
             <div class="hifz-para-grid">
                 @foreach (var p in data.Paras)
                 {
@@ -159,6 +166,7 @@
                 <span><i class="now"></i>@Locale.T("hifz.current")</span>
                 <span><i class="left"></i>@Locale.T("hifz.left")</span>
             </p>
+            </div>
         </section>
 
         <section class="hifz-card">
@@ -408,6 +416,16 @@
         Locale.IsBengali
             ? $"{HifzFormat.ToBn(day.Day)}/{HifzFormat.ToBn(day.Month)}"
             : day.ToString("d/M");
+
+    private string DayWeekday(DateTime day)
+    {
+        foreach (var d in PeriodDays)
+        {
+            if (d.Date.Date == day.Date && !string.IsNullOrWhiteSpace(d.Weekday))
+                return d.Weekday;
+        }
+        return Locale.IsBengali ? day.ToString("dddd") : day.ToString("ddd");
+    }
 
     private static bool HasSabak(HifzDayRowDto d) =>
         d.SabakLines > 0 || !string.IsNullOrWhiteSpace(d.NoSabakReason);
