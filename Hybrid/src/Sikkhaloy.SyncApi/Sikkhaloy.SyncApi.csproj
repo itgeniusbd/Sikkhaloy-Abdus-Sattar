@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Sikkhaloy.SyncApi</RootNamespace>
     <UserSecretsId>sikkhaloy-syncapi-dev</UserSecretsId>
+    <DefaultItemExcludes>$(DefaultItemExcludes);App_Data\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="Exists('App_Data\firebase-adminsdk.json')">
-    <Content Update="App_Data\firebase-adminsdk.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="App_Data\firebase-adminsdk.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Fallback if Directory.Build.targets is not imported -->
