@@ -31,6 +31,16 @@
     <ProjectReference Include="..\Sikkhaloy.Shared\Sikkhaloy.Shared.csproj" />
   </ItemGroup>
 
+  <!-- Development: put the background agent (built by the solution, see Sikkhaloy.SyncAgent) next to the app so the
+       background-sync panel can be tried from Visual Studio. Installed copies get it from Installer\Build-Installer.ps1. -->
+  <Target Name="CopySyncAgentForDev" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <ItemGroup>
+      <SyncAgentDevFiles Include="$(MSBuildThisFileDirectory)..\Sikkhaloy.SyncAgent\bin\$(Configuration)\$(TargetFramework)\SikkhaloyHybrid.SyncAgent.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SyncAgentDevFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          ContinueOnError="true" Condition="'@(SyncAgentDevFiles)' != ''" />
+  </Target>
+
   <ItemGroup>
     <None Remove="Assets\app.ico" />
     <Resource Include="Assets\app.ico" />

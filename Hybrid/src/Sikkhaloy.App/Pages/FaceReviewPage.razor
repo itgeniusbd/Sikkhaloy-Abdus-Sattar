@@ -1,0 +1,247 @@
+@page "/attendance/face-review"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using Sikkhaloy.Shared.Face
+
+@* Suspicious face / GPS punches (low score, repeated picture, mock or outside location, near-miss) - the office approves or rejects each one. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=1" />
+<div class="sms-ui-page fc-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>
+            </span>
+            <div>
+                <h1>@Locale.T("face.rev.title")</h1>
+                <p>@Locale.T("face.rev.sub")</p>
+            </div>
+        </div>
+        @if (model is not null && string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            <div class="sms-ui-bal"><small>@Locale.T("face.rev.pending")</small><span><strong>@model.PendingCount</strong> @Locale.T("face.rev.pendingUnit")</span></div>
+        }
+    </header>
+
+    <section class="sms-ui-card">
+        <div class="fc-filters">
+            <div class="fc-seg">
+                @foreach (var (value, label) in States)
+                {
+                    <button type="button" class="@(state == value ? "is-on" : null)" @onclick="() => SetStateAsync(value)">@Locale.T(label)</button>
+                }
+            </div>
+            <label class="fc-field"><span>@Locale.T("face.rev.days")</span>
+                <select @bind="days" @bind:after="LoadAsync">
+                    <option value="3">@Locale.T("face.rev.d3")</option>
+                    <option value="7">@Locale.T("face.rev.d7")</option>
+                    <option value="30">@Locale.T("face.rev.d30")</option>
+                    <option value="90">@Locale.T("face.rev.d90")</option>
+                </select></label>
+            <button type="button" class="sms-ui-btn is-ghost" disabled="@loading" @onclick="LoadAsync">@Locale.T("face.refresh")</button>
+        </div>
+
+        @if (!string.IsNullOrEmpty(message)) { <div class="sms-ui-alert @(messageOk ? "is-info" : "is-warn")">@message</div> }
+
+        @if (loading)
+        {
+            <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
+        }
+        else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
+        }
+        else if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, "face.noSchema")</div>
+        }
+        else if (model.Rows.Count == 0)
+        {
+            <p class="fc-muted">@Locale.T("face.rev.empty")</p>
+        }
+        else
+        {
+            <table class="fc-review">
+                <thead><tr><th>@Locale.T("face.rev.thPhoto")</th><th>@Locale.T("face.rev.thTime")</th><th>@Locale.T("face.rev.thName")</th><th>@Locale.T("face.rev.thSource")</th><th>@Locale.T("face.rev.thCause")</th><th>@Locale.T("face.rev.thScore")</th><th>@Locale.T("face.rev.thDist")</th><th>@Locale.T("face.rev.thResult")</th><th>@Locale.T("face.rev.thState")</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var r in model.Rows)
+                {
+                    <tr>
+                        <td>@if (r.HasImage) { <button type="button" class="fc-rowbtn" @onclick="() => ShowProofAsync(r)">@Locale.T("face.rev.view")</button> } else { <span class="fc-muted">@NoPhotoText(r)</span> }</td>
+                        <td>@ClockText.Stamp(r.ServerTime, "dd-MMM")@if (r.QueueAgeSec is > 300) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.offline", r.QueueAgeSec / 60)</small> }</td>
+                        <td><b>@r.Name</b><small class="fc-muted" style="display:block">@r.Code · @Locale.T(r.UserType == FaceKinds.Student ? "face.rev.student" : "face.rev.staff")</small></td>
+                        <td>@Locale.T(r.Source == FaceSources.Kiosk ? "face.rev.kiosk" : "face.rev.phone")@if (!string.IsNullOrEmpty(r.DeviceName)) { <small class="fc-muted" style="display:block">@r.DeviceName</small> }</td>
+                        <td><div class="fc-flags">
+                            @foreach (var c in Causes(r)) { <span class="fc-pill is-warn">@c</span> }
+                        </div></td>
+                        <td>@(r.Score is null ? "—" : r.Score.Value.ToString("0.00"))@if (r.Threshold is not null) { <small class="fc-muted" style="display:block">@Locale.T("face.rev.limit", r.Threshold.Value.ToString("0.00"))</small> }</td>
+                        <td>@(r.DistanceM is null ? "—" : Locale.T("face.rev.metres", r.DistanceM.Value.ToString("0")))@if (r.AccuracyM is not null) { <small class="fc-muted" style="display:block">±@Locale.T("face.rev.metres", r.AccuracyM.Value.ToString("0"))</small> }</td>
+                        <td>@if (r.Outcome == "Applied") { <span class="fc-pill is-ok">@Locale.T("face.rev.marked")@(string.IsNullOrEmpty(r.Attendance) ? "" : " · " + r.Attendance)</span> } else { <span class="fc-pill is-bad">@Locale.T("face.rev.notMarked")</span> }</td>
+                        <td>@StateText(r.ReviewState)</td>
+                        <td>
+                            @if (r.ReviewState == FaceReviewStates.Pending)
+                            {
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, true)">@Locale.T("face.rev.approve")</button>
+                                <button type="button" class="fc-rowbtn" disabled="@busy" @onclick="() => DecideAsync(r, false)">@Locale.T("face.rev.reject")</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            @if (model.Rows.Count >= 300) { <p class="fc-muted">@Locale.T("face.rev.max")</p> }
+            <p class="fc-muted">@Locale.T(state == FaceReviewStates.Clean ? "face.rev.cleanHelp" : "face.rev.help")</p>
+        }
+    </section>
+
+    <section class="sms-ui-card">
+        <h3 style="margin:0 0 .5rem">@Locale.T("face.rev.sheetH")</h3>
+        <div class="fc-filters">
+            <label class="fc-field"><span>@Locale.T("face.rev.month")</span><input type="month" @bind="sheetMonth" /></label>
+            <button type="button" class="sms-ui-btn" disabled="@sheetBusy" @onclick="DownloadSheetAsync">@Locale.T(sheetBusy ? "face.rev.building" : "face.rev.download")</button>
+        </div>
+        <p class="fc-muted">@Locale.T("face.rev.sheetHelp")</p>
+    </section>
+</div>
+
+@if (proof is not null)
+{
+    <div class="fc-lightbox" @onclick="() => proof = null">
+        <img alt="" src="data:image/jpeg;base64,@proof" />
+    </div>
+}
+
+@code {
+    private static readonly (string Value, string Label)[] States =
+    [
+        (FaceReviewStates.Pending, "face.rev.pending"), (FaceReviewStates.Approved, "face.rev.approved"), (FaceReviewStates.Rejected, "face.rev.rejected"), ("All", "face.rev.all"), (FaceReviewStates.Clean, "face.rev.clean")
+    ];
+
+    private FaceReviewPageDto? model;
+    private string state = FaceReviewStates.Pending;
+    private int days = 30;
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageOk;
+    private string? proof;
+    private DateTime sheetMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private bool sheetBusy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task SetStateAsync(string value)
+    {
+        state = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        model = await FaceApi.GetReviewAsync(Session.AccessToken, state, days);
+        loading = false;
+    }
+
+    private IEnumerable<string> Causes(FaceReviewRowDto r)
+    {
+        var seen = new HashSet<string>();
+        foreach (var code in (r.Flags ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(r.Reason ?? ""))
+        {
+            var text = CauseText(code);
+            if (!string.IsNullOrEmpty(text) && seen.Add(text))
+                yield return text;
+        }
+        var mock = CauseText("Mock");
+        if (r.IsMock && seen.Add(mock))
+            yield return mock;
+    }
+
+    private string CauseText(string code) => code switch
+    {
+        "LowScore" => Locale.T("face.rev.cLow"),
+        "RepeatImage" => Locale.T("face.rev.cRepeat"),
+        "Mock" => Locale.T("face.rev.cMock"),
+        "ConstantFix" => Locale.T("face.rev.cConst"),
+        "LateArrived" => Locale.T("face.rev.cLate"),
+        "NoMatch" => Locale.T("face.rev.cNoMatch"),
+        "Liveness" => Locale.T("face.rev.cLive"),
+        "Outside" => Locale.T("face.rev.cOutside"),
+        "DeviceOutside" => Locale.T("face.rev.cDevOutside"),
+        "PoorGps" => Locale.T("face.rev.cPoorGps"),
+        "NoGps" => Locale.T("face.rev.cNoGps"),
+        "OK" or "Exit" or "" => "",
+        var other => other
+    };
+
+    /// <summary>A pending review keeps its photo this many times longer than the normal retention (mirrors FaceStorage.PendingRetentionFactor).</summary>
+    private const int PendingRetentionFactor = 3;
+
+    /// <summary>Why a row has no photo: deleted after the retention, or never kept because the match was confident.</summary>
+    private string NoPhotoText(FaceReviewRowDto r)
+    {
+        if (r.ReviewState == FaceReviewStates.None && r.Outcome == "Applied")
+            return Locale.T("face.rev.noPhotoClean");
+        var keep = model?.ProofRetentionDays ?? 0;
+        var days = keep * (r.ReviewState == FaceReviewStates.Pending ? PendingRetentionFactor : 1);
+        return days > 0 && r.ServerTime < DateTime.Now.AddDays(-days) ? Locale.T("face.rev.noPhotoOld", days) : Locale.T("face.rev.noPhotoOther");
+    }
+
+    private string StateText(string value) => value switch
+    {
+        FaceReviewStates.Pending => Locale.T("face.rev.pending"),
+        FaceReviewStates.Approved => Locale.T("face.rev.approved"),
+        FaceReviewStates.Rejected => Locale.T("face.rev.rejected"),
+        _ => value
+    };
+
+    private async Task ShowProofAsync(FaceReviewRowDto row)
+    {
+        var dto = await FaceApi.GetProofAsync(Session.AccessToken, row.PunchID);
+        if (!string.IsNullOrEmpty(dto.Jpeg))
+            proof = dto.Jpeg;
+        else
+            Say(FaceText.ErrorText(Locale, dto.Error ?? "face.noPhoto"), false);
+    }
+
+    private async Task DecideAsync(FaceReviewRowDto row, bool approve)
+    {
+        busy = true;
+        var result = await FaceApi.DecideReviewAsync(Session.AccessToken, new FaceReviewDecision { PunchID = row.PunchID, Approve = approve });
+        if (result.Succeeded)
+        {
+            Say($"{row.Name}: {DecisionText(result.Message)}", true);
+            await LoadAsync();
+        }
+        else
+        {
+            Say(string.IsNullOrEmpty(result.Message) ? FaceText.ErrorText(Locale, result.Error) : $"{FaceText.ErrorText(Locale, result.Error)} — {FaceText.ReasonText(Locale, result.Message)}", false);
+        }
+        busy = false;
+    }
+
+    private async Task DownloadSheetAsync()
+    {
+        sheetBusy = true;
+        var sheet = await FaceApi.GetStaffSheetAsync(Session.AccessToken, sheetMonth.Year, sheetMonth.Month);
+        sheetBusy = false;
+        if (!string.IsNullOrEmpty(sheet.Error))
+        {
+            Say(FaceText.ErrorText(Locale, sheet.Error), false);
+            return;
+        }
+        await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-review.js?v=2");
+        await module.InvokeVoidAsync("downloadText", sheet.FileName, sheet.Csv);
+        Say(Locale.T("face.rev.sheetDone", sheet.Rows), true);
+    }
+
+    // The server sends a code ("face.rv.applied", ...) as the message of a decision.
+    private string DecisionText(string? code) => AppStrings.GetOr(Locale.Code, code ?? "", code ?? "");
+
+    private void Say(string text, bool ok)
+    {
+        message = text;
+        messageOk = ok;
+    }
+}

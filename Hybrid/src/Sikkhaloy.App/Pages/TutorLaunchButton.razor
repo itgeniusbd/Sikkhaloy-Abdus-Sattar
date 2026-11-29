@@ -1,0 +1,145 @@
+@using System.Net.Http
+@using System.Net.Http.Json
+@* Opens ShikkhaloyTutor already signed in (SSO). Asks SyncApi for a 60-second signed token, then navigates to {TutorSso:BaseUrl}/sso?token=...&returnUrl=... *@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IHttpClientFactory HttpFactory
+@inject NavigationManager Nav
+
+@if (IsTile)
+{
+    <div class="tl-tile">
+        <button type="button" class="sp-act" disabled="@busy" @onclick="GoAsync">
+            <i class="is-indigo">@TileIcon</i>
+            <span>@(busy ? Locale.T("tutor.opening") : Title)</span>
+        </button>
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <p class="tl-err tl-tile-err" role="alert">@error</p>
+        }
+    </div>
+}
+else
+{
+    <div class="tl-box">
+        <button type="button" class="tl-btn" disabled="@busy" @onclick="GoAsync">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c1.5 1.3 3.6 2 6 2s4.5-.7 6-2v-5"/></svg>
+            <span class="tl-text">
+                <b>@(busy ? Locale.T("tutor.opening") : Title)</b>
+                <small>@Subtitle</small>
+            </span>
+            <svg class="tl-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+        </button>
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <p class="tl-err" role="alert">@error</p>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>When true, launches as a student (kept for existing call sites).</summary>
+    [Parameter] public bool Student { get; set; }
+
+    /// <summary>teacher | student | institution. Default follows the Student parameter.</summary>
+    [Parameter] public string Mode { get; set; } = "auto";
+
+    /// <summary>Optional compact title override.</summary>
+    [Parameter] public string? Heading { get; set; }
+
+    [Parameter] public string? Caption { get; set; }
+
+    /// <summary>button (default, profile/dashboard promo) or tile (student quick-action icon).</summary>
+    [Parameter] public string Variant { get; set; } = "button";
+
+    /// <summary>
+    /// In-app path on the tutor platform after SSO (e.g. /tutors).
+    /// Sent as the Hybrid <c>next</c> query, then as <c>returnUrl</c> on the Tutor /sso URL and as claim <c>return_url</c>.
+    /// Students default to /tutors (the tutor search page).
+    /// </summary>
+    [Parameter] public string? NextPath { get; set; }
+
+    private bool busy;
+    private string? error;
+    private bool IsTile => string.Equals(Variant, "tile", StringComparison.OrdinalIgnoreCase);
+
+    private string ResolvedMode =>
+        !string.IsNullOrWhiteSpace(Mode) && !string.Equals(Mode, "auto", StringComparison.OrdinalIgnoreCase)
+            ? Mode.Trim().ToLowerInvariant()
+            : (Student ? "student" : "teacher");
+
+    private string Title => Heading ?? Locale.T(ResolvedMode == "institution" ? "tutor.institutionTitle" : IsTile && ResolvedMode == "student" ? "stu.findTutor" : "tutor.title");
+    private string Subtitle => Caption ?? Locale.T(ResolvedMode switch
+    {
+        "institution" => "tutor.institutionCaption",
+        "student" => "tutor.studentCaption",
+        _ => "tutor.teacherCaption",
+    });
+
+    private string Endpoint
+    {
+        get
+        {
+            var path = ResolvedMode switch
+            {
+                "institution" => "api/sync/admin-portal/tutor-launch",
+                "student" => "api/sync/student-portal/tutor-launch",
+                _ => "api/sync/teacher-portal/tutor-launch",
+            };
+            var next = string.IsNullOrWhiteSpace(NextPath)
+                ? (ResolvedMode == "student" ? "/tutors" : null)
+                : NextPath.Trim();
+            if (string.IsNullOrWhiteSpace(next))
+                return path;
+            return path + "?next=" + Uri.EscapeDataString(next);
+        }
+    }
+
+    private async Task GoAsync()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                error = Locale.T("tutor.sessionExpired");
+                return;
+            }
+            var http = HttpFactory.CreateClient(SyncApiClient.HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Session.AccessToken);
+            using var response = await http.SendAsync(request);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<LaunchResult>();
+                if (!string.IsNullOrWhiteSpace(result?.Url))
+                {
+                    Nav.NavigateTo(result.Url, forceLoad: true);
+                    return;
+                }
+            }
+            error = (int)response.StatusCode switch
+            {
+                503 => Locale.T("tutor.notConfigured"),
+                400 => Locale.T("tutor.phoneMissing"),
+                401 => Locale.T("tutor.sessionExpired"),
+                403 => Locale.T("tutor.forbidden"),
+                _ => Locale.T("tutor.failed"),
+            };
+        }
+        catch (HttpRequestException)
+        {
+            error = Locale.T("tutor.offline");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private sealed record LaunchResult(string? Url);
+
+    private static readonly MarkupString TileIcon = (MarkupString)"""<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.4 21 8.2 12 13 3 8.2 12 3.4Z" fill="currentColor" opacity=".22"/><path d="M21 8.2 12 13 3 8.2 12 3.4 21 8.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M6.2 11.2v4.4c1.6 1.4 3.6 2.1 5.8 2.1s4.2-.7 5.8-2.1v-4.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.6" cy="16.6" r="2.6" fill="currentColor" opacity=".22"/><circle cx="17.6" cy="16.6" r="2.6" stroke="currentColor" stroke-width="1.7"/><path d="M16.7 16.6h1.8M17.6 15.7v1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>""";
+}

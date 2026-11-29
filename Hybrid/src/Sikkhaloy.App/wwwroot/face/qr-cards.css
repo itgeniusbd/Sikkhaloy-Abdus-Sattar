@@ -1,0 +1,215 @@
+/* QR ID cards page: bar + three card designs at CR80. Card sizes are in mm so screen and print match. */
+.qrc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; }
+.qrc-bar select, .qrc-bar input[type=search], .qrc-bar input[type=text] { padding: .4rem .6rem; border: 1px solid #ccd6db; border-radius: .5rem; font: inherit; }
+.qrc-bar input[type=text] { width: 14rem; }
+.qrc-warn { padding: .5rem .8rem; border-radius: .5rem; background: #fff3e0; color: #8a5200; font-weight: 600; }
+.qrc-pick { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.qrc-pick > .qrc-lbl { display: block !important; font-size: .72rem; font-weight: 600; color: #5b6b73; line-height: 1.1; }
+.qrc-pick input[type=color] { width: 2.4rem; height: 2rem; padding: 0; border: 1px solid #ccd6db; border-radius: .4rem; background: #fff; }
+@font-face { font-family: "QkBangla"; src: url("../fonts/Kalpurush.woff2") format("woff2"); font-display: block; }
+
+.qk-sheet { display: flex; flex-wrap: wrap; gap: 4mm; align-content: flex-start; font-family: "QkBangla", "Kalpurush", "Hind Siliguri", "Noto Sans Bengali", sans-serif; color: #111; }
+.qk { position: relative; overflow: hidden; box-sizing: border-box; background: #fff; break-inside: avoid; page-break-inside: avoid;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact; line-height: 1.15; }
+.qk *, .qk *::before, .qk *::after { box-sizing: border-box; }
+.qk-sheet .qk p, .qk-sheet .qk dl, .qk-sheet .qk dt, .qk-sheet .qk dd, .qk-sheet .qk strong, .qk-sheet .qk small { margin: 1px 0; padding: 0; letter-spacing: normal; text-transform: none; font-family: inherit; line-height: 1.35; }
+.qk-sheet .qk dd, .qk-sheet .qk dt, .qk-sheet .qk p, .qk-sheet .qk .qk-name { padding-top: .4mm; }
+.qk-sheet .qk-g-foot p { padding: 0 2mm 0 3mm; }
+.qk-sheet .qk-c-foot { padding: 0 3mm; }
+.qk-sheet .qk-p-rows, .qk-sheet .qk-c-info p, .qk-sheet .qk-g-right p { font-synthesis: weight; }
+.qk-sheet .qk .qk-name { display: block; color: #d6262d !important; font-weight: 800 !important; font-synthesis: weight; -webkit-text-stroke: .04mm #d6262d; visibility: visible; opacity: 1; }
+.qk svg { display: block; shape-rendering: crispEdges; }
+.qk img { display: block; }
+
+/* ---------- 1. classic ---------- */
+.qk-classic { width: 85.6mm; height: 54mm; border: .45mm solid #111; border-radius: 3.2mm; display: flex; flex-direction: column; }
+.qk-c-head { display: flex; align-items: center; gap: 2mm; height: 12.5mm; margin: 0 3mm; padding-top: .6mm; border-bottom: .25mm solid #9a9a9a; }
+.qk-c-logo { width: 9mm; height: 9mm; object-fit: contain; flex: none; }
+.qk-c-head div { flex: 1; min-width: 0; text-align: center; padding-right: 5mm; }
+.qk-c-head strong { display: block; font-size: 4.6mm; font-weight: 700; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-c-head small { display: block; font-size: 2.3mm; color: #d6262d; margin-top: .3mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-c-body { position: relative; flex: 1; min-height: 0; display: flex; padding: 1.6mm 3.4mm 0; }
+.qk-c-info { flex: 1; min-width: 0; min-height: 0; overflow: visible; max-width: 52mm; display: flex; flex-direction: column; justify-content: center; padding-bottom: 1.2mm; }
+.qk-classic.qk-ph .qk-c-info { justify-content: flex-start; }
+.qk-c-photo { width: 12mm; height: 13mm; border: .3mm solid #888; margin-bottom: 1mm; overflow: hidden; }
+.qk-c-photo img { width: 100%; height: 100%; object-fit: cover; }
+.qk-c-info .qk-name { font-size: 4mm; font-weight: 700; color: #d6262d; margin-bottom: .6mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-c-info p { font-size: 3.15mm; font-weight: 800; color: #111; margin-top: .35mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; max-width: 47mm; }
+.qk-classic.qk-noph .qk-c-info .qk-name { font-size: 4.6mm; }
+.qk-classic.qk-noph .qk-c-info p { font-size: 3.5mm; margin-top: .7mm; max-width: 52mm; }
+.qk-c-pill { position: absolute; left: 50%; top: 1.6mm; transform: translateX(-62%); border: .35mm solid var(--qc); color: #111; border-radius: 2mm; padding: .35mm 2.2mm .15mm; font-size: 2.7mm; font-weight: 700; white-space: nowrap; }
+.qk-classic.qk-noph .qk-c-pill { left: 3.4mm; transform: none; }
+.qk-classic.qk-noph .qk-c-info { padding-top: 5mm; }
+.qk-c-qr { flex: none; width: 25mm; display: flex; flex-direction: column; align-items: center; padding-top: .6mm; }
+.qk-c-qr svg { width: 23.5mm; height: 23.5mm; }
+.qk-c-qr small { font-size: 1.95mm; color: #d6262d; margin-top: .7mm; white-space: nowrap; }
+.qk-c-foot { height: 5.2mm; background: #e9e9e9; display: flex; align-items: center; justify-content: center; font-size: 2.3mm; font-weight: 700; padding: 0 3mm; white-space: nowrap; overflow: hidden; }
+
+/* ---------- 2. portrait ---------- */
+.qk-portrait { width: 54mm; height: 85.6mm; border-radius: 3mm; border: .2mm solid #d5d5d5; display: flex; flex-direction: column; align-items: center; padding-bottom: 10.6mm; }
+.qk-p-head { position: relative; width: 100%; height: 19.5mm; background: var(--qc); color: #fff; text-align: center; padding: 1.8mm 2.5mm 0; flex: none; }
+.qk-p-logo { display: block; width: 9mm; height: 8mm; margin: 0 auto .6mm; background: #fff; border-radius: .9mm; padding: .5mm; }
+.qk-p-logo img { width: 100%; height: 100%; object-fit: contain; }
+.qk-p-head strong { display: block; font-size: 3.5mm; font-weight: 700; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; position: relative; z-index: 1; }
+.qk-p-head small { display: block; font-size: 2.2mm; margin-top: .3mm; opacity: .95; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; position: relative; z-index: 1; }
+.qk-p-curve { position: absolute; left: 0; right: 0; top: 100%; width: 100%; height: 6mm; margin-top: -.05mm; }
+.qk-p-curve .c1 { fill: var(--qc); } .qk-p-curve .c2 { fill: var(--qc-d); } .qk-p-curve .c3 { fill: #f39200; }
+.qk-p-photo { flex: none; position: relative; z-index: 2; width: 16mm; height: 16mm; border-radius: 50%; border: .9mm solid #f39200; background: #fff; overflow: hidden; margin-top: -1mm; flex: none; display: grid; place-items: center; }
+.qk-p-photo img { width: 100%; height: 100%; object-fit: cover; }
+.qk-p-photo b { font-size: 6mm; color: var(--qc); }
+.qk-p-name { flex: none; font-size: 3.5mm; margin-top: .8mm; max-width: 50mm; text-align: center; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-portrait.qk-noph .qk-p-name { margin-top: 6.5mm; font-size: 4.2mm; }
+.qk-p-rows { flex: 0 0 auto; max-height: 12.6mm; overflow: visible; display: grid; grid-template-columns: auto 1fr; align-content: start; column-gap: 1mm; row-gap: .35mm; margin-top: .6mm; width: 44mm; font-size: 2.85mm; font-weight: 800; color: #111; }
+.qk-p-rows dt::after { content: " :"; float: right; padding-left: .6mm; }
+.qk-p-rows dd { white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-portrait.qk-noph .qk-p-rows { font-size: 3.3mm; max-height: 16mm; row-gap: .8mm; margin-top: 1.6mm; }
+.qk-p-qr { flex: none; display: flex; align-items: center; gap: .6mm; margin-top: auto; padding-top: .8mm; }
+.qk-p-qr svg { width: 16mm; height: 16mm; }
+.qk-portrait.qk-noph .qk-p-qr svg { width: 20mm; height: 20mm; }
+.qk-p-v { writing-mode: vertical-rl; font-size: 2.5mm; font-weight: 700; font-family: Arial, "QkBangla", sans-serif; white-space: nowrap; }
+.qk-p-vl { transform: rotate(180deg); }
+.qk-p-vr { font-size: 4.4mm; font-weight: 800; letter-spacing: .3mm; line-height: 1; font-family: "QkBangla", Arial, sans-serif; }
+.qk-portrait.qk-noph .qk-p-vr { font-size: 5mm; }
+.qk-p-scan { flex: none; position: relative; z-index: 3; line-height: 1.35 !important; padding-bottom: .2mm; font-size: 2.05mm; color: #d6262d; margin-top: .4mm; white-space: nowrap; }
+.qk-p-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 10.5mm; color: #fff; background: var(--qc); display: flex; align-items: flex-end; justify-content: center; padding: 0 3mm 1mm; }
+.qk-p-foot svg { position: absolute; left: 0; top: -.1mm; width: 100%; height: 3.6mm; }
+.qk-p-foot path { fill: #fff; }
+.qk-p-foot p { position: relative; text-align: center; font-size: 1.95mm; font-weight: 700; line-height: 1.3 !important; max-height: 5.6mm; overflow: hidden; }
+
+/* ---------- 3. green ---------- */
+.qk-green { width: 85.6mm; height: 54mm; border-radius: 3mm; border: .2mm solid #d5d5d5; display: flex; flex-direction: column; }
+.qk-g-head { position: relative; height: 13mm; display: flex; align-items: center; gap: 2mm; padding: .6mm 3mm 0; flex: none; }
+.qk-g-logo { width: 10mm; height: 10mm; object-fit: contain; flex: none; position: relative; z-index: 1; }
+.qk-g-head div { position: relative; z-index: 1; flex: 1; min-width: 0; padding-right: 9mm; }
+.qk-g-head strong { display: block; font-size: 4.5mm; font-weight: 700; color: var(--qc); white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-g-head small { display: block; font-size: 2.3mm; color: #222; margin-top: .3mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-g-band { position: absolute; right: 0; top: 0; width: 13mm; height: 13mm; background: linear-gradient(var(--qc), var(--qc-d)); clip-path: polygon(45% 0, 100% 0, 100% 100%, 0 100%); }
+.qk-g-head::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: .9mm; background: var(--qc); }
+.qk-g-body { flex: 1; display: flex; padding: 1.2mm 3mm 0; min-height: 0; }
+.qk-g-left { flex: none; width: 28mm; display: flex; flex-direction: column; align-items: center; }
+.qk-g-id { font-size: 3.9mm; font-weight: 700; color: var(--qc); white-space: nowrap; }
+.qk-g-qr { margin-top: .5mm; border: .9mm solid var(--qc); border-radius: 1.2mm; padding: .9mm; background: #fff; }
+.qk-g-qr svg { width: 20.5mm; height: 20.5mm; }
+.qk-g-right { flex: 1; min-width: 0; min-height: 0; overflow: visible; padding-left: 2.5mm; display: flex; flex-direction: column; }
+.qk-g-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1mm; }
+.qk-g-pill { border: .35mm solid #f08a24; border-radius: 2mm; padding: .35mm 2mm .15mm; font-size: 2.6mm; font-weight: 700; white-space: nowrap; margin-top: .3mm; }
+.qk-g-photo { width: 12mm; height: 13mm; border: .3mm solid #999; overflow: hidden; flex: none; }
+.qk-g-photo img { width: 100%; height: 100%; object-fit: cover; }
+.qk-g-right .qk-name { font-size: 3.9mm; font-weight: 700; color: #d6262d; margin-top: .6mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-g-right p { font-size: 3.1mm; font-weight: 800; color: #111; margin-top: .35mm; white-space: nowrap; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.qk-green.qk-ph .qk-g-right .qk-name { margin-top: .2mm; font-size: 3.6mm; }
+.qk-green.qk-noph .qk-g-right .qk-name { margin-top: 2.2mm; font-size: 4.5mm; }
+.qk-green.qk-noph .qk-g-right p { font-size: 3.45mm; margin-top: .8mm; }
+.qk-g-foot { position: relative; height: 7mm; flex: none; background: linear-gradient(90deg, var(--qc), var(--qc-d)); color: #fff; display: flex; align-items: center; }
+.qk-g-foot p { flex: 1; min-width: 0; padding: 0 2mm 0 3mm; font-size: 2.2mm; font-weight: 700; max-width: 60mm; line-height: 1.3 !important; max-height: 6.2mm; overflow: hidden; }
+.qk-g-sign { position: absolute; right: 0; bottom: 0; width: 26mm; height: 9.5mm; background: #fff; clip-path: polygon(16% 0, 100% 0, 100% 100%, 0 100%); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 0 .6mm 4mm; color: #111; }
+.qk-g-sign img { height: 5mm; max-width: 18mm; object-fit: contain; }
+.qk-g-sign i { width: 16mm; border-top: .2mm solid #333; margin-bottom: .3mm; }
+.qk-g-sign small { font-size: 1.9mm; font-weight: 700; white-space: nowrap; }
+
+/* ---------- selection: a tick and a print button under each card (screen only) ---------- */
+.qk-wrap { display: flex; flex-direction: column; gap: 1mm; }
+.qk-tools { display: flex; align-items: center; justify-content: space-between; gap: .4rem; font: 600 .78rem/1.2 system-ui, sans-serif; color: #33444c; }
+.qk-tools label { display: inline-flex; align-items: center; gap: .3rem; cursor: pointer; }
+.qk-tools input { width: 1rem; height: 1rem; accent-color: #0f9d58; }
+.qk-tools button { display: inline-flex; align-items: center; gap: .25rem; border: 1px solid #ccd6db; background: #fff; border-radius: .4rem; padding: .15rem .45rem; font: inherit; cursor: pointer; }
+.qk-tools button svg { width: .9rem; height: .9rem; fill: none; stroke: currentColor; stroke-width: 2; }
+.qk-wrap.is-sel .qk { outline: .6mm solid #0f9d58; outline-offset: .6mm; }
+/* ---------- print: A4, exact colours; 10 landscape (2 x 5) or 9 portrait (3 x 3) per page ---------- */
+@media print {
+    @page { size: A4 portrait; margin: 8mm; }
+    .no-print { display: none !important; }
+    .qrc-page { padding: 0 !important; margin: 0 !important; border: 0 !important; box-shadow: none !important; background: #fff !important; }
+    .qk-sheet { display: grid; grid-template-columns: repeat(2, 85.6mm); gap: 2mm; justify-content: center; }
+    .qk-sheet.is-portrait { grid-template-columns: repeat(3, 54mm); }
+    .qk { box-shadow: none !important; }
+    .qk-tools { display: none !important; }
+    .qk-wrap { break-inside: avoid; page-break-inside: avoid; }
+    .qk-wrap.is-sel .qk { outline: 0; }
+    /* "print selected" / single-card print: only the marked cards go to paper */
+    .qk-sheet.is-printsel .qk-wrap:not(.is-print) { display: none !important; }
+}
+
+/* ---------- ID pills: text centred in an outlined rounded pill, room for Bengali upper marks ---------- */
+.qk-sheet .qk-g-top { align-items: center; min-height: 6mm; }
+.qk-sheet .qk-g-pill, .qk-sheet .qk-c-pill { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 5mm; margin: 0; padding: .45mm 2.4mm 0; line-height: 1.5; border-radius: 2.5mm; font-weight: 800; white-space: nowrap; overflow: visible; }
+.qk-sheet .qk-g-pill { border: .4mm solid #f08a24; font-size: 2.65mm; color: #111; background: #fff; }
+.qk-sheet .qk-c-pill { border-width: .4mm; font-size: 2.75mm; }
+
+/* ---------- print: only the cards; no app/institution print header or footer ---------- */
+@media print {
+    .layout-print-header, .page-print-header, .print-header, .print-header-banner, .print-name-logo, .print-meta-row, .print-only:not(.qk *),
+    .ad-header, .app-header, .ad-sidebar, .app-sidebar, .notice-line, .marquee, footer:not(.qk *), .ai-fab, .ai-panel, .go-top { display: none !important; }
+    .qrc-page .sa-head { display: none !important; }
+    html, body { margin: 0 !important; padding: 0 !important; }
+    .qk-sheet { margin: 0 !important; padding: 0 !important; justify-content: start; }
+}
+/* ---------- institution name: same face as the app header name (.header-name-text: Noto Sans Bengali 800, line-height 1.2) ---------- */
+@font-face { font-family: "QkHead"; src: url("../fonts/NotoSansBengali.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+.qk-sheet .qk-c-head strong, .qk-sheet .qk-p-head strong, .qk-sheet .qk-g-head strong {
+    font-family: "QkHead", "Noto Sans Bengali", "Nirmala UI", "Segoe UI", sans-serif; font-weight: 800; line-height: 1.2;
+    letter-spacing: normal; font-synthesis: none; -webkit-font-smoothing: auto; text-rendering: optimizeLegibility; padding-top: .3mm;
+}
+/* ---------- print spacing for cutting: 4 mm between columns, 3.5 mm between rows, light dashed cut guides.
+   A4 print area (6 x 8 mm margins) = 194 x 285 mm -> landscape 2 x 5 = 10 per page, portrait 3 x 3 = 9 per page ---------- */
+@media print {
+    .qk-sheet, .qk-sheet.is-portrait { display: grid !important; column-gap: 4mm !important; row-gap: 3.5mm !important; justify-content: center; align-content: start; }
+    .qk-sheet { grid-template-columns: repeat(2, 85.6mm) !important; }
+    .qk-sheet.is-portrait { grid-template-columns: repeat(3, 54mm) !important; }
+    .qk-wrap { gap: 0 !important; break-inside: avoid; page-break-inside: avoid; }
+    .qk-wrap .qk { outline: .2mm dashed #b8b8b8 !important; outline-offset: 1.6mm; }
+}
+/* ---------- photos: Classic uses Green's size; both get a thin border and 5px radius. No photo: details start under the ID pill ---------- */
+.qk-sheet .qk-c-photo, .qk-sheet .qk-g-photo { flex: none; width: 12mm; height: 13mm; box-sizing: border-box; border: .3mm solid var(--qc, #ccc); border-radius: 5px; overflow: hidden; background: #f3f5f6; }
+.qk-sheet .qk-c-photo img, .qk-sheet .qk-g-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.qk-sheet .qk-classic.qk-noph .qk-c-info, .qk-sheet .qk-classic.qk-nopic .qk-c-info { justify-content: flex-start; padding-top: 6.6mm; }
+.qk-sheet .qk-classic.qk-noph .qk-c-pill, .qk-sheet .qk-classic.qk-nopic .qk-c-pill { left: 3.4mm; transform: none; top: 1.4mm; }
+/* ---------- ID text and card-type pill in the institution-name face, near its size ---------- */
+.qk-sheet .qk-g-id, .qk-sheet .qk-g-pill, .qk-sheet .qk-c-pill, .qk-sheet .qk-p-vr {
+    font-family: "QkHead", "Noto Sans Bengali", "Nirmala UI", sans-serif; font-weight: 800; font-synthesis: none; letter-spacing: normal;
+}
+.qk-sheet .qk-g-id { font-size: 4.4mm; line-height: 1.3; padding-top: .3mm; }
+.qk-sheet .qk-g-top { min-height: 7mm; }
+.qk-sheet .qk-g-pill { height: 6.2mm; font-size: 3.35mm; line-height: 1.45; padding: .5mm 2.6mm 0; border-radius: 3.1mm; max-width: 100%; }
+.qk-sheet .qk-c-pill { height: 6.2mm; font-size: 3.4mm; line-height: 1.45; padding: .5mm 2.8mm 0; border-radius: 3.1mm; }
+.qk-sheet .qk-classic.qk-noph .qk-c-info, .qk-sheet .qk-classic.qk-nopic .qk-c-info { padding-top: 7.8mm; }
+.qk-sheet .qk-classic.qk-ph:not(.qk-nopic) .qk-c-pill { top: 1.2mm; }
+
+/* ---------- footer address: larger, bold, high contrast, up to 2 lines ---------- */
+.qk-sheet .qk-c-foot { height: 6.6mm; background: #e2e2e2; color: #111; font-size: 2.75mm; font-weight: 800; line-height: 1.15; white-space: normal; text-align: center; overflow: hidden; padding: 0 3mm; }
+.qk-sheet .qk-g-foot { height: 7.4mm; }
+.qk-sheet .qk-g-foot p { color: #fff; font-size: 2.75mm; font-weight: 800; line-height: 1.18 !important; max-height: 6.6mm; max-width: 58mm; white-space: normal; overflow: hidden; text-shadow: 0 0 .3mm rgba(0,0,0,.35); }
+.qk-sheet .qk-p-foot p { color: #fff; font-size: 2.45mm; font-weight: 800; line-height: 1.18 !important; max-height: 5.9mm; white-space: normal; overflow: hidden; text-shadow: 0 0 .3mm rgba(0,0,0,.35); }
+/* ---------- footer address: always one line (JS shrinks the size to fit the width); never clipped vertically ---------- */
+.qk-sheet .qk-c-foot, .qk-sheet .qk-g-foot p, .qk-sheet .qk-p-foot p { white-space: nowrap !important; max-height: none !important; overflow-x: hidden; overflow-y: visible; line-height: 1.35 !important; text-overflow: clip; }
+.qk-sheet .qk-c-foot { display: block; height: 6mm; line-height: 6mm !important; overflow: hidden; }
+.qk-sheet .qk-g-foot { height: 7mm; }
+.qk-sheet .qk-g-foot p { max-width: 57mm; padding-top: .3mm; }
+.qk-sheet .qk-p-foot p { width: 100%; padding-top: .3mm; }
+/* ---------- Green: photo sits top-right beside the pill; name + rows start right under the pill in both cases ---------- */
+.qk-sheet .qk-green .qk-g-body { min-height: 0; overflow: hidden; padding-bottom: .8mm; }
+.qk-sheet .qk-green .qk-g-right { position: relative; min-height: 0; overflow: hidden; }
+.qk-sheet .qk-green.qk-ph .qk-g-top { padding-right: 13.5mm; min-height: 7mm; }
+.qk-sheet .qk-green.qk-ph .qk-g-photo { position: absolute; top: 0; right: 0; }
+.qk-sheet .qk-green.qk-ph .qk-g-right .qk-name,
+.qk-sheet .qk-green.qk-ph .qk-g-right .qk-name + p { margin-right: 13.5mm; }
+.qk-sheet .qk-green.qk-ph .qk-g-right .qk-name { margin-top: .5mm; }
+/* ---------- Classic: info column has a hard bottom above the footer; JS shrinks rows that still overflow ---------- */
+.qk-sheet .qk-classic .qk-c-body { min-height: 0; overflow: hidden; }
+.qk-sheet .qk-classic .qk-c-info { min-height: 0; overflow: hidden; padding-bottom: .8mm; }
+.qk-sheet .qk-classic.qk-ph .qk-c-photo { margin-bottom: .6mm; }
+/* ---------- signature label: same font as the page UI (Noto Sans Bengali 600), larger, one line, JS shrinks to fit ---------- */
+.qk-sheet .qk .qk-g-sign small { font-family: "QkHead", "Noto Sans Bengali", sans-serif !important; font-weight: 600 !important; font-size: 2.5mm; line-height: 1.4 !important; display: block; width: 100%; text-align: center; white-space: nowrap; overflow-x: hidden; overflow-y: visible; color: #111; letter-spacing: 0; }
+/* ---------- names never use an ellipsis: one line, JS grows/shrinks the size so the whole name shows ---------- */
+.qk-sheet .qk-c-head strong, .qk-sheet .qk-p-head strong, .qk-sheet .qk-g-head strong, .qk-sheet .qk .qk-name { display: block; max-width: 100%; white-space: nowrap !important; text-overflow: clip !important; overflow-x: hidden; overflow-y: visible; }
+.qk-sheet .qk-c-head > div, .qk-sheet .qk-p-head > div, .qk-sheet .qk-g-head > div { min-width: 0; flex: 1; }
+/* ---------- Classic body: strict flow layout (no absolute positioning). Row A = ID pill; Row B = [photo] + name/rows; QR column on the right ---------- */
+.qk-sheet .qk-classic .qk-c-body { display: flex; align-items: stretch; gap: 1.5mm; padding: 1.2mm 3mm .8mm; min-height: 0; overflow: hidden; position: static; }
+.qk-sheet .qk-classic .qk-c-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 1mm; }
+.qk-sheet .qk-classic .qk-c-pill { position: static !important; transform: none !important; left: auto; top: auto; align-self: flex-start; flex: none; max-width: 100%; }
+.qk-sheet .qk-classic .qk-c-row { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: 1.6mm; }
+.qk-sheet .qk-classic .qk-c-photo { flex: none; margin: 0; }
+.qk-sheet .qk-classic .qk-c-info, .qk-sheet .qk-classic.qk-ph .qk-c-info, .qk-sheet .qk-classic.qk-noph .qk-c-info, .qk-sheet .qk-classic.qk-nopic .qk-c-info { flex: 1; min-width: 0; max-width: none; align-self: stretch; display: flex; flex-direction: column; justify-content: flex-start; padding: 0; overflow: hidden; }
+.qk-sheet .qk-classic .qk-c-info .qk-name { flex: none; margin: 0 0 .3mm; padding-top: .3mm; line-height: 1.4; }
+.qk-sheet .qk-classic .qk-c-info p { max-width: none; margin-top: .2mm; line-height: 1.4; }
+.qk-sheet .qk-classic .qk-c-qr { flex: none; }

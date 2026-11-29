@@ -7,7 +7,8 @@ namespace Sikkhaloy.SyncApi.Services;
 public sealed partial class AuthorityService
 {
     public Task<List<AuthNoticeDto>> ListActiveNoticesAsync(CancellationToken ct) =>
-        QueryNoticesAsync("WHERE GETDATE() BETWEEN Show_Date AND End_Date", swallow: true, ct);
+        // Show_Date/End_Date are DATE columns; compare with today's date so the notice still shows on its last day.
+        QueryNoticesAsync("WHERE CAST(GETDATE() AS date) BETWEEN Show_Date AND End_Date", swallow: true, ct);
 
     public async Task<List<AuthNoticeDto>> ListNoticesAsync(SessionSnapshot session, CancellationToken ct)
     {
@@ -21,8 +22,15 @@ public sealed partial class AuthorityService
         if (!session.IsAuthority)
             return Fail("auth.forbidden");
         var title = (request?.Title ?? "").Trim();
-        if (title.Length == 0 || !DateTime.TryParse(request?.From, out var from) || !DateTime.TryParse(request?.To, out var to))
+        var notice = (request?.Notice ?? "").Trim();
+        if (title.Length == 0 || notice.Length == 0)
+            return Fail("an.needText");
+        if (!TryParseNoticeDate(request?.From, out var from) || !TryParseNoticeDate(request?.To, out var to))
             return Fail("an.needTitle");
+        if (to < from)
+            return Fail("an.badRange");
+        if (title.Length > 500 || notice.Length > 4000)
+            return Fail("an.tooLong");
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         if ((request?.Id ?? 0) > 0)
@@ -32,12 +40,10 @@ UPDATE dbo.Notice_Admin
 SET Notice_Title = @Title, Notice = @Notice, Show_Date = @From, End_Date = @To
 WHERE AdminNoticeID = @Id
 """, con);
-            upd.Parameters.AddWithValue("@Id", request!.Id);
-            upd.Parameters.AddWithValue("@Title", title);
-            upd.Parameters.AddWithValue("@Notice", (request.Notice ?? "").Trim());
-            upd.Parameters.AddWithValue("@From", from.Date);
-            upd.Parameters.AddWithValue("@To", to.Date);
-            await upd.ExecuteNonQueryAsync(ct);
+            upd.Parameters.Add("@Id", System.Data.SqlDbType.Int).Value = request!.Id;
+            AddNoticeParams(upd, title, notice, from, to);
+            if (await upd.ExecuteNonQueryAsync(ct) == 0)
+                return Fail("an.notFound");
         }
         else
         {
@@ -45,11 +51,8 @@ WHERE AdminNoticeID = @Id
 INSERT INTO dbo.Notice_Admin (Notice_Title, Notice, Show_Date, End_Date, RegistrationID)
 VALUES (@Title, @Notice, @From, @To, @Reg)
 """, con);
-            ins.Parameters.AddWithValue("@Title", title);
-            ins.Parameters.AddWithValue("@Notice", (request?.Notice ?? "").Trim());
-            ins.Parameters.AddWithValue("@From", from.Date);
-            ins.Parameters.AddWithValue("@To", to.Date);
-            ins.Parameters.AddWithValue("@Reg", session.RegistrationID);
+            AddNoticeParams(ins, title, notice, from, to);
+            ins.Parameters.Add("@Reg", System.Data.SqlDbType.Int).Value = session.RegistrationID;
             await ins.ExecuteNonQueryAsync(ct);
         }
         return new AuthorityResult { Succeeded = true, Message = "an.saved" };
@@ -64,9 +67,33 @@ VALUES (@Title, @Notice, @From, @To, @Reg)
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await using var cmd = new SqlCommand("DELETE FROM dbo.Notice_Admin WHERE AdminNoticeID = @Id", con);
-        cmd.Parameters.AddWithValue("@Id", id);
-        await cmd.ExecuteNonQueryAsync(ct);
-        return new AuthorityResult { Succeeded = true, Message = "an.deleted" };
+        cmd.Parameters.Add("@Id", System.Data.SqlDbType.Int).Value = id;
+        return await cmd.ExecuteNonQueryAsync(ct) > 0
+            ? new AuthorityResult { Succeeded = true, Message = "an.deleted" }
+            : Fail("an.notFound");
+    }
+
+    /// <summary>Typed parameters (nvarchar for Bangla text, date for the display range) shared by insert/update.</summary>
+    private static void AddNoticeParams(SqlCommand cmd, string title, string notice, DateTime from, DateTime to)
+    {
+        cmd.Parameters.Add("@Title", System.Data.SqlDbType.NVarChar, 500).Value = title;
+        cmd.Parameters.Add("@Notice", System.Data.SqlDbType.NVarChar, 4000).Value = notice;
+        cmd.Parameters.Add("@From", System.Data.SqlDbType.Date).Value = from.Date;
+        cmd.Parameters.Add("@To", System.Data.SqlDbType.Date).Value = to.Date;
+    }
+
+    private static bool TryParseNoticeDate(string? value, out DateTime date)
+    {
+        var text = (value ?? "").Trim();
+        if (DateTime.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out date)
+            || DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out date))
+        {
+            date = date.Date;
+            return true;
+        }
+        return false;
     }
 
     public async Task<AuthUnreadDto> GetUnreadAsync(SessionSnapshot session, CancellationToken ct)
@@ -88,7 +115,7 @@ VALUES (@Title, @Notice, @From, @To, @Reg)
             await using var support = new SqlCommand("""
 SELECT Public_Support.SupportID, Public_Support_Title.Support_Title,
        Admin.FirstName + ' ' + ISNULL(Admin.LastName, '') AS Name,
-       SchoolInfo.SchoolName, Public_Support.Message, Public_Support.Sent_Date, Public_Support.Is_Read
+       SchoolInfo.SchoolName, Public_Support.Message, Public_Support.Sent_Date, ISNULL(Public_Support.Is_Read, 0) AS Is_Read
 FROM dbo.Public_Support
 INNER JOIN dbo.Public_Support_Title ON Public_Support.SupportTitleID = Public_Support_Title.SupportTitleID
 INNER JOIN dbo.SchoolInfo ON Public_Support.SchoolID = SchoolInfo.SchoolID
@@ -119,7 +146,7 @@ ORDER BY Public_Support.Sent_Date DESC
         try
         {
             await using var contact = new SqlCommand("""
-SELECT ContactUsID, Name, Email, MobileNo, Subject, Message, Sent_Date, Is_Read
+SELECT ContactUsID, Name, Email, MobileNo, Subject, Message, Sent_Date, ISNULL(Is_Read, 0) AS Is_Read
 FROM dbo.Public_Contact_US
 ORDER BY ContactUsID DESC
 """, con);
@@ -183,6 +210,27 @@ ORDER BY ContactUsID DESC
         cmd.Parameters.AddWithValue("@Id", id);
         await cmd.ExecuteNonQueryAsync(ct);
         return new AuthorityResult { Succeeded = true, Message = "an.deleted" };
+    }
+
+    /// <summary>
+    /// Deletes one institution support ticket (dbo.Public_Support, the table the Support tab reads).
+    /// The table has no soft-delete column and nothing references it, so this is a hard delete like
+    /// the contact delete. The ticket also disappears from that institution's Support History.
+    /// </summary>
+    public async Task<AuthorityResult> DeleteSupportAsync(SessionSnapshot session, int id, CancellationToken ct)
+    {
+        if (!session.IsAuthority)
+            return Fail("auth.forbidden");
+        if (id <= 0)
+            return Fail("msg.empty");
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("DELETE FROM dbo.Public_Support WHERE SupportID = @Id", con);
+        cmd.Parameters.AddWithValue("@Id", id);
+        var rows = await cmd.ExecuteNonQueryAsync(ct);
+        return rows > 0
+            ? new AuthorityResult { Succeeded = true, Message = "msg.deleted" }
+            : Fail("msg.notFound");
     }
 
     private async Task<int> CountUnreadAsync(CancellationToken ct)

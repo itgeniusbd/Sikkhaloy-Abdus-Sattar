@@ -1,0 +1,712 @@
+@page "/attendance/my-punch"
+@page "/teacher/my-punch"
+@layout TeacherLayout
+@inherits LocaleAwareComponent
+@implements IAsyncDisposable
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@inject NavigationManager Nav
+@using Sikkhaloy.Shared.Face
+
+@* Teacher's own phone attendance, made for one tap: the big button asks for camera + location, finds the GPS fix, checks the face
+   (and blink/turn when the school wants it), sends it and shows one big answer. The face must match AND the phone must be inside the
+   school area - the server re-checks both, nothing here decides attendance. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/my-punch.css?v=4" />
+<div class="mp" data-screen="@screen">
+    @if (loading)
+    {
+        <div class="mp-card mp-center"><p class="mp-tip">@T("face.loading")</p></div>
+    }
+    else if (BlockedText is { } blocked)
+    {
+        <div class="mp-card mp-blocked">
+            <p>@blocked</p>
+            <p>@T("face.go.contact")</p>
+        </div>
+    }
+    else
+    {
+        @if (screen is Screen.Idle or Screen.Explain)
+        {
+            <section class="mp-card mp-today">
+                <h1 class="mp-hello"><small>@T("face.go.hello", status!.Name)</small>@T("face.go.today")</h1>
+                @if (status!.TodaySchedules.Count > 0)
+                {
+                    @* one block per schedule of today (name, entry, exit) *@
+                    @foreach (var s in status.TodaySchedules)
+                    {
+                        <div class="mp-sched">
+                            @if (!string.IsNullOrWhiteSpace(s.Name)) { <p class="mp-sch-name">@SchLabel(s.Name)</p> }
+                            @TimesBlock(ClockText.Format(s.In), s.Out is null ? null : ClockText.Format(s.Out), s.Status)
+                        </div>
+                    }
+                }
+                else
+                {
+                    @TimesBlock(TodayIn, TodayOut, TodayAtt)
+                }
+            </section>
+        }
+
+        @if (screen == Screen.Idle)
+        {
+            <button type="button" class="mp-btn @(TodayOut is not null ? "is-quiet" : "")" @onclick="StartAsync">
+                @CamIco
+                <span>@T("face.go.btn")</span>
+                <small>@T("face.go.btn.sub")</small>
+            </button>
+            @if (TodayIn is not null && TodayOut is null) { <p class="mp-tip">@(OpenScheduleName is { } openName ? T("face.go.tip.exitSch", SchLabel(openName)) : T("face.go.tip.exit"))</p> }
+            else if (TodayOut is not null) { <p class="mp-tip">@(DoneScheduleName is { } doneName ? T("face.go.tip.doneSch", SchLabel(doneName)) : T("face.go.tip.done"))</p> }
+
+            @if (ShowInstall)
+            {
+                <section class="mp-card mp-install">
+                    <h3>@T("face.go.i.title")</h3>
+                    <p>@T("face.go.i.body")</p>
+                    @if (canPrompt)
+                    {
+                        <button type="button" class="mp-b2" @onclick="InstallAsync">@T("face.go.i.btn")</button>
+                    }
+                    else
+                    {
+                        <p><b>@T(ios ? "face.go.i.ios" : "face.go.i.android")</b></p>
+                    }
+                    <div class="mp-foot"><button type="button" class="mp-link" @onclick="DismissInstallAsync">@T("face.go.i.later")</button></div>
+                </section>
+            }
+            <div class="mp-foot"><button type="button" class="mp-link" @onclick="ToggleVoiceAsync">@T(voice ? "face.go.v.on" : "face.go.v.off")</button></div>
+        }
+        else if (screen == Screen.Explain)
+        {
+            <section class="mp-card mp-why">
+                <h2>@T("face.go.why.title")</h2>
+                <ul>
+                    <li>@T("face.go.why.l1")</li>
+                    <li>@T("face.go.why.l2")</li>
+                    <li>@T("face.go.why.l3")</li>
+                </ul>
+                <button type="button" class="mp-b1" @onclick="ExplainOkAsync">@T("face.go.why.ok")</button>
+            </section>
+        }
+
+        @* the camera view stays in the page (hidden) so the script can attach to it before the screen changes *@
+        <section class="mp-card mp-camcard @(screen == Screen.Working ? "" : "mp-off")">
+            <div class="mp-cam @CamMode" aria-hidden="true">
+                <div class="mp-disc">
+                    <video @ref="video" playsinline muted></video>
+                    <div class="mp-guide"><b></b><b></b><b></b><b></b><i></i></div>
+                </div>
+                <svg class="mp-ring" viewBox="0 0 100 100">
+                    <circle class="halo" cx="50" cy="50" r="48.2" />
+                    <circle class="track" cx="50" cy="50" r="46" />
+                    <g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g>
+                </svg>
+            </div>
+            <div class="mp-steps">
+                <span class="mp-step @StepClass(1)">@T("face.go.step.gps")</span>
+                <span class="mp-step @StepClass(2)">@T("face.go.step.face")</span>
+                <span class="mp-step @StepClass(3)">@T("face.go.step.send")</span>
+            </div>
+            <p class="mp-say" aria-live="polite">@hint</p>
+            <button type="button" class="mp-b2" @onclick="CancelAsync">@T("face.go.cancel")</button>
+        </section>
+
+        @if (screen == Screen.Result && outcome is not null)
+        {
+            <section class="mp-card mp-res @outcome.Css" role="status">
+                <div class="mp-cam mp-cam-res @(outcome.Css == "is-bad" ? "m-bad" : outcome.Css == "is-dup" ? "m-info" : "m-ok")" aria-hidden="true">
+                    <div class="mp-disc">@(outcome.Css == "is-bad" ? BadIco : outcome.Css == "is-dup" ? InfoIco : OkIco)</div>
+                    <svg class="mp-ring" viewBox="0 0 100 100"><circle class="halo" cx="50" cy="50" r="48.2" /><circle class="track" cx="50" cy="50" r="46" /><g class="spin"><circle class="prog" cx="50" cy="50" r="46" pathLength="100" /></g></svg>
+                </div>
+                <h2>@outcome.Title</h2>
+                @if (!string.IsNullOrEmpty(outcome.Kind)) { <p class="mp-kind">@outcome.Kind</p> }
+                @if (!string.IsNullOrEmpty(outcome.Time)) { <p class="mp-big">@outcome.Time</p> }
+                @if (!string.IsNullOrEmpty(outcome.Detail)) { <p>@outcome.Detail</p> }
+                @if (outcome.Flagged) { <p class="mp-note">@T("face.go.flag")</p> }
+                <div style="margin-top:1rem">
+                    @if (outcome.Css == "is-bad")
+                    {
+                        <button type="button" class="mp-b1" @onclick="RetryAsync">@T("face.go.retry")</button>
+                        <button type="button" class="mp-link" @onclick="ToIdleAsync">@T("face.go.done")</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="mp-b1" @onclick="ToIdleAsync">@T("face.go.done")</button>
+                    }
+                </div>
+                <p class="mp-count">@T("face.go.back", countdown)</p>
+            </section>
+        }
+
+        @if (screen == Screen.Help)
+        {
+            <section class="mp-card mp-help">
+                <h2>@HelpTitle</h2>
+                <p>@HelpWhy</p>
+                @if (HelpSteps.Length > 0)
+                {
+                    <ol class="mp-steps-list">
+                        @foreach (var s in HelpSteps) { <li>@s</li> }
+                    </ol>
+                    @if (helpKind == "gps") { <p>@T("face.go.p.gps.off")</p> }
+                }
+                <button type="button" class="mp-b1" @onclick="RetryAsync">@T("face.go.retry")</button>
+                <button type="button" class="mp-link" @onclick="ToIdleAsync">@T("face.go.done")</button>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    private enum Screen { Idle, Explain, Working, Result, Help }
+
+    private sealed record Outcome(string Css, string Title, string? Kind, string? Time, string? Detail, bool Flagged, string? Schedule = null);
+
+    private const string ExplainKey = "mp.explained";
+    private const string VoiceKey = "mp.voice";
+    private const string InstallNoKey = "mp.installNo";
+
+    private static readonly MarkupString CamIco = new("""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.6 3.4-5.5 7-5.5s6.4 1.9 7 5.5"/><path d="M16 5.5l1.5 1.5 3-3"/></svg>""");
+    private static readonly MarkupString OkIco = new("""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>""");
+    private static readonly MarkupString InfoIco = new("""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7.5v.01M12 11v6"/></svg>""");
+    private static readonly MarkupString BadIco = new("""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>""");
+
+    private FaceMyStatusDto? status;
+    private bool loading = true;
+    private Screen screen = Screen.Idle;
+    private ElementReference video;
+    private string hint = "";
+    private int step = 1;
+    private string hintReason = "";   // why the script is asking for something else (dark, many, close, nomatch, liveness, hold ...), from OnHint
+    private Outcome? outcome;
+    private string helpKind = "";
+    private int countdown;
+    private int runId;
+    private bool jsReady;
+    private bool voice;
+    private bool explained;
+    private bool installNo;
+    private bool standalone;
+    private bool ios;
+    private bool mobile;
+    private bool canPrompt;
+    private CancellationTokenSource? countdownCts;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<MyPunchPage>? self;
+
+    private string T(string key, params object[] args) => Locale.T(key, args);
+
+    private string? BlockedText =>
+        status is null || !string.IsNullOrWhiteSpace(status.Error) ? FaceText.ErrorText(Locale, status?.Error ?? "face.badReply")
+        : !status.Enabled ? FaceText.ErrorText(Locale, "face.phoneOff")
+        : status.Descriptors.Count == 0 ? FaceText.ErrorText(Locale, "face.notEnrolled")
+        : status.Latitude is null ? FaceText.ErrorText(Locale, "face.noGeofence")
+        : null;
+
+    // status.Today is "" (nothing yet), "Pre 09:12" or "Pre 09:12|13:05" (the part after | is the exit time)
+    private string TodayAtt => ParseToday().Att;
+    private string? TodayIn => ParseToday().In;
+    private string? TodayOut => ParseToday().Out;
+
+    // the schedule that still waits for its exit (the first one without an exit), and the name to show once everything is done
+    private string? OpenScheduleName => status?.TodaySchedules.FirstOrDefault(x => x.Out is null) is { } s && !string.IsNullOrWhiteSpace(s.Name) ? s.Name : null;
+    private string? DoneScheduleName => status?.TodaySchedules.Count == 1 && !string.IsNullOrWhiteSpace(status.TodaySchedules[0].Name) ? status.TodaySchedules[0].Name : null;
+
+    private (string Att, string? In, string? Out) ParseToday()
+    {
+        if (status is { TodaySchedules.Count: > 0 })
+        {
+            // several schedules a day: the card shows every one; "in" is the first entry, "out" only when every schedule has its exit
+            var all = status.TodaySchedules;
+            var firstRow = all[0];
+            var closed = all.All(x => x.Out is not null);
+            return (firstRow.Status, ClockText.Format(firstRow.In), closed ? ClockText.Format(all[^1].Out) : null);
+        }
+        var today = status?.Today ?? "";
+        if (today.Length == 0)
+            return ("", null, null);
+        var parts = today.Split('|', 2);
+        var first = parts[0].Trim();
+        var cut = first.LastIndexOf(' ');
+        var att = cut > 0 ? first[..cut] : first;
+        var time = cut > 0 ? first[(cut + 1)..] : "";
+        var exit = parts.Length == 2 && parts[1].Trim().Length > 0 ? parts[1].Trim() : null;
+        return (att, time.Length > 0 ? ClockText.Format(time) : null, exit is null ? null : ClockText.Format(exit));
+    }
+
+    private RenderFragment TimesBlock(string? tin, string? tout, string att) => @<div class="mp-times">
+        <div class="mp-time @(tin is null ? "" : "is-set") @(tin is not null && att.StartsWith("Late") ? "is-late" : "")">
+            <span>@T("face.go.in")</span>
+            <b>@(tin ?? "--:--")</b>
+            @if (tin is not null) { <small>@AttText(att)</small> }
+        </div>
+        <div class="mp-time @(tout is null ? "" : "is-set")">
+            <span>@T("face.go.out")</span>
+            <b>@(tout ?? "--:--")</b>
+        </div>
+    </div>;
+
+    // the ring around the camera: scanning while it prepares / looks, amber when the face cannot be read yet, blue while it is sent
+    private string CamMode =>
+        step >= 3 ? "m-progress"
+        : step == 2 && hintReason is "dark" or "many" or "close" or "nomatch" ? "m-warn is-face"
+        : step == 2 ? "m-scan is-face"
+        : "m-scan";
+
+    private string AttText(string att) => att switch
+    {
+        "Pre" => T("face.go.st.Pre"),
+        "Late" => T("face.go.st.Late"),
+        "Late Abs" => T("face.go.st.LateAbs"),
+        _ => att
+    };
+
+    private bool ShowInstall => mobile && !standalone && !installNo && jsReady;
+
+    private string StepClass(int n) => step > n ? "is-done" : step == n ? "is-now" : "";
+
+    private string HelpTitle => helpKind switch
+    {
+        "camera-denied" => T("face.go.p.cam.title"),
+        "gps-denied" => T("face.go.p.gps.title"),
+        _ => T("face.go.fail")
+    };
+
+    private string HelpWhy => helpKind switch
+    {
+        "camera-denied" => T("face.go.p.cam.why"),
+        "gps-denied" => T("face.go.p.gps.why"),
+        "camera-none" => T("face.go.p.none"),
+        "camera-busy" => T("face.go.p.busy"),
+        "camera-unsupported" => T("face.go.p.unsupported"),
+        "lib" => T("face.go.p.lib"),
+        "gps-lost" or "gps-unsupported" => T("face.go.r.NoGps"),
+        _ => T("face.go.r.Other")
+    };
+
+    // step-by-step help only for the two permission questions
+    private string[] HelpSteps => helpKind is "camera-denied" or "gps-denied"
+        ? (ios
+            ? [T("face.go.p.i1"), T(helpKind == "gps-denied" ? "face.go.p.i2g" : "face.go.p.i2"), T(helpKind == "gps-denied" ? "face.go.p.i3g" : "face.go.p.i3"), T("face.go.p.a4")]
+            : [T("face.go.p.a1"), T("face.go.p.a2"), T("face.go.p.a3"), T("face.go.p.a4")])
+        : [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            // opened from the home-screen icon with no saved login: sign in, then come straight back here
+            Nav.NavigateTo("/login?return=" + Uri.EscapeDataString("/attendance/my-punch"), replace: true);
+            return;
+        }
+        status = await FaceApi.GetMyStatusAsync(Session.AccessToken);
+        loading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (jsReady || loading || BlockedText is not null)
+            return;
+        jsReady = true;
+        try
+        {
+            explained = await Js.InvokeAsync<string?>("localStorage.getItem", ExplainKey) == "1";
+            voice = await Js.InvokeAsync<string?>("localStorage.getItem", VoiceKey) == "1";
+            installNo = await Js.InvokeAsync<string?>("localStorage.getItem", InstallNoKey) == "1";
+            var m = await ModuleAsync();
+            var info = await m.InvokeAsync<InstallInfo>("installInit", SelfRef());
+            standalone = info.Standalone;
+            ios = info.Ios;
+            mobile = info.Mobile;
+            canPrompt = info.CanPrompt;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+        StateHasChanged();
+    }
+
+    private DotNetObjectReference<MyPunchPage> SelfRef() => self ??= DotNetObjectReference.Create(this);
+
+    private async Task<IJSObjectReference> ModuleAsync() =>
+        module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/my-punch.js?v=6");
+
+    // ------------------------------------------------------------------ the one-tap flow
+
+    private async Task StartAsync()
+    {
+        if (!explained)
+        {
+            screen = Screen.Explain;
+            return;
+        }
+        await RunAsync();
+    }
+
+    private async Task ExplainOkAsync()
+    {
+        explained = true;
+        await SetFlagAsync(ExplainKey, "1");
+        await RunAsync();
+    }
+
+    private Task RetryAsync() => RunAsync();
+
+    private async Task RunAsync()
+    {
+        if (status is null)
+            return;
+        var run = ++runId;
+        countdownCts?.Cancel();
+        outcome = null;
+        screen = Screen.Working;
+        step = 1;
+        hintReason = "";
+        hint = T("face.go.h.opening");
+        StateHasChanged();
+        await Task.Yield();
+        IJSObjectReference? m = null;
+        try
+        {
+            m = await ModuleAsync();
+            var prep = await m.InvokeAsync<Prep>("prepare", video, new
+            {
+                latitude = status.Latitude,
+                longitude = status.Longitude,
+                radius = status.RadiusMeters,
+                liveness = status.Liveness,
+                mode = status.LivenessMode,
+                maxDistance = status.MaxDistance,
+                proofSkipScore = status.ProofSkipScore,
+                proofSamplePercent = status.ProofSamplePercent,
+                descriptors = status.Descriptors,
+                lang = Locale.Code,
+                t = JsTexts()
+            }, SelfRef());
+            if (run != runId)
+                return;
+            if (!prep.Ok)
+            {
+                if (prep.Error != "closed")
+                    ShowHelp(prep.Error ?? "");
+                else
+                    ToIdle();
+                return;
+            }
+            if (prep.Poor)
+            {
+                await ShowResultAsync(m, Fail("PoorGps", null));
+                return;
+            }
+            if (!prep.Inside)
+            {
+                await ShowResultAsync(m, new Outcome("is-bad", T("face.go.fail"), null, null, T("face.go.r.Outside", prep.Distance, status.RadiusMeters), false));
+                return;
+            }
+
+            var proof = await m.InvokeAsync<Proof>("capture");
+            await m.InvokeVoidAsync("close");   // camera and GPS off as soon as the picture is taken
+            if (run != runId)
+                return;
+            if (!proof.Ok)
+            {
+                if (proof.Reason == "cancelled" || proof.Reason == "closed")
+                    ToIdle();
+                else
+                    await ShowResultAsync(m, Fail(proof.Why switch { "dark" => "Dark", "many" => "Many", "nomatch" => "NoMatch", "liveness" => "Liveness", _ => "Timeout" }, null));
+                return;
+            }
+
+            step = 3;
+            hint = T("face.go.h.send");
+            StateHasChanged();
+            FacePunchResult result;
+            try
+            {
+                result = await FaceApi.MyPunchAsync(Session.AccessToken, new FacePunchRequest
+                {
+                    ClientPunchId = Guid.TryParse(proof.ClientPunchId, out var punchId) ? punchId : Guid.NewGuid(),
+                    UserType = FaceKinds.Teacher,
+                    Descriptor = proof.Descriptor ?? "",
+                    Image = proof.Image,
+                    FaceHash = proof.FaceHash,
+                    Latitude = proof.Latitude,
+                    Longitude = proof.Longitude,
+                    AccuracyM = proof.AccuracyM,
+                    LivenessPassed = proof.LivenessPassed,
+                    MockLocation = proof.MockLocation,
+                    ConstantFix = proof.ConstantFix,
+                    CapturedAt = proof.CapturedAt,
+                    SentAt = DateTime.UtcNow
+                });
+            }
+            catch (HttpRequestException)
+            {
+                result = new FacePunchResult { Outcome = "Error", Reason = "NetworkError" };
+            }
+            if (run != runId)
+                return;
+            if (result.Outcome is "Applied" or "Duplicate")
+                status = await FaceApi.GetMyStatusAsync(Session.AccessToken) is { Error: null } fresh ? fresh : status;
+            await ShowResultAsync(m, FromResult(result));
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            if (run == runId)
+            {
+                if (m is not null)
+                    await SafeCloseAsync(m);
+                ShowResultNoJs(Fail("Other", null));
+            }
+        }
+    }
+
+    private Outcome FromResult(FacePunchResult r)
+    {
+        if (r.Outcome == "Duplicate")
+            return new Outcome("is-dup", T("face.go.dup"), KindText(r, r.Reason == "Exit" ? T("face.go.out") : T("face.go.in")), ClockText.Format(r.Time) is { Length: > 0 } dupTime ? dupTime : null, null, false, r.ScheduleName);
+        if (r.Outcome == "Applied")
+        {
+            var exit = r.Reason == "Exit";
+            var title = exit ? T("face.go.ok.out") : r.Attendance switch { "Pre" => T("face.go.ok.in"), "Late" => T("face.go.ok.late"), _ => T("face.go.ok.lateAbs") };
+            return new Outcome("is-ok", title, KindText(r, exit ? T("face.go.out") : T("face.go.in")), ClockText.Format(r.Time) is { Length: > 0 } okTime ? okTime : null, null, r.Flagged, r.ScheduleName);
+        }
+        return Fail(r.Reason, r);
+    }
+
+    // "Schedule: Night teacher" (one shared string for every place the name is shown)
+    private string SchLabel(string name) => T("face.sch.label", name.Trim());
+
+    // "Schedule: Night teacher · Entry" (the time follows on the next line); the schedule is left out when the server did not send a name
+    private string KindText(FacePunchResult r, string kind) => string.IsNullOrWhiteSpace(r.ScheduleName) ? kind : SchLabel(r.ScheduleName) + " · " + kind;
+
+    private Outcome Fail(string? reason, FacePunchResult? r)
+    {
+        string detail;
+        if (reason == "Outside")
+            detail = r?.DistanceM is { } d ? T("face.go.r.Outside", (int)Math.Round(d), status?.RadiusMeters ?? 0) : T("face.go.r.OutsideShort");
+        else
+        {
+            var own = reason is null ? "" : AppStrings.GetOr(Locale.Code, "face.go.r." + reason, "");
+            var plain = own.Length > 0 || reason is null ? "" : AppStrings.GetOr(Locale.Code, "face.r." + reason, "");
+            detail = own.Length > 0 ? own : plain.Length > 0 ? plain : T("face.go.r.Other");
+        }
+        return new Outcome("is-bad", T("face.go.fail"), null, null, detail, false);
+    }
+
+    private async Task ShowResultAsync(IJSObjectReference m, Outcome o)
+    {
+        outcome = o;
+        screen = Screen.Result;
+        hint = "";
+        await SafeCloseAsync(m);
+        StateHasChanged();
+        try
+        {
+            await m.InvokeVoidAsync("buzz", o.Css != "is-bad");
+            if (voice)
+                await m.InvokeVoidAsync("speak", o.Title + ". " + (string.IsNullOrWhiteSpace(o.Schedule) ? "" : T("face.sch.say", o.Schedule.Trim()) + ". ") + (o.Time ?? o.Detail ?? ""), Locale.Code);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+        StartCountdown(o.Css == "is-bad" ? 25 : 8);
+    }
+
+    private void ShowResultNoJs(Outcome o)
+    {
+        outcome = o;
+        screen = Screen.Result;
+        StartCountdown(25);
+    }
+
+    private void ShowHelp(string kind)
+    {
+        helpKind = kind;
+        screen = Screen.Help;
+    }
+
+    private async Task CancelAsync()
+    {
+        runId++;
+        if (module is not null)
+            await SafeCloseAsync(module);
+        ToIdle();
+    }
+
+    private async Task ToIdleAsync()
+    {
+        countdownCts?.Cancel();
+        if (module is not null)
+            await SafeCloseAsync(module);
+        ToIdle();
+    }
+
+    private void ToIdle()
+    {
+        countdownCts?.Cancel();
+        screen = Screen.Idle;
+        outcome = null;
+        hint = "";
+        step = 1;
+        StateHasChanged();
+    }
+
+    private static async Task SafeCloseAsync(IJSObjectReference m)
+    {
+        try { await m.InvokeVoidAsync("close"); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    // after the answer the page goes back to the start on its own
+    private void StartCountdown(int seconds)
+    {
+        countdownCts?.Cancel();
+        var cts = countdownCts = new CancellationTokenSource();
+        countdown = seconds;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (countdown > 0)
+                {
+                    await Task.Delay(1000, cts.Token);
+                    countdown--;
+                    await InvokeAsync(StateHasChanged);
+                }
+                await InvokeAsync(() => { if (!cts.IsCancellationRequested && screen == Screen.Result) ToIdle(); });
+            }
+            catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
+        });
+    }
+
+    // ------------------------------------------------------------------ small things: sound, home-screen icon
+
+    private async Task ToggleVoiceAsync()
+    {
+        voice = !voice;
+        await SetFlagAsync(VoiceKey, voice ? "1" : "0");
+    }
+
+    private async Task InstallAsync()
+    {
+        try
+        {
+            var m = await ModuleAsync();
+            await m.InvokeAsync<string>("installPrompt");
+            canPrompt = false;
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+    }
+
+    private async Task DismissInstallAsync()
+    {
+        installNo = true;
+        await SetFlagAsync(InstallNoKey, "1");
+    }
+
+    private async Task SetFlagAsync(string key, string value)
+    {
+        try { await Js.InvokeVoidAsync("localStorage.setItem", key, value); }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+    }
+
+    // ------------------------------------------------------------------ called by the script
+
+    [JSInvokable]
+    public Task OnHint(string text, string reason)
+    {
+        hint = text;
+        hintReason = reason ?? "";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnStep(string name)
+    {
+        step = name == "face" ? 2 : 1;
+        hintReason = "";
+        if (name == "face")
+            hint = "";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnInstallable()
+    {
+        canPrompt = true;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnInstalled()
+    {
+        standalone = true;
+        canPrompt = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private Dictionary<string, string> JsTexts() => new()
+    {
+        ["model"] = T("face.go.h.model"),
+        ["noFace"] = T("face.go.h.noFace"),
+        ["dark"] = T("face.go.h.dark"),
+        ["many"] = T("face.go.h.many"),
+        ["close"] = T("face.go.h.close"),
+        ["noMatch"] = T("face.go.h.noMatch"),
+        ["blink"] = T("face.go.h.blink"),
+        ["turn"] = T("face.go.h.turn"),
+        ["hold"] = T("face.go.h.hold")
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        countdownCts?.Cancel();
+        Dispose();
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("close");
+                await module.InvokeVoidAsync("installDone");
+                await module.DisposeAsync();
+            }
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException) { }
+        self?.Dispose();
+    }
+
+    private sealed class Prep
+    {
+        public bool Ok { get; set; }
+        public string? Error { get; set; }
+        public int Distance { get; set; }
+        public int Accuracy { get; set; }
+        public bool Inside { get; set; }
+        public bool Poor { get; set; }
+    }
+
+    private sealed class InstallInfo
+    {
+        public bool Standalone { get; set; }
+        public bool Ios { get; set; }
+        public bool Mobile { get; set; }
+        public bool CanPrompt { get; set; }
+    }
+
+    private sealed class Proof
+    {
+        public bool Ok { get; set; }
+        public string? Reason { get; set; }
+        public string? Why { get; set; }
+        public string? ClientPunchId { get; set; }
+        public string? Descriptor { get; set; }
+        public string? Image { get; set; }
+        public string? FaceHash { get; set; }
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public double? AccuracyM { get; set; }
+        public bool? LivenessPassed { get; set; }
+        public bool? MockLocation { get; set; }
+        public bool? ConstantFix { get; set; }
+        public DateTime? CapturedAt { get; set; }
+    }
+}

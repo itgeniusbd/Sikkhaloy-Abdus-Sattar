@@ -170,16 +170,31 @@ SELECT COUNT(*) FROM dbo.AAP_Reference_School WHERE SchoolID = @SchoolID AND Ref
                 return Fail("al.alreadyAssigned");
         }
 
-        await using var cmd = new SqlCommand("""
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var cmd = new SqlCommand("""
 INSERT INTO dbo.AAP_Reference_School (SchoolID, ReferenceID, Percentage, School_SignUp_Date, End_Reference_Date)
 VALUES (@SchoolID, @RefID, @Pct, @Signup, @Expire)
-""", con);
-        cmd.Parameters.AddWithValue("@SchoolID", request.SchoolID);
-        cmd.Parameters.AddWithValue("@RefID", request.ReferenceID);
-        cmd.Parameters.AddWithValue("@Pct", request.Percentage);
-        cmd.Parameters.AddWithValue("@Signup", DbDate(request.SignupDate));
-        cmd.Parameters.AddWithValue("@Expire", DbDate(request.ExpireDate));
-        await cmd.ExecuteNonQueryAsync(ct);
+""", con, tx))
+            {
+                cmd.Parameters.AddWithValue("@SchoolID", request.SchoolID);
+                cmd.Parameters.AddWithValue("@RefID", request.ReferenceID);
+                cmd.Parameters.AddWithValue("@Pct", request.Percentage);
+                cmd.Parameters.AddWithValue("@Signup", DbDate(request.SignupDate));
+                cmd.Parameters.AddWithValue("@Expire", DbDate(request.ExpireDate));
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // Already-paid service-charge invoices after signup were missed before; fill them now.
+            await AuthorityInvoiceService.BackfillMissingCommissionAsync(con, tx, request.SchoolID, ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
         return Ok("al.assigned");
     }
 
@@ -195,16 +210,41 @@ VALUES (@SchoolID, @RefID, @Pct, @Signup, @Expire)
 
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
-        await using var cmd = new SqlCommand("""
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            int schoolId = 0;
+            await using (var find = new SqlCommand(
+                "SELECT SchoolID FROM dbo.AAP_Reference_School WHERE Reference_School_ID = @Id", con, tx))
+            {
+                find.Parameters.AddWithValue("@Id", request.ReferenceSchoolID);
+                var raw = await find.ExecuteScalarAsync(ct);
+                if (raw is not null && raw is not DBNull)
+                    schoolId = Convert.ToInt32(raw);
+            }
+
+            await using (var cmd = new SqlCommand("""
 UPDATE dbo.AAP_Reference_School
 SET Percentage = @Pct, School_SignUp_Date = @Signup, End_Reference_Date = @Expire
 WHERE Reference_School_ID = @Id
-""", con);
-        cmd.Parameters.AddWithValue("@Pct", request.Percentage);
-        cmd.Parameters.AddWithValue("@Signup", DbDate(request.SignupDate));
-        cmd.Parameters.AddWithValue("@Expire", DbDate(request.ExpireDate));
-        cmd.Parameters.AddWithValue("@Id", request.ReferenceSchoolID);
-        await cmd.ExecuteNonQueryAsync(ct);
+""", con, tx))
+            {
+                cmd.Parameters.AddWithValue("@Pct", request.Percentage);
+                cmd.Parameters.AddWithValue("@Signup", DbDate(request.SignupDate));
+                cmd.Parameters.AddWithValue("@Expire", DbDate(request.ExpireDate));
+                cmd.Parameters.AddWithValue("@Id", request.ReferenceSchoolID);
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+
+            if (schoolId > 0)
+                await AuthorityInvoiceService.BackfillMissingCommissionAsync(con, tx, schoolId, ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
         return Ok("ab.saved");
     }
 
@@ -305,6 +345,7 @@ ORDER BY r.Reference_Name
             await using (var cmd = new SqlCommand("""
 SELECT
     rs.Reference_School_ID,
+    s.SchoolID,
     s.SchoolName,
     rs.Percentage,
     rs.School_SignUp_Date,
@@ -329,6 +370,7 @@ ORDER BY s.SchoolName
                     dto.Schools.Add(new AuthCommissionSchoolDto
                     {
                         ReferenceSchoolID = I(reader["Reference_School_ID"]),
+                        SchoolID = I(reader["SchoolID"]),
                         SchoolName = S(reader["SchoolName"]),
                         Percentage = M(reader["Percentage"]),
                         SignupDate = Dt(reader["School_SignUp_Date"]),
@@ -407,7 +449,11 @@ VALUES (0, @RefID, 0, 0, 0, @Amount, @Date, @PaidBy, @Method, @Note)
     private async Task<List<AuthAssignedSchoolDto>> LoadAssignedAsync(SqlConnection con, int refId, CancellationToken ct)
     {
         var items = new List<AuthAssignedSchoolDto>();
-        await using var cmd = new SqlCommand("""
+        var hasSettled = await AuthorityInvoiceService.HasCommissionSettledColumnAsync(con, tx: null, ct);
+        var settledCol = hasSettled
+            ? "ISNULL(rs.CommissionSettled, 0) AS CommissionSettled"
+            : "CAST(0 AS bit) AS CommissionSettled";
+        await using var cmd = new SqlCommand($"""
 SELECT
     rs.Reference_School_ID,
     s.SchoolID,
@@ -416,6 +462,7 @@ SELECT
     rs.Percentage,
     rs.School_SignUp_Date,
     rs.End_Reference_Date,
+    {settledCol},
     ISNULL((SELECT SUM(rc.Commission_Amount) FROM dbo.AAP_Reference_Commission rc WHERE rc.Reference_School_ID = rs.Reference_School_ID), 0) AS TotalCommission,
     ISNULL((SELECT SUM(pr.Amount) FROM dbo.AAP_Reference_PaymentRecord pr WHERE pr.Reference_School_ID = rs.Reference_School_ID), 0) AS PaidCommission
 FROM dbo.AAP_Reference_School rs
@@ -437,6 +484,7 @@ ORDER BY rs.Reference_School_ID DESC
                 Percentage = M(reader["Percentage"]),
                 SignupDate = Dt(reader["School_SignUp_Date"]),
                 ExpireDate = expire,
+                CommissionSettled = B(reader["CommissionSettled"]),
                 TotalCommission = M(reader["TotalCommission"]),
                 PaidCommission = M(reader["PaidCommission"]),
                 Expired = expire.HasValue && expire.Value.Date < DateTime.Today

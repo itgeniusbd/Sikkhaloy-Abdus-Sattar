@@ -15,12 +15,15 @@ public sealed class ShurjoPayCallbackService
     private readonly EduConnectionFactory _connections;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _config;
+    private readonly Agent.AiBillingService _aiBilling;
 
-    public ShurjoPayCallbackService(EduConnectionFactory connections, IHttpClientFactory httpClientFactory, IConfiguration config)
+    public ShurjoPayCallbackService(
+        EduConnectionFactory connections, IHttpClientFactory httpClientFactory, IConfiguration config, Agent.AiBillingService aiBilling)
     {
         _connections = connections;
         _httpClientFactory = httpClientFactory;
         _config = config;
+        _aiBilling = aiBilling;
     }
 
     // ShurjoPay merchant login comes from configuration (ShurjoPay:Username / ShurjoPay:Password in the
@@ -78,16 +81,19 @@ public sealed class ShurjoPayCallbackService
                 int.TryParse(verify.value1, out schoolId);
 
             var invoiceNote = verify.value2 ?? "";
-            var isSms = invoiceNote.StartsWith("SMS_RECHARGE|", StringComparison.OrdinalIgnoreCase)
-                        || ourOrderId.StartsWith("SMSR_", StringComparison.OrdinalIgnoreCase)
-                        || spOrderId.StartsWith("SMSR_", StringComparison.OrdinalIgnoreCase);
+            var isAi = invoiceNote.StartsWith(Agent.AiBillingService.NotePrefix, StringComparison.OrdinalIgnoreCase)
+                       || ourOrderId.StartsWith(Agent.AiBillingService.OrderPrefix, StringComparison.OrdinalIgnoreCase);
+            var isSms = !isAi
+                        && (invoiceNote.StartsWith("SMS_RECHARGE|", StringComparison.OrdinalIgnoreCase)
+                            || ourOrderId.StartsWith("SMSR_", StringComparison.OrdinalIgnoreCase)
+                            || spOrderId.StartsWith("SMSR_", StringComparison.OrdinalIgnoreCase));
 
             var result = new ShurjoPayCallbackResult
             {
                 OrderId = ourOrderId,
                 Amount = verify.recv_amt ?? verify.amount ?? "",
                 Trx = verify.bank_trx_id ?? "",
-                Kind = isSms ? "sms" : "invoice"
+                Kind = isAi ? "ai" : isSms ? "sms" : "invoice"
             };
 
             if (!IsSuccessStatus(verify.sp_code, verify.bank_status, verify.transaction_status))
@@ -98,15 +104,19 @@ public sealed class ShurjoPayCallbackService
                 return result;
             }
 
-            bool saved = isSms
-                ? await SaveSmsAsync(spOrderId, ourOrderId, verify, schoolId, invoiceNote, ct)
-                : await MarkInvoiceAsync(spOrderId, ourOrderId, verify, schoolId, invoiceNote, ct);
+            bool saved = isAi
+                ? await _aiBilling.CompletePurchaseAsync(new Agent.AiPaymentProof(
+                    spOrderId, ourOrderId, schoolId, invoiceNote, Money(verify.amount), Money(verify.recv_amt), Money(verify.payable_amount),
+                    verify.method ?? "ShurjoPay", verify.bank_trx_id ?? "", verify.sp_code ?? ""), ct)
+                : isSms
+                    ? await SaveSmsAsync(spOrderId, ourOrderId, verify, schoolId, invoiceNote, ct)
+                    : await MarkInvoiceAsync(spOrderId, ourOrderId, verify, schoolId, invoiceNote, ct);
 
             if (saved)
             {
                 result.Status = "success";
                 result.Title = "Payment successful";
-                result.Message = isSms ? "SMS recharge saved." : "Invoice payment saved.";
+                result.Message = isAi ? "AI credit pack saved." : isSms ? "SMS recharge saved." : "Invoice payment saved.";
             }
             else
             {
@@ -134,6 +144,9 @@ public sealed class ShurjoPayCallbackService
                 OrderLocks.TryRemove(spOrderId, out _);
         }
     }
+
+    private static decimal Money(string? value) =>
+        decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0m;
 
     public string BuildRedirectUrl(ShurjoPayCallbackResult result)
     {
@@ -741,6 +754,9 @@ await using (var conn = _connections.Create())
                                     await prCmd.ExecuteNonQueryAsync(ct);
                                 }
                             }
+
+                            // Service Charge only. SMS and other invoices in the same payment add no commission.
+                            await AuthorityInvoiceService.RecordCommissionAsync(conn, tran, invoiceId, ct);
                         }
                     }
 
@@ -777,6 +793,9 @@ await using (var conn = _connections.Create())
                     }
 
                     await tran.CommitAsync(ct);
+
+                    // AI 'invoice' top-ups paid through this invoice payment -> AI_Pack_Purchase Paid (best effort).
+                    await Agent.AiInvoiceSync.TryMarkPaidAsync(_connections, schoolId, null, ct);
 
                     // Success message-এ charge + log status দেখানো
                     string successMsg = "<i class='fa fa-check-circle'></i> পেমেন্ট সফলভাবে সম্পন্ন হয়েছে! ধন্যবাদ।";

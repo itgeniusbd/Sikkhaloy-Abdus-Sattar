@@ -559,8 +559,8 @@ window.sikkhaloyPrintReceipt = function (opts) {
         ".mr-sheet { width: " + width + " !important; max-width: " + width + " !important;" +
         " margin: 0 auto !important; padding: 0 !important; border: 0 !important; height: auto !important;" +
         " background: #fff !important; box-shadow: none !important; }" +
-        ".mr-page .mgrid th { background: #000 !important; color: #fff !important; font-weight: 700 !important;" +
-        " border-color: #000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }" +
+        ".mr-page .mgrid th, .mr-page .mr-grid th { background: #e6e6e6 !important; color: #000 !important; font-weight: 800 !important;" +
+        " border-color: #000 !important; }" + /* no print-color-adjust: Background graphics decides gray/white; text stays black */
         ".no-print, .app-sidebar, .app-header { display: none !important; }" +
         ".print-receipt .print-header, .print-receipt .print-date, .print-receipt .print-only," +
         ".print-receipt .app-header, .print-receipt .app-sidebar { display: none !important; }" +
@@ -577,8 +577,8 @@ window.sikkhaloyPrintReceipt = function (opts) {
         ".mr-info .mr-dates { font-size: " + (narrow ? "7.5px" : (infoPx - 1) + "px") + " !important; line-height: 1.35 !important; letter-spacing: -0.02em !important; }" +
         ".mr-info strong { font-weight: 800 !important; }" +
         ".mr-money { white-space: nowrap !important; font-weight: 800 !important; }" +
-        ".mr-page .mr-grid th, .mr-page .mgrid th { font-size: " + tablePx + "px !important; padding: " + (narrow ? "3px 1px" : "5px 3px") + " !important;" +
-        " text-align: center !important; font-weight: 700 !important; }" +
+        ".mr-page .mr-grid th, .mr-page .mgrid th { font-size: " + Math.max(tablePx, narrow ? 12 : 14) + "px !important; padding: " + (narrow ? "3px 1px" : "5px 3px") + " !important;" +
+        " text-align: center !important; font-weight: 800 !important; color: #000 !important; line-height: 1.3 !important; }" +
         ".mr-page .mr-grid td, .mr-page .mgrid td { font-size: " + tablePx + "px !important; padding: " + (narrow ? "3px 1px" : "4px 3px") + " !important;" +
         " white-space: normal !important; vertical-align: middle !important; }" +
         ".mr-page .mr-grid td.mr-payfor, .mr-page .mgrid td.mr-payfor { text-align: center !important; font-weight: 600 !important; }" +
@@ -858,6 +858,24 @@ window.sikkhaloyMarkNav = (function () {
         focusAt(next);
         return true;
     }
+    // Live red highlight while typing (before Blazor gets the value on change): over the box's data-full, negative,
+    // or text the number box cannot read. Same rule as MarksRules on the page and the server; Blazor re-renders the
+    // committed state with the same "is-bad" class.
+    function check(el) {
+        if (!isMark(el) || !el.hasAttribute("data-full")) return;
+        var bad = false;
+        if (!el.disabled) {
+            if (el.validity && el.validity.badInput) bad = true;
+            else if (el.value !== "") {
+                var v = Number(el.value), full = Number(el.getAttribute("data-full"));
+                bad = !isFinite(v) || v < 0 || (v > 0 && v > full);
+            }
+        }
+        el.classList.toggle("is-bad", bad);
+        if (bad) el.setAttribute("aria-invalid", "true"); else el.removeAttribute("aria-invalid");
+    }
+    document.addEventListener("input", function (e) { check(e.target); }, true);
+    document.addEventListener("focusout", function (e) { check(e.target); }, true);
     document.addEventListener("focusin", function (e) {
         if (isMark(e.target)) last = e.target;
     }, true);
@@ -869,7 +887,22 @@ window.sikkhaloyMarkNav = (function () {
         nextFrom(e.target);
     }, true);
     return {
-        next: function () { return nextFrom(document.activeElement); }
+        next: function () { return nextFrom(document.activeElement); },
+        /** data-agent keys of enabled mark boxes whose text is not a number (Blazor only sees them as empty). */
+        unreadable: function () {
+            return fields().filter(function (el) { return el.validity && el.validity.badInput; })
+                .map(function (el) { return el.getAttribute("data-agent") || ""; })
+                .filter(function (k) { return !!k; });
+        },
+        /** Scrolls to a mark box (by data-agent key), focuses and selects it. */
+        focusKey: function (key) {
+            if (!key) return false;
+            var safe = (window.CSS && CSS.escape) ? CSS.escape(key) : String(key).replace(/"/g, '\\"');
+            var el = document.querySelector('.tm-table input.tm-mark-in[data-agent="' + safe + '"]');
+            if (!el || el.disabled) return false;
+            focusAt(el);
+            return true;
+        }
     };
 })();
 
@@ -1080,30 +1113,34 @@ window.sikkhaloyOpenUrl = function (url) {
     }
 };
 
-window.sikkhaloySessionSave = function (json) {
+window.sikkhaloySessionSave = function (json, days) {
     try {
         localStorage.setItem("sikkhaloy.session", json || "");
-        document.cookie = "sikkhaloy.alive=1; path=/; SameSite=Lax";
+        var max = (typeof days === "number" && days > 0) ? ("; max-age=" + Math.floor(days * 86400)) : "";
+        var secure = (typeof location !== "undefined" && location.protocol === "https:") ? "; Secure" : "";
+        document.cookie = "sikkhaloy.alive=1; path=/; SameSite=Lax" + max + secure;
     } catch (e) { }
 };
 
 window.sikkhaloySessionLoad = function () {
     try {
-        var alive = document.cookie.split(";").some(function (part) {
-            return part.trim().indexOf("sikkhaloy.alive=") === 0;
-        });
-        if (!alive) {
-            localStorage.removeItem("sikkhaloy.session");
-            return "";
-        }
         return localStorage.getItem("sikkhaloy.session") || "";
     } catch (e) { return ""; }
+};
+
+window.sikkhaloySessionAlive = function () {
+    try {
+        return document.cookie.split(";").some(function (part) {
+            return part.trim().indexOf("sikkhaloy.alive=") === 0;
+        });
+    } catch (e) { return false; }
 };
 
 window.sikkhaloySessionClear = function () {
     try {
         localStorage.removeItem("sikkhaloy.session");
-        document.cookie = "sikkhaloy.alive=; path=/; max-age=0; SameSite=Lax";
+        var secure = (typeof location !== "undefined" && location.protocol === "https:") ? "; Secure" : "";
+        document.cookie = "sikkhaloy.alive=; path=/; max-age=0; SameSite=Lax" + secure;
     } catch (e) { }
 };
 

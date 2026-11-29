@@ -1,0 +1,379 @@
+@page "/authority/school-links"
+@layout AuthorityLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+@inject AuthorityAccess Access
+
+<div class="ui-page asl-page">
+    <header class="ui-head asl-head">
+        <div>
+            <p class="ui-kicker">@L("Page links", "পেজ লিংক")</p>
+            <h1>@Locale.T("auth.m.schoolLinks")</h1>
+            <p class="asl-muted">@L("Hidden links disappear from that school's menu for every user (Admin too) and the view is closed. Nothing hidden = everything visible.",
+                                 "লুকানো লিংক ওই প্রতিষ্ঠানের সব ব্যবহারকারীর (মূল Admin সহ) মেনু থেকে সরে যাবে এবং পেজটি বন্ধ থাকবে। কিছু না লুকালে সব দেখা যাবে।")</p>
+        </div>
+    </header>
+
+    <section class="asl-card asl-bar @(view is not null && Dirty ? "is-dirty" : null)">
+        <div class="asl-picker">
+            <label class="asl-input">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-5h6v5"/></svg>
+                <input type="search" placeholder="@L("Find school (name or ID)", "প্রতিষ্ঠান খুঁজুন (নাম বা আইডি)")" value="@schoolQuery"
+                       @oninput="OnSchoolInput" @onfocus="() => showSchoolList = true" @onkeydown="OnPickerKey" aria-expanded="@(showSchoolList && schools.Count > 0)" aria-controls="asl-school-list" aria-label="@L("Search school", "প্রতিষ্ঠান খুঁজুন")" />
+            </label>
+            @if (schools.Count > 0 && showSchoolList)
+            {
+                <div class="asl-backdrop" @onclick="() => showSchoolList = false"></div>
+                <ul class="asl-schools" id="asl-school-list" role="listbox" @onkeydown="OnPickerKey">
+                    @foreach (var s in schools)
+                    {
+                        <li>
+                            <button type="button" role="option" aria-selected="@(s.SchoolID == view?.SchoolID)" class="asl-opt @(s.SchoolID == view?.SchoolID ? "is-on" : null)" title="@s.Name" @onclick="() => PickAsync(s)">
+                                <span class="asl-sname">@s.Name</span>
+                                <span class="asl-ometa">
+                                    @if (s.Hidden > 0)
+                                    {
+                                        <span class="asl-badge">@L($"{s.Hidden} hidden", $"{s.Hidden}টি লুকানো")</span>
+                                    }
+                                    <span class="asl-sid">#@s.SchoolID</span>
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+        @if (view is not null)
+        {
+            <div class="asl-school">
+                <strong>@view.SchoolName</strong>
+                <span class="asl-sid">#@view.SchoolID</span>
+                <span class="asl-count">@L($"{VisibleCount} of {TotalCount} visible", $"{TotalCount}টির মধ্যে {VisibleCount}টি দেখা যাচ্ছে")</span>
+            </div>
+            <label class="asl-input asl-linksearch">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+                <input type="search" placeholder="@L("Search links", "লিংক খুঁজুন")" @bind="linkQuery" @bind:event="oninput" />
+            </label>
+            <div class="asl-filter" role="radiogroup" aria-label="@L("Filter", "ফিল্টার")">
+                @foreach (var (key, en, bn) in Filters)
+                {
+                    <label class="asl-radio">
+                        <input type="radio" name="asl-filter" checked="@(filter == key)" @onchange="() => filter = key" />
+                        <span>@L(en, bn)</span>
+                    </label>
+                }
+            </div>
+            <div class="asl-actions">
+                <button type="button" class="asl-btn" disabled="@busy" @onclick="ShowAll">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <span>@L("Show all", "সব দেখাও")</span>
+                </button>
+                <button type="button" class="asl-btn is-primary" disabled="@(busy || !Dirty || !view.Ready)" @onclick="SaveAsync">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg>
+                    <span>@L("Save", "সংরক্ষণ")@(Dirty ? $" ({ChangeCount})" : "")</span>
+                </button>
+            </div>
+        }
+        @if (message is not null)
+        {
+            <p class="@(messageError ? "asl-warn" : "asl-ok")" role="status">@message</p>
+        }
+        @if (!ready && loadedOnce)
+        {
+            <p class="asl-warn">@L("Run Hybrid/Database/School_Link_Access.sql first (with @Apply = 1) to save changes.", "পরিবর্তন সংরক্ষণের জন্য আগে Hybrid/Database/School_Link_Access.sql (@Apply = 1) চালান।")</p>
+        }
+    </section>
+
+    @if (view is not null)
+    {
+        var serial = 0;
+        <div class="asl-card asl-tablewrap">
+            <table class="asl-table">
+                <thead>
+                    <tr>
+                        <th class="c-no">@L("#", "ক্রম")</th>
+                        <th>@L("Sub-group", "উপ-গ্রুপ")</th>
+                        <th>@L("Page", "পেজের নাম")</th>
+                        <th>@L("Link / URL", "লিংক / URL")</th>
+                        <th class="c-state">@L("Status", "অবস্থা")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var cat in Categories())
+                    {
+                        var catLinks = cat.Groups.SelectMany(g => g.Links).ToList();
+                        var shown = catLinks.Where(Matches).ToList();
+                        if (shown.Count == 0)
+                            continue;
+                        var catVisible = catLinks.Count(l => !hidden.Contains(l.LinkID));
+                        var allOn = catVisible == catLinks.Count;
+                        <tr class="asl-cat">
+                            <td colspan="4">
+                                <span class="asl-catname">@Locale.Menu(cat.Section)</span>
+                                <span class="asl-catcount">@L($"{catVisible}/{catLinks.Count} visible", $"{catLinks.Count}টির মধ্যে {catVisible}টি দেখা যাচ্ছে")</span>
+                            </td>
+                            <td class="c-state">
+                                <label class="asl-toggle" title="@L("Show / hide the whole category", "পুরো ক্যাটাগরি দেখাও / লুকাও")">
+                                    <input type="checkbox" checked="@allOn" disabled="@busy" @onchange="e => SetGroup(catLinks, IsOn(e))" />
+                                    <span class="asl-track" aria-hidden="true"></span>
+                                    <span class="asl-tlabel">@L("All", "সব")</span>
+                                </label>
+                            </td>
+                        </tr>
+                        @foreach (var g in cat.Groups)
+                        {
+                            foreach (var l in g.Links.Where(Matches))
+                            {
+                                serial++;
+                                var on = !hidden.Contains(l.LinkID);
+                                <tr class="@(on ? null : "is-hidden")">
+                                    <td class="c-no">@serial</td>
+                                    <td class="c-sub">@(string.IsNullOrEmpty(g.Sub) ? "—" : Locale.Menu(g.Sub))</td>
+                                    <td class="c-title">@Locale.Menu(l.Title)</td>
+                                    <td class="c-url">/@l.Route</td>
+                                    <td class="c-state">
+                                        <label class="asl-toggle">
+                                            <input type="checkbox" checked="@on" disabled="@busy" @onchange="e => SetLink(l.LinkID, IsOn(e))" />
+                                            <span class="asl-track" aria-hidden="true"></span>
+                                            @if (on)
+                                            {
+                                                <span class="asl-tlabel">@L("Shown", "দেখাবে")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="asl-badge">@L("Hidden", "লুকানো")</span>
+                                            }
+                                        </label>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    }
+                    @if (serial == 0)
+                    {
+                        <tr><td colspan="5" class="asl-empty">@L("No links match.", "কোনো লিংক মেলেনি।")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (view.Audit.Count > 0)
+        {
+            <details class="asl-card asl-audit">
+                <summary>@L("Recent changes", "সাম্প্রতিক পরিবর্তন") (@view.Audit.Count)</summary>
+                <ul>
+                    @foreach (var a in view.Audit)
+                    {
+                        <li>
+                            <span class="asl-act @(a.Action == "Hide" ? "is-hide" : "is-show")">@(a.Action == "Hide" ? L("Hidden", "লুকানো") : L("Shown", "দেখানো"))</span>
+                            <span class="asl-atitle">@Locale.Menu(a.Title)</span>
+                            <span class="asl-muted">@a.ChangedBy · @a.ChangedAt</span>
+                        </li>
+                    }
+                </ul>
+            </details>
+        }
+    }
+    else if (!loadingPage)
+    {
+        <p class="asl-hint">@L("Pick a school above to see and change its links.", "উপরে একটি প্রতিষ্ঠান বেছে নিন, তারপর তার লিংক দেখাও / লুকাও।")</p>
+    }
+    else if (loadingPage)
+    {
+        <p class="asl-muted">@L("Loading…", "লোড হচ্ছে…")</p>
+    }
+</div>
+
+@code {
+    private string schoolQuery = "";
+    private string linkQuery = "";
+    private string filter = "all";
+
+    private void OnPickerKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            showSchoolList = false;
+        else if (e.Key == "ArrowDown")
+            showSchoolList = true;
+    }
+    private static readonly (string Key, string En, string Bn)[] Filters =
+        [("all", "All", "সব"), ("hidden", "Hidden only", "শুধু লুকানো"), ("shown", "Shown only", "শুধু দেখানো")];
+
+    private sealed record CatRows(string Section, List<SchoolLinkGroupDto> Groups);
+
+    private IEnumerable<CatRows> Categories() =>
+        (view?.Groups ?? []).GroupBy(g => g.Section).Select(x => new CatRows(x.Key, x.ToList()));
+
+    private bool Matches(SchoolLinkItemDto l)
+    {
+        var on = !hidden.Contains(l.LinkID);
+        if (filter == "hidden" && on) return false;
+        if (filter == "shown" && !on) return false;
+        var q = linkQuery.Trim();
+        if (q.Length == 0) return true;
+        bool Has(string? s) => !string.IsNullOrEmpty(s) && s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        var g = view?.Groups.FirstOrDefault(x => x.Links.Contains(l));
+        return Has(l.Title) || Has(Locale.Menu(l.Title)) || Has(l.Route)
+            || g is not null && (Has(g.Section) || Has(Locale.Menu(g.Section)) || Has(g.Sub) || Has(Locale.Menu(g.Sub)));
+    }
+    private List<SchoolLinkSchoolDto> schools = [];
+    private bool showSchoolList = true;
+    private bool ready = true, loadedOnce, busy, loadingPage, messageError;
+    private string? message;
+    private SchoolLinkPageDto? view;
+    private HashSet<int> hidden = [];
+    private HashSet<int> saved = [];
+    private CancellationTokenSource? searchCts;
+
+    private string L(string en, string bn) => Locale.IsBengali ? bn : en;
+    private static bool IsOn(ChangeEventArgs e) => e.Value is true || e.Value is string v && (v == "true" || v == "on");
+
+    private int TotalCount => view?.Groups.Sum(g => g.Links.Count) ?? 0;
+    private int VisibleCount => TotalCount - (view?.Groups.Sum(g => g.Links.Count(l => hidden.Contains(l.LinkID))) ?? 0);
+    private bool Dirty => !hidden.SetEquals(saved);
+    private int ChangeCount => hidden.Except(saved).Count() + saved.Except(hidden).Count();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login", replace: true); return; }
+        if (!Session.IsAuthority) { Nav.NavigateTo("/dashboard", replace: true); return; }
+        if (!await Access.CanOpenAsync(AuthorityPageCatalog.SchoolLinks))
+        {
+            Nav.NavigateTo("authority/no-access/" + AuthorityPageCatalog.SchoolLinks, replace: true);
+            return;
+        }
+        await SearchAsync("");
+    }
+
+    private async Task OnSchoolInput(ChangeEventArgs e)
+    {
+        schoolQuery = e.Value as string ?? "";
+        showSchoolList = true;
+        searchCts?.Cancel();
+        var cts = searchCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, cts.Token);
+            await SearchAsync(schoolQuery);
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private async Task SearchAsync(string q)
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            var r = await Api.SearchSchoolLinkSchoolsAsync(Session.AccessToken, q);
+            schools = r.Schools;
+            ready = r.Ready;
+            loadedOnce = true;
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+    }
+
+    private async Task PickAsync(SchoolLinkSchoolDto school)
+    {
+        if (Dirty && view is not null && view.SchoolID != school.SchoolID)
+            Show(L("Unsaved changes of the previous school were discarded.", "আগের প্রতিষ্ঠানের অসংরক্ষিত পরিবর্তন বাদ দেওয়া হলো।"), true);
+        else
+            message = null;
+        showSchoolList = false;
+        schoolQuery = school.Name;
+        await LoadAsync(school.SchoolID);
+    }
+
+    private async Task LoadAsync(int schoolId)
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        loadingPage = true;
+        view = null;
+        StateHasChanged();
+        try
+        {
+            view = await Api.GetSchoolLinksAsync(Session.AccessToken, schoolId);
+            ready = view.Ready;
+            saved = view.Groups.SelectMany(g => g.Links).Where(l => l.Hidden).Select(l => l.LinkID).ToHashSet();
+            hidden = [.. saved];
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            loadingPage = false;
+        }
+    }
+
+    private IEnumerable<SchoolLinkItemDto> Filtered(SchoolLinkGroupDto g)
+    {
+        var q = linkQuery.Trim();
+        if (q.Length == 0)
+            return g.Links;
+        bool Has(string? s) => !string.IsNullOrEmpty(s) && s.Contains(q, StringComparison.OrdinalIgnoreCase);
+        if (Has(g.Section) || Has(g.Sub) || Has(Locale.Menu(g.Section)) || Has(Locale.Menu(g.Sub)))
+            return g.Links;
+        return g.Links.Where(l => Has(l.Title) || Has(Locale.Menu(l.Title)) || Has(l.Route));
+    }
+
+    private void SetLink(int id, bool visible)
+    {
+        if (visible) hidden.Remove(id); else hidden.Add(id);
+        message = null;
+    }
+
+    private void SetGroup(IEnumerable<SchoolLinkItemDto> links, bool visible)
+    {
+        foreach (var l in links)
+            SetLink(l.LinkID, visible);
+    }
+
+    private void ShowAll()
+    {
+        hidden.Clear();
+        Show(L("All links are set to visible. Press Save to apply.", "সব লিংক দেখানো হিসেবে বাছাই হলো। কার্যকর করতে সংরক্ষণ চাপুন।"), false);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (view is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busy = true;
+        try
+        {
+            var r = await Api.SaveSchoolLinksAsync(Session.AccessToken, new SchoolLinkSaveRequest { SchoolID = view.SchoolID, HiddenLinkIds = [.. hidden] });
+            if (r.Succeeded)
+            {
+                var id = view.SchoolID;
+                await LoadAsync(id);
+                Show(r.Message, false);
+                var row = schools.FirstOrDefault(x => x.SchoolID == id);
+                if (row is not null)
+                    row.Hidden = hidden.Count;
+            }
+            else
+                Show(r.Message ?? r.Error, true);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Show(string? text, bool error)
+    {
+        message = string.IsNullOrWhiteSpace(text) ? (error ? L("Something went wrong.", "কিছু একটা সমস্যা হয়েছে।") : L("Saved.", "সংরক্ষণ হয়েছে।")) : text;
+        messageError = error;
+    }
+}

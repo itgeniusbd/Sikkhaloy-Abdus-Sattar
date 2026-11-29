@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Sikkhaloy.Shared.Auth;
+using Sikkhaloy.Shared.Authority;
 using Sikkhaloy.Shared.Menu;
 using Sikkhaloy.Shared.Students;
 
@@ -8,10 +9,21 @@ namespace Sikkhaloy.SyncApi.Services;
 public sealed class MasterDataService
 {
     private readonly EduConnectionFactory _connections;
+    private readonly SchoolLinkAccessService? _schoolLinks;
 
-    public MasterDataService(EduConnectionFactory connections)
+    private readonly JwtTokenService? _tokens;
+    private readonly RefreshTokenStore? _refreshTokens;
+
+    public MasterDataService(
+        EduConnectionFactory connections,
+        SchoolLinkAccessService? schoolLinks = null,
+        JwtTokenService? tokens = null,
+        RefreshTokenStore? refreshTokens = null)
     {
         _connections = connections;
+        _schoolLinks = schoolLinks;
+        _tokens = tokens;
+        _refreshTokens = refreshTokens;
     }
 
     public async Task<IReadOnlyList<SchoolClassDto>> GetClassesAsync(SessionSnapshot session, CancellationToken cancellationToken)
@@ -204,9 +216,38 @@ IF COL_LENGTH(N'dbo.SchoolInfo', N'HeaderColor') IS NULL
     private static bool IsHeaderColor(string? value) =>
         value is { Length: 7 } && value[0] == '#' && value[1..].All(Uri.IsHexDigit);
 
+    /// <summary>
+    /// The user's sidebar tree. Links the Authority hid for this school (Authority > School links) are removed for every
+    /// user including the Admin, and their routes are listed in <see cref="MenuTreeDto.HiddenRoutes"/> for the page guards.
+    /// </summary>
     public async Task<MenuTreeDto> GetMenuAsync(SessionSnapshot session, CancellationToken cancellationToken)
     {
         var isAdmin = string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+        var tree = await BuildMenuAsync(isAdmin, session.RegistrationID, cancellationToken);
+        if (_schoolLinks is not null && session.SchoolID > 0 && !session.IsAuthority)
+        {
+            var hidden = await _schoolLinks.HiddenAsync(session.SchoolID, cancellationToken);
+            if (hidden.Count > 0)
+            {
+                // routes of hidden links taken from the full Admin tree, so a hidden page is closed even where it is not in this user's tree
+                var routes = isAdmin ? null : await HiddenRoutesAsync(hidden, cancellationToken);
+                SchoolLinkFilter.Apply(tree, hidden, routes);
+            }
+        }
+        return tree;
+    }
+
+    /// <summary>Every Admin sidebar link (no per-user / per-school filter): the Authority's School links page.</summary>
+    public Task<MenuTreeDto> GetFullAdminTreeAsync(CancellationToken cancellationToken) => BuildMenuAsync(true, 0, cancellationToken);
+
+    private async Task<List<string>> HiddenRoutesAsync(IReadOnlyCollection<int> hidden, CancellationToken ct)
+    {
+        var full = await BuildMenuAsync(true, 0, ct);
+        return SchoolLinkFilter.AllLinks(full).Where(l => hidden.Contains(l.LinkID)).Select(l => l.Route).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+    }
+
+    private async Task<MenuTreeDto> BuildMenuAsync(bool isAdmin, int registrationId, CancellationToken cancellationToken)
+    {
         var sql = isAdmin
             ? """
 SELECT c.LinkCategoryID, LTRIM(RTRIM(c.Category)) AS Category, c.Ascending AS CatSort,
@@ -232,9 +273,11 @@ ORDER BY c.Ascending, ISNULL(sc.Ascending, 0), ISNULL(p.Ascending, 0), p.LinkID
         var categories = new Dictionary<int, MenuCategoryDto>();
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        // Hybrid-only pages that have a Link_Pages row follow page access only (never added implicitly below)
+        var registered = await HybridPageRegistry.LoadRegisteredRoutesAsync(con, cancellationToken);
         await using var cmd = new SqlCommand(sql, con);
         if (!isAdmin)
-            cmd.Parameters.AddWithValue("@RegistrationID", session.RegistrationID);
+            cmd.Parameters.AddWithValue("@RegistrationID", registrationId);
 
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -288,7 +331,8 @@ ORDER BY c.Ascending, ISNULL(sc.Ascending, 0), ISNULL(p.Ascending, 0), p.LinkID
             Categories = categories.Values
                 .OrderBy(x => x.Sort)
                 .ThenBy(x => x.Name)
-                .ToList()
+                .ToList(),
+            RegisteredRoutes = registered
         };
         HybridMenuRoutes.Deduplicate(tree);
         return tree;
@@ -463,7 +507,24 @@ IF OBJECT_ID(N'dbo.AST', N'U') IS NOT NULL
         {
         }
 
-        return new ProfileResult { Succeeded = true };
+        _refreshTokens?.RevokeUser(session.UserName);
+
+        var result = new ProfileResult { Succeeded = true };
+        if (_tokens is not null && _refreshTokens is not null
+            && AuthSessionPolicy.IsPersistentRole(session.Role))
+        {
+            var stamp = AuthService.PasswordStamp(hashed, format == 0 ? storedSalt : salt);
+            var (token, expires) = _tokens.Create(session, DateTimeOffset.UtcNow, stamp);
+            result.AccessToken = token;
+            result.ExpiresAt = expires;
+            result.RefreshToken = await _refreshTokens.IssueAsync(
+                session.UserName,
+                session.DeviceId,
+                _tokens.PersistentRefreshLifetime,
+                cancellationToken);
+        }
+
+        return result;
     }
 
     private static string? NullText(object? value)

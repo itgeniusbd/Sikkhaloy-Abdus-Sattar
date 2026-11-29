@@ -97,7 +97,7 @@
                     <button type="button" class="cm-act cm-act-success" disabled="@busy" @onclick="AutoFillMonthsAsync">@Locale.T("cm.autoFillMonths")</button>
                 </div>
                 <div class="cm-po-month-wrap">
-                    <table class="mgrid cm-month-grid">
+                    <table class="mgrid cm-month-grid po-stack">
                         <thead>
                             <tr>
                                 <th></th>
@@ -116,7 +116,7 @@
                                 <td class="act">
                                     <input type="checkbox" @bind="row.Selected" disabled="@busy" />
                                 </td>
-                                <td>
+                                <td data-label="@Locale.T("cm.payFor")">
                                     <input type="text" list="@($"payfor-{idx}")" placeholder="@Locale.T("cm.payForHint")" @bind="row.PayFor" @bind:event="oninput" @bind:after="() => SuggestMonthsAsync(row)" disabled="@busy" autocomplete="off" />
                                     <datalist id="@($"payfor-{idx}")">
                                         @foreach (var hint in row.MonthHints)
@@ -125,13 +125,13 @@
                                         }
                                     </datalist>
                                 </td>
-                                <td>
+                                <td data-label="@Locale.T("cm.amount")">
                                     <input type="number" min="0" step="0.01" placeholder="@Locale.T("cm.amount")" @bind="row.Amount" disabled="@busy" />
                                 </td>
-                                <td>
+                                <td data-label="@Locale.T("cm.promise")">
                                     <input type="date" @bind="row.PromiseDate" disabled="@busy" />
                                 </td>
-                                <td>
+                                <td data-label="@Locale.T("cm.desc")">
                                     <input type="text" placeholder="@Locale.T("cm.desc")" @bind="row.Description" disabled="@busy" />
                                 </td>
                             </tr>

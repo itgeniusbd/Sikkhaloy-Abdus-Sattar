@@ -1174,9 +1174,9 @@
                 if (att.TryGetValue(date, out var day) && !string.IsNullOrWhiteSpace(day.Attendance))
                 {
                     cell.Status = day.Attendance;
-                    var time = day.EntryTime;
+                    var time = ClockText.Format(day.EntryTime);
                     if (!string.IsNullOrWhiteSpace(day.ExitTime))
-                        time = string.IsNullOrWhiteSpace(time) ? day.ExitTime : $"{time} - {day.ExitTime}";
+                        time = string.IsNullOrWhiteSpace(time) ? ClockText.Format(day.ExitTime) : $"{time} - {ClockText.Format(day.ExitTime)}";
                     cell.Time = time;
                     css = $"{css} {CalAttClass(day.Attendance)}".Trim();
                 }

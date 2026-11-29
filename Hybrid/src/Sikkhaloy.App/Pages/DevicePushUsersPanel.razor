@@ -1,0 +1,1295 @@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IDevicePushApiClient DevicePushApi
+@using Sikkhaloy.Shared.DevicePush
+
+@* "Device users": send Sikkhaloy students / staff (name + RFID card) to the push devices over ADMS, remove people, automatic sync per device,
+   and the command queue of each device. Shown inside the Device push page's popup. No desktop software, no DHCP switching. *@
+<div class="dpu">
+    @if (loading)
+    {
+        <div class="dpu-body"><div class="sms-ui-alert is-info">@Locale.T("dp.loading")</div></div>
+    }
+    else if (opts is null || !string.IsNullOrWhiteSpace(opts.LoadError))
+    {
+        <div class="dpu-body"><div class="sms-ui-alert is-warn">@Err(opts?.LoadError)</div></div>
+    }
+    else if (!opts.Ready)
+    {
+        <div class="dpu-body"><div class="sms-ui-alert is-warn">@Locale.T("dpu.notReady")</div></div>
+    }
+    else if (opts.Devices.Count == 0)
+    {
+        <div class="dpu-body"><div class="sms-ui-alert is-info">@Locale.T("dpu.noDevices")</div></div>
+    }
+    else
+    {
+        <div class="dpu-body">
+            <div class="dpu-note">@Svg("info")<span>@Locale.T("dpu.lead")</span></div>
+
+            @* ---- 1. devices: compact selectable cards *@
+            <div class="dpu-sec">
+                <span class="dpu-num">1</span>@Svg("device")<h4>@Locale.T("dpu.sec.devices")</h4>
+                <span class="dpu-sec-meta">@Locale.T("dpu.sec.devicesMeta", devs.Count, opts.Devices.Count)</span>
+            </div>
+            <div class="dpu-devs">
+                @foreach (var d in opts.Devices)
+                {
+                    var on = devs.Contains(d.DeviceID);
+                    <div class="dpu-dev @(on ? "is-on" : "") @(d.IsActive ? "" : "is-off")" @key="d.DeviceID" @onclick="() => ClickDev(d)">
+                        <div class="dpu-dev-top">
+                            <label class="dpu-pick" @onclick:stopPropagation="true" title="@("SN " + d.SerialNumber)">
+                                <input type="checkbox" checked="@on" disabled="@(busy || !d.IsActive)" @onchange="e => ToggleDev(d.DeviceID, e)" />
+                                <span class="dpu-dev-ic">@Svg("device")</span>
+                                <b>@d.Name</b>
+                            </label>
+                            <span class="dpu-badge @(d.IsOnline ? "is-ok" : "is-bad")"><i></i>@(d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off"))</span>
+                        </div>
+                        <div class="dpu-stats">
+                            <span class="dpu-stat" title="@Locale.T("dpu.s.onDevice", d.OnDevice)">@Svg("users")@Locale.T("dpu.s.onDevice", d.OnDevice)</span>
+                            <span class="dpu-stat @(d.Pending + d.Sent > 0 ? "is-warn" : "")">@Svg("clock")@Locale.T("dpu.s.waiting", d.Pending + d.Sent)</span>
+                            <span class="dpu-stat @(d.Done > 0 ? "is-ok" : "")">@Svg("check")@Locale.T("dpu.s.done", d.Done)</span>
+                            <span class="dpu-stat @(d.Failed > 0 ? "is-bad" : "")">@Svg("alert")@Locale.T("dpu.s.failed", d.Failed)</span>
+                        </div>
+                        @if (d.HeldDeletes > 0)
+                        {
+                            <div class="dpu-held">@Svg("alert")<span>@Locale.T("dpu.held", d.HeldDeletes)</span></div>
+                        }
+                        <div class="dpu-dev-foot" @onclick:stopPropagation="true">
+                            <label class="dpu-switch" title="@Locale.T("dpu.auto.hint")">
+                                <input type="checkbox" role="switch" checked="@d.AutoSync" disabled="@(busy || !d.IsActive)" @onchange="e => SetAutoAsync(d, e)" />
+                                <span class="dpu-track" aria-hidden="true"></span>
+                                @Svg("sync")<span>@Locale.T("dpu.auto")</span>
+                            </label>
+                            <button type="button" class="dpu-mini @(logDevice == d.DeviceID ? "is-on" : "")" disabled="@busy" @onclick="() => OpenLogAsync(d.DeviceID)">@Svg("list")<span>@Locale.T("dpu.log.open")</span></button>
+                        </div>
+                        <div class="dpu-dev-tools" @onclick:stopPropagation="true">
+                            <button type="button" class="dpu-mini @(cmpDevice == d.DeviceID ? "is-on" : "")" disabled="@busy" title="@Locale.T("dpu.cmp.tip")" @onclick="() => OpenCompareAsync(d.DeviceID)">@Svg("compare")<span>@Locale.T("dpu.cmp.open")</span></button>
+                            <button type="button" class="dpu-mini @(bioDevice == d.DeviceID ? "is-on" : "")" disabled="@busy" title="@Locale.T("dpu.bio.tip")" @onclick="() => OpenBioAsync(d.DeviceID)">@Svg("finger")<span>@Locale.T("dpu.bio.open")</span></button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @* ---- 2. who: segmented chips *@
+            <div class="dpu-sec">
+                <span class="dpu-num">2</span>@Svg("users")<h4>@Locale.T("dpu.sec.who")</h4>
+            </div>
+            <div class="dpu-scopes" role="radiogroup" aria-label="@Locale.T("dpu.sec.who")">
+                @foreach (var s in new[] { DevicePushUserScope.All, DevicePushUserScope.Students, DevicePushUserScope.Staff, DevicePushUserScope.Class, DevicePushUserScope.People })
+                {
+                    <label class="dpu-scope @(scope == s ? "is-on" : "")">
+                        <input type="radio" name="dpu-scope" checked="@(scope == s)" disabled="@busy" @onchange="() => SetScopeAsync(s)" />
+                        @Svg(ScopeIcon(s))<span>@Locale.T("dpu.scope." + s)</span>
+                    </label>
+                }
+            </div>
+
+            @if (scope == DevicePushUserScope.Class)
+            {
+                <div class="dpu-sub">
+                    <label class="dpu-field"><span>@Svg("layers")@Locale.T("dpu.class")</span>
+                        <select value="@classId" @onchange="OnClassChanged" disabled="@busy">
+                            <option value="0">@Locale.T("dpu.pick")</option>
+                            @foreach (var c in opts.Classes) { <option value="@c.Id">@c.Name</option> }
+                        </select></label>
+                    <label class="dpu-field"><span>@Svg("grid")@Locale.T("dpu.section")</span>
+                        <select value="@sectionId" @onchange="OnSectionChanged" disabled="@(busy || classId == 0)">
+                            <option value="0">@Locale.T("dpu.allSections")</option>
+                            @foreach (var c in opts.Sections.Where(x => x.ParentId == classId)) { <option value="@c.Id">@c.Name</option> }
+                        </select></label>
+                </div>
+            }
+            else if (scope == DevicePushUserScope.People)
+            {
+                <div class="dpu-sub">
+                    <label class="dpu-field"><span>@Svg("users")@Locale.T("dpu.type")</span>
+                        <select value="@pType" @onchange="OnTypeChanged" disabled="@busy">
+                            <option value="">@Locale.T("dpu.type.all")</option>
+                            <option value="S">@Locale.T("dpu.type.S")</option>
+                            <option value="E">@Locale.T("dpu.type.E")</option>
+                        </select></label>
+                    @if (pType != "E")
+                    {
+                        <label class="dpu-field"><span>@Svg("layers")@Locale.T("dpu.class")</span>
+                            <select value="@pClass" @onchange="OnPeopleClassChanged" disabled="@busy">
+                                <option value="0">@Locale.T("dpu.allClasses")</option>
+                                @foreach (var c in opts.Classes) { <option value="@c.Id">@c.Name</option> }
+                            </select></label>
+                    }
+                    <label class="dpu-field is-grow"><span>@Svg("search")@Locale.T("dpu.search")</span>
+                        <input type="search" maxlength="60" @bind="search" @bind:event="oninput" @onkeydown="OnSearchKey" placeholder="@Locale.T("dpu.searchPh")" /></label>
+                    <div class="dpu-field is-btn">
+                        <button type="button" class="dp-btn" disabled="@busy" @onclick="LoadPeopleAsync">@Svg("search")<span>@Locale.T("dpu.find")</span></button>
+                    </div>
+                </div>
+                @if (people is not null)
+                {
+                    @if (!string.IsNullOrWhiteSpace(people.LoadError))
+                    {
+                        <div class="sms-ui-alert is-warn">@Err(people.LoadError)</div>
+                    }
+                    else
+                    {
+                        <div class="dpu-pickbar">
+                            <span class="dpu-count">@Svg("user-check")@Locale.T("dpu.people.count", people.Items.Count, people.Total, picked.Count)</span>
+                            <span class="dpu-sp"></span>
+                            <button type="button" class="dpu-mini" disabled="@busy" @onclick="PickAllShown">@Svg("check-square")<span>@Locale.T("dpu.people.all")</span></button>
+                            <button type="button" class="dpu-mini" disabled="@(busy || picked.Count == 0)" @onclick="() => picked.Clear()">@Svg("x")<span>@Locale.T("dpu.people.none")</span></button>
+                        </div>
+                        <div class="dp-tbl-wrap dpu-people" tabindex="0">
+                            <table class="dp-tbl">
+                                <thead><tr><th class="c-box"></th><th>@Locale.T("dpu.col.name")</th><th>@Locale.T("dpu.col.id")</th><th>@Locale.T("dpu.col.pin")</th><th>@Locale.T("dpu.col.card")</th><th>@Locale.T("dpu.col.shown")</th></tr></thead>
+                                <tbody>
+                                    @foreach (var p in people.Items)
+                                    {
+                                        <tr @key="p.Key" class="@(picked.Contains(p.Key) ? "is-picked" : "")">
+                                            <td class="c-box"><input type="checkbox" checked="@picked.Contains(p.Key)" disabled="@(busy || p.Pin is null)" @onchange="e => TogglePerson(p.Key, e)" aria-label="@p.Name" /></td>
+                                            <td class="c-name" title="@p.Name">
+                                                @p.Name
+                                                @if (!string.IsNullOrEmpty(p.ClassName))
+                                                {
+                                                    <small class="fc-muted"> · @p.ClassName</small>
+                                                }
+                                                @if (p.Type == "E")
+                                                {
+                                                    <small class="fc-muted"> · @Locale.T("dpu.type.E")</small>
+                                                }
+                                            </td>
+                                            <td>@p.Code</td>
+                                            <td class="c-pin">
+                                                @if (p.Pin is not null)
+                                                {
+                                                    @p.Pin
+                                                }
+                                                else
+                                                {
+                                                    var pk = p.Key;
+                                                    <button type="button" class="dpu-mini is-warn" disabled="@busy" title="@Locale.T("dpu.pin.autoTip")" @onclick="() => AssignPinAsync(pk, null)">@Svg("hash")<span>@Locale.T("dpu.pin.auto")</span></button>
+                                                    @if (pinErrKey == pk && pinErr is not null) { <small class="dpu-pin-err">@pinErr</small> }
+                                                }
+                                            </td>
+                                            <td class="c-pin @(p.Card is not null && !p.CardOk ? "dpu-badcard" : "")" title="@(p.Card is not null && !p.CardOk ? Locale.T("dpu.badCardTip") : "")">@(p.Card ?? "-")</td>
+                                            <td class="c-name">@p.DeviceName</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            }
+
+            @if (result is not null)
+            {
+                <div class="dpu-result @(result.Succeeded ? "" : "is-bad")" role="status" aria-live="polite">
+                    @if (!result.Succeeded)
+                    {
+                        <div class="dpu-result-head">@Svg("alert")<b>@Err(result.Error)</b></div>
+                    }
+                    else
+                    {
+                        <div class="dpu-result-head">@Svg(resultWasPreview ? "hash" : resultWasRemove ? "trash" : "send")<b>@Locale.T(resultWasPreview ? "dpu.r.preview" : resultWasRemove ? "dpu.r.removed" : "dpu.r.queued", result.Students, result.Staff, result.Devices, result.Queued)</b></div>
+                        <div class="dpu-result-chips">
+                            <span class="dpu-stat">@Svg("cap")@result.Students</span>
+                            <span class="dpu-stat">@Svg("briefcase")@result.Staff</span>
+                            <span class="dpu-stat">@Svg("device")@result.Devices</span>
+                            <span class="dpu-stat">@Svg("card")@Locale.T("dpu.r.cards", result.WithCard)</span>
+                        </div>
+                        <ul class="dpu-result-notes">
+                            @if (result.NoPin > 0)
+                            {
+                                <li class="is-warn dpu-nopin">
+                                    <details open>
+                                        <summary>@Svg("alert")<span>@Locale.T("dpu.r.noPin", result.NoPin)</span></summary>
+                                        <p class="dpu-nopin-help">@Locale.T("dpu.pin.help")</p>
+                                        <div class="dpu-nopin-list">
+                                            @foreach (var np in result.NoPinPeople)
+                                            {
+                                                var k = np.Key;
+                                                <div class="dpu-nopin-row" @key="k">
+                                                    <span class="dpu-nopin-who">@Svg(np.Type == "E" ? "briefcase" : "cap")<span><b>@np.Name</b><small>@Locale.T("dpu.col.id") @np.Code · @(np.Type == "E" ? Locale.T("dpu.type.E") : np.ClassName ?? "")</small></span></span>
+                                                    @if (pinGiven.TryGetValue(k, out var given))
+                                                    {
+                                                        <span class="dpu-stat is-ok">@Svg("check")@Locale.T("dpu.pin.given", given)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="dpu-nopin-act">
+                                                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@busy" title="@Locale.T("dpu.pin.autoTip")" @onclick="() => AssignPinAsync(k, null)">@Svg("hash")<span>@Locale.T("dpu.pin.auto")</span></button>
+                                                            <span class="dpu-or">@Locale.T("dpu.pin.or")</span>
+                                                            <input type="text" inputmode="numeric" maxlength="9" class="dpu-pin-in" placeholder="@Locale.T("dpu.pin.ph")" aria-label="@(np.Name + " " + Locale.T("dpu.col.pin"))"
+                                                                   value="@(pinInput.TryGetValue(k, out var typedText) ? typedText : "")" @oninput="e => OnPinInput(k, e)" disabled="@busy" />
+                                                            <button type="button" class="dp-btn dpu-sm" disabled="@(busy || TypedPin(k) is null)" @onclick="() => AssignPinAsync(k, TypedPin(k))">@Svg("check")<span>@Locale.T("dpu.pin.save")</span></button>
+                                                        </span>
+                                                    }
+                                                    @if (pinErrKey == k && pinErr is not null)
+                                                    {
+                                                        <span class="dpu-pin-err" role="alert">@pinErr</span>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                        @if (result.NoPin > result.NoPinPeople.Count)
+                                        {
+                                            <p class="dpu-nopin-help">@Locale.T("dpu.pin.more", result.NoPinPeople.Count, result.NoPin)</p>
+                                        }
+                                        @if (pinGiven.Count > 0)
+                                        {
+                                            <p class="dpu-nopin-after">@Svg("info")<span>@Locale.T("dpu.pin.after")</span></p>
+                                        }
+                                    </details>
+                                </li>
+                            }
+                            @if (result.DuplicatePins > 0) { <li class="is-warn">@Svg("alert")<span>@Locale.T("dpu.r.dup", result.DuplicatePins)</span></li> }
+                            @if (result.BadCard > 0) { <li class="is-warn">@Svg("alert")<span>@Locale.T("dpu.r.badCard", result.BadCard)</span></li> }
+                            @if (result.NameFallback > 0) { <li>@Svg("info")<span>@Locale.T("dpu.r.nameFallback", result.NameFallback)</span></li> }
+                            @if (!resultWasPreview) { <li>@Svg("clock")<span>@Locale.T("dpu.r.when")</span></li> }
+                        </ul>
+                    }
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(msg))
+            {
+                <div class="dpu-result is-msg" role="status"><div class="dpu-result-head">@Svg("check")<b>@msg</b></div></div>
+            }
+
+            @* ---- compare one device's user list with Sikkhaloy *@
+            @if (cmpDevice > 0)
+            {
+                var cd = opts.Devices.FirstOrDefault(x => x.DeviceID == cmpDevice);
+                <div class="dpu-sec">
+                    <span class="dpu-num is-ic">@Svg("compare")</span><h4>@Locale.T("dpu.cmp.title", cd?.Name ?? "")</h4>
+                    @if (cmp?.ListAt is DateTime listAt)
+                    {
+                        <span class="dpu-sec-meta">@Svg("clock")@Locale.T("dpu.cmp.readAt", listAt.ToString("dd MMM, hh:mm tt"))</span>
+                    }
+                </div>
+                <div class="dpu-panel">
+                    @if (cmp is null)
+                    {
+                        <div class="dpu-banner is-wait"><span class="dpu-spin" aria-hidden="true"></span><span>@Locale.T("dp.loading")</span></div>
+                    }
+                    else if (!cmp.Ready)
+                    {
+                        <div class="dpu-banner is-warn">@Svg("alert")<span>@Locale.T("dpu.cmp.notReady")</span></div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(cmp.LoadError))
+                    {
+                        <div class="dpu-banner is-warn">@Svg("alert")<span>@Err(cmp.LoadError)</span></div>
+                    }
+                    else
+                    {
+                        @if (cmp.State == DevicePushCompareState.Waiting)
+                        {
+                            <div class="dpu-banner is-wait" role="status"><span class="dpu-spin" aria-hidden="true"></span><span>@Locale.T(cmp.DeviceOnline ? "dpu.cmp.waiting" : "dpu.cmp.waitingOff")</span></div>
+                        }
+                        else if (cmp.State == DevicePushCompareState.NoAnswer)
+                        {
+                            <div class="dpu-banner is-warn" role="status">@Svg("alert")<span>@Locale.T("dpu.cmp.no." + (cmp.NoAnswerReason ?? "timeout"), cmp.NoAnswerCode ?? 0)</span></div>
+                        }
+                        else if (cmp.State == DevicePushCompareState.None)
+                        {
+                            <div class="dpu-banner is-info">@Svg("info")<span>@Locale.T("dpu.cmp.none")</span></div>
+                        }
+                        @if (cmp.HasList)
+                        {
+                            @if (cmp.AllMatch)
+                            {
+                                <div class="dpu-banner is-ok" role="status">@Svg("check")<span>@Locale.T("dpu.cmp.allMatch", cmp.Match)</span></div>
+                            }
+                            <div class="dpu-tiles">
+                                <div class="dpu-tile">@Svg("device")<b>@cmp.OnDevice</b><span>@Locale.T("dpu.cmp.t.device")</span></div>
+                                <div class="dpu-tile">@Svg("users")<b>@cmp.Online</b><span>@Locale.T("dpu.cmp.t.online")</span></div>
+                                <div class="dpu-tile is-ok">@Svg("check")<b>@cmp.Match</b><span>@Locale.T("dpu.cmp.t.match")</span></div>
+                                <button type="button" class="dpu-tile is-btn @(cmp.OnlyDeviceCount > 0 ? "is-warn" : "") @(cmpGroup == "dev" ? "is-on" : "")" aria-pressed="@(cmpGroup == "dev" ? "true" : "false")" disabled="@(cmp.OnlyDeviceCount == 0)" @onclick='() => ToggleGroup("dev")'>@Svg("device")<b>@cmp.OnlyDeviceCount</b><span>@Locale.T("dpu.cmp.t.onlyDevice")</span></button>
+                                <button type="button" class="dpu-tile is-btn @(cmp.OnlyOnlineCount > 0 ? "is-bad" : "") @(cmpGroup == "onl" ? "is-on" : "")" aria-pressed="@(cmpGroup == "onl" ? "true" : "false")" disabled="@(cmp.OnlyOnlineCount == 0)" @onclick='() => ToggleGroup("onl")'>@Svg("users")<b>@cmp.OnlyOnlineCount</b><span>@Locale.T("dpu.cmp.t.onlyOnline")</span></button>
+                                <button type="button" class="dpu-tile is-btn @(cmp.DifferentCount > 0 ? "is-warn" : "") @(cmpGroup == "dif" ? "is-on" : "")" aria-pressed="@(cmpGroup == "dif" ? "true" : "false")" disabled="@(cmp.DifferentCount == 0)" @onclick='() => ToggleGroup("dif")'>@Svg("card")<b>@cmp.DifferentCount</b><span>@Locale.T("dpu.cmp.t.different")</span></button>
+                            </div>
+                            @if (!string.IsNullOrEmpty(cmpMsg))
+                            {
+                                <div class="dpu-banner @(cmpMsgBad ? "is-warn" : "is-ok")" role="status" aria-live="polite">@Svg(cmpMsgBad ? "alert" : "check")<span>@cmpMsg</span></div>
+                            }
+                            @if (cmpGroup != "")
+                            {
+                                var rows = cmpGroup == "dev" ? cmp.OnlyDevice : cmpGroup == "onl" ? cmp.OnlyOnline : cmp.Different;
+                                var total = cmpGroup == "dev" ? cmp.OnlyDeviceCount : cmpGroup == "onl" ? cmp.OnlyOnlineCount : cmp.DifferentCount;
+                                <div class="dpu-grp">
+                                    <div class="dpu-grp-head">
+                                        <b>@Locale.T("dpu.cmp.g." + cmpGroup, total)</b>
+                                        <span class="dpu-sp"></span>
+                                        @if (cmpGroup == "onl")
+                                        {
+                                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || !rows.Any(r => r.Key is not null))" @onclick="() => PushCompareAsync(rows, false)">@Svg("send")<span>@Locale.T("dpu.cmp.sendMissing", rows.Count(r => r.Key is not null))</span></button>
+                                        }
+                                        else if (cmpGroup == "dif")
+                                        {
+                                            var noOnl = rows.Count(r => r.CardCase == "noOnline");
+                                            var both = rows.Count(r => r.CardCase == "diff");
+                                            @if (noOnl > 0)
+                                            {
+                                                <button type="button" class="dp-btn is-primary dpu-sm" disabled="@busy" title="@Locale.T("dpu.cmp.takeCardsTip")" @onclick='() => SaveCardsAsync(rows.Where(r => r.CardCase == "noOnline").ToList(), false)'>@Svg("download")<span>@Locale.T("dpu.cmp.takeCards", noOnl)</span></button>
+                                            }
+                                            @if (both > 0)
+                                            {
+                                                <button type="button" class="dp-btn dpu-sm" disabled="@busy" @onclick='() => AskSaveCards(rows.Where(r => r.CardCase == "diff").ToList())'>@Svg("download")<span>@Locale.T("dpu.cmp.keepDevCards", both)</span></button>
+                                            }
+                                            <button type="button" class="dp-btn dpu-sm" disabled="@(busy || !rows.Any(r => r.Key is not null))" @onclick="() => PushCompareAsync(rows, false)">@Svg("upload")<span>@Locale.T("dpu.cmp.pushAll", rows.Count(r => r.Key is not null))</span></button>
+                                        }
+                                        else
+                                        {
+                                            var extras = rows.Count(r => !r.IsAdmin);
+                                            <button type="button" class="dp-btn is-danger dpu-sm" disabled="@(busy || extras == 0)" @onclick="() => askExtras = true">@Svg("trash")<span>@Locale.T("dpu.cmp.removeExtras", extras)</span></button>
+                                        }
+                                    </div>
+                                    @if (cmpAsk is not null)
+                                    {
+                                        <div class="dpu-ask" role="alertdialog">@Svg("alert")<span>@cmpAsk.Value.Text</span>
+                                            <span class="dpu-ask-btns">
+                                                <button type="button" class="dp-btn is-danger-solid dpu-sm" disabled="@busy" @onclick="RunCmpAskAsync">@Svg("check")<span>@Locale.T("dpu.cmp.yes")</span></button>
+                                                <button type="button" class="dp-btn dpu-sm" disabled="@busy" @onclick="() => cmpAsk = null">@Locale.T("dp.cancel")</button>
+                                            </span>
+                                        </div>
+                                    }
+                                    @if (askExtras && cmpGroup == "dev")
+                                    {
+                                        <div class="dpu-ask" role="alertdialog">@Svg("alert")<span>@Locale.T("dpu.cmp.removeAsk", rows.Count(r => !r.IsAdmin), cd?.Name ?? "")</span>
+                                            <span class="dpu-ask-btns">
+                                                <button type="button" class="dp-btn is-danger-solid dpu-sm" disabled="@busy" @onclick="RemoveExtrasAsync">@Svg("trash")<span>@Locale.T("dpu.remove")</span></button>
+                                                <button type="button" class="dp-btn dpu-sm" disabled="@busy" @onclick="() => askExtras = false">@Locale.T("dp.cancel")</button>
+                                            </span>
+                                        </div>
+                                    }
+                                    <div class="dp-tbl-wrap dpu-grp-list" tabindex="0">
+                                        <table class="dp-tbl">
+                                            <thead><tr><th>@Locale.T("dpu.col.pin")</th><th>@Locale.T("dpu.cmp.col.sik")</th><th>@Locale.T("dpu.cmp.col.dev")</th><th>@Locale.T("dpu.cmp.col.why")</th>@if (cmpGroup == "dif") { <th>@Locale.T("dpu.cmp.col.do")</th> }</tr></thead>
+                                            <tbody>
+                                                @foreach (var it in rows)
+                                                {
+                                                    <tr @key="it.Pin">
+                                                        <td class="c-pin">@it.Pin</td>
+                                                        <td>@if (it.Name is not null) { <b>@it.Name</b> <small class="fc-muted">@it.Code @it.ClassName</small> @if (!string.IsNullOrEmpty(it.Card)) { <small class="dpu-cardno">@Svg("card")@it.Card</small> } else if (!string.IsNullOrEmpty(it.OnlineRfid)) { <small class="dpu-cardno is-bad" title="@Locale.T("dpu.cmp.badRfid")">@Svg("card")@it.OnlineRfid</small> } else if (cmpGroup == "dif") { <small class="fc-muted">@Locale.T("dpu.cmp.noCard")</small> } } else { <span class="fc-muted">-</span> }</td>
+                                                        <td>@if (it.DeviceName is not null || it.DeviceCard is not null) { <span>@it.DeviceName</span> @if (!string.IsNullOrEmpty(it.DeviceCard)) { <small class="dpu-cardno">@Svg("card")@it.DeviceCard</small> } @if (it.IsAdmin) { <span class="dp-tag">@Locale.T("dpu.cmp.admin")</span> } } else { <span class="fc-muted">-</span> }</td>
+                                                        <td><small>@Locale.T("dpu.cmp.why." + (it.Reason ?? (cmpGroup == "onl" ? "missing" : "unknown")))</small></td>
+                                                        @if (cmpGroup == "dif")
+                                                        {
+                                                            <td class="dpu-row-do">
+                                                                @if (it.CardCase is "noOnline" or "diff")
+                                                                {
+                                                                    <button type="button" class="dpu-mini" disabled="@busy" title="@Locale.T("dpu.cmp.takeCardsTip")" @onclick='async () => { if (it.CardCase == "diff") AskSaveCards([it]); else await SaveCardsAsync([it], false); }'>@Svg("download")<span>@Locale.T("dpu.cmp.saveCard")</span></button>
+                                                                }
+                                                                @if (it.Key is not null)
+                                                                {
+                                                                    <button type="button" class="dpu-mini" disabled="@busy" @onclick="() => PushCompareAsync([it], false)">@Svg("upload")<span>@Locale.T("dpu.cmp.pushOne")</span></button>
+                                                                }
+                                                            </td>
+                                                        }
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    @if (total > rows.Count) { <p class="dp-tbl-more">@Locale.T("dp.tbl.more", rows.Count, total)</p> }
+                                </div>
+                            }
+                            @if (cmp.NoPin > 0)
+                            {
+                                <p class="dpu-hint">@Svg("info")<span>@Locale.T("dpu.cmp.noPin", cmp.NoPin)</span></p>
+                            }
+                            @if (cmp.AdminsOnlyDevice > 0)
+                            {
+                                <p class="dpu-hint">@Svg("info")<span>@Locale.T("dpu.cmp.admins", cmp.AdminsOnlyDevice)</span></p>
+                            }
+                        }
+                        <div class="dpu-panel-foot">
+                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || cmp.State == DevicePushCompareState.Waiting)" @onclick="AskCompareAsync">@Svg("redo")<span>@Locale.T(cmp.HasList ? "dpu.cmp.again" : "dpu.cmp.read")</span></button>
+                            <span class="fc-muted dpu-panel-tip">@Locale.T("dpu.cmp.how")</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            @* ---- fingerprint backup / restore for one device *@
+            @if (bioDevice > 0)
+            {
+                var bd = bio?.Devices.FirstOrDefault(x => x.DeviceId == bioDevice);
+                var bdev = opts.Devices.FirstOrDefault(x => x.DeviceID == bioDevice);
+                <div class="dpu-sec">
+                    <span class="dpu-num is-ic">@Svg("finger")</span><h4>@Locale.T("dpu.bio.title", bdev?.Name ?? "")</h4>
+                    @if (bio?.LastAt is DateTime lastAt)
+                    {
+                        <span class="dpu-sec-meta">@Svg("clock")@Locale.T("dpu.bio.lastAt", lastAt.ToString("dd MMM, hh:mm tt"))</span>
+                    }
+                </div>
+                <div class="dpu-panel">
+                    @if (bio is null)
+                    {
+                        <div class="dpu-banner is-wait"><span class="dpu-spin" aria-hidden="true"></span><span>@Locale.T("dp.loading")</span></div>
+                    }
+                    else if (!bio.Ready)
+                    {
+                        <div class="dpu-banner is-warn">@Svg("alert")<span>@Locale.T("dpu.bio.notReady")</span></div>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(bio.LoadError) || bd is null)
+                    {
+                        <div class="dpu-banner is-warn">@Svg("alert")<span>@Err(bio.LoadError ?? "dp.err.notFound")</span></div>
+                    }
+                    else
+                    {
+                        <p class="dpu-sum">@Svg("shield")<span>@Locale.T("dpu.bio.summary", bio.PeopleFinger, bio.ActivePeople, bio.Fingers)</span></p>
+                        <div class="dpu-tiles">
+                            <div class="dpu-tile is-ok">@Svg("users")<b>@bio.PeopleFinger</b><span>@Locale.T("dpu.bio.t.people")</span></div>
+                            <div class="dpu-tile">@Svg("finger")<b>@bio.Fingers</b><span>@Locale.T("dpu.bio.t.fingers")</span></div>
+                            <div class="dpu-tile @(bio.ActivePeople - bio.PeopleFinger > 0 ? "is-warn" : "")">@Svg("alert")<b>@(bio.ActivePeople - bio.PeopleFinger)</b><span>@Locale.T("dpu.bio.t.missing")</span></div>
+                            <div class="dpu-tile">@Svg("device")<b>@(bd.FpVersion is null ? "?" : "v" + bd.FpVersion)</b><span>@Locale.T("dpu.bio.t.version")</span></div>
+                        </div>
+
+                        @* backup *@
+                        <div class="dpu-sub-h">@Svg("download")<b>@Locale.T("dpu.bio.backupH")</b>
+                            @if (bd.LastAt is DateTime devAt) { <small class="fc-muted">@Locale.T("dpu.bio.devAt", devAt.ToString("dd MMM, hh:mm tt"))</small> }
+                        </div>
+                        @if (bd.State == DevicePushCompareState.Waiting)
+                        {
+                            <div class="dpu-banner is-wait" role="status"><span class="dpu-spin" aria-hidden="true"></span><span>@Locale.T("dpu.bio.waiting", bd.ReceivedSinceAsk)</span></div>
+                        }
+                        else if (bd.State == DevicePushCompareState.NoAnswer)
+                        {
+                            <div class="dpu-banner is-warn" role="status">@Svg("alert")<span>@Locale.T("dpu.bio.no." + (bd.NoAnswerReason ?? "timeout"), bd.NoAnswerCode ?? 0)</span></div>
+                        }
+                        else if (bd.State == DevicePushCompareState.Ready)
+                        {
+                            <div class="dpu-banner is-ok" role="status">@Svg("check")<span>@Locale.T("dpu.bio.got", bd.ReceivedSinceAsk)</span></div>
+                        }
+                        <div class="dpu-row">
+                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || bd.State == DevicePushCompareState.Waiting)" @onclick="AskBioAsync">@Svg("download")<span>@Locale.T("dpu.bio.backup")</span></button>
+                            <label class="dpu-check" title="@Locale.T("dpu.bio.perPersonTip")"><input type="checkbox" checked="@bioPerPerson" disabled="@busy" @onchange="e => bioPerPerson = e.Value is true" /><span>@Locale.T("dpu.bio.perPerson")</span></label>
+                        </div>
+                        <label class="dpu-switch" title="@Locale.T("dpu.bio.autoTip")">
+                            <input type="checkbox" role="switch" checked="@bd.AutoBackup" disabled="@busy" @onchange="e => SetAutoBackupAsync(e)" />
+                            <span class="dpu-track" aria-hidden="true"></span>
+                            @Svg("sync")<span>@Locale.T("dpu.bio.auto")</span>
+                        </label>
+
+                        @* restore *@
+                        <div class="dpu-sub-h">@Svg("upload")<b>@Locale.T("dpu.bio.restoreH")</b></div>
+                        <div class="dpu-seg" role="radiogroup" aria-label="@Locale.T("dpu.bio.restoreH")">
+                            <button type="button" class="@(bioScope == DevicePushUserScope.All ? "is-on" : "")" aria-pressed="@(bioScope == DevicePushUserScope.All ? "true" : "false")" disabled="@busy" @onclick="() => SetBioScope(DevicePushUserScope.All)">@Svg("users")<span>@Locale.T("dpu.bio.scopeAll")</span></button>
+                            <button type="button" class="@(bioScope == DevicePushUserScope.People ? "is-on" : "")" aria-pressed="@(bioScope == DevicePushUserScope.People ? "true" : "false")" disabled="@busy" @onclick="() => SetBioScope(DevicePushUserScope.People)">@Svg("user-check")<span>@Locale.T("dpu.bio.scopePeople", picked.Count)</span></button>
+                        </div>
+                        @if (bioScope == DevicePushUserScope.People && picked.Count == 0)
+                        {
+                            <p class="dpu-hint">@Svg("info")<span>@Locale.T("dpu.bio.pickHint")</span></p>
+                        }
+                        @if (bd.FpVersion is null)
+                        {
+                            <p class="dpu-hint is-warn">@Svg("alert")<span>@Locale.T("dpu.bio.verUnknown")</span></p>
+                        }
+                        <div class="dpu-row">
+                            <button type="button" class="dp-btn dpu-sm" disabled="@(busy || !CanRestore())" @onclick="() => RestoreBioAsync(true)">@Svg("hash")<span>@Locale.T("dpu.preview")</span></button>
+                            <button type="button" class="dp-btn is-primary dpu-sm" disabled="@(busy || !CanRestore() || bio.Fingers == 0)" @onclick="() => RestoreBioAsync(false)">@Svg("upload")<span>@Locale.T("dpu.bio.restore")</span></button>
+                        </div>
+                        @if (bioResult is not null)
+                        {
+                            @if (!bioResult.Succeeded)
+                            {
+                                <div class="dpu-banner is-warn">@Svg("alert")<span>@Err(bioResult.Error)</span></div>
+                            }
+                            else
+                            {
+                                <div class="dpu-result @(bioWasPreview ? "is-msg" : "")" role="status">
+                                    <div class="dpu-result-head">@Svg(bioWasPreview ? "hash" : "check")<b>@Locale.T(bioWasPreview ? "dpu.bio.r.preview" : "dpu.bio.r.queued", bioResult.Fingers, bioResult.People)</b></div>
+                                    <div class="dpu-result-chips">
+                                        <span class="dpu-stat is-ok">@Svg("finger")@Locale.T("dpu.bio.r.fingers", bioResult.Fingers)</span>
+                                        <span class="dpu-stat">@Svg("users")@Locale.T("dpu.bio.r.people", bioResult.People)</span>
+                                        @if (bioResult.NoBackup > 0) { <span class="dpu-stat is-warn">@Svg("alert")@Locale.T("dpu.bio.r.noBackup", bioResult.NoBackup)</span> }
+                                        @if (bioResult.Incompatible > 0) { <span class="dpu-stat is-bad">@Svg("x")@Locale.T("dpu.bio.r.incompatible", bioResult.Incompatible)</span> }
+                                        @if (bioResult.Unchecked > 0) { <span class="dpu-stat is-warn">@Svg("info")@Locale.T("dpu.bio.r.unchecked", bioResult.Unchecked)</span> }
+                                    </div>
+                                    @if (bioResult.Incompatible > 0) { <p class="dpu-hint is-warn">@Svg("alert")<span>@Locale.T("dpu.bio.r.incompatibleWhy")</span></p> }
+                                </div>
+                            }
+                        }
+                        @if (bd.RestoreWaiting > 0 || bd.RestoreFailed > 0)
+                        {
+                            <p class="dpu-hint">@Svg("clock")<span>@Locale.T("dpu.bio.restoreState", bd.RestoreWaiting, bd.RestoreFailed)</span></p>
+                        }
+                        <p class="dpu-hint">@Svg("info")<span>@Locale.T("dpu.bio.faceNote")</span></p>
+                    }
+                </div>
+            }
+
+            @* ---- command list of one device *@
+            @if (logDevice > 0)
+            {
+                var dev = opts.Devices.FirstOrDefault(x => x.DeviceID == logDevice);
+                <div class="dpu-sec">
+                    <span class="dpu-num is-ic">@Svg("list")</span><h4>@Locale.T("dpu.log.title", dev?.Name ?? "")</h4>
+                </div>
+                <div class="dpu-logbar">
+                    <div class="dpu-seg" role="group">
+                        @foreach (var st in new[] { "", DevicePushCommandStatus.Pending, DevicePushCommandStatus.Sent, DevicePushCommandStatus.Done, DevicePushCommandStatus.Failed, DevicePushCommandStatus.Cancelled })
+                        {
+                            <button type="button" class="@(logStatus == st ? "is-on" : "")" aria-pressed="@(logStatus == st ? "true" : "false")" disabled="@busy" @onclick="() => SetLogStatusAsync(st)">@Locale.T("dpu.st." + (st == "" ? "all" : st))</button>
+                        }
+                    </div>
+                    <span class="dpu-sp"></span>
+                    <button type="button" class="dpu-mini" disabled="@busy" title="@Locale.T("dpu.log.refresh")" aria-label="@Locale.T("dpu.log.refresh")" @onclick="() => LoadLogAsync()">@Svg("redo")</button>
+                    <button type="button" class="dpu-mini" disabled="@(busy || (dev?.Failed ?? 0) == 0)" @onclick='() => ActionAsync("retry")'>@Svg("redo")<span>@Locale.T("dpu.log.retry")</span></button>
+                    <button type="button" class="dpu-mini" disabled="@(busy || (dev?.Pending ?? 0) + (dev?.Sent ?? 0) == 0)" @onclick='() => ActionAsync("cancel")'>@Svg("x")<span>@Locale.T("dpu.log.cancel")</span></button>
+                    <button type="button" class="dpu-mini" disabled="@busy" @onclick='() => ActionAsync("clear")'>@Svg("trash")<span>@Locale.T("dpu.log.clear")</span></button>
+                </div>
+                @if (log is null || !string.IsNullOrWhiteSpace(log.LoadError))
+                {
+                    <div class="sms-ui-alert is-warn">@Err(log?.LoadError)</div>
+                }
+                else if (log.Items.Count == 0)
+                {
+                    <p class="dpu-empty">@Svg("list")<span>@Locale.T("dpu.log.empty")</span></p>
+                }
+                else
+                {
+                    <div class="dp-tbl-wrap dpu-log" tabindex="0">
+                        <table class="dp-tbl">
+                            <thead><tr><th>@Locale.T("dpu.col.time")</th><th>@Locale.T("dpu.col.pin")</th><th>@Locale.T("dpu.col.shown")</th><th>@Locale.T("dpu.col.kind")</th><th>@Locale.T("dpu.col.status")</th><th>@Locale.T("dpu.col.by")</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var c in log.Items)
+                                {
+                                    <tr @key="c.Id">
+                                        <td class="c-time" title="@CommandTimes(c)">@ClockText.Format(c.CreatedAt)<small class="fc-muted"> @c.CreatedAt.ToString("dd MMM")</small></td>
+                                        <td class="c-pin">@c.Pin</td>
+                                        <td class="c-name">@c.Name</td>
+                                        <td>@Locale.T(KindKey(c.Kind))</td>
+                                        <td><span class="dp-tag @(c.Status == DevicePushCommandStatus.Failed ? "is-bad" : c.Status == DevicePushCommandStatus.Done ? "is-ok" : "")">@Locale.T("dpu.st." + c.Status)</span>
+                                            @if (c.Status == DevicePushCommandStatus.Failed) { <small class="dp-why-text"> @(c.Error == "Timeout" ? Locale.T("dpu.err.timeout") : Locale.T("dpu.err.code", c.ReturnCode ?? 0))</small> }</td>
+                                        <td>@(c.Source == "Auto" ? Locale.T("dpu.src.auto") : c.CreatedBy)</td>
+                                        <td class="c-act">
+                                            @if (c.Status == DevicePushCommandStatus.Failed)
+                                            {
+                                                <button type="button" class="dpu-mini" disabled="@busy" @onclick='() => ActionAsync("retry", c.Id)'>@Svg("redo")<span>@Locale.T("dpu.log.retryOne")</span></button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (log.Total > log.Items.Count) { <p class="dp-tbl-more">@Locale.T("dp.tbl.more", log.Items.Count, log.Total)</p> }
+                }
+            }
+        </div>
+    }
+
+    @* ---- fixed footer: the count / remove question, then the buttons on the right *@
+    <div class="dpu-foot">
+        @if (askRemove)
+        {
+            <div class="dpu-ask" role="alertdialog">@Svg("alert")<span>@Locale.T("dpu.remove.ask", picked.Count, devs.Count)</span>
+                <span class="dpu-ask-btns">
+                    <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="() => SendAsync(true, false)">@Svg("trash")<span>@Locale.T("dpu.remove")</span></button>
+                    <button type="button" class="dp-btn" disabled="@busy" @onclick="() => askRemove = false">@Locale.T("dp.cancel")</button>
+                </span>
+            </div>
+        }
+        <div class="dpu-foot-row">
+            <span class="dpu-foot-info">
+                @if (busy)
+                {
+                    <span class="dpu-spin" aria-hidden="true"></span>
+                }
+                @if (result is { Succeeded: true })
+                {
+                    <span class="dpu-total">@Svg("users")<b>@(result.Students + result.Staff)</b><span>@Locale.T("dpu.foot.people", result.Students + result.Staff, result.Devices)</span></span>
+                }
+                else if (opts is { Ready: true, Devices.Count: > 0 })
+                {
+                    <span class="fc-muted">@Locale.T("dpu.foot.devs", devs.Count)</span>
+                }
+            </span>
+            @if (opts is { Ready: true, Devices.Count: > 0 })
+            {
+                <button type="button" class="dp-btn" disabled="@(busy || !CanSend())" @onclick="() => SendAsync(false, true)">@Svg("hash")<span>@Locale.T("dpu.preview")</span></button>
+                @if (scope == DevicePushUserScope.People)
+                {
+                    <button type="button" class="dp-btn is-danger" disabled="@(busy || !CanSend())" @onclick="() => askRemove = true">@Svg("trash")<span>@Locale.T("dpu.remove")</span></button>
+                }
+                <button type="button" class="dp-btn is-primary" disabled="@(busy || !CanSend())" @onclick="() => SendAsync(false, false)">@Svg("send")<span>@Locale.T("dpu.send")</span></button>
+            }
+            <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseAsync">@Svg("x")<span>@Locale.T("dp.close")</span></button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private DevicePushUserOptionsDto? opts;
+    private bool loading = true, busy, askRemove, resultWasPreview, resultWasRemove;
+    private readonly HashSet<int> devs = [];
+    private string scope = DevicePushUserScope.All;
+    private int classId, sectionId, pClass;
+    private string pType = "", search = "";
+    private DevicePushUserPeopleDto? people;
+    private readonly HashSet<string> picked = [];
+    private DevicePushUserSendResult? result;
+    private string? msg;
+    private int logDevice;
+    private string logStatus = "";
+    private DevicePushCommandPageDto? log;
+
+    /// <summary>Closes the page's popup (the panel has its own footer with a Close button).</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    // "Give Device ID" for people without one: typed numbers, the numbers given (key -> Device ID), the last error and whose it was
+    private readonly Dictionary<string, string> pinInput = [];
+    private readonly Dictionary<string, int> pinGiven = [];
+    private string? pinErrKey, pinErr;
+
+    // "Compare with device": the device whose list is shown, the comparison, the open group (dev | onl | dif) and the delete question
+    private int cmpDevice;
+    private DevicePushCompareDto? cmp;
+    private string cmpGroup = "";
+    private bool askExtras;
+    // the compare panel's own answer line (always shown next to the buttons) and its one pending "are you sure"
+    private string? cmpMsg;
+    private bool cmpMsgBad;
+    private (string Text, Func<Task> Go)? cmpAsk;
+
+    // fingerprint backup / restore: the device, the school's backup status, per-person query, restore scope and the last restore answer
+    private int bioDevice;
+    private DevicePushBioStatusDto? bio;
+    private bool bioPerPerson, bioWasPreview;
+    private string bioScope = DevicePushUserScope.All;
+    private DevicePushBioRestoreResult? bioResult;
+
+    // while a device is being read (compare / backup), the panel looks again every few seconds
+    private CancellationTokenSource? pollCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadOptionsAsync(true);
+    }
+
+    private async Task LoadOptionsAsync(bool first = false)
+    {
+        var next = await DevicePushApi.GetUserOptionsAsync(Session.AccessToken);
+        if (first || string.IsNullOrWhiteSpace(next.LoadError))
+            opts = next;
+        if (first && opts is not null)
+            foreach (var d in opts.Devices.Where(d => d.IsActive))
+                devs.Add(d.DeviceID);
+        loading = false;
+    }
+
+    private string Err(string? code) =>
+        code is not null && (code.StartsWith("dp.err.", StringComparison.Ordinal) || code.StartsWith("dp.users.err.", StringComparison.Ordinal))
+            ? Locale.T(code)
+            : FaceText.ErrorText(Locale, code ?? "face.badReply");
+
+    private bool CanSend() =>
+        devs.Count > 0
+        && (scope != DevicePushUserScope.Class || classId > 0)
+        && (scope != DevicePushUserScope.People || picked.Count > 0);
+
+    private void ToggleDev(int id, ChangeEventArgs e)
+    {
+        if (e.Value is true) devs.Add(id); else devs.Remove(id);
+        result = null;
+    }
+
+    /// <summary>A click anywhere on a device card selects / unselects it (the checkbox, switch and button stop the click).</summary>
+    private void ClickDev(DevicePushUserDeviceDto d)
+    {
+        if (busy || !d.IsActive)
+            return;
+        if (!devs.Remove(d.DeviceID)) devs.Add(d.DeviceID);
+        result = null;
+    }
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private void OnPinInput(string key, ChangeEventArgs e)
+    {
+        pinInput[key] = new string((e.Value?.ToString() ?? "").Where(char.IsAsciiDigit).Take(9).ToArray());
+        if (pinErrKey == key) pinErr = null;
+    }
+
+    private int? TypedPin(string key) =>
+        pinInput.TryGetValue(key, out var s) && int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+
+    /// <summary>Gives one person without a Device ID the school's next number (pin null) or the typed one; the server checks it is free in the school.</summary>
+    private async Task AssignPinAsync(string key, int? pin)
+    {
+        if (busy)
+            return;
+        busy = true;
+        pinErrKey = key;
+        pinErr = null;
+        try
+        {
+            var r = await DevicePushApi.AssignPinAsync(Session.AccessToken, new DevicePushAssignPinRequest { Key = key, Pin = pin });
+            if (r.Succeeded)
+            {
+                pinGiven[key] = r.Pin;
+                pinInput.Remove(key);
+                pinErrKey = null;
+                if (people?.Items.FirstOrDefault(x => x.Key == key) is { } row)
+                    row.Pin = r.Pin;
+            }
+            else
+            {
+                pinErr = r.Error is "dp.users.err.pinTaken" or "dp.users.err.pinHas" ? Locale.T(r.Error, r.Pin) : Err(r.Error);
+                if (r.Error == "dp.users.err.pinHas")
+                    pinGiven[key] = r.Pin;
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string ScopeIcon(string s) => s switch
+    {
+        DevicePushUserScope.Students => "cap",
+        DevicePushUserScope.Staff => "briefcase",
+        DevicePushUserScope.Class => "layers",
+        DevicePushUserScope.People => "user-check",
+        _ => "users"
+    };
+
+    private void TogglePerson(string key, ChangeEventArgs e)
+    {
+        if (e.Value is true) picked.Add(key); else picked.Remove(key);
+        result = null;
+    }
+
+    private void PickAllShown()
+    {
+        foreach (var p in people?.Items.Where(x => x.Pin is not null) ?? Enumerable.Empty<DevicePushUserPersonDto>())
+            picked.Add(p.Key);
+        result = null;
+    }
+
+    private async Task SetScopeAsync(string next)
+    {
+        scope = next;
+        result = null;
+        askRemove = false;
+        if (next == DevicePushUserScope.People && people is null)
+            await LoadPeopleAsync();
+    }
+
+    private void OnClassChanged(ChangeEventArgs e)
+    {
+        classId = int.TryParse(e.Value?.ToString(), out var v) ? v : 0;
+        sectionId = 0;
+        result = null;
+    }
+
+    private void OnSectionChanged(ChangeEventArgs e)
+    {
+        sectionId = int.TryParse(e.Value?.ToString(), out var v) ? v : 0;
+        result = null;
+    }
+
+    private async Task OnTypeChanged(ChangeEventArgs e)
+    {
+        pType = e.Value?.ToString() is "S" or "E" ? e.Value.ToString()! : "";
+        if (pType == "E") pClass = 0;
+        await LoadPeopleAsync();
+    }
+
+    private async Task OnPeopleClassChanged(ChangeEventArgs e)
+    {
+        pClass = int.TryParse(e.Value?.ToString(), out var v) ? v : 0;
+        await LoadPeopleAsync();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadPeopleAsync();
+    }
+
+    private async Task LoadPeopleAsync()
+    {
+        busy = true;
+        try
+        {
+            people = await DevicePushApi.GetUserPeopleAsync(Session.AccessToken, pType == "" ? null : pType, pType == "E" ? 0 : pClass, 0, search);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SendAsync(bool remove, bool preview)
+    {
+        if (busy || !CanSend())
+            return;
+        busy = true;
+        msg = null;
+        try
+        {
+            var request = new DevicePushUserSendRequest
+            {
+                DeviceIds = devs.ToList(),
+                Scope = scope,
+                ClassId = scope == DevicePushUserScope.Class ? classId : 0,
+                SectionId = scope == DevicePushUserScope.Class ? sectionId : 0,
+                People = scope == DevicePushUserScope.People ? picked.ToList() : new List<string>(),
+                Remove = remove,
+                PreviewOnly = preview
+            };
+            result = await DevicePushApi.SendUsersAsync(Session.AccessToken, request);
+            resultWasPreview = preview;
+            resultWasRemove = remove;
+            askRemove = false;
+            if (!preview && result.Succeeded)
+            {
+                await LoadOptionsAsync();
+                if (logDevice > 0)
+                    await LoadLogAsync(false);
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SetAutoAsync(DevicePushUserDeviceDto d, ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.SetAutoSyncAsync(Session.AccessToken, new DevicePushAutoSyncRequest { DeviceId = d.DeviceID, On = on });
+            msg = r.Succeeded ? Locale.T(on ? "dpu.auto.on" : "dpu.auto.off", d.Name) : Err(r.Error);
+            await LoadOptionsAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task OpenLogAsync(int deviceId)
+    {
+        logDevice = deviceId;
+        logStatus = "";
+        await LoadLogAsync();
+    }
+
+    private async Task SetLogStatusAsync(string status)
+    {
+        logStatus = status;
+        await LoadLogAsync();
+    }
+
+    private async Task LoadLogAsync(bool withBusy = true)
+    {
+        if (logDevice <= 0)
+            return;
+        if (withBusy) busy = true;
+        try
+        {
+            log = await DevicePushApi.GetCommandsAsync(Session.AccessToken, logDevice, logStatus == "" ? null : logStatus, 200);
+            if (withBusy)
+                await LoadOptionsAsync();
+        }
+        finally
+        {
+            if (withBusy) busy = false;
+        }
+    }
+
+    private async Task ActionAsync(string action, long id = 0)
+    {
+        if (logDevice <= 0)
+            return;
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.CommandActionAsync(Session.AccessToken,
+                new DevicePushCommandActionRequest { DeviceId = logDevice, Action = action, CommandIds = id > 0 ? new List<long> { id } : new List<long>() });
+            msg = r.Succeeded ? Locale.T("dpu.log.done." + action, r.Count) : Err(r.Error);
+            log = await DevicePushApi.GetCommandsAsync(Session.AccessToken, logDevice, logStatus == "" ? null : logStatus, 200);
+            await LoadOptionsAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string KindKey(string kind) => kind switch
+    {
+        "UserDelete" => "dpu.kind.delete",
+        "UserQuery" => "dpu.kind.query",
+        "BioQuery" => "dpu.kind.bioQuery",
+        "BioRestore" => "dpu.kind.bioRestore",
+        _ => "dpu.kind.update"
+    };
+
+    // ------------------------------------------------------------------ compare with device
+
+    private async Task OpenCompareAsync(int deviceId)
+    {
+        if (cmpDevice == deviceId)
+        {
+            cmpDevice = 0;   // second click closes it
+            cmp = null;
+            return;
+        }
+        cmpDevice = deviceId;
+        cmp = null;
+        cmpGroup = "";
+        cmpAsk = null;
+        cmpMsg = null;
+        askExtras = false;
+        cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, deviceId);
+        if (cmp is { Ready: true, State: DevicePushCompareState.None } && string.IsNullOrWhiteSpace(cmp.LoadError))
+            await AskCompareAsync();   // never read: ask right away
+        StartPolling();
+    }
+
+    private async Task AskCompareAsync()
+    {
+        if (cmpDevice <= 0)
+            return;
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.AskDeviceUsersAsync(Session.AccessToken, new DevicePushCompareRequest { DeviceId = cmpDevice });
+            if (!r.Succeeded)
+                msg = Err(r.Error);
+            cmpGroup = "";
+            askExtras = false;
+            cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice);
+        }
+        finally
+        {
+            busy = false;
+        }
+        StartPolling();
+    }
+
+    private void ToggleGroup(string g)
+    {
+        cmpGroup = cmpGroup == g ? "" : g;
+        cmpAsk = null;
+        cmpMsg = null;
+        askExtras = false;
+    }
+
+    private void CmpSay(string text, bool bad)
+    {
+        cmpMsg = text;
+        cmpMsgBad = bad;
+    }
+
+    private async Task RunCmpAskAsync()
+    {
+        var go = cmpAsk?.Go;
+        cmpAsk = null;
+        if (go is not null)
+            await go();
+    }
+
+    private async Task ReloadCompareAsync()
+    {
+        await LoadOptionsAsync();
+        cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice);
+    }
+
+    /// <summary>
+    /// "Send Sikkhaloy's data to the device" for these rows. A person whose card only the device has would lose it there, so that needs the
+    /// office's yes first (asked here; the server refuses it too without AllowCardRemoval). Always says what happened.
+    /// </summary>
+    private async Task PushCompareAsync(IReadOnlyList<DevicePushCompareItem> rows, bool allowCardRemoval)
+    {
+        if (cmp is null || cmpDevice <= 0)
+            return;
+        cmpAsk = null;
+        var pins = rows.Where(r => r.Key is not null).Select(r => r.Pin).Distinct().ToList();
+        if (pins.Count == 0)
+        {
+            CmpSay(Locale.T("dpu.cmp.nobody"), true);
+            return;
+        }
+        var wipes = rows.Count(r => r.Key is not null && r.CardCase == "noOnline");
+        if (wipes > 0 && !allowCardRemoval)
+        {
+            cmpAsk = (Locale.T("dpu.cmp.wipeAsk", wipes), () => PushCompareAsync(rows, true));
+            return;
+        }
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.PushCompareAsync(Session.AccessToken,
+                new DevicePushComparePushRequest { DeviceId = cmpDevice, Pins = pins, AllowCardRemoval = allowCardRemoval });
+            if (r.Succeeded)
+                CmpSay(Locale.T(r.Count > 0 ? "dpu.cmp.pushed" : "dpu.cmp.pushedNone", r.Count) + (r.Skipped > 0 ? " " + Locale.T("dpu.cmp.pushSkipped", r.Skipped) : ""), r.Count == 0);
+            else
+                CmpSay(Err(r.Error), true);
+            await ReloadCompareAsync();
+        }
+        catch (Exception)
+        {
+            CmpSay(Err("dp.err.dbError"), true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    /// <summary>Overwriting a different card in Sikkhaloy needs a yes.</summary>
+    private void AskSaveCards(IReadOnlyList<DevicePushCompareItem> rows)
+    {
+        cmpMsg = null;
+        cmpAsk = (Locale.T("dpu.cmp.overwriteAsk", rows.Count), () => SaveCardsAsync(rows, true));
+    }
+
+    /// <summary>"Save the device's card in Sikkhaloy" for these rows (the server checks the card is nobody else's in the school).</summary>
+    private async Task SaveCardsAsync(IReadOnlyList<DevicePushCompareItem> rows, bool overwrite)
+    {
+        if (cmp is null || cmpDevice <= 0)
+            return;
+        cmpAsk = null;
+        var pins = rows.Select(r => r.Pin).Distinct().ToList();
+        if (pins.Count == 0)
+        {
+            CmpSay(Locale.T("dpu.cmp.nobody"), true);
+            return;
+        }
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.SaveDeviceCardsAsync(Session.AccessToken,
+                new DevicePushCompareCardRequest { DeviceId = cmpDevice, Pins = pins, Overwrite = overwrite });
+            if (!r.Succeeded)
+                CmpSay(Err(r.Error), true);
+            else
+            {
+                var parts = new List<string> { Locale.T("dpu.cmp.cardsSaved", r.Saved) };
+                if (r.HadCard > 0) parts.Add(Locale.T("dpu.cmp.cardsHad", r.HadCard));
+                if (r.Taken.Count > 0) parts.Add(Locale.T("dpu.cmp.cardsTaken", r.Taken.Count, string.Join("; ", r.Taken.Take(10))));
+                if (r.Skipped > 0) parts.Add(Locale.T("dpu.cmp.cardsSkipped", r.Skipped));
+                CmpSay(string.Join(" ", parts), r.Saved == 0 || r.Taken.Count > 0);
+            }
+            await ReloadCompareAsync();
+        }
+        catch (Exception)
+        {
+            CmpSay(Err("dp.err.dbError"), true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    /// <summary>Delete from the device the users that are not (active) in Sikkhaloy; device administrators are kept.</summary>
+    private async Task RemoveExtrasAsync()
+    {
+        if (cmp is null || cmpDevice <= 0)
+            return;
+        var pins = cmp.OnlyDevice.Where(r => !r.IsAdmin).Select(r => r.Pin).Distinct().ToList();
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.RemoveDeviceExtrasAsync(Session.AccessToken, new DevicePushCompareRemoveRequest { DeviceId = cmpDevice, Pins = pins });
+            CmpSay(r.Succeeded ? Locale.T("dpu.cmp.removed", r.Count) : Err(r.Error), !r.Succeeded);
+            askExtras = false;
+            cmpGroup = "";
+            await LoadOptionsAsync();
+            cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ fingerprint backup / restore
+
+    private async Task OpenBioAsync(int deviceId)
+    {
+        if (bioDevice == deviceId)
+        {
+            bioDevice = 0;
+            return;
+        }
+        bioDevice = deviceId;
+        bioResult = null;
+        bio = null;
+        bio = await DevicePushApi.GetBioStatusAsync(Session.AccessToken);
+        StartPolling();
+    }
+
+    private async Task AskBioAsync()
+    {
+        if (bioDevice <= 0)
+            return;
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.AskBioBackupAsync(Session.AccessToken, new DevicePushBioAskRequest { DeviceId = bioDevice, PerPerson = bioPerPerson });
+            msg = r.Succeeded ? Locale.T("dpu.bio.asked") : Err(r.Error);
+            bio = await DevicePushApi.GetBioStatusAsync(Session.AccessToken);
+        }
+        finally
+        {
+            busy = false;
+        }
+        StartPolling();
+    }
+
+    private async Task SetAutoBackupAsync(ChangeEventArgs e)
+    {
+        if (bioDevice <= 0)
+            return;
+        var on = e.Value is true;
+        busy = true;
+        try
+        {
+            var r = await DevicePushApi.SetAutoBackupAsync(Session.AccessToken, new DevicePushAutoSyncRequest { DeviceId = bioDevice, On = on });
+            msg = r.Succeeded ? Locale.T(on ? "dpu.bio.autoOn" : "dpu.bio.autoOff") : Err(r.Error);
+            bio = await DevicePushApi.GetBioStatusAsync(Session.AccessToken);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void SetBioScope(string s)
+    {
+        bioScope = s;
+        bioResult = null;
+    }
+
+    private bool CanRestore() => bioDevice > 0 && (bioScope == DevicePushUserScope.All || picked.Count > 0);
+
+    private async Task RestoreBioAsync(bool preview)
+    {
+        if (!CanRestore())
+            return;
+        busy = true;
+        try
+        {
+            bioResult = await DevicePushApi.RestoreBioAsync(Session.AccessToken, new DevicePushBioRestoreRequest
+            {
+                DeviceIds = [bioDevice],
+                Scope = bioScope,
+                People = bioScope == DevicePushUserScope.People ? picked.ToList() : [],
+                PreviewOnly = preview
+            });
+            bioWasPreview = preview;
+            if (!preview && bioResult.Succeeded)
+            {
+                await LoadOptionsAsync();
+                bio = await DevicePushApi.GetBioStatusAsync(Session.AccessToken);
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ polling while a device is being read
+
+    private bool NeedsPolling() =>
+        (cmpDevice > 0 && cmp?.State == DevicePushCompareState.Waiting)
+        || (bioDevice > 0 && bio?.Devices.FirstOrDefault(x => x.DeviceId == bioDevice)?.State == DevicePushCompareState.Waiting);
+
+    private void StartPolling()
+    {
+        if (pollCts is not null || !NeedsPolling())
+            return;
+        var cts = new CancellationTokenSource();
+        pollCts = cts;
+        _ = PollAsync(cts);
+    }
+
+    private async Task PollAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                await Task.Delay(4000, cts.Token);
+                await InvokeAsync(async () =>
+                {
+                    if (busy)
+                        return;
+                    if (cmpDevice > 0 && cmp?.State == DevicePushCompareState.Waiting)
+                        cmp = await DevicePushApi.GetCompareAsync(Session.AccessToken, cmpDevice, cts.Token);
+                    if (bioDevice > 0)
+                        bio = await DevicePushApi.GetBioStatusAsync(Session.AccessToken, cts.Token);
+                    StateHasChanged();
+                });
+                if (!NeedsPolling())
+                    break;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // panel closed
+        }
+        catch (ObjectDisposedException)
+        {
+            // panel closed
+        }
+        finally
+        {
+            if (ReferenceEquals(pollCts, cts))
+                pollCts = null;
+            cts.Dispose();
+        }
+    }
+
+    public override void Dispose()
+    {
+        try { pollCts?.Cancel(); } catch (ObjectDisposedException) { }
+        base.Dispose();
+    }
+
+    private string CommandTimes(DevicePushCommandDto c) =>
+        Locale.T("dpu.times", c.CreatedAt.ToString("dd MMM HH:mm:ss"), c.SentAt?.ToString("dd MMM HH:mm:ss") ?? "-", c.DoneAt?.ToString("dd MMM HH:mm:ss") ?? "-", c.Attempts);
+
+    private static MarkupString Svg(string name) => new(
+        "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\">"
+        + name switch
+        {
+            "send" => "<line x1=\"22\" y1=\"2\" x2=\"11\" y2=\"13\"/><polygon points=\"22 2 15 22 11 13 2 9 22 2\"/>",
+            "redo" => "<polyline points=\"23 4 23 10 17 10\"/><path d=\"M20.49 15a9 9 0 1 1-2.12-9.36L23 10\"/>",
+            "users" => "<path d=\"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M23 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>",
+            "cap" => "<path d=\"M22 10 12 5 2 10l10 5 10-5z\"/><path d=\"M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5\"/>",
+            "briefcase" => "<rect x=\"2\" y=\"7\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/>",
+            "layers" => "<polygon points=\"12 2 2 7 12 12 22 7 12 2\"/><polyline points=\"2 17 12 22 22 17\"/><polyline points=\"2 12 12 17 22 12\"/>",
+            "user-check" => "<path d=\"M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"/><circle cx=\"8.5\" cy=\"7\" r=\"4\"/><polyline points=\"17 11 19 13 23 9\"/>",
+            "device" => "<rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"2\"/><rect x=\"7\" y=\"5\" width=\"10\" height=\"7\" rx=\"1\"/><line x1=\"8\" y1=\"16\" x2=\"8.01\" y2=\"16\"/><line x1=\"12\" y1=\"16\" x2=\"12.01\" y2=\"16\"/><line x1=\"16\" y1=\"16\" x2=\"16.01\" y2=\"16\"/>",
+            "clock" => "<circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/>",
+            "check" => "<polyline points=\"20 6 9 17 4 12\"/>",
+            "check-square" => "<polyline points=\"9 11 12 14 22 4\"/><path d=\"M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11\"/>",
+            "alert" => "<circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"16\" x2=\"12.01\" y2=\"16\"/>",
+            "info" => "<circle cx=\"12\" cy=\"12\" r=\"10\"/><line x1=\"12\" y1=\"16\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"/>",
+            "sync" => "<polyline points=\"23 4 23 10 17 10\"/><polyline points=\"1 20 1 14 7 14\"/><path d=\"M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15\"/>",
+            "list" => "<line x1=\"8\" y1=\"6\" x2=\"21\" y2=\"6\"/><line x1=\"8\" y1=\"12\" x2=\"21\" y2=\"12\"/><line x1=\"8\" y1=\"18\" x2=\"21\" y2=\"18\"/><line x1=\"3\" y1=\"6\" x2=\"3.01\" y2=\"6\"/><line x1=\"3\" y1=\"12\" x2=\"3.01\" y2=\"12\"/><line x1=\"3\" y1=\"18\" x2=\"3.01\" y2=\"18\"/>",
+            "search" => "<circle cx=\"11\" cy=\"11\" r=\"8\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/>",
+            "grid" => "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/>",
+            "hash" => "<line x1=\"4\" y1=\"9\" x2=\"20\" y2=\"9\"/><line x1=\"4\" y1=\"15\" x2=\"20\" y2=\"15\"/><line x1=\"10\" y1=\"3\" x2=\"8\" y2=\"21\"/><line x1=\"16\" y1=\"3\" x2=\"14\" y2=\"21\"/>",
+            "trash" => "<polyline points=\"3 6 5 6 21 6\"/><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"/><path d=\"M10 11v6M14 11v6\"/><path d=\"M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2\"/>",
+            "x" => "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>",
+            "card" => "<rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><line x1=\"2\" y1=\"10\" x2=\"22\" y2=\"10\"/>",
+            "compare" => "<circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M13 6h3a2 2 0 0 1 2 2v7\"/><path d=\"M11 18H8a2 2 0 0 1-2-2V9\"/><polyline points=\"15 9 18 6 15 3\" transform=\"translate(-2 0)\"/>",
+            "finger" => "<path d=\"M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4\"/><path d=\"M14 13.12c0 2.38 0 6.38-1 8.88\"/><path d=\"M17.29 21.02c.12-.6.43-2.3.5-3.02\"/><path d=\"M2 12a10 10 0 0 1 18-6\"/><path d=\"M2 16h.01\"/><path d=\"M21.8 16c.2-2 .131-5.354 0-6\"/><path d=\"M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2\"/><path d=\"M8.65 22c.21-.66.45-1.32.57-2\"/><path d=\"M9 6.8a6 6 0 0 1 9 5.2v2\"/>",
+            "download" => "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/>",
+            "upload" => "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"17 8 12 3 7 8\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"15\"/>",
+            "shield" => "<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z\"/><polyline points=\"9 12 11 14 15 10\"/>",
+            _ => ""
+        } + "</svg>");
+}

@@ -5,6 +5,7 @@
 @inject IDbContextFactory<LocalDbContext> DbFactory
 @inject SyncLoopService SyncLoop
 @inject SessionPersist Persist
+@inject SessionTokenRefresh TokenRefresh
 @implements IDisposable
 
 @if (!string.IsNullOrWhiteSpace(error))
@@ -48,9 +49,14 @@ else
 
         await Persist.TryRestoreAsync();
         Persist.StartWatching();
+        TokenRefresh.Start();
         ready = true;
         StateHasChanged();
     }
 
-    public void Dispose() => Persist.Dispose();
+    public void Dispose()
+    {
+        TokenRefresh.Dispose();
+        Persist.Dispose();
+    }
 }

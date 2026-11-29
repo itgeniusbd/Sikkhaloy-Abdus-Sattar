@@ -16,7 +16,7 @@
     <div class="net-links no-print">
         <a class="rpt-back" href="accounts/reports/summary">@Locale.T("rpt.backSummary")</a>
         <span>.....</span>
-        <a class="rpt-back" href="accounts/reports/my-accounts">@Locale.T("rpt.byUser")</a>
+        <a class="rpt-back" href="@($"accounts/reports/user-summary?from={fromText}&to={toText}")">@Locale.T("rpt.byUser")</a>
     </div>
 
     <NetBanner Text="@error" />

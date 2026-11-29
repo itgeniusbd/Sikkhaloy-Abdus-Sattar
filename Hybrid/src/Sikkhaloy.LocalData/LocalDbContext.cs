@@ -117,15 +117,8 @@ public sealed class LocalDbContext : DbContext
         });
     }
 
-    public static string DefaultDatabasePath()
-    {
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SIKKHALOY",
-            "Hybrid");
-        Directory.CreateDirectory(folder);
-        return Path.Combine(folder, "sikkhaloy.db");
-    }
+    /// <summary>%LOCALAPPDATA%\SIKKHALOY\Hybrid\sikkhaloy.db (see <see cref="Background.HybridPaths"/>).</summary>
+    public static string DefaultDatabasePath() => Background.HybridPaths.DatabasePath;
 
     public static async Task EnsureSchemaAsync(LocalDbContext db, CancellationToken cancellationToken = default)
     {
@@ -262,6 +255,11 @@ public sealed class LocalDbContext : DbContext
         added |= await EnsureColumnAsync(db, "Sessions", "SectionName", "TEXT", cancellationToken);
         added |= await EnsureColumnAsync(db, "Classes", "LocalId", "TEXT", cancellationToken);
         added |= await EnsureColumnAsync(db, "Classes", "SyncStatus", "INTEGER", cancellationToken);
+
+        // offline queue conflict marks (no re-pull needed, so not part of "added")
+        await EnsureColumnAsync(db, "Outbox", "Status", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await EnsureColumnAsync(db, "Outbox", "ConflictCode", "TEXT", cancellationToken);
+        await EnsureColumnAsync(db, "Outbox", "ServerConflictId", "INTEGER", cancellationToken);
 
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE Sessions SET DisplayName = COALESCE(DisplayName, UserName, '') WHERE DisplayName IS NULL;

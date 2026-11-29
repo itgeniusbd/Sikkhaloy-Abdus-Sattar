@@ -396,6 +396,8 @@ public sealed partial class AuthorityInvoiceService
             await ClearGraceIfNoDueAsync(con, tx, request.SchoolID, ct);
 
             await tx.CommitAsync(ct);
+            // AI 'invoice' top-ups: mark the linked AI_Pack_Purchase rows Paid (after commit; best effort).
+            await Agent.AiInvoiceSync.TryMarkPaidAsync(_connections, request.SchoolID, null, ct);
             return Ok("ai.paidOk");
         }
         catch (Exception ex)
@@ -899,34 +901,133 @@ public sealed partial class AuthorityInvoiceService
         }
     }
 
-    private static async Task RecordCommissionAsync(SqlConnection con, SqlTransaction tx, int invoiceId, CancellationToken ct)
+    /// <summary>
+    /// Referrer commission for a paid Service Charge invoice (including Due Service Charge
+    /// and Service Charge 2nd school — the same set used on the invoice payment report).
+    /// SMS, AI and other categories add nothing. One row per invoice, only once the
+    /// invoice is fully paid. Base is TotalAmount minus Discount. Payment date must fall
+    /// on or after School_SignUp_Date and on or before End_Reference_Date. Idempotent.
+    /// Keep in sync with Database/FIX-Reference-Commission-Backfill.sql.
+    /// </summary>
+    internal static Task RecordCommissionAsync(SqlConnection con, SqlTransaction tx, int invoiceId, CancellationToken ct)
+        => ApplyMissingCommissionAsync(con, tx, invoiceId, schoolId: 0, ct);
+
+    /// <summary>
+    /// Insert any missing commission rows for one school (schoolId &gt; 0) or every
+    /// referred school (schoolId = 0). Used after a school is linked and by the backfill SQL.
+    /// </summary>
+    internal static Task BackfillMissingCommissionAsync(SqlConnection con, SqlTransaction? tx, int schoolId, CancellationToken ct)
+        => ApplyMissingCommissionAsync(con, tx, invoiceId: 0, schoolId, ct);
+
+    // Cache only the positive result so a pre-migration publish keeps working,
+    // then starts skipping settled links after the column is added (no recycle required).
+    private static int _commissionSettledColumnExists;
+
+    internal static async Task<bool> HasCommissionSettledColumnAsync(
+        SqlConnection con, SqlTransaction? tx, CancellationToken ct)
+    {
+        if (_commissionSettledColumnExists == 1)
+            return true;
+
+        await using var cmd = new SqlCommand(
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.AAP_Reference_School', N'CommissionSettled') IS NULL THEN 0 ELSE 1 END",
+            con, tx);
+        var exists = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct)) == 1;
+        if (exists)
+            _commissionSettledColumnExists = 1;
+        return exists;
+    }
+
+    internal static async Task ApplyMissingCommissionAsync(
+        SqlConnection con, SqlTransaction? tx, int invoiceId, int schoolId, CancellationToken ct)
     {
         try
         {
-            await using var cmd = new SqlCommand(
-                """
-                IF NOT EXISTS (SELECT 1 FROM AAP_Reference_Commission WHERE InvoiceID = @InvoiceID)
-                BEGIN
-                    INSERT INTO AAP_Reference_Commission
-                        (ReferenceID, Reference_School_ID, InvoiceID, SchoolID,
-                         Commission_Amount, Commission_Percentage, ServiceCharge_Amount, Commission_Date)
-                    SELECT rs.ReferenceID, rs.Reference_School_ID, i.InvoiceID, i.SchoolID,
-                           CAST(i.TotalAmount * rs.Percentage / 100.0 AS DECIMAL(18,2)),
-                           rs.Percentage, i.TotalAmount, GETDATE()
-                    FROM AAP_Invoice i
-                    INNER JOIN AAP_Reference_School rs ON rs.SchoolID = i.SchoolID
-                        AND (rs.End_Reference_Date IS NULL OR GETDATE() <= rs.End_Reference_Date)
-                    INNER JOIN AAP_Invoice_Category cat ON i.InvoiceCategoryID = cat.InvoiceCategoryID
-                        AND cat.InvoiceCategory = N'Service Charge'
-                    WHERE i.InvoiceID = @InvoiceID
-                END
-                """, con, tx);
+            var sql = BuildMissingCommissionSql(
+                await HasCommissionSettledColumnAsync(con, tx, ct));
+            await using var cmd = new SqlCommand(sql, con)
+            {
+                Transaction = tx
+            };
             cmd.Parameters.AddWithValue("@InvoiceID", invoiceId);
+            cmd.Parameters.AddWithValue("@SchoolID", schoolId);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         catch
         {
         }
+    }
+
+    // Keep in sync with Hybrid/Database/FIX-Reference-Commission-Backfill.sql
+    internal static string MissingCommissionSql => BuildMissingCommissionSql(includeSettledFilter: true);
+
+    internal static string BuildMissingCommissionSql(bool includeSettledFilter)
+    {
+        var settledFilter = includeSettledFilter
+            ? """
+                AND ISNULL(rs.CommissionSettled, 0) = 0
+"""
+            : "";
+        return """
+        INSERT INTO AAP_Reference_Commission
+            (ReferenceID, Reference_School_ID, InvoiceID, SchoolID,
+             Commission_Amount, Commission_Percentage, ServiceCharge_Amount, Commission_Date)
+        SELECT
+            p.ReferenceID,
+            p.Reference_School_ID,
+            p.InvoiceID,
+            p.SchoolID,
+            CAST(p.BaseAmt * p.Percentage / 100.0 AS DECIMAL(18,2)),
+            p.Percentage,
+            p.BaseAmt,
+            p.PaidOn
+        FROM (
+            SELECT
+                d.InvoiceID,
+                d.SchoolID,
+                d.BaseAmt,
+                d.PaidOn,
+                rs.ReferenceID,
+                rs.Reference_School_ID,
+                rs.Percentage,
+                ROW_NUMBER() OVER (
+                    PARTITION BY d.InvoiceID
+                    ORDER BY rs.School_SignUp_Date DESC, rs.Reference_School_ID DESC
+                ) AS rn
+            FROM (
+                SELECT
+                    i.InvoiceID,
+                    i.SchoolID,
+                    CAST(i.TotalAmount - ISNULL(i.Discount, 0) AS DECIMAL(18,2)) AS BaseAmt,
+                    CAST(COALESCE(
+                        (SELECT MAX(pr.PaidDate) FROM AAP_Invoice_Payment_Record pr WHERE pr.InvoiceID = i.InvoiceID),
+                        i.LastPaidDate,
+                        i.IssuDate,
+                        GETDATE()
+                    ) AS date) AS PaidOn
+                FROM AAP_Invoice i
+                INNER JOIN AAP_Invoice_Category cat ON i.InvoiceCategoryID = cat.InvoiceCategoryID
+                    AND cat.InvoiceCategory IN (N'Service Charge', N'Due Service Charge', N'Service Charge 2nd school')
+                WHERE (@InvoiceID = 0 OR i.InvoiceID = @InvoiceID)
+                  AND (@SchoolID = 0 OR i.SchoolID = @SchoolID)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM AAP_Reference_Commission c WHERE c.InvoiceID = i.InvoiceID
+                  )
+                  AND (
+                      i.IsPaid = 1
+                      OR ISNULL(i.PaidAmount, 0) >= i.TotalAmount - ISNULL(i.Discount, 0)
+                  )
+                  AND i.TotalAmount - ISNULL(i.Discount, 0) > 0
+            ) d
+            INNER JOIN AAP_Reference_School rs ON rs.SchoolID = d.SchoolID
+                AND rs.Percentage IS NOT NULL
+                AND rs.Percentage > 0
+                AND (rs.School_SignUp_Date IS NULL OR d.PaidOn >= rs.School_SignUp_Date)
+                AND (rs.End_Reference_Date IS NULL OR d.PaidOn <= rs.End_Reference_Date)
+        """ + settledFilter + """
+        ) p
+        WHERE p.rn = 1
+        """;
     }
 
     private static async Task ClearGraceIfNoDueAsync(

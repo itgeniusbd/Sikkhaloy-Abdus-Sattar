@@ -1,0 +1,16 @@
+{
+  "school_id": 1186,
+  "import_source": "baitussalam-backup (public WordPress export, spam excluded)",
+  "teacher_count": 34,
+  "committee_count": 30,
+  "page_count": 14,
+  "post_count": 9,
+  "gallery_count": 50,
+  "placeholders": [
+    "প্রশ্ন উত্তর (DWQA archive was empty in the public API)",
+    "প্রোগ্রামসমূহ list (old widget was spam-flooded)",
+    "Teacher and committee photos were not in the backup",
+    "Social profile URLs were empty on the old site",
+    "Videos were kept out of the no-videos backup; upload later from media-videos/"
+  ]
+}

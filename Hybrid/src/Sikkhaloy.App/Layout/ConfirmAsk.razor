@@ -3,8 +3,8 @@
 @if (Visible)
 {
     <div class="acc-result-back confirm-ask-back" @onclick="Cancel">
-        <div class="acc-result confirm-ask" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
-            <div class="acc-result-icon">?</div>
+        <div class="acc-result confirm-ask @(Danger ? "is-danger" : null)" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="acc-result-icon">@(Danger ? "!" : "?")</div>
             <h3>@TitleText</h3>
             <p>@Message</p>
             <div class="confirm-ask-actions">
@@ -23,6 +23,8 @@
     [Parameter] public string? CancelText { get; set; }
     [Parameter] public EventCallback OnOk { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
+    /// <summary>Red icon + red OK button for destructive actions (delete).</summary>
+    [Parameter] public bool Danger { get; set; }
 
     private string TitleText => string.IsNullOrWhiteSpace(Title) ? Locale.T("pay.confirmTitle") : Title!;
     private string OkLabel => string.IsNullOrWhiteSpace(OkText) ? Locale.T("pay.confirmOk") : OkText!;

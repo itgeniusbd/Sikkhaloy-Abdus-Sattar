@@ -1,0 +1,53 @@
+@page "/voice-call"
+@layout BlankLayout
+@inject AppSession Session
+@inject NavigationManager Nav
+
+<p class="sp-empty" style="padding:2rem;text-align:center">...</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var log = ReadLog(Nav.Uri);
+        string dest;
+        if (!Session.IsAuthenticated)
+            dest = "/login";
+        else if (Session.IsTeacher)
+            dest = "/teacher/voice";
+        else if (Session.IsStudent)
+            dest = "/student/voice";
+        else if (Session.IsDonor)
+            dest = "/donor/notifications";
+        else
+            dest = string.IsNullOrWhiteSpace(Session.HomePath) ? "/" : Session.HomePath;
+        if (log > 0 && dest is "/teacher/voice" or "/student/voice" or "/donor/notifications")
+            dest += "?log=" + log + (ReadFlag(Nav.Uri, "answer") ? "&answer=1" : "");
+        Nav.NavigateTo(dest, replace: true);
+    }
+
+    private static bool ReadFlag(string uri, string name)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return false;
+        foreach (var part in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == name && kv[1] == "1")
+                return true;
+        }
+        return false;
+    }
+
+    private static long ReadLog(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return 0;
+        foreach (var part in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == "log" && long.TryParse(Uri.UnescapeDataString(kv[1]), out var id))
+                return id;
+        }
+        return 0;
+    }
+}

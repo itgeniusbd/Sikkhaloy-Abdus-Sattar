@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks of the natural kiosk voice (Azure neural / ElevenLabs / VoiceStudio): request shapes against the documented APIs with a MOCKED provider (no network, no key),
+       the on-disk cache (per school + voice + text), the daily character allowance, error mapping, key hygiene, and - when the local EduHybrid database answers - the
+       Face_Voice_Migration.sql script (run twice, idempotent) and the settings store, all inside one transaction that is rolled back.
+       Run: dotnet run in this folder (the database part is skipped when no local SQL Server answers) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sikkhaloy.SyncApi\Sikkhaloy.SyncApi.csproj" />
+  </ItemGroup>
+</Project>

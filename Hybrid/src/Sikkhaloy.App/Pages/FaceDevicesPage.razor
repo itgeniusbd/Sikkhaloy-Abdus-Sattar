@@ -1,0 +1,282 @@
+@page "/attendance/face-devices"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+@using Sikkhaloy.Shared.Face
+
+@* Gate tablets: one token per tablet. The token is shown once; revoking it switches that tablet off at once. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=4" />
+<div class="sms-ui-page fc-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 18h2"/></svg>
+            </span>
+            <div>
+                <h1>@Locale.T("face.dev.title")</h1>
+                <p>@Locale.T("face.dev.sub")</p>
+            </div>
+        </div>
+    </header>
+
+    @if (loading)
+    {
+        <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
+    }
+    else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+    {
+        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
+    }
+    else
+    {
+        @if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dbNotReady")</div>
+        }
+        @if (!model.GeofenceSet)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dev.geoMissing")</div>
+        }
+        else if (!model.KioskEnabled)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dev.kioskOff")</div>
+        }
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.dev.new")</h2></div>
+            <div class="fc-filters">
+                <label class="fc-field"><span>@Locale.T("face.dev.name")</span>
+                    <input type="text" maxlength="60" @bind="newName" @bind:event="oninput" placeholder="@Locale.T("face.dev.namePh")" /></label>
+                <button type="button" class="sms-ui-btn" disabled="@(busy || string.IsNullOrWhiteSpace(newName))" @onclick="CreateAsync">@Locale.T("face.dev.create")</button>
+            </div>
+            @if (!string.IsNullOrEmpty(error)) { <p class="fc-bad">@error</p> }
+            @if (!string.IsNullOrEmpty(newToken))
+            {
+                <div class="fc-note">
+                    <strong>@Locale.T("face.dev.copyNow")</strong> @Locale.T("face.dev.copyRest")
+                    <span class="fc-token">@KioskLink(newToken)</span>
+                    <span class="fc-muted">@Locale.T("face.dev.tokenOnly")</span><span class="fc-token">@newToken</span>
+                </div>
+                <div class="fc-setup">
+                    <div class="fc-qr">
+                        @if (!string.IsNullOrEmpty(qrSvg))
+                        {
+                            <div class="fc-qr-img" role="img" aria-label="@Locale.T("face.dev.qrAlt")">@((MarkupString)qrSvg)</div>
+                        }
+                        else
+                        {
+                            <p class="fc-bad">@Locale.T("face.dev.qrFail")</p>
+                        }
+                        <div class="fc-qr-actions">
+                            <button type="button" class="sms-ui-btn" @onclick="CopyLinkAsync">@(copied ? Locale.T("face.dev.copied") : Locale.T("face.dev.copyLink"))</button>
+                            <a class="sms-ui-btn is-ghost" href="@KioskLink(newToken)" target="_blank" rel="noopener">@Locale.T("face.dev.openHere")</a>
+                        </div>
+                    </div>
+                    <div class="fc-steps">
+                        <strong>@Locale.T("face.dev.qrTitle")</strong>
+                        <ol>
+                            <li>@Locale.T("face.dev.step1")</li>
+                            <li>@Locale.T("face.dev.step2")</li>
+                            <li>@Locale.T("face.dev.step3")</li>
+                            <li>@Locale.T("face.dev.step4")</li>
+                        </ol>
+                        <span class="fc-muted">@Locale.T("face.dev.qrOnce")</span>
+                    </div>
+                </div>
+            }
+        </section>
+
+        <section class="sms-ui-card">
+            <div class="sms-ui-card-head"><h2>@Locale.T("face.dev.registered")</h2><span>@Locale.T("face.dev.activeCount", model.Devices.Count(d => d.IsActive))</span></div>
+            @if (model.Devices.Count == 0)
+            {
+                <p class="fc-muted">@Locale.T("face.dev.none")</p>
+            }
+            else
+            {
+                <div class="sms-ui-table-wrap">
+                    <table class="sms-ui-table">
+                        <thead><tr><th>@Locale.T("face.dev.thName")</th><th>@Locale.T("face.dev.thCreated")</th><th>@Locale.T("face.dev.thSeen")</th><th>@Locale.T("face.dev.thArea")</th><th>@Locale.T("face.dev.thStatus")</th><th></th></tr></thead>
+                        <tbody>
+                        @foreach (var d in model.Devices)
+                        {
+                            <tr>
+                                <td>@d.Name</td>
+                                <td>@d.CreatedAt.ToString("dd-MM-yyyy HH:mm")</td>
+                                <td>@(d.LastSeen?.ToString("dd-MM-yyyy HH:mm") ?? "—")</td>
+                                <td>
+                                    @if (d.LastInside is true) { <span class="fc-pill is-ok">@Locale.T("face.dev.inside")</span> }
+                                    else if (d.LastInside is false) { <span class="fc-pill is-bad">@Locale.T("face.dev.outside")</span> }
+                                    else { <span class="fc-muted">—</span> }
+                                </td>
+                                <td>@if (d.IsActive) { <span class="fc-pill is-ok">@Locale.T("face.dev.active")</span> } else { <span class="fc-pill">@Locale.T("face.dev.revokedOn", d.RevokedAt?.ToString("dd-MM-yyyy") ?? "")</span> }</td>
+                                <td>
+                                    @if (d.IsActive) { <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => RevokeAsync(d)">@Locale.T("face.dev.revoke")</button> }
+                                    else if (confirmId == d.DeviceID)
+                                    {
+                                        <span class="fc-dev-actions">
+                                            <button type="button" class="sms-ui-btn is-danger" disabled="@busy" @onclick="() => DeleteAsync(d)">@Locale.T("face.dev.deleteSure")</button>
+                                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CancelDelete">@Locale.T("face.dev.deleteNo")</button>
+                                        </span>
+                                    }
+                                    else { <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="() => AskDelete(d)">@Locale.T("face.dev.delete")</button> }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                @if (revokedCount > 0)
+                {
+                    <div class="fc-dev-foot">
+                        @if (confirmAll)
+                        {
+                            <span>@Locale.T("face.dev.deleteAllSure", revokedCount)</span>
+                            <button type="button" class="sms-ui-btn is-danger" disabled="@busy" @onclick="DeleteAllAsync">@Locale.T("face.dev.deleteSure")</button>
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="CancelDelete">@Locale.T("face.dev.deleteNo")</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="AskDeleteAll">@Locale.T("face.dev.deleteAll") (@revokedCount)</button>
+                        }
+                        <span class="fc-muted">@Locale.T("face.dev.deleteNote")</span>
+                    </div>
+                }
+            }
+        </section>
+        <div class="fc-note">
+            <strong>@Locale.T("face.dev.needH")</strong> @Locale.T("face.dev.need")
+        </div>
+    }
+</div>
+
+@code {
+    private FaceDevicesPageDto? model;
+    private bool loading = true;
+    private bool busy;
+    private string newName = "";
+    private string? newToken;
+    private string? error;
+    private string? qrSvg;
+    private bool copied;
+    private IJSObjectReference? qrModule;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        model = await FaceApi.GetDevicesAsync(Session.AccessToken);
+        loading = false;
+    }
+
+    private async Task<IJSObjectReference> QrAsync() =>
+        qrModule ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr.js?v=1");
+
+    private async Task MakeQrAsync(string token)
+    {
+        copied = false;
+        try
+        {
+            qrSvg = await (await QrAsync()).InvokeAsync<string>("svg", KioskLink(token));
+        }
+        catch (Exception)
+        {
+            qrSvg = null;       // the page still shows the link and the token
+        }
+    }
+
+    private async Task CopyLinkAsync()
+    {
+        if (string.IsNullOrEmpty(newToken))
+            return;
+        try
+        {
+            copied = await (await QrAsync()).InvokeAsync<bool>("copyText", KioskLink(newToken));
+        }
+        catch (Exception)
+        {
+            copied = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (qrModule is not null)
+        {
+            try { await qrModule.DisposeAsync(); }
+            catch (Exception) { /* the circuit is already gone */ }
+        }
+    }
+
+    private string KioskLink(string token) => Nav.ToAbsoluteUri("attendance/gate-kiosk").ToString() + "?lang=" + Locale.Code + "#t=" + token;
+
+    private async Task CreateAsync()
+    {
+        busy = true;
+        error = null;
+        newToken = null;
+        qrSvg = null;
+        var result = await FaceApi.CreateDeviceAsync(Session.AccessToken, new FaceDeviceCreateRequest { Name = newName.Trim(), Kind = FaceSources.Kiosk });
+        if (result.Succeeded)
+        {
+            newToken = result.Token;
+            newName = "";
+            if (!string.IsNullOrEmpty(newToken))
+                await MakeQrAsync(newToken);
+            await LoadAsync();
+        }
+        else
+        {
+            error = FaceText.ErrorText(Locale, result.Error);
+        }
+        busy = false;
+    }
+
+    private int? confirmId;
+    private bool confirmAll;
+    private int revokedCount => model.Devices.Count(d => !d.IsActive);
+
+    private void AskDelete(FaceDeviceDto device) { confirmAll = false; confirmId = device.DeviceID; }
+    private void AskDeleteAll() { confirmId = null; confirmAll = true; }
+    private void CancelDelete() { confirmId = null; confirmAll = false; }
+
+    /// <summary>Deletes one revoked device (the server refuses an active one and another school's).</summary>
+    private async Task DeleteAsync(FaceDeviceDto device)
+    {
+        busy = true;
+        error = null;
+        confirmId = null;
+        var result = await FaceApi.DeleteDeviceAsync(Session.AccessToken, device.DeviceID);
+        if (!result.Succeeded)
+            error = FaceText.ErrorText(Locale, result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private async Task DeleteAllAsync()
+    {
+        busy = true;
+        error = null;
+        confirmAll = false;
+        var result = await FaceApi.DeleteRevokedDevicesAsync(Session.AccessToken);
+        if (!result.Succeeded)
+            error = FaceText.ErrorText(Locale, result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private async Task RevokeAsync(FaceDeviceDto device)
+    {
+        busy = true;
+        error = null;
+        var result = await FaceApi.RevokeDeviceAsync(Session.AccessToken, device.DeviceID);
+        if (!result.Succeeded)
+            error = FaceText.ErrorText(Locale, result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+}

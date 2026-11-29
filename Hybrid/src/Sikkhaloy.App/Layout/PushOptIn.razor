@@ -1,0 +1,290 @@
+@implements IDisposable
+@inject AppSession Session
+@inject AppHostInfo Host
+@inject IJSRuntime JS
+@inject IPushApiClient PushApi
+@using Sikkhaloy.Shared.Push
+
+@* Free Web Push opt-in (web only; the desktop app never shows it). The "চালু করুন" button uses a plain onclick so the
+   browser sees the click itself (iPhone / Firefox only ask for permission inside a real user tap); push.js then
+   calls OnPushResult with the browser subscription, which is saved for the signed-in user. *@
+@if (show)
+{
+    <div class="push-optin no-print @(mode == "ios" ? "is-ios" : null)" role="region" aria-label="নোটিফিকেশন">
+        <span class="push-optin-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+            </svg>
+        </span>
+        <div class="push-optin-text">
+            @if (mode == "ios")
+            {
+                <strong>iPhone-এ নোটিফিকেশন পেতে</strong>
+                <span>Safari-র Share বাটন (⬆) থেকে "Add to Home Screen" দিন, তারপর হোম স্ক্রিনের আইকন থেকে খুলে এখানে "চালু করুন" চাপুন (iOS 16.4 বা নতুন লাগবে)।</span>
+            }
+            else if (mode == "denied")
+            {
+                <strong>নোটিফিকেশন বন্ধ আছে</strong>
+                <span>ব্রাউজারের সাইট সেটিংস (ঠিকানার পাশের 🔒 আইকন) থেকে Notifications "Allow" করলে আবার চালু করা যাবে।</span>
+            }
+            else
+            {
+                <strong>নোটিফিকেশন চালু করুন</strong>
+                <span>@Lead</span>
+            }
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <em class="push-optin-msg @(messageOk ? "is-ok" : null)">@message</em>
+            }
+        </div>
+        <div class="push-optin-acts">
+            @if (mode == "prompt")
+            {
+                <button type="button" class="push-optin-on" disabled="@busy" onclick="window.sikkhaloyPush && window.sikkhaloyPush.enable()">চালু করুন</button>
+            }
+            @if (canInstall)
+            {
+                <button type="button" class="push-optin-install" onclick="window.sikkhaloyPush && window.sikkhaloyPush.install()">অ্যাপ হিসেবে ইনস্টল</button>
+            }
+            <button type="button" class="push-optin-later" @onclick="DismissAsync">@(mode == "prompt" ? "পরে" : "ঠিক আছে")</button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool show;
+    private bool busy;
+    private bool canInstall;
+    private bool messageOk;
+    private string mode = "";
+    private string? message;
+    private string checkedFor = "";
+    private DotNetObjectReference<PushOptIn>? selfRef;
+
+    private string Lead => Session.IsStudent
+        ? "নোটিশ, হোমওয়ার্ক, হাজিরা, ফি জমা আর রেজাল্টের খবর সাথে সাথে এই ফোনে পাবেন। সম্পূর্ণ ফ্রি।"
+        : "প্রতিষ্ঠানের জরুরি নোটিশ সাথে সাথে এই ডিভাইসে পাবেন। সম্পূর্ণ ফ্রি।";
+
+    protected override void OnInitialized() => Session.Changed += OnSession;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await CheckAsync();
+    }
+
+    private void OnSession() => _ = InvokeAsync(CheckAsync);
+
+    private async Task CheckAsync()
+    {
+        if (!Host.IsWeb || !Session.IsAuthenticated || Session.IsAuthority || Session.IsImpersonating || Session.Current is null)
+        {
+            Hide();
+            return;
+        }
+        var who = $"{Session.Current.SchoolID}:{Session.Current.Role}:{Session.Current.RegistrationID}:{Session.Current.StudentID}";
+        if (who == checkedFor)
+            return;
+        checkedFor = who;
+        try
+        {
+            var config = await PushApi.GetConfigAsync(Session.AccessToken);
+            if (!config.Enabled)
+            {
+                Hide();
+                return;
+            }
+            selfRef ??= DotNetObjectReference.Create(this);
+            var state = await JS.InvokeAsync<PushJsState?>("sikkhaloyPush.attach", selfRef, config.PublicKey ?? "");
+            if (await SaveNativeAsync())
+            {
+                Hide();
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(config.PublicKey) || state is null)
+            {
+                Hide();
+                return;
+            }
+            canInstall = state.CanInstall;
+            if (state.Subscription is { } current)
+            {
+                // already allowed on this device: make sure the signed-in user is linked to it (siblings, re-login)
+                await SaveAsync(current, quiet: true);
+                Hide();
+                return;
+            }
+            if (state.Supported && state.Permission == "granted")
+            {
+                var result = await JS.InvokeAsync<PushJsResult?>("sikkhaloyPush.subscribe");
+                if (result?.Subscription is { } fresh)
+                    await SaveAsync(fresh, quiet: true);
+                Hide();
+                return;
+            }
+            if (state.Dismissed)
+            {
+                Hide();
+                return;
+            }
+            mode = state.Supported && state.Permission == "default" ? "prompt"
+                : !state.Supported && state.Ios && !state.Standalone ? "ios"
+                : "";
+            show = mode.Length > 0;
+            message = null;
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException
+                                       or InvalidOperationException or ObjectDisposedException)
+        {
+            // push.js missing (old cached page) or the circuit is gone: no banner
+        }
+    }
+
+    private void Hide()
+    {
+        if (!show)
+            return;
+        show = false;
+        StateHasChanged();
+    }
+
+    /// <summary>The school Android app got its Firebase token after the page loaded.</summary>
+    [JSInvokable]
+    public Task OnNativeToken(string token) => InvokeAsync(async () =>
+    {
+        if (await SaveNativeTokenAsync(token))
+            Hide();
+    });
+
+    private async Task<bool> SaveNativeAsync()
+    {
+        try
+        {
+            var token = await JS.InvokeAsync<string?>("sikkhaloyPush.nativeToken");
+            return await SaveNativeTokenAsync(token);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException
+                                       or InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> SaveNativeTokenAsync(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return false;
+        var result = await PushApi.RegisterFcmAsync(Session.AccessToken, new PushFcmRequest { Token = token.Trim() });
+        return result.Succeeded;
+    }
+
+    /// <summary>Called by push.js after the "চালু করুন" tap.</summary>
+    [JSInvokable]
+    public async Task OnPushResult(PushJsResult result)
+    {
+        await InvokeAsync(async () =>
+        {
+            if (result.Subscription is { } subscription)
+            {
+                busy = true;
+                StateHasChanged();
+                var ok = await SaveAsync(subscription, quiet: false);
+                busy = false;
+                if (ok)
+                {
+                    messageOk = true;
+                    message = "নোটিফিকেশন চালু হয়েছে।";
+                    mode = "done";
+                    StateHasChanged();
+                    await Task.Delay(3500);
+                    show = false;
+                }
+            }
+            else if (result.Error == "denied")
+            {
+                mode = "denied";
+                messageOk = false;
+                message = null;
+            }
+            else if (result.Error == "default")
+            {
+                messageOk = false;
+                message = "অনুমতি দেওয়া হয়নি। আবার \"চালু করুন\" চাপুন এবং \"Allow\" দিন।";
+            }
+            else
+            {
+                messageOk = false;
+                message = "এই ব্রাউজারে চালু করা যায়নি" + (string.IsNullOrWhiteSpace(result.Error) ? "।" : $" ({result.Error})।");
+            }
+            StateHasChanged();
+        });
+    }
+
+    [JSInvokable]
+    public Task OnInstallAvailable(bool available) => InvokeAsync(() =>
+    {
+        canInstall = available;
+        StateHasChanged();
+    });
+
+    private async Task<bool> SaveAsync(PushJsSubscription subscription, bool quiet)
+    {
+        var result = await PushApi.SubscribeAsync(Session.AccessToken, new PushSubscribeRequest
+        {
+            Endpoint = subscription.Endpoint ?? "",
+            P256dh = subscription.P256dh ?? "",
+            Auth = subscription.Auth ?? "",
+            UserAgent = subscription.UserAgent
+        });
+        if (!result.Succeeded && !quiet)
+        {
+            messageOk = false;
+            message = PushDeviceService.ErrorText(result.Error);
+        }
+        return result.Succeeded;
+    }
+
+    private async Task DismissAsync()
+    {
+        show = false;
+        try
+        {
+            await JS.InvokeVoidAsync("sikkhaloyPush.dismiss");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSession;
+        selfRef?.Dispose();
+    }
+
+    public sealed class PushJsState
+    {
+        public bool Supported { get; set; }
+        public string Permission { get; set; } = "";
+        public bool Ios { get; set; }
+        public bool Standalone { get; set; }
+        public bool CanInstall { get; set; }
+        public bool Dismissed { get; set; }
+        public PushJsSubscription? Subscription { get; set; }
+    }
+
+    public sealed class PushJsResult
+    {
+        public PushJsSubscription? Subscription { get; set; }
+        public string? Error { get; set; }
+    }
+
+    public sealed class PushJsSubscription
+    {
+        public string? Endpoint { get; set; }
+        public string? P256dh { get; set; }
+        public string? Auth { get; set; }
+        public string? UserAgent { get; set; }
+    }
+}

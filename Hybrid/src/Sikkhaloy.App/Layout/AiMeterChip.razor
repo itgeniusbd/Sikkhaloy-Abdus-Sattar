@@ -1,0 +1,34 @@
+@inherits LocaleAwareComponent
+@inject AiAssistantState Ai
+
+@if (Ai.Visible && Ai.Meter is { } m)
+{
+    <a href="@(Ai.CanOpenBilling ? "ai/billing" : null)" class="ai-chip @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)" title="@Locale.T("ai.meterTitle", m.FreeLeft, m.FreeQuota, m.PaidBalance)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+        <span>@Locale.T("ai.meterShort", m.Available.ToString("N0"))</span>
+    </a>
+}
+else if (Ai.Offline && Ai.LastMeter is { } last)
+{
+    @* desktop without internet: last known balance, greyed; /ai/billing explains that it needs the internet *@
+    <a href="@(Ai.CanOpenBilling ? "ai/billing" : null)" class="ai-chip is-offline" title="@Locale.T("ai.meterOffline")">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+        <span>@Locale.T("ai.meterShort", last.Available.ToString("N0"))</span>
+    </a>
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Ai.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public override void Dispose()
+    {
+        Ai.Changed -= OnChanged;
+        base.Dispose();
+    }
+}

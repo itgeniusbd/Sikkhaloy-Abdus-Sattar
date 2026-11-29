@@ -1,0 +1,212 @@
+@* Authority "Add Notice" button + modal (same as V2 Authority/Auth_Profile.aspx "ADD NOTICE").
+   Notices live in dbo.Notice_Admin (shared with V2) and show to every institution between
+   Show_Date and End_Date (MainLayout marquee). Used on the authority dashboard and institution list. *@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject IJSRuntime JS
+
+<button type="button" class="an-add @Class" @onclick="OpenAsync" disabled="@(busy || Disabled)" title="@Locale.T("an.modal")">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 10v4h3l7 4V6L7 10H4zm13.5-1.8v7.6A4.2 4.2 0 0 0 17.5 8.2z"/></svg>
+    @Locale.T("an.add")
+</button>
+
+@if (show)
+{
+    <ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@Locale.T("auth.wait")" />
+    <div class="acc-result-back" @onclick="Close">
+        <div class="acc-result is-ok sms-modal ab-modal ad-pop ad-pop-wide an-modal" @onclick:stopPropagation="true">
+            <h3>@Locale.T("an.modal")</h3>
+            @if (editId > 0)
+            {
+                <p class="an-editing">@Locale.T("an.editing")</p>
+            }
+            <div class="ab-form">
+                <label>@Locale.T("an.title") *<input @bind="title" maxlength="500" disabled="@busy" placeholder="@Locale.T("an.title")" /></label>
+                <div class="an-dates">
+                    <label>@Locale.T("an.from")<input type="date" @bind="from" @bind:format="yyyy-MM-dd" disabled="@busy" /></label>
+                    <label>@Locale.T("an.to")<input type="date" @bind="to" @bind:format="yyyy-MM-dd" disabled="@busy" /></label>
+                </div>
+                <label>@Locale.T("an.text") *<textarea class="an-text" rows="4" maxlength="4000" @bind="text" disabled="@busy" placeholder="@Locale.T("an.text")"></textarea></label>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(formError))
+            {
+                <p class="an-error">@formError</p>
+            }
+            <div class="al-inline">
+                <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SaveAsync">@(editId > 0 ? Locale.T("an.update") : Locale.T("an.submit"))</button>
+                @if (editId > 0)
+                {
+                    <button type="button" class="acc-btn" disabled="@busy" @onclick="ResetForm">@Locale.T("an.cancelEdit")</button>
+                }
+                <button type="button" class="acc-btn" @onclick="Close">@Locale.T("ab.cancel")</button>
+            </div>
+            <h4 class="an-list-title">@Locale.T("an.list")</h4>
+            <div class="an-list">
+                @if (notices.Count == 0)
+                {
+                    <p class="muted">@Locale.T("an.empty")</p>
+                }
+                @foreach (var item in notices)
+                {
+                    <article class="an-item @(item.Id == editId ? "is-editing" : null) @(IsActive(item) ? "is-live" : null)">
+                        <strong>@item.Title</strong>
+                        <p>@item.Notice</p>
+                        <span>@Locale.T("an.display"): @FmtDate(item.ShowDate) – @FmtDate(item.EndDate)@(IsActive(item) ? " · " + Locale.T("an.live") : "")</span>
+                        <span>@Locale.T("an.added"): @FmtDate(item.InsertDate)</span>
+                        <div>
+                            <button type="button" class="ab-link" disabled="@busy" @onclick="() => Edit(item)">@Locale.T("an.edit")</button>
+                            <button type="button" class="ab-link an-del" disabled="@busy" @onclick="() => DeleteAsync(item.Id)">@Locale.T("ai.delete")</button>
+                        </div>
+                    </article>
+                }
+            </div>
+        </div>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
+}
+
+@code {
+    /// <summary>Extra CSS class for the trigger button.</summary>
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private bool show, busy, popupError;
+    private string title = "", text = "", busyTitle = "", popupText = "";
+    private string? formError;
+    private DateTime? from, to;
+    private int editId;
+    private List<AuthNoticeDto> notices = [];
+
+    private async Task OpenAsync()
+    {
+        ResetForm();
+        show = true;
+        await LoadAsync();
+    }
+
+    private void Close()
+    {
+        if (busy) return;
+        show = false;
+        ResetForm();
+    }
+
+    private void ResetForm()
+    {
+        editId = 0;
+        title = text = "";
+        formError = null;
+        from = DateTime.Today;
+        to = DateTime.Today.AddYears(1);
+    }
+
+    private void Edit(AuthNoticeDto item)
+    {
+        editId = item.Id;
+        title = item.Title;
+        text = item.Notice;
+        from = item.ShowDate?.Date ?? DateTime.Today;
+        to = item.EndDate?.Date ?? DateTime.Today;
+        formError = null;
+    }
+
+    private async Task<bool> OnlineAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(Session.AccessToken) && await Api.PingAsync())
+            return true;
+        Show(Locale.T("subj.needOnline"), true);
+        return false;
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!await OnlineAsync()) return;
+        busyTitle = Locale.T("ab.loading");
+        busy = true;
+        StateHasChanged();
+        try { notices = [.. await Api.GetAuthorityNoticesAsync(Session.AccessToken!)]; }
+        catch (Exception ex) { Show(string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("auth.fail") : ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private string? Validate()
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(text))
+            return Locale.T("an.needText");
+        if (from is null || to is null)
+            return Locale.T("an.needTitle");
+        if (to.Value.Date < from.Value.Date)
+            return Locale.T("an.badRange");
+        return null;
+    }
+
+    private async Task SaveAsync()
+    {
+        formError = Validate();
+        if (formError is not null) return;
+        if (!await OnlineAsync()) return;
+        busyTitle = Locale.T("ab.saving");
+        busy = true;
+        StateHasChanged();
+        try
+        {
+            var result = await Api.SaveAuthorityNoticeAsync(Session.AccessToken!, new AuthNoticeSaveRequest
+            {
+                Id = editId,
+                Title = title.Trim(),
+                Notice = text.Trim(),
+                From = from!.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                To = to!.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            });
+            if (!result.Succeeded)
+            {
+                Show(Locale.T(result.Error ?? "ab.failed"), true);
+                return;
+            }
+            ResetForm();
+            busy = false;
+            await LoadAsync();
+            Show(Locale.T(result.Message ?? "an.saved"), false);
+        }
+        catch (Exception ex) { Show(string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("ab.failed") : ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        if (!await JS.InvokeAsync<bool>("confirm", Locale.T("an.confirmDel")))
+            return;
+        if (!await OnlineAsync()) return;
+        busyTitle = Locale.T("ab.saving");
+        busy = true;
+        StateHasChanged();
+        try
+        {
+            var result = await Api.DeleteAuthorityNoticeAsync(Session.AccessToken!, id);
+            if (!result.Succeeded)
+            {
+                Show(Locale.T(result.Error ?? "ab.failed"), true);
+                return;
+            }
+            if (editId == id)
+                ResetForm();
+            busy = false;
+            await LoadAsync();
+            Show(Locale.T(result.Message ?? "an.deleted"), false);
+        }
+        catch (Exception ex) { Show(string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("ab.failed") : ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private static bool IsActive(AuthNoticeDto item) =>
+        item.ShowDate is DateTime s && item.EndDate is DateTime e && DateTime.Today >= s.Date && DateTime.Today <= e.Date;
+
+    private void Show(string message, bool err) { popupText = message; popupError = err; }
+    private void ClosePopup() => popupText = "";
+
+    private static string FmtDate(DateTime? value) => value is DateTime d ? d.ToString("dd MMM yyyy") : "";
+}

@@ -1,0 +1,420 @@
+@inherits LocaleAwareComponent
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@using System.Globalization
+
+<div class="ctp-wrap">
+    <input type="text"
+           class="ctp-input"
+           value="@text"
+           placeholder="@Placeholder"
+           disabled="@Disabled"
+           autocomplete="off"
+           spellcheck="false"
+           inputmode="text"
+           aria-haspopup="dialog"
+           aria-expanded="@isOpen"
+           @oninput="OnType"
+           @onfocus="OnFocus"
+           @onblur="OnBlur"
+           @onclick="OnFieldClickAsync"
+           @onkeydown="OnKeyDown" />
+    <button type="button" class="ctp-icon" disabled="@Disabled" tabindex="-1"
+            @onclick="OpenAsync" @onclick:stopPropagation="true" aria-label="Clock">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"></circle>
+            <path d="M12 7v5.2l3.4 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+    </button>
+</div>
+
+<dialog @ref="dialogRef" class="rtp-dialog ctp-dialog" @onclose="OnDialogClose">
+    <div class="rtp-box ctp-box" @onclick:stopPropagation="true">
+        <div class="rtp-head">
+            <input type="text" class="ctp-head-input @(step == 0 ? "is-on" : null)"
+                   value="@hourText" maxlength="2" inputmode="numeric" aria-label="Hour"
+                   @onfocus="ShowHours" @oninput="TypeHour" />
+            <span>:</span>
+            <input type="text" class="ctp-head-input @(step == 1 ? "is-on" : null)"
+                   value="@minuteText" maxlength="2" inputmode="numeric" aria-label="Minute"
+                   @onfocus="ShowMinutes" @oninput="TypeMinute" />
+            <em>@ampm</em>
+        </div>
+        <div class="rtp-clock ctp-clock">
+            <span class="ctp-hand" style="@HandStyle"></span>
+            @if (step == 0)
+            {
+                @for (var h = 1; h <= 12; h++)
+                {
+                    var hour = h;
+                    <button type="button" class="rtp-num @(Hour12 == hour ? "is-on" : null)"
+                            style="@Deg(hour % 12 * 30)" @onclick="@(() => PickHour(hour))">@hour</button>
+                }
+            }
+            else
+            {
+                @for (var m = 0; m < 60; m += 5)
+                {
+                    var min = m;
+                    <button type="button" class="rtp-num @(minute == min ? "is-on" : null)"
+                            style="@Deg(min * 6)" @onclick="@(() => PickMinute(min))">@min.ToString("00")</button>
+                }
+            }
+            <span class="rtp-dot"></span>
+            <button type="button" class="rtp-ampm is-am @AmClass" @onclick="SetAm">AM</button>
+            <button type="button" class="rtp-ampm is-pm @PmClass" @onclick="SetPm">PM</button>
+        </div>
+        <div class="ctp-type">
+            <input type="text" value="@DraftDisplay" placeholder="11:30 AM"
+                   autocomplete="off" spellcheck="false" aria-label="Time"
+                   @oninput="OnDraftType" @onkeydown="OnDraftKeyDown" />
+        </div>
+        <div class="rtp-act">
+            <button type="button" @onclick="CloseAsync">@Locale.T("cls.cancel")</button>
+            <button type="button" class="is-ok" @onclick="OkAsync">@Locale.T("acc.ok")</button>
+        </div>
+    </div>
+</dialog>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "11:30 AM";
+    [Parameter] public bool Disabled { get; set; }
+
+    private static readonly CultureInfo En = CultureInfo.GetCultureInfo("en-US");
+    private static readonly string[] Formats =
+    [
+        "h:mm tt", "hh:mm tt", "h:mmtt", "hh:mmtt",
+        "h:mm t", "hh:mm t",
+        "H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss",
+        "h:mm:ss tt", "hh:mm:ss tt",
+        "HH:mm:ss.FFFFFFF", "H:mm:ss.FFFFFFF"
+    ];
+
+    private ElementReference dialogRef;
+    private string text = "";
+    private string committed = "";
+    private string draftText = "";
+    private string hourText = "8";
+    private string minuteText = "00";
+    private string ampm = "AM";
+    private int step;
+    private int hour24 = 8;
+    private int minute;
+    private bool isOpen;
+    private bool typing;
+    private bool ignoreBlur;
+    private bool draftDirty;
+
+    private int Hour12 => hour24 % 12 == 0 ? 12 : hour24 % 12;
+    private string AmClass => ampm == "AM" ? "is-on" : null!;
+    private string PmClass => ampm == "PM" ? "is-on" : null!;
+    private string DraftDisplay => draftDirty ? draftText : FormatDisplay(new TimeOnly(hour24, minute).ToString("HH:mm", CultureInfo.InvariantCulture));
+    private string HandStyle => Deg(step == 0 ? Hour12 % 12 * 30 : minute * 6);
+
+    protected override void OnParametersSet()
+    {
+        var normalized = Normalize(Value);
+        if (isOpen || typing)
+            return;
+        if (normalized == committed && text.Length > 0)
+            return;
+        committed = normalized;
+        text = FormatDisplay(normalized);
+    }
+
+    private void OnFocus()
+    {
+    }
+
+    private void OnType(ChangeEventArgs e)
+    {
+        typing = true;
+        text = e.Value?.ToString() ?? "";
+    }
+
+    private async Task OnFieldClickAsync()
+    {
+        if (Disabled || typing)
+            return;
+        await OpenAsync();
+    }
+
+    private async Task OnBlur()
+    {
+        if (ignoreBlur || isOpen)
+            return;
+        if (!typing)
+            return;
+        typing = false;
+        await CommitTextAsync(text);
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            typing = false;
+            await CommitTextAsync(text);
+        }
+        else if (e.Key == "Escape")
+        {
+            typing = false;
+            text = FormatDisplay(committed);
+        }
+        else if (e.Key == "ArrowDown" || e.Key == "F4")
+        {
+            await OpenAsync();
+        }
+        else if (e.Key.Length == 1)
+        {
+            typing = true;
+        }
+    }
+
+    private async Task OpenAsync()
+    {
+        if (Disabled || isOpen)
+            return;
+        ignoreBlur = true;
+        typing = false;
+        ApplyTime(TryParse(string.IsNullOrWhiteSpace(text) ? committed : text, out var parsed) ? parsed : new TimeOnly(8, 0));
+        draftDirty = false;
+        step = 0;
+        isOpen = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            await JS.InvokeVoidAsync("sikkhaloyRtp.show", dialogRef);
+        }
+        catch
+        {
+        }
+        ignoreBlur = false;
+    }
+
+    private void ShowHours() => step = 0;
+    private void ShowMinutes() => step = 1;
+
+    private void PickHour(int hour)
+    {
+        hour24 = To24(hour, ampm);
+        hourText = Hour12.ToString(En);
+        RefreshDraft();
+        step = 1;
+    }
+
+    private void PickMinute(int min)
+    {
+        minute = min;
+        minuteText = minute.ToString("00", En);
+        hour24 = To24(Hour12, ampm);
+        RefreshDraft();
+    }
+
+    private void SetAm()
+    {
+        ampm = "AM";
+        hour24 = To24(Hour12, "AM");
+        RefreshDraft();
+    }
+
+    private void SetPm()
+    {
+        ampm = "PM";
+        hour24 = To24(Hour12, "PM");
+        RefreshDraft();
+    }
+
+    private void TypeHour(ChangeEventArgs e)
+    {
+        hourText = e.Value?.ToString() ?? "";
+        if (!int.TryParse(hourText, NumberStyles.Integer, En, out var h))
+            return;
+        if (h is >= 0 and <= 23)
+        {
+            if (h >= 13)
+            {
+                hour24 = h;
+                ampm = "PM";
+            }
+            else
+            {
+                hour24 = To24(h == 0 ? 12 : h, ampm);
+            }
+            hourText = hourText.Trim();
+            RefreshDraft();
+            if (hourText.Length >= 2)
+                step = 1;
+        }
+    }
+
+    private void TypeMinute(ChangeEventArgs e)
+    {
+        minuteText = e.Value?.ToString() ?? "";
+        if (!int.TryParse(minuteText, NumberStyles.Integer, En, out var m))
+            return;
+        if (m is >= 0 and <= 59)
+        {
+            minute = m;
+            RefreshDraft();
+        }
+    }
+
+    private void OnDraftType(ChangeEventArgs e)
+    {
+        draftText = e.Value?.ToString() ?? "";
+        draftDirty = true;
+        if (TryParse(draftText, out var time))
+        {
+            hour24 = time.Hour;
+            minute = time.Minute;
+            ampm = hour24 < 12 ? "AM" : "PM";
+            hourText = Hour12.ToString(En);
+            minuteText = minute.ToString("00", En);
+        }
+    }
+
+    private async Task OnDraftKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await OkAsync();
+        else if (e.Key == "Escape")
+            await CloseAsync();
+    }
+
+    private async Task OkAsync()
+    {
+        if (draftDirty && TryParse(draftText, out var typed))
+        {
+            hour24 = typed.Hour;
+            minute = typed.Minute;
+        }
+        var value = new TimeOnly(hour24, minute).ToString("HH:mm", CultureInfo.InvariantCulture);
+        await AssignAsync(value);
+        await CloseAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        isOpen = false;
+        text = FormatDisplay(committed);
+        try
+        {
+            await JS.InvokeVoidAsync("sikkhaloyRtp.close", dialogRef);
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnDialogClose()
+    {
+        isOpen = false;
+        typing = false;
+        text = FormatDisplay(committed);
+    }
+
+    private async Task CommitTextAsync(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            text = FormatDisplay(committed);
+            return;
+        }
+        if (TryParse(raw, out var time))
+        {
+            await AssignAsync(time.ToString("HH:mm", CultureInfo.InvariantCulture));
+            return;
+        }
+        text = FormatDisplay(committed);
+    }
+
+    private async Task AssignAsync(string hhmm)
+    {
+        committed = hhmm;
+        text = FormatDisplay(hhmm);
+        if (Value != hhmm)
+            await ValueChanged.InvokeAsync(hhmm);
+    }
+
+    private void ApplyTime(TimeOnly time)
+    {
+        hour24 = time.Hour;
+        minute = time.Minute;
+        ampm = hour24 < 12 ? "AM" : "PM";
+        hourText = Hour12.ToString(En);
+        minuteText = minute.ToString("00", En);
+        RefreshDraft();
+    }
+
+    private void RefreshDraft()
+    {
+        draftDirty = false;
+        draftText = FormatDisplay(new TimeOnly(hour24, minute).ToString("HH:mm", CultureInfo.InvariantCulture));
+    }
+
+    private static string Deg(int deg) => $"--deg:{deg}deg";
+
+    private static int To24(int hour12, string mer) =>
+        mer == "PM"
+            ? (hour12 == 12 ? 12 : hour12 + 12)
+            : (hour12 == 12 ? 0 : hour12);
+
+    private static string Normalize(string? value) =>
+        TryParse(value, out var time) ? time.ToString("HH:mm", CultureInfo.InvariantCulture) : "";
+
+    private static string FormatDisplay(string? hhmm)
+    {
+        if (!TryParse(hhmm, out var time))
+            return "";
+        return time.ToString("h:mm tt", En);
+    }
+
+    private static bool TryParse(string? raw, out TimeOnly time)
+    {
+        time = default;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        var value = raw.Trim();
+        value = value.Replace("এএম", "AM", StringComparison.OrdinalIgnoreCase)
+            .Replace("পিএম", "PM", StringComparison.OrdinalIgnoreCase);
+        if (TimeOnly.TryParseExact(value, Formats, En, DateTimeStyles.AllowWhiteSpaces, out time))
+            return true;
+        if (TimeOnly.TryParse(value, En, DateTimeStyles.AllowWhiteSpaces, out time))
+            return true;
+        if (TimeOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out time))
+            return true;
+        var compact = value.Replace(" ", "", StringComparison.Ordinal);
+        if (compact.Length is 3 or 4 && compact.All(char.IsDigit))
+        {
+            compact = compact.PadLeft(4, '0');
+            return TimeOnly.TryParseExact(compact, "HHmm", En, DateTimeStyles.None, out time);
+        }
+        if (compact.Length is 5 or 6)
+        {
+            var mer = compact[^2..];
+            var digits = compact[..^2];
+            if ((mer.Equals("AM", StringComparison.OrdinalIgnoreCase) || mer.Equals("PM", StringComparison.OrdinalIgnoreCase))
+                && digits.All(char.IsDigit))
+            {
+                digits = digits.PadLeft(4, '0');
+                return TimeOnly.TryParseExact($"{digits} {mer.ToUpperInvariant()}", "hhmm tt", En, DateTimeStyles.None, out time);
+            }
+        }
+        return false;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (isOpen)
+                await JS.InvokeVoidAsync("sikkhaloyRtp.close", dialogRef);
+        }
+        catch
+        {
+        }
+    }
+}

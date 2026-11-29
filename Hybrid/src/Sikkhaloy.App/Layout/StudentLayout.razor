@@ -6,6 +6,7 @@
 @inject ISyncApiClient Api
 @inject OfflineAuthService OfflineAuth
 @inject StudentNoticeInbox Inbox
+@inject PushInbox PushInbox
 @inject SyncEngine Sync
 
 @if (!ready)
@@ -78,6 +79,13 @@ else
                 </select>
             </label>
             <NavLink href="student" Match="NavLinkMatch.All" @onclick="CloseMenu">@DashIco @Locale.T("stu.navDash")</NavLink>
+            <NavLink href="student/notifications" @onclick="CloseMenu" class="sp-side-fb">
+                @BellIco @Locale.T("ntf.title")
+                @if (PushInbox.UnreadCount > 0)
+                {
+                    <em class="sp-nbadge sp-side-badge">@PushInbox.BadgeText</em>
+                }
+            </NavLink>
             <NavLink href="student/profile" @onclick="CloseMenu">@UserIco @Locale.T("stu.details")</NavLink>
             <NavLink href="student/exam" @onclick="CloseMenu">@ExamIco @Locale.T("stu.individual")</NavLink>
             <NavLink href="student/result" @onclick="CloseMenu">@ResultIco @Locale.T("stu.cumulative")</NavLink>
@@ -93,6 +101,7 @@ else
             <button type="button" class="sp-side-out" @onclick="Logout">@OutIco @Locale.T("stu.logout")</button>
         </aside>
         <main class="sp-main">
+            <PushOptIn />
             <div @key="Session.Current?.EducationYearID ?? 0">
                 @Body
             </div>
@@ -102,7 +111,13 @@ else
         <NavLink href="student" Match="NavLinkMatch.All">@DashIco @Locale.T("stu.navDash")</NavLink>
         <NavLink href="student/routine">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
         <NavLink href="student/exam-routine">@ExamIco @Locale.T("stu.examRoutine")</NavLink>
-        <NavLink href="student/result">@ResultIco @Locale.T("stu.cumulative")</NavLink>
+        <NavLink href="student/notifications" class="sp-bottom-more">
+            @BellIco @Locale.T("ntf.title")
+            @if (PushInbox.UnreadCount > 0)
+            {
+                <em class="sp-nbadge sp-bottom-badge">@PushInbox.BadgeText</em>
+            }
+        </NavLink>
         <NavLink href="student/more">@MoreIco @Locale.T("stu.navMore")</NavLink>
     </nav>
 </div>
@@ -112,6 +127,8 @@ else
 @code {
     private bool ready;
     private bool menuOpen;
+    private long _voiceSeen;
+    private CancellationTokenSource? _voiceWatch;
     private bool yearBusy;
     private string selectedYearId = "0";
     private string? photoUrl;
@@ -177,6 +194,7 @@ else
         Locale.Changed += OnChanged;
         Session.Changed += OnChanged;
         Inbox.Changed += OnChanged;
+        PushInbox.Changed += OnChanged;
         selectedYearId = (Session.Current?.EducationYearID ?? 0).ToString();
         LoadSchoolHeader();
         ready = true;
@@ -203,6 +221,32 @@ else
         if (!firstRender)
             return;
         await Inbox.RefreshAsync();
+        await PushInbox.RefreshAsync();
+        _voiceSeen = PushInbox.Items.Where(x => IsCall(x)).Select(x => x.Id).DefaultIfEmpty(0).Max();
+        _voiceWatch = new CancellationTokenSource();
+        _ = WatchVoiceAsync(_voiceWatch.Token);
+    }
+
+    private static bool IsCall(Sikkhaloy.Shared.Push.PushInboxItemDto x) =>
+        string.Equals(x.Kind, "voice", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(x.AudioUrl);
+
+    private async Task WatchVoiceAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(6000, ct); }
+            catch (OperationCanceledException) { return; }
+            try { await PushInbox.RefreshAsync(); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { continue; }
+            if (ct.IsCancellationRequested || Nav.Uri.Contains("/voice", StringComparison.OrdinalIgnoreCase))
+                continue;
+            // a voice announcement, or any payment / attendance / due push that carries its spoken copy, rings like an incoming call
+            var incoming = PushInbox.Items.FirstOrDefault(x => IsCall(x) && x.Unread && x.Id > _voiceSeen);
+            if (incoming is null)
+                continue;
+            _voiceSeen = incoming.Id;
+            Nav.NavigateTo($"/student/voice?log={incoming.LogId}");
+        }
     }
 
     private async Task LoadYearsAsync()
@@ -326,6 +370,8 @@ else
         Locale.Changed -= OnChanged;
         Session.Changed -= OnChanged;
         Inbox.Changed -= OnChanged;
+        PushInbox.Changed -= OnChanged;
+        _voiceWatch?.Cancel();
     }
 
     private static MarkupString SvgIcon(string inner) =>

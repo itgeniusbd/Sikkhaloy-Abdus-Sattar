@@ -14,9 +14,12 @@
         </div>
         <div class="ax-hero-side">
             <span>@DateTime.Now.ToString("dd MMMM yyyy, dddd")</span>
-            <button type="button" class="ad-refresh ax-refresh" @onclick="Reload" disabled="@busy">
-                @(busy ? Locale.T("auth.loading") : Locale.T("auth.refresh"))
-            </button>
+            <div class="ax-hero-actions">
+                <AuthorityNoticeManager Class="ax-notice-btn" />
+                <button type="button" class="ad-refresh ax-refresh" @onclick="Reload" disabled="@busy">
+                    @(busy ? Locale.T("auth.loading") : Locale.T("auth.refresh"))
+                </button>
+            </div>
         </div>
     </section>
 

@@ -185,6 +185,7 @@ WHERE SchoolID = @SchoolID AND CommitteeMemberId = @Id
                 $"{x.DonationCategory}: {x.Description} - {FmtDue(x.Due)} Tk"));
             var msg = BuildDonorDueMessage(template, member.Value.Name, totalDue, dueDetails, school);
             var phone = member.Value.Phone;
+            await _push.NotifyDonorAsync(session, id, member.Value.Name, totalDue, null, dueDetails, 0, "due", ct);
             jobs.Add((id, phone, msg, IsValidBdMobile(phone) ? SmsCount(msg) : 0));
         }
 

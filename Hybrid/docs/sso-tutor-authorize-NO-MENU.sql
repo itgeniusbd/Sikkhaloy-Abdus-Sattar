@@ -1,0 +1,18 @@
+-- Sikkhaloy Tutor SSO authorize page (/sso/tutor-authorize)
+-- ---------------------------------------------------------------------------
+-- DO NOT run this file on the live Edu database (or any Edu database).
+-- No INSERT is required.
+--
+-- The consent page is a direct Blazor route in Sikkhaloy.App
+--   @page "/sso/tutor-authorize"
+-- with EmptyLayout, the same pattern as /login. It is not a SidebarMenu /
+-- page-catalog item, so HybridMenuRoutes (or any Edu page-registration table)
+-- must not be changed.
+--
+-- Dashboard entry is a button on the existing /dashboard hero (and a quick
+-- card). Teachers and students keep using the existing profile launch button.
+--
+-- After you publish Hybrid yourself (VS FolderProfile), school Admin and
+-- Sub-Admin will see «শিক্ষক নিয়োগ / Sikkhaloy Tutor» on the dashboard.
+-- Configure secrets and URLs on the server; do not run any SQL from this file.
+SELECT 'no menu SQL required for /sso/tutor-authorize' AS info;

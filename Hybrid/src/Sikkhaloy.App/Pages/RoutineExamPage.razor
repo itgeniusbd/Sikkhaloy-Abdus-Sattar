@@ -4,6 +4,9 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject IJSRuntime JS
+@inject AgentPageDriver Driver
+@inject NavigationManager Nav
+@implements IAgentPageTarget
 
 <div class="card structure-page emp-page acc-page exam-page routine-page exam-routine-page">
     <div class="rt-exam-head">
@@ -29,11 +32,11 @@
     <div class="rt-exam-bar no-print">
         <button type="button" class="acc-btn rt-exam-load" disabled="@busy" @onclick="LoadSavedAsync">@Locale.T("rt.load")</button>
         <button type="button" class="acc-btn rt-exam-del" disabled="@busy" @onclick="DeleteAsync">@Locale.T("sms.delete")</button>
-        <button type="button" class="acc-btn rt-exam-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.save")</button>
+        <button type="button" class="acc-btn rt-exam-save" data-agent="er-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("rt.save")</button>
         <button type="button" class="acc-btn rt-exam-print" @onclick="PrintAsync">@Locale.T("exam.print")</button>
         <label class="rt-exam-field">
             <span>@Locale.T("rt.routineName")</span>
-            <input type="text" @bind="sheet.RoutineName" disabled="@busy" placeholder="@Locale.T("rt.examNameHint")" />
+            <input type="text" data-agent="er-name" @bind="sheet.RoutineName" disabled="@busy" placeholder="@Locale.T("rt.examNameHint")" />
         </label>
         <label class="rt-exam-field">
             <span>@Locale.T("rt.routineList")</span>
@@ -58,7 +61,7 @@
                     <th>@Locale.T("rt.time")</th>
                     @foreach (var col in sheet.Columns)
                     {
-                        <th>
+                        <th data-agent="@($"er-col-{col.ColumnIndex}")">
                             <div class="rt-exam-class no-print">
                                 <span>@Locale.T("rt.classLabel"):</span>
                                 <select value="@col.ClassID" disabled="@busy" @onchange="e => OnClassColAsync(col, e)">
@@ -75,9 +78,9 @@
                 </tr>
             </thead>
             <tbody>
-            @foreach (var row in sheet.Rows)
+            @foreach (var (row, rowIndex) in sheet.Rows.Select((r, i) => (r, i)))
             {
-                <tr>
+                <tr data-agent="@($"er-row-{rowIndex}")">
                     <td>
                         <input type="date" class="no-print" value="@ToIso(row.ExamDate)" disabled="@busy"
                                @onchange="e => SetDate(row, e.Value?.ToString())" />
@@ -157,7 +160,11 @@
     private bool busy, popupError;
     private string? popupText, busyTitle;
 
-    protected override Task OnInitializedAsync() => BootAsync();
+    protected override Task OnInitializedAsync()
+    {
+        Driver.Attach(this);
+        return BootAsync();
+    }
 
     private async Task BootAsync()
     {
@@ -167,6 +174,7 @@
             if (!await OnlineAsync()) return;
             sheet = await Api.GetExamRoutineAsync(Session.AccessToken!, 0);
             EnsureCells();
+            booted = true;
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; }
@@ -249,6 +257,7 @@
 
     private async Task SaveAsync()
     {
+        savedOk = false;
         await SetBusyAsync(Locale.T("rt.saving"));
         try
         {
@@ -263,6 +272,7 @@
             });
             if (!result.Succeeded) { Show(FormatErr(result), true); return; }
             sheet.RoutineID = result.Count;
+            savedOk = true;
             Show(Locale.T(result.Message ?? "rt.examSaved"));
             var saved = await Api.GetExamRoutineAsync(Session.AccessToken!, sheet.RoutineID);
             sheet.Saved = saved.Saved;
@@ -479,4 +489,103 @@
         }
         return true;
     }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    private bool booted, savedOk, agentBusy;
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute
+    {
+        get
+        {
+            var path = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
+            return path.Equals("/routine/exam-bn", StringComparison.OrdinalIgnoreCase) ? "/routine/exam-bn" : "/routine/exam";
+        }
+    }
+
+    public bool AgentReady => booted && !busy && !agentBusy;
+
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => ApplyAgentStepAsync(step), ex => AgentStepResult.Stop(ex.Message));
+
+    /// <summary>Visual-mode submit = the page's own Save button (same API and checks).</summary>
+    public async Task<AgentSubmitResult> AgentSubmitAsync()
+    {
+        var thrown = await AgentCallAsync<string?>(async () => { await SaveAsync(); return null; }, ex => ex.Message);
+        if (thrown is not null)
+            return new AgentSubmitResult { Message = thrown };
+        return savedOk
+            ? new AgentSubmitResult { Ok = true, Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.examSaved") : popupText }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("rt.fail") : popupText };
+    }
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        popupText = null;
+        switch (step.Op)
+        {
+            case "new":
+                // a blank new routine (same as opening the page fresh), then the name
+                sheet = new ExamRoutineSheetDto { Classes = sheet.Classes, Saved = sheet.Saved, RoutineName = step.Value ?? "" };
+                loadId = 0;
+                EnsureCells();
+                return AgentStepResult.Done;
+            case "select" when step.Field == "column":
+            {
+                var index = int.TryParse(step.Value, out var n) ? n : 0;
+                while (sheet.Columns.Count <= index)
+                    AddColumn();
+                var col = sheet.Columns[index];
+                if (sheet.Classes.All(x => x.Id != step.Id))
+                    return AgentStepResult.Skip(Locale.T("ai.drive.noOption", Locale.T("rt.classLabel")));
+                col.ClassID = step.Id;
+                col.ClassName = sheet.Classes.First(x => x.Id == step.Id).Name;
+                col.Subjects.Clear();
+                agentBusy = true;
+                try
+                {
+                    col.Subjects.AddRange(await Api.GetExamRoutineSubjectsAsync(Session.AccessToken!, col.ClassID));
+                }
+                finally { agentBusy = false; }
+                return AgentStepResult.Done;
+            }
+            case "row":
+            {
+                while (sheet.Rows.Count <= step.Id)
+                    AddRow();
+                var row = sheet.Rows[step.Id];
+                SetDate(row, step.Value);
+                SetStart(row, AgentTime(step.Value2));
+                SetEnd(row, AgentTime(step.Value3));
+                var missed = 0;
+                foreach (var slot in step.Slots)
+                {
+                    var col = slot.Index >= 0 && slot.Index < sheet.Columns.Count ? sheet.Columns[slot.Index] : null;
+                    var cell = col is null ? null : row.Cells.FirstOrDefault(x => x.ColumnIndex == col.ColumnIndex);
+                    if (col is null || cell is null || col.Subjects.All(x => x.Id != slot.Id))
+                    {
+                        missed++;
+                        continue;
+                    }
+                    cell.SubjectID = slot.Id;
+                    SyncSubjectText(cell, col);
+                }
+                return missed > 0
+                    ? AgentStepResult.Skip(Locale.T("ai.drive.noOption", $"{Locale.T("rt.selectSubject")} ({row.ExamDate} {row.StartTime}) ×{missed}"))
+                    : AgentStepResult.Done;
+            }
+        }
+        return AgentStepResult.Done;
+    }
+
+    /// <summary>Card times are invariant "h:mm tt" (e.g. "10:00 AM").</summary>
+    private static TimeOnly? AgentTime(string? text) =>
+        DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt)
+            ? TimeOnly.FromDateTime(dt) : null;
 }

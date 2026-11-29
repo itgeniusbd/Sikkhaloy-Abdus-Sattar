@@ -133,10 +133,10 @@
             {
                 @foreach (var row in rows)
                 {
-                    <tr class="@(row.Assigned ? "is-assigned" : "is-unassigned")">
+                    <tr @key="row.StudentClassID" class="@(row.Assigned ? "is-assigned" : "is-unassigned")">
                         <td class="act">
                             <label class="si-check">
-                                <input type="checkbox" @bind="row.Assigned" disabled="@busy" />
+                                <input type="checkbox" @bind="row.Assigned" @bind:after="SyncHeaderFlags" disabled="@busy" />
                             </label>
                         </td>
                         <td>@row.ID</td>
@@ -144,10 +144,10 @@
                         <td class="si-name">@row.Name</td>
                         <td>@row.DeviceID</td>
                         <td><input type="text" @bind="row.RFID" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.PreSms" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.LateSms" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.AbsSms" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.ExitSms" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.PreSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.LateSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.AbsSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.ExitSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
                     </tr>
                 }
             }
@@ -173,6 +173,67 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 {
     <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
 }
+
+
+<style>
+    /* RFID list used .si-info-page, whose height:100% rule is more specific than
+       the later height:auto fallback. The card stayed viewport-tall; overflow-x:clip
+       then made overflow-y compute to clip/auto, so lower rows could show while
+       clicks missed them. Let .app-content be the only vertical scroller. */
+    .app-content:has(.att-rfid-page) {
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+    .students-card.si-info-page.att-rfid-page:not(.sid-page):not(.emp-id-page) {
+        height: auto;
+        max-height: none;
+        min-height: 0;
+        flex: 0 0 auto;
+        overflow: visible;
+        padding-bottom: 5.5rem;
+    }
+    .att-rfid-page .sj-grid {
+        flex: 0 0 auto;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: visible;
+    }
+    /* Global input { padding/border } was shrinking/overflowing native checkboxes
+       so a row's hit box could cover the next row. Reset like .choice-inline. */
+    .att-rfid-page .mgrid input[type="checkbox"] {
+        width: 1.05rem;
+        height: 1.05rem;
+        min-width: 1.05rem;
+        min-height: 1.05rem;
+        padding: 0;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        box-sizing: border-box;
+        accent-color: #0f766e;
+        flex: 0 0 auto;
+        cursor: pointer;
+        appearance: auto;
+        -webkit-appearance: auto;
+    }
+    .att-rfid-page .mgrid .si-check {
+        display: inline-flex !important;
+        flex-direction: row !important;
+        align-items: center;
+        justify-content: center;
+        width: auto;
+        height: auto;
+        max-width: none;
+        margin: 0;
+        position: relative;
+        z-index: 1;
+        cursor: pointer;
+    }
+    .att-rfid-page .mgrid thead th.act .si-check {
+        z-index: 2;
+    }
+</style>
 
 @code {
     private readonly List<AttendanceScheduleDto> schedules = [];

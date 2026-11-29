@@ -1,0 +1,228 @@
+@page "/accounts/reports/user-summary"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+@* V2 Accounts/Reports/UserWise_Account_Report.aspx: income / expense per user for a date range (empty = all dates) *@
+<div class="card structure-page emp-page acc-page rpt-page ie-rpt paid-rpt usum-rpt">
+    <h1>@Locale.T("rpt.byUser") <small>@RangeText</small></h1>
+    <div class="rpt-filters no-print">
+        <input type="date" value="@fromText" @onchange="OnFrom" title="@Locale.T("rpt.from")" aria-label="@Locale.T("rpt.from")" />
+        <input type="date" value="@toText" @onchange="OnTo" title="@Locale.T("rpt.to")" aria-label="@Locale.T("rpt.to")" />
+        <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="LoadAsync">@Locale.T("acc.submit")</button>
+        <button type="button" class="acc-btn" disabled="@busy" @onclick="AllDatesAsync">@Locale.T("rpt.allDates")</button>
+        <button type="button" class="acc-btn rpt-print" disabled="@busy" @onclick="PrintAsync">@Locale.T("rpt.print")</button>
+        <a class="rpt-back usum-back" href="accounts/reports/summary">@Locale.T("rpt.backSummary")</a>
+    </div>
+    <NetBanner Text="@error" />
+    @if (data is not null)
+    {
+        <div class="paid-kpis">
+            <div class="paid-kpi is-income">
+                <span class="paid-kpi-k">@(RangeText.Length > 0 ? RangeText : Locale.T("rpt.allDates"))</span>
+                <strong>@Locale.T("rpt.income"): @Tk(data.TotalIncome) @Locale.T("acc.tk")</strong>
+            </div>
+            <div class="paid-kpi usum-ex">
+                <span class="paid-kpi-k">@Locale.T("rpt.expense")</span>
+                <strong>@Tk(data.TotalExpense) @Locale.T("acc.tk")</strong>
+            </div>
+            <div class="paid-kpi">
+                <span class="paid-kpi-k">@Locale.T("rpt.net")</span>
+                <strong class="@(data.TotalIncome - data.TotalExpense < 0 ? "usum-neg" : "")">@Tk(data.TotalIncome - data.TotalExpense) @Locale.T("acc.tk")</strong>
+            </div>
+            <div class="paid-kpi">
+                <span class="paid-kpi-k">@Locale.T("rpt.userCount")</span>
+                <strong>@data.Users.Count</strong>
+            </div>
+        </div>
+        <div class="paid-table-wrap">
+            <table class="mgrid paid-grid usum-grid">
+                <thead>
+                    <tr>
+                        <th class="usum-sn">#</th>
+                        <th aria-sort="@AriaSort(Col.Name)"><button type="button" class="usum-sort" title="@Locale.T("rpt.sortHint")" @onclick="() => SortBy(Col.Name)">@Locale.T("rpt.name") <span class="usum-arrow">@Arrow(Col.Name)</span></button></th>
+                        <th aria-sort="@AriaSort(Col.Designation)"><button type="button" class="usum-sort" title="@Locale.T("rpt.sortHint")" @onclick="() => SortBy(Col.Designation)">@Locale.T("rpt.designation") <span class="usum-arrow">@Arrow(Col.Designation)</span></button></th>
+                        <th aria-sort="@AriaSort(Col.Income)"><button type="button" class="usum-sort" title="@Locale.T("rpt.sortHint")" @onclick="() => SortBy(Col.Income)">@Locale.T("rpt.income") <span class="usum-arrow">@Arrow(Col.Income)</span></button></th>
+                        <th aria-sort="@AriaSort(Col.Expense)"><button type="button" class="usum-sort" title="@Locale.T("rpt.sortHint")" @onclick="() => SortBy(Col.Expense)">@Locale.T("rpt.expense") <span class="usum-arrow">@Arrow(Col.Expense)</span></button></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (data.Users.Count == 0)
+                    {
+                        <tr><td colspan="5">@Locale.T("rpt.empty")</td></tr>
+                    }
+                    @{ var sn = 0; }
+                    @foreach (var u in Rows)
+                    {
+                        sn++;
+                        <tr class="@(u.Income == 0 && u.Expense == 0 ? "usum-zero" : "")">
+                            <td class="usum-sn">@sn</td>
+                            <td class="paid-who">
+                                <a href="@MyAccountsHref(u)" title="@Locale.T("rpt.openMyAccounts")">@DisplayName(u)</a>
+                                <small class="paid-role">@RoleText(u.Role)</small>
+                            </td>
+                            <td>@u.Designation</td>
+                            <td class="num" title="@IncomeTip(u)">
+                                @if (u.StudentIncome != 0)
+                                {
+                                    <a class="usum-amt" href="@PaidHref(u)" title="@Locale.T("rpt.openPaidBy")">@Tk(u.Income)</a>
+                                }
+                                else
+                                {
+                                    @Tk(u.Income)
+                                }
+                            </td>
+                            <td class="num" title="@ExpenseTip(u)">@Tk(u.Expense)</td>
+                        </tr>
+                    }
+                </tbody>
+                @if (data.Users.Count > 0)
+                {
+                    <tfoot>
+                        <tr>
+                            <th colspan="3">@Locale.T("rpt.total")</th>
+                            <th class="num">@Tk(data.TotalIncome)</th>
+                            <th class="num">@Tk(data.TotalExpense)</th>
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+        @if (data.Users.Any(u => !u.SchoolUser))
+        {
+            <p class="usum-note">@Locale.T("rpt.otherUsersNote")</p>
+        }
+    }
+</div>
+
+@if (busy)
+{
+    <div class="acc-loading-back">
+        <div class="acc-loading">
+            <div class="acc-spinner"></div>
+            <p>@Locale.T("acc.loading")</p>
+            <div class="acc-prog-track"><div class="acc-prog-fill is-run"></div></div>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery] public string? From { get; set; }
+    [SupplyParameterFromQuery] public string? To { get; set; }
+
+    private enum Col { None, Name, Designation, Income, Expense }
+
+    private UserAccountsSummaryDto? data;
+    private string fromText = "", toText = "", error = "";
+    private bool busy;
+    private Col sortCol = Col.None;
+    private bool sortDesc;
+
+    private string RangeText
+    {
+        get
+        {
+            var from = Parse(fromText);
+            var to = Parse(toText);
+            if (from is null && to is null) return "";
+            var a = from?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            var b = to?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            if (from is null) return $"(… – {b})";
+            if (to is null) return $"({a} – …)";
+            return from.Value == to.Value ? $"({a})" : $"({a} – {b})";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Current is null) { Nav.NavigateTo("/login", replace: true); return; }
+        // like V2: no dates = everything; ?from=&to= (yyyy-MM-dd) from Accounts Summary / Income Expense Net
+        fromText = Parse(From) is { } f ? Iso(f) : "";
+        toText = Parse(To) is { } t ? Iso(t) : "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = "";
+        await PaintAsync();
+        try { data = await Api.GetUserAccountsSummaryAsync(Session.AccessToken, Parse(fromText), Parse(toText)); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    private async Task AllDatesAsync()
+    {
+        fromText = "";
+        toText = "";
+        await LoadAsync();
+    }
+
+    private IEnumerable<UserAccountRowDto> Rows
+    {
+        get
+        {
+            var rows = data?.Users ?? new List<UserAccountRowDto>();
+            var cmp = StringComparer.CurrentCultureIgnoreCase;
+            return sortCol switch
+            {
+                Col.Name => sortDesc ? rows.OrderByDescending(DisplayName, cmp) : rows.OrderBy(DisplayName, cmp),
+                Col.Designation => sortDesc ? rows.OrderByDescending(x => x.Designation, cmp) : rows.OrderBy(x => x.Designation, cmp),
+                Col.Income => sortDesc ? rows.OrderByDescending(x => x.Income) : rows.OrderBy(x => x.Income),
+                Col.Expense => sortDesc ? rows.OrderByDescending(x => x.Expense) : rows.OrderBy(x => x.Expense),
+                _ => rows
+            };
+        }
+    }
+
+    /// <summary>Header click: sort by that column; again = reverse; amounts start with the biggest.</summary>
+    private void SortBy(Col col)
+    {
+        if (sortCol == col)
+            sortDesc = !sortDesc;
+        else
+        {
+            sortCol = col;
+            sortDesc = col is Col.Income or Col.Expense;
+        }
+    }
+
+    private string Arrow(Col col) => sortCol != col ? "↕" : sortDesc ? "▼" : "▲";
+    private string AriaSort(Col col) => sortCol != col ? "none" : sortDesc ? "descending" : "ascending";
+
+    /// <summary>V2 style "Full name(username)"; a removed login shows "মুছে ফেলা ইউজার (#id)".</summary>
+    private string DisplayName(UserAccountRowDto u)
+    {
+        if (u.Role == "deleted")
+            return $"{Locale.T("rpt.role.deleted")} (#{u.RegistrationID})";
+        var name = string.IsNullOrWhiteSpace(u.Name) ? "#" + u.RegistrationID : u.Name;
+        return string.IsNullOrWhiteSpace(u.UserName) || u.UserName.Equals(name, StringComparison.OrdinalIgnoreCase)
+            ? name
+            : $"{name}({u.UserName})";
+    }
+
+    private string RoleText(string? role) => Locale.T("rpt.role." + (string.IsNullOrWhiteSpace(role) ? "user" : role));
+
+    private string IncomeTip(UserAccountRowDto u) =>
+        $"{Locale.T("rpt.inStudent")}: {Tk(u.StudentIncome)} | {Locale.T("rpt.inOther")}: {Tk(u.OtherIncome)} | {Locale.T("rpt.inCommittee")}: {Tk(u.CommitteeIncome)}";
+
+    private string ExpenseTip(UserAccountRowDto u) =>
+        $"{Locale.T("rpt.exExpense")}: {Tk(u.Expenditure)} | {Locale.T("rpt.exSalary")}: {Tk(u.SalaryPaid)}";
+
+    private string DateQuery => $"&from={Uri.EscapeDataString(fromText)}&to={Uri.EscapeDataString(toText)}";
+    private string PaidHref(UserAccountRowDto u) => $"accounts/reports/paid?receivedBy={u.RegistrationID}{DateQuery}";
+    private string MyAccountsHref(UserAccountRowDto u) => $"accounts/reports/my-accounts?reg={u.RegistrationID}{DateQuery}";
+
+    private void OnFrom(ChangeEventArgs e) => fromText = e.Value?.ToString() ?? "";
+    private void OnTo(ChangeEventArgs e) => toText = e.Value?.ToString() ?? "";
+    // no forced orientation: Portrait / Landscape can be chosen in the print dialog
+    private Task PrintAsync() => JS.InvokeVoidAsync("sikkhaloyPrint", "", false).AsTask();
+    private async Task PaintAsync() { await InvokeAsync(StateHasChanged); await Task.Delay(40); }
+    private static DateTime? Parse(string? text) =>
+        DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) ? day.Date : null;
+    private static string Iso(DateTime day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Tk(decimal n) => n.ToString("N0");
+}

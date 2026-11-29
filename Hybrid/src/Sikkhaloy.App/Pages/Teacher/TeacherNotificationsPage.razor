@@ -1,0 +1,20 @@
+@page "/teacher/notifications"
+@layout TeacherLayout
+@inject AppSession Session
+@inject NavigationManager Nav
+
+@if (allowed)
+{
+    <NotificationInboxView ListHref="teacher/notifications" />
+}
+
+@code {
+    private bool allowed;
+
+    protected override void OnInitialized()
+    {
+        allowed = Session.IsAuthenticated && Session.IsTeacher;
+        if (!allowed)
+            Nav.NavigateTo(Session.IsAuthenticated ? Session.HomePath : "/login", replace: true);
+    }
+}

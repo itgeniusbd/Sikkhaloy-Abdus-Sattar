@@ -1,0 +1,132 @@
+/* QR card attendance scanner (qr-scan.js): the scan page and the gate tablet QR mode. One screen, no inner scroll: the camera takes
+   what is left above the "attendance done" belt; status, result and the start button float on the camera. */
+.qrs { --ok: #12805c; --dup: #1565c0; --warn: #b26a00; --bad: #c62828; --ink: #10222b; --glass: rgba(12, 24, 30, .42);
+    display: flex; flex-direction: column; gap: .5rem; color: var(--ink); height: calc(100dvh - 1rem); min-height: 420px; }
+.qrs svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* camera */
+.qrs-cam { position: relative; flex: 1 1 auto; min-height: 0; border-radius: 1rem; overflow: hidden; background: #0b1d24; transition: box-shadow .2s; }
+.qrs-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.qrs-guide { position: absolute; left: 50%; top: 50%; width: min(62%, 52vh); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; }
+.qrs-guide b { position: absolute; width: 22%; height: 22%; border: 4px solid #fff; opacity: .9; }
+.qrs-guide b:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: .7rem; }
+.qrs-guide b:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: .7rem; }
+.qrs-guide b:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: .7rem; }
+.qrs-guide b:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: .7rem; }
+.qrs-guide i { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #3ee0c0; box-shadow: 0 0 12px #3ee0c0; opacity: 0; }
+.qrs.is-running .qrs-guide i { opacity: 1; animation: qrs-sweep 2.2s ease-in-out infinite; }
+@keyframes qrs-sweep { 0%, 100% { top: 8%; } 50% { top: 92%; } }
+.qrs.flash-ok .qrs-cam { box-shadow: 0 0 0 4px var(--ok); } .qrs.flash-dup .qrs-cam { box-shadow: 0 0 0 4px var(--dup); }
+.qrs.flash-warn .qrs-cam { box-shadow: 0 0 0 4px var(--warn); } .qrs.flash-bad .qrs-cam { box-shadow: 0 0 0 4px var(--bad); }
+
+/* one line of glass badges on top of the camera */
+.qrs-top { position: absolute; left: .5rem; right: .5rem; top: .5rem; z-index: 3; display: flex; align-items: center; gap: .35rem; flex-wrap: nowrap;
+    padding: .3rem; border-radius: 999px; background: var(--glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); overflow: hidden; }
+.qrs-sp { flex: 1 1 auto; min-width: 0; }
+.qrs-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .28rem .6rem; border-radius: 999px; border: 0; font: inherit; font-size: .8rem; font-weight: 700;
+    color: #fff; background: rgba(255, 255, 255, .16); white-space: nowrap; min-width: 0; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; }
+.qrs-chip > span { overflow: hidden; text-overflow: ellipsis; }
+button.qrs-chip { cursor: pointer; }
+.qrs-chip.is-ok { color: #b9f6dc; } .qrs-chip.is-warn { color: #ffe0a3; } .qrs-chip.is-bad { color: #ffc1c1; }
+.qrs-top .qrs-ib { display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; cursor: pointer; flex: none; }
+.qrs-top .qrs-ib.is-off { color: #ffc1c1; }
+
+/* start / stop in the corner of the scanner */
+.qrs-go { position: absolute; right: .7rem; bottom: .7rem; z-index: 3; display: inline-flex; align-items: center; gap: .4rem; border: 0; border-radius: 999px; padding: .6rem 1rem;
+    font: inherit; font-weight: 700; color: #fff; background: rgba(13, 110, 110, .88); backdrop-filter: blur(6px); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); cursor: pointer; }
+.qrs-go.is-on { background: rgba(198, 40, 40, .82); }
+.qrs-hint { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 1.6rem 9rem .7rem .8rem; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); color: #fff; font-size: .85rem; font-weight: 600; pointer-events: none; }
+.qrs-cam .qrs-msg { position: absolute; left: .6rem; right: .6rem; top: 3.3rem; z-index: 3; margin: 0; padding: .5rem .75rem; border-radius: .7rem; background: rgba(178, 106, 0, .85); color: #fff; font-weight: 600; font-size: .85rem; backdrop-filter: blur(6px); }
+.qrs-cam .qrs-msg.is-bad { background: rgba(198, 40, 40, .85); }
+
+/* who was scanned: a glass card over the camera, and a big tick */
+.qrs-res { position: absolute; left: .6rem; right: .6rem; top: 3.3rem; z-index: 4; display: flex; align-items: center; gap: .7rem; padding: .6rem .7rem; border-radius: 1rem;
+    color: #fff; background: rgba(10, 22, 28, .5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 2px solid rgba(255, 255, 255, .25); animation: qrs-in .25s ease-out; }
+.qrs-res.is-ok { border-color: #3ddc97; } .qrs-res.is-dup { border-color: #64b5f6; } .qrs-res.is-warn { border-color: #ffb74d; } .qrs-res.is-bad { border-color: #ef5350; }
+@keyframes qrs-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.qrs-res-ph { width: 3.4rem; height: 3.4rem; border-radius: 50%; overflow: hidden; flex: none; display: grid; place-items: center; background: rgba(255, 255, 255, .2); font-weight: 800; font-size: 1.2rem; }
+.qrs-res-ph img { width: 100%; height: 100%; object-fit: cover; }
+.qrs-res-ph svg { width: 1.8rem; height: 1.8rem; }
+.qrs-res-tx { flex: 1 1 auto; min-width: 0; }
+.qrs-res p { margin: 0; } .qrs-res-t { font-weight: 800; font-size: .9rem; }
+.qrs-res-n { display: block; font-size: 1.2rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrs-res-i, .qrs-res-m { font-size: .8rem; opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrs-res-ic { width: 2.4rem; height: 2.4rem; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--ok); }
+.qrs-res.is-dup .qrs-res-ic { background: var(--dup); } .qrs-res.is-warn .qrs-res-ic { background: var(--warn); } .qrs-res.is-bad .qrs-res-ic { background: var(--bad); }
+.qrs-res-ic svg { width: 1.5rem; height: 1.5rem; stroke-width: 6; }
+.qrs-big { position: absolute; left: 50%; top: 52%; z-index: 2; width: min(40%, 34vh); aspect-ratio: 1; transform: translate(-50%, -50%) scale(.4); opacity: 0; pointer-events: none; }
+.qrs-big svg { width: 100%; height: 100%; stroke-width: 9; }
+.qrs-big circle { fill: rgba(18, 128, 92, .55); stroke: #3ddc97; }
+.qrs-big path { stroke: #fff; stroke-dasharray: 90; stroke-dashoffset: 90; }
+.qrs-big.is-dup circle { fill: rgba(21, 101, 192, .55); stroke: #64b5f6; }
+.qrs-big.is-show { animation: qrs-pop 2.6s ease-out forwards; }
+.qrs-big.is-show path { animation: qrs-draw .45s .15s ease-out forwards; }
+@keyframes qrs-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.4); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 20% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+@keyframes qrs-draw { to { stroke-dashoffset: 0; } }
+
+/* attendance done today: a moving belt like the face kiosk */
+.qrs-done { flex: none; border-radius: 1rem; background: #fff; border: 1px solid #d7e1e6; padding: .45rem .55rem .5rem; overflow: hidden; }
+.qrs-rh { display: flex; align-items: center; gap: .4rem; margin: 0 0 .35rem; font-size: .9rem; color: var(--ok); }
+.qrs-rh span { flex: 1 1 auto; color: var(--ink); }
+.qrs-rh b { min-width: 1.8rem; text-align: center; padding: .05rem .5rem; border-radius: 999px; background: #e4f5ee; color: var(--ok); }
+.qrs-belt { overflow: hidden; }
+.qrs-track { display: flex; gap: .5rem; width: max-content; }
+.qrs-belt.is-moving .qrs-track { animation: qrs-belt var(--belt-s, 30s) linear infinite; }
+.qrs-belt.is-moving:hover .qrs-track { animation-play-state: paused; }
+@keyframes qrs-belt { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.qrs-rc { width: 8.2rem; flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .1rem; padding: .4rem .3rem; border-radius: .8rem;
+    background: #f4f8f9; border-bottom: 3px solid var(--ok); }
+.qrs-rc.is-warn { border-bottom-color: var(--warn); } .qrs-rc.is-bad { border-bottom-color: var(--bad); } .qrs-rc.is-exit { border-bottom-color: #607d8b; }
+.qrs-rc.is-fresh { background: #e4f5ee; }
+.qrs-rc-ph { width: 3rem; height: 3rem; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: #cfe3e3; color: #0d6e6e; font-weight: 800; }
+.qrs-rc-ph img { width: 100%; height: 100%; object-fit: cover; }
+.qrs-rc b, .qrs-rc small, .qrs-rc em { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qrs-rc b { font-size: .78rem; } .qrs-rc small { font-size: .7rem; color: #5d6e75; } .qrs-rc em { font-style: normal; font-size: .68rem; font-weight: 700; color: #5d6e75; }
+.qrs-rc-top, .qrs-rc-bot { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: .25rem; font-size: .66rem; }
+.qrs-rc-top i { font-style: normal; font-weight: 700; color: #0d6e6e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.qrs-rc-top .qrs-rc-st { flex: none; padding: .05rem .4rem; border-radius: 999px; color: #fff; background: var(--ok); font-size: .64rem; }
+.qrs-rc.is-warn .qrs-rc-st { background: var(--warn); } .qrs-rc.is-bad .qrs-rc-st { background: var(--bad); } .qrs-rc.is-exit .qrs-rc-st { background: #607d8b; }
+.qrs-rc-bot { margin-top: .1rem; color: #4a5c64; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qrs-rc-bot span { display: inline-flex; align-items: center; gap: .15rem; white-space: nowrap; }
+.qrs-rc-bot svg { width: .9em; height: .9em; }
+.qrs-empty { margin: .4rem 0; color: #5d6e75; font-size: .85rem; }
+
+/* static notes (QR settings page) */
+.qrs-msg { margin: 0; padding: .6rem .8rem; border-radius: .6rem; background: #fff3e0; color: #b26a00; font-weight: 600; }
+.qrs-msg.is-bad { background: #fdecec; color: #c62828; }
+.qrs-note { margin: 0; color: #4a5c64; font-size: .9rem; }
+
+/* info popup */
+.qrs-pop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .45); }
+.qrs-pop[hidden] { display: none; }
+.qrs-pop-card { max-width: 26rem; width: 100%; background: #fff; border-radius: 1rem; padding: 1.1rem 1.2rem; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
+.qrs-pop-card h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.qrs-pop-card p { margin: 0 0 .6rem; color: #4a5c64; line-height: 1.5; }
+.qrs-pop-card .qrs-ib { border: 1px solid #d7e1e6; background: #fff; border-radius: .6rem; padding: .45rem 1rem; font: inherit; font-weight: 600; cursor: pointer; float: right; }
+
+@media (min-width: 900px) { .qrs-rc { width: 9rem; } .qrs-chip { max-width: 18rem; } }
+
+/* the signed-in scan page: no app header / notice line, little padding (body class set by qr-scan.js) */
+body.qrs-full .app-header, body.qrs-full .admin-notice, body.qrs-full .ai-fab, body.qrs-full .ai-backdrop, body.qrs-full .ai-panel { display: none !important; }
+body.qrs-full .app-content { padding: .5rem !important; }
+.qr-scan-page.qr-scan-bare { padding: 0; border: 0; background: transparent; box-shadow: none; }
+
+/* gate tablet page */
+body.qrk { margin: 0; min-height: 100vh; background: #f2f6f7; font-family: system-ui, "Noto Sans Bengali", "Hind Siliguri", sans-serif; }
+.qrk-wrap { max-width: 1200px; margin: 0 auto; padding: 1rem; display: flex; flex-direction: column; gap: .8rem; }
+.qrk-top { display: flex; align-items: center; gap: .8rem; }
+.qrk-top h1 { margin: 0; font-size: 1.35rem; flex: 1 1 auto; }
+.qrk-top a { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; color: #0d6e6e; font-weight: 600; border: 1px solid #b8d4d4; border-radius: .6rem; padding: .45rem .75rem; background: #fff; }
+.qrk-top svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.qrk-clock { font-weight: 700; font-variant-numeric: tabular-nums; }
+.qrk-err { padding: 1rem; border-radius: .8rem; background: #fdecec; color: #c62828; font-weight: 600; }
+.qrk-wrap .qrs { height: calc(100dvh - 5.5rem); }
+/* QR settings: single card cancel + new cards for everyone */
+.qr-cancel, .qr-all { margin-top: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.qr-cancel h2, .qr-all h2 { margin: 0; font-size: 1.05rem; } .qr-cancel h3 { margin: .4rem 0 0; font-size: .95rem; }
+.qr-cancel-find { display: flex; gap: .5rem; flex-wrap: wrap; } .qr-cancel-find input { flex: 1 1 14rem; min-width: 0; }
+.qr-cancel-list { display: flex; flex-direction: column; gap: .35rem; }
+.qr-cancel-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; padding: .45rem .65rem; border-radius: .55rem; background: #f4f8f9; }
+.qr-cancel-row > span:first-child { flex: 1 1 12rem; min-width: 0; } .qr-cancel-row small { color: #5d6e75; } .qr-cancel-ver { font-size: .85rem; color: #4a5c64; }
+.qr-danger { color: #c62828 !important; border-color: #c62828 !important; }
+.qr-all { border: 2px dashed #ef9a9a; border-radius: .8rem; padding: .8rem; }

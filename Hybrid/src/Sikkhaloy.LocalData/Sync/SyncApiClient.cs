@@ -36,6 +36,19 @@ public interface ISyncApiClient
     string ApiBaseUrl { get; }
     event Action? OfflineQueueChanged;
     Task<int> FlushQueuedWritesAsync(string accessToken, CancellationToken cancellationToken = default);
+    /// <summary>Re-downloads the school's unpaid pay orders / cash accounts / payment roles when the cached copy is
+    /// older than <paramref name="maxAge"/> (and nothing is waiting in the offline queue). True when refreshed.</summary>
+    Task<bool> RefreshFeeCacheAsync(string accessToken, TimeSpan maxAge, CancellationToken cancellationToken = default);
+    /// <summary>When the school's unpaid pay order list was last downloaded (UTC), null when never.</summary>
+    Task<DateTime?> GetFeeCacheTimeAsync(CancellationToken cancellationToken = default);
+    Task<SyncConflictListDto> GetSyncConflictsAsync(string accessToken, bool all, CancellationToken cancellationToken = default);
+    /// <summary>Open conflicts on the server for this school (0 when not allowed / offline / not migrated).</summary>
+    Task<int> GetSyncConflictCountAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<AccountsResult> ResolveSyncConflictAsync(string accessToken, int id, ResolveSyncConflictRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Writes queued on THIS computer that the server refused (kept, not retried automatically).</summary>
+    Task<IReadOnlyList<LocalSyncConflictDto>> GetLocalSyncConflictsAsync(CancellationToken cancellationToken = default);
+    Task<bool> RetryLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default);
+    Task<bool> DismissLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default);
     Task QueueOfficeSmsAsync(string phones, string text, CancellationToken cancellationToken = default);
     Task WarmOfflineCacheAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PublicInstituteDto>> GetPublicInstitutesAsync(CancellationToken cancellationToken = default);
@@ -57,6 +70,12 @@ public interface ISyncApiClient
     Task<ProfileResult> ChangePasswordAsync(string accessToken, ChangePasswordRequest request, CancellationToken cancellationToken = default);
     Task<MenuTreeDto> GetMenuAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<LoginResponse> SwitchYearAsync(string accessToken, int educationYearId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Renews a still-valid token (api/auth/refresh; the server re-checks that the user is approved, not locked and
+    /// valid). Null when the server does not offer it (older server); a failed LoginResponse when it refused.
+    /// </summary>
+    Task<LoginResponse?> RefreshTokenAsync(string accessToken, string? refreshToken = null, CancellationToken cancellationToken = default);
+    Task LogoutAsync(string? accessToken, string? refreshToken, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SubAdminDto>> GetSubAdminsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<PageAccessDto> GetPageAccessAsync(string accessToken, string userName, CancellationToken cancellationToken = default);
     Task<SavePageAccessResult> SavePageAccessAsync(string accessToken, SavePageAccessRequest request, CancellationToken cancellationToken = default);
@@ -176,6 +195,17 @@ public interface ISyncApiClient
         string accessToken, UpdateStudentFaultReportRequest request, CancellationToken cancellationToken = default);
     Task<StudentInfoResult> DeleteStudentFaultReportAsync(
         string accessToken, int studentFaultId, CancellationToken cancellationToken = default);
+    /// <summary>শিক্ষার্থীর রিপোর্ট page: reports of the current session by class / section / search / date / title.</summary>
+    Task<StudentFaultReportPageDto> SearchStudentFaultReportsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, string? title,
+        DateTime? from, DateTime? to, int skip, int take, CancellationToken cancellationToken = default);
+    /// <summary>শিক্ষার্থীর রিপোর্ট page: student picker (class and / or ID / roll / name search).</summary>
+    Task<IReadOnlyList<StudentFaultStudentDto>> GetStudentFaultReportStudentsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, int take = 0,
+        CancellationToken cancellationToken = default);
+    /// <summary>Same report line(s) for one or many students.</summary>
+    Task<StudentInfoResult> SaveStudentFaultReportsMultiAsync(
+        string accessToken, SaveStudentFaultReportsMultiRequest request, CancellationToken cancellationToken = default);
     Task<StudentPlacementDto?> GetStudentPlacementAsync(
         string accessToken, string studentId, CancellationToken cancellationToken = default);
     Task<StudentInfoResult> SaveStudentPlacementAsync(
@@ -314,9 +344,10 @@ public interface ISyncApiClient
     Task<AccountsResult> UpdateAssignedRoleAsync(string accessToken, UpdateAssignedRoleRequest request, CancellationToken cancellationToken = default);
     Task<AccountsResult> DeleteAssignedRoleAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, string? ids, CancellationToken cancellationToken = default);
     Task<AccountsResult> CreatePayOrdersAsync(string accessToken, CreatePayOrdersRequest request, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default);
-    Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default, string? ids = null);
+    Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default, Func<RemovePayOrderProgress, Task>? onProgress = null);
     Task<AccountsResult> ChangePayOrderDateAsync(string accessToken, ChangePayOrderDateRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CashAccountDto>> GetCashAccountsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AccountsResult> CreateCashAccountAsync(string accessToken, SaveCashAccountRequest request, CancellationToken cancellationToken = default);
@@ -369,8 +400,9 @@ public interface ISyncApiClient
     Task<CurrentDueStudentDetailDto> GetDueDetailsAsync(string accessToken, string id, string? roleId, CancellationToken cancellationToken = default);
     Task<AccountsResult> SendDueSmsAsync(string accessToken, DueSmsRequest request, CancellationToken cancellationToken = default);
     Task<PayorderReportDto> GetPayorderReportAsync(string accessToken, DateTime? from, DateTime? to, int roleId, CancellationToken cancellationToken = default);
-    Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+    Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy = null, CancellationToken cancellationToken = default);
     Task<MyAccountsDto> GetMyAccountsAsync(string accessToken, int regId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+    Task<UserAccountsSummaryDto> GetUserAccountsSummaryAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
     Task<BalanceRemainingDto> GetMyBalanceRemainingAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
     Task<AccountsResult> SendMyBalanceOtpAsync(string accessToken, BalanceSubmitOtpRequest request, CancellationToken cancellationToken = default);
     Task<AccountsResult> SubmitMyBalanceAsync(string accessToken, BalanceSubmitRequest request, CancellationToken cancellationToken = default);
@@ -497,6 +529,7 @@ public interface ISyncApiClient
     Task<ExamResult> DeleteExamResultAsync(string accessToken, ExamDeleteResultRequest request, CancellationToken cancellationToken = default);
     Task<ExamMeritListDto> GetExamMeritAsync(string accessToken, int classId, int examId, string? groupId, string? sectionId, string? shiftId, string? passStatus, CancellationToken cancellationToken = default);
     Task<SmsResult> SendExamMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
+    Task<ExamMeritPushResult> SendExamMeritPushAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
     Task<SmsResult> SendExamCumulativeMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default);
     Task<ExamTopMeritSheetDto> GetExamTopMeritAsync(string accessToken, int examId, string? mode, CancellationToken cancellationToken = default);
     Task<ExamMeritListDto> GetExamMeritSubjectAsync(string accessToken, int classId, int examId, int subjectId, string? groupId, string? sectionId, string? shiftId, CancellationToken cancellationToken = default);
@@ -643,6 +676,7 @@ public interface ISyncApiClient
     Task<SignupLookupsDto> GetAuthoritySignupLookupsAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> CreateAuthorityUserAsync(string accessToken, SignupUserRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> CreateAuthorityInstitutionAsync(string accessToken, SignupInstitutionRequest request, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> ResendAuthoritySignupSmsAsync(string accessToken, SignupLoginSmsRequest request, CancellationToken cancellationToken = default);
     Task<UserInfoListDto> GetAuthorityUserInfoAsync(string accessToken, string? q, string? validation, string? password, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SchoolUserDto>> GetAuthoritySchoolUsersAsync(string accessToken, int schoolId, string? category, CancellationToken cancellationToken = default);
     Task<AuthorityResult> SetAuthorityApprovedAsync(string accessToken, SetApprovedRequest request, CancellationToken cancellationToken = default);
@@ -718,9 +752,14 @@ public interface ISyncApiClient
     Task<AuthorityResult> SaveAuthorityNoticeAsync(string accessToken, AuthNoticeSaveRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityNoticeAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<SchoolLinkSearchDto> SearchSchoolLinkSchoolsAsync(string accessToken, string? q, CancellationToken cancellationToken = default);
+    Task<SchoolLinkPageDto> GetSchoolLinksAsync(string accessToken, int schoolId, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> SaveSchoolLinksAsync(string accessToken, SchoolLinkSaveRequest request, CancellationToken cancellationToken = default);
     Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
+    Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default);
 }
 
 public sealed class SyncApiClient : ISyncApiClient
@@ -830,7 +869,8 @@ public sealed class SyncApiClient : ISyncApiClient
                     await _offline.MarkErrorAsync(entry.OutboxId, "Waiting for pay order sync", cancellationToken);
                     continue;
                 }
-                body = remapped;
+                // same ClientOpId / OFF- no / collected-at on every attempt (idempotent on the server)
+                body = await _offline.EnsureCollectIdentityAsync(entry, remapped, cancellationToken);
             }
             else if (string.Equals(call.Url, "api/sync/accounts/add-more", StringComparison.OrdinalIgnoreCase))
             {
@@ -850,11 +890,34 @@ public sealed class SyncApiClient : ISyncApiClient
                     Content = new StringContent(body ?? "{}", Encoding.UTF8, "application/json")
                 };
                 message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                message.Headers.TryAddWithoutValidation(QueuedWriteHeader, "1");
                 using var response = await Http().SendAsync(message, cancellationToken);
-                if (!response.IsSuccessStatusCode)
+                var text = await response.Content.ReadAsStringAsync(cancellationToken);
+                var verdict = WriteVerdict.Read(text);
+                var isCollect = string.Equals(call.Url, "api/sync/accounts/collect", StringComparison.OrdinalIgnoreCase);
+                var status = (int)response.StatusCode;
+                // Delete the queued write ONLY when the server confirms it was saved. A payment needs an explicit
+                // Succeeded=true; other writes: a 2xx that does not say Succeeded=false.
+                var saved = response.IsSuccessStatusCode
+                            && (isCollect ? verdict.Succeeded == true : verdict.Succeeded != false);
+                if (!saved)
                 {
-                    var err = await response.Content.ReadAsStringAsync(cancellationToken);
-                    await _offline.MarkErrorAsync(entry.OutboxId, ExtractApiError(err) ?? "sync.failed", cancellationToken);
+                    var error = verdict.Error ?? ExtractApiError(text) ?? $"sync.failed ({status})";
+                    var permanent = status is 409 or 422
+                                    || (response.IsSuccessStatusCode && verdict.Succeeded == false
+                                        && (!isCollect || WriteVerdict.IsPermanentCollectError(verdict.Error)));
+                    if (permanent)
+                    {
+                        // refused for good (e.g. already paid online): keep it as a conflict, never drop it silently
+                        await _offline.MarkConflictAsync(entry.OutboxId,
+                            verdict.Code ?? (status == 422 ? "invalid" : "conflict"), error, verdict.ConflictId, cancellationToken);
+                        OfflineQueueChanged?.Invoke();
+                    }
+                    else
+                    {
+                        // 5xx / unreadable answer / login expired: try again on the next sync
+                        await _offline.MarkErrorAsync(entry.OutboxId, error, cancellationToken);
+                    }
                     continue;
                 }
 
@@ -879,9 +942,233 @@ public sealed class SyncApiClient : ISyncApiClient
         }
 
         flushed += await FlushPendingSmsAsync(accessToken, cancellationToken);
+        if (await ReconcileLocalConflictsAsync(accessToken, cancellationToken) > 0)
+            flushed++;
         if (flushed > 0)
             OfflineQueueChanged?.Invoke();
         return flushed;
+    }
+
+    /// <summary>Must match SyncController.QueuedWriteHeader: tells the server this write comes from the offline queue.</summary>
+    public const string QueuedWriteHeader = "X-Sikkhaloy-Queued";
+
+    /// <summary>The answer body of a queued write (AccountsResult-like JSON); every field optional.</summary>
+    private sealed class WriteVerdict
+    {
+        public bool? Succeeded { get; private init; }
+        public string? Error { get; private init; }
+        public string? Code { get; private init; }
+        public int ConflictId { get; private init; }
+
+        public static WriteVerdict Read(string? body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return new WriteVerdict();
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return new WriteVerdict();
+                bool? ok = null;
+                string? error = null, code = null;
+                var conflictId = 0;
+                foreach (var prop in root.EnumerateObject())
+                {
+                    switch (prop.Name.ToLowerInvariant())
+                    {
+                        case "succeeded" when prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                            ok = prop.Value.GetBoolean();
+                            break;
+                        case "error" when prop.Value.ValueKind == JsonValueKind.String:
+                            error = prop.Value.GetString();
+                            break;
+                        case "code" when prop.Value.ValueKind == JsonValueKind.String:
+                            code = prop.Value.GetString();
+                            break;
+                        case "conflictid" when prop.Value.ValueKind == JsonValueKind.Number:
+                            conflictId = prop.Value.TryGetInt32(out var n) ? n : 0;
+                            break;
+                    }
+                }
+                return new WriteVerdict
+                {
+                    Succeeded = ok,
+                    Error = string.IsNullOrWhiteSpace(error) ? null : error,
+                    Code = string.IsNullOrWhiteSpace(code) ? null : code,
+                    ConflictId = conflictId
+                };
+            }
+            catch (JsonException)
+            {
+                return new WriteVerdict();
+            }
+        }
+
+        /// <summary>An older server answers 200 + Succeeded=false; these errors never succeed on retry.</summary>
+        public static bool IsPermanentCollectError(string? error) =>
+            error is "acc.overDue" or "acc.needPay" or "acc.needRows" or "acc.futureDate";
+    }
+
+    /// <summary>Clears local conflict rows the server has since saved or resolved (advance / refunded / discarded).</summary>
+    private async Task<int> ReconcileLocalConflictsAsync(string accessToken, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var ops = await _offline.LocalConflictOpsAsync(cancellationToken);
+            if (ops.Count == 0)
+                return 0;
+            using var message = new HttpRequestMessage(HttpMethod.Post, "api/sync/accounts/sync-conflicts/state")
+            {
+                Content = JsonContent.Create(new SyncConflictStateRequest { Ops = ops.Select(x => x.Op).Take(200).ToList() })
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return 0;
+            var states = await response.Content.ReadFromJsonAsync<List<SyncConflictStateDto>>(JsonOptions, cancellationToken) ?? [];
+            var done = states
+                .Where(x => !string.Equals(x.Status, SyncConflictStatus.Open, StringComparison.OrdinalIgnoreCase))
+                .Select(x => x.ClientOpId)
+                .ToHashSet();
+            var removed = 0;
+            foreach (var (outboxId, op) in ops)
+            {
+                if (done.Contains(op) && await _offline.DismissConflictAsync(outboxId, cancellationToken))
+                    removed++;
+            }
+            return removed;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    public async Task<bool> RefreshFeeCacheAsync(string accessToken, TimeSpan maxAge, CancellationToken cancellationToken = default)
+    {
+        var last = await _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+        if (last is { } t && DateTime.UtcNow - t < maxAge)
+            return false;
+        // local offline pay orders / payments still waiting: a server copy would hide them, refresh after they sync
+        if (await _offline.HasQueuedApiCallsAsync(cancellationToken))
+            return false;
+        var ok = await DownloadSnapshotAsync(accessToken, OfflineApiStore.UnpaidAllKey, cancellationToken);
+        if (ok)
+        {
+            await DownloadSnapshotAsync(accessToken, "api/sync/accounts/cash", cancellationToken);
+            await DownloadSnapshotAsync(accessToken, "api/sync/accounts/roles", cancellationToken);
+        }
+        return ok;
+    }
+
+    public Task<DateTime?> GetFeeCacheTimeAsync(CancellationToken cancellationToken = default) =>
+        _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+
+    /// <summary>GET a list/item and store it as the offline snapshot (awaited, so its time is reliable).</summary>
+    private async Task<bool> DownloadSnapshotAsync(string accessToken, string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, url);
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return false;
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(body))
+                return false;
+            await _offline.SaveAsync(url, body, cancellationToken);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public async Task<SyncConflictListDto> GetSyncConflictsAsync(string accessToken, bool all, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, $"api/sync/accounts/sync-conflicts?status={(all ? "all" : "open")}");
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                ExtractApiError(body) ?? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).",
+                null,
+                response.StatusCode);
+        }
+        return JsonSerializer.Deserialize<SyncConflictListDto>(body, JsonOptions) ?? new SyncConflictListDto();
+    }
+
+    public async Task<int> GetSyncConflictCountAsync(string accessToken, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, "api/sync/accounts/sync-conflicts/count");
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return 0;
+            var dto = await response.Content.ReadFromJsonAsync<SyncConflictCountDto>(JsonOptions, cancellationToken);
+            return dto?.Open ?? 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    public async Task<AccountsResult> ResolveSyncConflictAsync(string accessToken, int id, ResolveSyncConflictRequest request, CancellationToken cancellationToken = default)
+    {
+        // never queued: a resolution needs the server's current data
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, $"api/sync/accounts/sync-conflicts/{id}/resolve")
+            {
+                Content = JsonContent.Create(request)
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return new AccountsResult { Error = "sc.forbidden" };
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<AccountsResult>(body, JsonOptions);
+                if (parsed is not null)
+                    return parsed;
+            }
+            catch (JsonException)
+            {
+            }
+            return new AccountsResult { Error = ExtractApiError(body) ?? "acc.failed" };
+        }
+        catch (Exception ex) when (OfflineApiStore.IsOffline(ex))
+        {
+            return new AccountsResult { Error = "subj.needOnline" };
+        }
+    }
+
+    public async Task<IReadOnlyList<LocalSyncConflictDto>> GetLocalSyncConflictsAsync(CancellationToken cancellationToken = default) =>
+        await _offline.ListLocalConflictsAsync(cancellationToken);
+
+    public async Task<bool> RetryLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default)
+    {
+        var ok = await _offline.RetryConflictAsync(outboxId, cancellationToken);
+        if (ok)
+            OfflineQueueChanged?.Invoke();
+        return ok;
+    }
+
+    public async Task<bool> DismissLocalSyncConflictAsync(long outboxId, CancellationToken cancellationToken = default)
+    {
+        var ok = await _offline.DismissConflictAsync(outboxId, cancellationToken);
+        if (ok)
+            OfflineQueueChanged?.Invoke();
+        return ok;
     }
 
     public Task QueueOfficeSmsAsync(string phones, string text, CancellationToken cancellationToken = default) =>
@@ -1211,6 +1498,48 @@ public sealed class SyncApiClient : ISyncApiClient
         using var response = await Http().SendAsync(message, cancellationToken);
         var payload = await response.Content.ReadFromJsonAsync<LoginResponse>(JsonOptions, cancellationToken);
         return payload ?? new LoginResponse { Succeeded = false, Error = "login.failed" };
+    }
+
+    public async Task<LoginResponse?> RefreshTokenAsync(string accessToken, string? refreshToken = null, CancellationToken cancellationToken = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/refresh")
+        {
+            Content = JsonContent.Create(new RefreshRequest { RefreshToken = refreshToken })
+        };
+        if (!string.IsNullOrWhiteSpace(accessToken))
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cts.Token);
+        if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
+            return null;
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            return new LoginResponse { Succeeded = false, Error = "login.expired" };
+        if (!response.IsSuccessStatusCode)
+            return new LoginResponse { Succeeded = false, Error = $"sync.failed ({(int)response.StatusCode})" };
+        return await response.Content.ReadFromJsonAsync<LoginResponse>(JsonOptions, cts.Token)
+               ?? new LoginResponse { Succeeded = false, Error = "login.failed" };
+    }
+
+    public async Task LogoutAsync(string? accessToken, string? refreshToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken) && string.IsNullOrWhiteSpace(refreshToken))
+            return;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
+            using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout")
+            {
+                Content = JsonContent.Create(new RefreshRequest { RefreshToken = refreshToken })
+            };
+            if (!string.IsNullOrWhiteSpace(accessToken))
+                message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            await Http().SendAsync(message, cts.Token);
+        }
+        catch
+        {
+        }
     }
 
     public async Task<IReadOnlyList<SubAdminDto>> GetSubAdminsAsync(string accessToken, CancellationToken cancellationToken = default)
@@ -2199,6 +2528,59 @@ public sealed class SyncApiClient : ISyncApiClient
         return await ReadFaultInfoResultAsync(response, cancellationToken);
     }
 
+    public async Task<StudentFaultReportPageDto> SearchStudentFaultReportsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, string? title,
+        DateTime? from, DateTime? to, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/student-info/fault-reports/search?classId={classId}&groupId={groupId}&sectionId={sectionId}&shiftId={shiftId}&skip={skip}&take={take}";
+        if (!string.IsNullOrWhiteSpace(search))
+            url += "&q=" + Uri.EscapeDataString(search.Trim());
+        if (!string.IsNullOrWhiteSpace(title))
+            url += "&title=" + Uri.EscapeDataString(title.Trim());
+        if (from is DateTime f)
+            url += $"&from={f:yyyy-MM-dd}";
+        if (to is DateTime t)
+            url += $"&to={t:yyyy-MM-dd}";
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(ExtractApiError(body) ?? response.ReasonPhrase, null, response.StatusCode);
+        return JsonSerializer.Deserialize<StudentFaultReportPageDto>(string.IsNullOrWhiteSpace(body) ? "{}" : body, JsonOptions)
+               ?? new StudentFaultReportPageDto();
+    }
+
+    public async Task<IReadOnlyList<StudentFaultStudentDto>> GetStudentFaultReportStudentsAsync(
+        string accessToken, int classId, int groupId, int sectionId, int shiftId, string? search, int take = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/student-info/fault-reports/students?classId={classId}&groupId={groupId}&sectionId={sectionId}&shiftId={shiftId}&take={take}";
+        if (!string.IsNullOrWhiteSpace(search))
+            url += "&q=" + Uri.EscapeDataString(search.Trim());
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(ExtractApiError(body) ?? response.ReasonPhrase, null, response.StatusCode);
+        return JsonSerializer.Deserialize<List<StudentFaultStudentDto>>(string.IsNullOrWhiteSpace(body) ? "[]" : body, JsonOptions) ?? [];
+    }
+
+    public async Task<StudentInfoResult> SaveStudentFaultReportsMultiAsync(
+        string accessToken, SaveStudentFaultReportsMultiRequest request, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "api/sync/student-info/fault-reports/multi")
+        {
+            Content = JsonContent.Create(request)
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            return new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" };
+        return await ReadFaultInfoResultAsync(response, cancellationToken);
+    }
+
     public async Task<StudentPlacementDto?> GetStudentPlacementAsync(
         string accessToken, string studentId, CancellationToken cancellationToken = default)
     {
@@ -2669,23 +3051,40 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<AccountsResult> DeleteAssignedRoleAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
         PostAccountsAsync(accessToken, $"api/sync/accounts/assigned/{id}/delete", new { }, cancellationToken);
 
-    public async Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, CancellationToken cancellationToken = default) =>
+        GetPayOrderStudentsAsync(accessToken, classId, null, cancellationToken);
+
+    public async Task<IReadOnlyList<PayOrderStudentDto>> GetPayOrderStudentsAsync(string accessToken, int classId, string? ids, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<PayOrderStudentDto> remote = [];
+        var url = $"api/sync/accounts/payorder/students?classId={classId}";
+        if (!string.IsNullOrWhiteSpace(ids))
+            url += "&ids=" + Uri.EscapeDataString(ids);
         try
         {
-            remote = await GetListAsync<PayOrderStudentDto>(
-                accessToken, $"api/sync/accounts/payorder/students?classId={classId}", cancellationToken);
+            remote = await GetListAsync<PayOrderStudentDto>(accessToken, url, cancellationToken);
         }
         catch (Exception ex) when (OfflineApiStore.IsOffline(ex))
         {
         }
 
         var local = await _offline.LocalPayOrderStudentsAsync(classId, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(ids))
+            local = local.Where(x => IdListed(x.ID, ids)).ToList();
         if (local.Count == 0)
             return remote;
         var seen = new HashSet<string>(remote.Select(x => x.ID), StringComparer.OrdinalIgnoreCase);
         return remote.Concat(local.Where(x => seen.Add(x.ID))).ToList();
+    }
+
+    private static bool IdListed(string studentId, string ids)
+    {
+        foreach (var part in ids.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (string.Equals(studentId, part, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     public async Task<AccountsResult> CreatePayOrdersAsync(string accessToken, CreatePayOrdersRequest request, CancellationToken cancellationToken = default)
@@ -2716,16 +3115,96 @@ public sealed class SyncApiClient : ISyncApiClient
         return await PostAccountsAsync(accessToken, "api/sync/accounts/payorder", body, cancellationToken);
     }
 
-    public Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<UnpaidPayOrderDto>> GetUnpaidPayOrdersAsync(string accessToken, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken = default, string? ids = null)
     {
         var qs = $"classId={classId}&roleId={roleId}";
         if (endDate is not null)
             qs += $"&endDate={endDate:yyyy-MM-dd}";
+        if (!string.IsNullOrWhiteSpace(ids))
+            qs += "&ids=" + Uri.EscapeDataString(ids);
         return GetListAsync<UnpaidPayOrderDto>(accessToken, $"api/sync/accounts/payorder/unpaid?{qs}", cancellationToken);
     }
 
-    public Task<AccountsResult> RemovePayOrdersAsync(string accessToken, RemovePayOrderRequest request, CancellationToken cancellationToken = default) =>
-        PostAccountsAsync(accessToken, "api/sync/accounts/payorder/remove", request, cancellationToken);
+    public async Task<AccountsResult> RemovePayOrdersAsync(
+        string accessToken,
+        RemovePayOrderRequest request,
+        CancellationToken cancellationToken = default,
+        Func<RemovePayOrderProgress, Task>? onProgress = null)
+    {
+        const string url = "api/sync/accounts/payorder/remove";
+        try
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = JsonContent.Create(request)
+            };
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream);
+            AccountsResult? final = null;
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken);
+                if (line is null)
+                    break;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                RemovePayOrderProgress? row;
+                try
+                {
+                    row = JsonSerializer.Deserialize<RemovePayOrderProgress>(line, JsonOptions);
+                }
+                catch (JsonException)
+                {
+                    continue;
+                }
+                if (row is null)
+                    continue;
+
+                var legacy = !row.Finished && row.Total <= 0 && row.Done <= 0 && (row.Succeeded || !string.IsNullOrEmpty(row.Error));
+                if (row.Finished || legacy)
+                {
+                    var done = row.Done > 0 ? row.Done : row.Saved;
+                    var total = row.Total > 0 ? row.Total : done;
+                    final = new AccountsResult
+                    {
+                        Succeeded = row.Succeeded,
+                        Error = row.Error,
+                        Saved = row.Saved,
+                        Count = row.Saved,
+                        Failed = row.Failed,
+                        DeletedIds = row.DeletedIds ?? []
+                    };
+                    if (onProgress is not null)
+                    {
+                        await onProgress(new RemovePayOrderProgress
+                        {
+                            Done = done,
+                            Total = total,
+                            Saved = row.Saved,
+                            Finished = true,
+                            Succeeded = row.Succeeded,
+                            Error = row.Error
+                        });
+                    }
+                    if (row.Finished)
+                        break;
+                }
+                else if (onProgress is not null)
+                {
+                    await onProgress(row);
+                }
+            }
+
+            return final ?? new AccountsResult { Error = "acc.failed" };
+        }
+        catch (Exception ex) when (OfflineApiStore.IsOffline(ex) && OfflineApiStore.CanQueue(url))
+        {
+            var queued = await QueueWriteAsync(url, "accounts", request, cancellationToken);
+            return new AccountsResult { Succeeded = true, Queued = true, Saved = request.PayOrderIDs.Count, ReceiptNo = queued.ReceiptNo };
+        }
+    }
 
     public Task<AccountsResult> ChangePayOrderDateAsync(string accessToken, ChangePayOrderDateRequest request, CancellationToken cancellationToken = default) =>
         PostAccountsAsync(accessToken, "api/sync/accounts/payorder/dates", request, cancellationToken);
@@ -2772,19 +3251,61 @@ public sealed class SyncApiClient : ISyncApiClient
         var url = $"api/sync/accounts/students/bundle?id={Uri.EscapeDataString(id ?? "")}";
         try
         {
-            var remote = await GetItemAsync<FeeStudentBundleDto>(accessToken, url, cancellationToken);
-            if (remote.Student is not null)
-                return remote;
+            // always the server's current dues when it can be reached (no silent fallback to an old copy here)
+            using var message = new HttpRequestMessage(HttpMethod.Get, url);
+            message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await Http().SendAsync(message, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var remote = string.IsNullOrWhiteSpace(body) || body == "null"
+                    ? new FeeStudentBundleDto()
+                    : JsonSerializer.Deserialize<FeeStudentBundleDto>(body, JsonOptions) ?? new FeeStudentBundleDto();
+                if (remote.Student is not null)
+                {
+                    await _offline.SaveAsync(url, body, cancellationToken);
+                    return remote;
+                }
+            }
         }
-        catch (Exception ex) when (OfflineApiStore.IsOffline(ex) || ex is HttpRequestException)
+        catch (Exception ex) when (ex is not OperationCanceledException || OfflineApiStore.IsOffline(ex))
         {
+            // server not reachable / not answering: the local copy below (flagged FromCache with its age)
         }
 
-        return await _offline.BundleFromLocalAsync(id ?? "", cancellationToken) ?? new FeeStudentBundleDto();
+        // offline: use the FRESHER of this student's cached bundle and the school's cached unpaid list, and say how old
+        var bundleUtc = await _offline.SnapshotPulledUtcAsync(url, cancellationToken);
+        var unpaidUtc = await _offline.SnapshotPulledUtcAsync(OfflineApiStore.UnpaidAllKey, cancellationToken);
+        FeeStudentBundleDto? result = null;
+        DateTime? cachedUtc = null;
+        if (bundleUtc is not null && (unpaidUtc is null || bundleUtc >= unpaidUtc))
+        {
+            result = await _offline.ReadAsync<FeeStudentBundleDto>(url, cancellationToken);
+            cachedUtc = bundleUtc;
+        }
+        if (result?.Student is null)
+        {
+            result = await _offline.BundleFromLocalAsync(id ?? "", cancellationToken);
+            cachedUtc = unpaidUtc;
+        }
+        if (result?.Student is null)
+        {
+            result = await _offline.ReadAsync<FeeStudentBundleDto>(url, cancellationToken);
+            cachedUtc = bundleUtc;
+        }
+        result ??= new FeeStudentBundleDto();
+        result.FromCache = true;
+        result.CachedUtc = cachedUtc;
+        result.LastFullPullUtc = unpaidUtc;
+        return result;
     }
 
     public async Task<AccountsResult> CollectPaymentAsync(string accessToken, CollectPaymentRequest request, CancellationToken cancellationToken = default)
     {
+        // one idempotency key per receipt BEFORE the first try: if the online POST times out after the server saved it,
+        // the queued copy carries the same key and the server returns that receipt instead of making a second one
+        if (request.ClientOpId is null || request.ClientOpId == Guid.Empty)
+            request.ClientOpId = Guid.NewGuid();
         if (request.StudentID <= 0 || request.Items.Any(x => x.PayOrderID < 0))
         {
             var queued = await QueueWriteAsync("api/sync/accounts/collect", "accounts", request, cancellationToken);
@@ -2971,8 +3492,11 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<PayorderReportDto> GetPayorderReportAsync(string accessToken, DateTime? from, DateTime? to, int roleId, CancellationToken cancellationToken = default) =>
         GetItemAsync<PayorderReportDto>(accessToken, $"api/sync/accounts/reports/payorder?roleId={roleId}{QDates(from, to)}", cancellationToken);
 
-    public Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
-        GetItemAsync<PaidDetailsDto>(accessToken, $"api/sync/accounts/reports/paid?classId={classId}{Q("yearId", yearId)}{Q("groupId", groupId)}{Q("sectionId", sectionId)}{QDates(from, to)}", cancellationToken);
+    public Task<PaidDetailsDto> GetPaidDetailsAsync(string accessToken, string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy = null, CancellationToken cancellationToken = default) =>
+        GetItemAsync<PaidDetailsDto>(accessToken, $"api/sync/accounts/reports/paid?classId={classId}{Q("yearId", yearId)}{Q("groupId", groupId)}{Q("sectionId", sectionId)}{QDates(from, to)}{Q("receivedBy", receivedBy?.ToString(System.Globalization.CultureInfo.InvariantCulture))}", cancellationToken);
+
+    public Task<UserAccountsSummaryDto> GetUserAccountsSummaryAsync(string accessToken, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
+        GetItemAsync<UserAccountsSummaryDto>(accessToken, $"api/sync/accounts/reports/user-summary?{QDates(from, to).TrimStart('&')}", cancellationToken);
 
     public Task<MyAccountsDto> GetMyAccountsAsync(string accessToken, int regId, DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
         GetItemAsync<MyAccountsDto>(accessToken, $"api/sync/accounts/reports/my?regId={regId}{QDates(from, to)}", cancellationToken);
@@ -3620,6 +4144,9 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<SmsResult> SendExamMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
         PostSmsAsync(accessToken, "api/sync/exam/merit/sms", request, cancellationToken);
 
+    public Task<ExamMeritPushResult> SendExamMeritPushAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<ExamMeritSmsRequest, ExamMeritPushResult>(accessToken, "api/sync/exam/merit/push", request, cancellationToken);
+
     public Task<SmsResult> SendExamCumulativeMeritSmsAsync(string accessToken, ExamMeritSmsRequest request, CancellationToken cancellationToken = default) =>
         PostSmsAsync(accessToken, "api/sync/exam/cumulative-merit/sms", request, cancellationToken);
 
@@ -4075,6 +4602,9 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<AuthorityResult> CreateAuthorityInstitutionAsync(string accessToken, SignupInstitutionRequest request, CancellationToken cancellationToken = default) =>
         PostAuthAsync(accessToken, "api/sync/authority/signup/institution", request, cancellationToken);
 
+    public Task<AuthorityResult> ResendAuthoritySignupSmsAsync(string accessToken, SignupLoginSmsRequest request, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/signup/login-sms", request, cancellationToken);
+
     public Task<UserInfoListDto> GetAuthorityUserInfoAsync(string accessToken, string? q, string? validation, string? password, CancellationToken cancellationToken = default) =>
         GetItemAsync<UserInfoListDto>(
             accessToken,
@@ -4404,6 +4934,18 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
     public Task<AuthUnreadDto> GetAuthorityUnreadAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthUnreadDto>(accessToken, "api/sync/authority/messages/unread", cancellationToken);
 
+    public Task<SchoolLinkSearchDto> SearchSchoolLinkSchoolsAsync(string accessToken, string? q, CancellationToken cancellationToken = default) =>
+        GetItemAsync<SchoolLinkSearchDto>(accessToken, $"api/sync/authority/school-links/schools?q={Uri.EscapeDataString(q ?? "")}", cancellationToken);
+
+    public Task<SchoolLinkPageDto> GetSchoolLinksAsync(string accessToken, int schoolId, CancellationToken cancellationToken = default) =>
+        GetItemAsync<SchoolLinkPageDto>(accessToken, $"api/sync/authority/school-links/{schoolId}", cancellationToken);
+
+    public Task<AuthorityResult> SaveSchoolLinksAsync(string accessToken, SchoolLinkSaveRequest request, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/school-links", request, cancellationToken);
+
+    public Task<AuthorityMyPagesDto> GetAuthorityMyPagesAsync(string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<AuthorityMyPagesDto>(accessToken, "api/sync/authority/my-pages", cancellationToken);
+
     public Task<AuthMessagePageDto> GetAuthorityMessagesAsync(string accessToken, CancellationToken cancellationToken = default) =>
         GetItemAsync<AuthMessagePageDto>(accessToken, "api/sync/authority/messages", cancellationToken);
 
@@ -4412,6 +4954,9 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
 
     public Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
         PostAuthAsync(accessToken, "api/sync/authority/messages/delete-contact", new AuthNoticeIdRequest { Id = id }, cancellationToken);
+
+    public Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default) =>
+        PostAuthAsync(accessToken, "api/sync/authority/messages/delete-support", new AuthNoticeIdRequest { Id = id }, cancellationToken);
 
     private async Task<AuthorityResult> PostAuthAsync<T>(
         string accessToken, string url, T request, CancellationToken cancellationToken)
@@ -4856,6 +5401,35 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
         if (target.CopyToExams.Count == 0) target.CopyToExams = extra.CopyToExams;
         if (target.CumulativeExams.Count == 0) target.CumulativeExams = extra.CumulativeExams;
         if (target.Schedules.Count == 0) target.Schedules = extra.Schedules;
+    }
+
+    private async Task<TRes> PostForAsync<TReq, TRes>(string accessToken, string url, TReq request, CancellationToken cancellationToken)
+        where TRes : new()
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(request)
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        TRes? parsed = default;
+        try
+        {
+            parsed = string.IsNullOrWhiteSpace(body) || body == "null"
+                ? new TRes()
+                : JsonSerializer.Deserialize<TRes>(body, JsonOptions);
+        }
+        catch (JsonException)
+        {
+        }
+        if (parsed is not null)
+            return parsed;
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(
+                ExtractApiError(body) ?? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).",
+                null, response.StatusCode);
+        return new TRes();
     }
 
     private async Task<T> GetItemAsync<T>(string accessToken, string url, CancellationToken cancellationToken) where T : new()

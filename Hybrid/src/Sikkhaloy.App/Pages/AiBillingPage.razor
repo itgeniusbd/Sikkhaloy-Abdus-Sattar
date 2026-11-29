@@ -1,0 +1,497 @@
+@page "/ai/billing"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IAgentApiClient AgentApi
+@inject AiAssistantState Ai
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<div class="aib-page">
+    <header class="aib-hero">
+        <div class="aib-hero-copy">
+            <span class="aib-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+            </span>
+            <div>
+                <h1>@Locale.T("ai.billTitle")</h1>
+                <p>@Locale.T("ai.billLead")</p>
+            </div>
+        </div>
+        <div class="aib-hero-bal">
+            <small>@Locale.T("ai.available")</small>
+            <strong>@sheet.Meter.Available.ToString("N0")</strong>
+            <span>@Locale.T("ai.col.credits")</span>
+        </div>
+    </header>
+
+    @if (pendingPay is not null)
+    {
+        <div class="aib-alert is-info">
+            <span>@Locale.T("ai.pendingHint")</span>
+            <button type="button" class="aib-link-btn" disabled="@busy" @onclick="VerifyPendingAsync">@Locale.T("ai.refresh")</button>
+            <button type="button" class="aib-link-btn" disabled="@busy" @onclick="ClearPendingAsync">@Locale.T("ai.dismissPending")</button>
+        </div>
+    }
+    @if (loaded && Offline)
+    {
+        @* desktop without internet: balance, usage and purchase come from the live server only *@
+        <div class="aib-alert is-warn">
+            <span>@Locale.T("ai.billOffline")</span>
+            <button type="button" class="aib-link-btn" disabled="@busy" @onclick="LoadAsync">@Locale.T("ai.retry")</button>
+        </div>
+    }
+    else if (loaded && !string.IsNullOrWhiteSpace(sheet.LoadError))
+    {
+        <div class="aib-alert is-bad">@sheet.LoadError</div>
+    }
+    else if (loaded && !sheet.Meter.Ready)
+    {
+        <div class="aib-alert is-warn">@Locale.T("ai.notReady")</div>
+    }
+    @if (sheet.LocalMode)
+    {
+        <div class="aib-alert is-warn">@Locale.T("ai.localPay")</div>
+    }
+    @if (sheet.Meter.Ready && sheet.Meter.Zero)
+    {
+        <div class="aib-alert is-bad">@Locale.T("ai.zeroWarn")</div>
+    }
+    else if (sheet.Meter.Ready && sheet.Meter.Low)
+    {
+        <div class="aib-alert is-warn">@Locale.T("ai.lowWarn")</div>
+    }
+
+    @if (sheet.Meter.Ready)
+    {
+        <section class="aib-meter">
+            <div class="aib-meter-card">
+                <small>@Locale.T("ai.freeQuota")</small>
+                <strong>@sheet.Meter.FreeLeft.ToString("N0") <em>/ @sheet.Meter.FreeQuota.ToString("N0")</em></strong>
+                <div class="aib-bar" role="progressbar" aria-valuemin="0" aria-valuemax="@sheet.Meter.FreeQuota" aria-valuenow="@sheet.Meter.FreeUsed">
+                    <i style="width:@FreeUsedPercent%"></i>
+                </div>
+                <span>@Locale.T("ai.freeUsed", sheet.Meter.FreeUsed.ToString("N0"), sheet.Meter.FreeQuota.ToString("N0"))</span>
+                <span>@Locale.T("ai.resetOn", sheet.Meter.ResetDate.ToString("dd MMM yyyy"))</span>
+            </div>
+            <div class="aib-meter-card">
+                <small>@Locale.T("ai.paid")</small>
+                <strong>@sheet.Meter.PaidBalance.ToString("N0")</strong>
+                <span>@Locale.T("ai.paidHint")</span>
+            </div>
+            <div class="aib-meter-card">
+                <small>@Locale.T("ai.models")</small>
+                <strong class="aib-model-name">@ModelLabel(sheet.Meter.ModelName, sheet.Meter.ModelNameBn)</strong>
+                <span>@Locale.T("ai.currentModel", sheet.Meter.TierLabel, sheet.Meter.Multiplier)</span>
+            </div>
+        </section>
+
+        <section class="aib-card">
+            <h2>@Locale.T("ai.buyTitle")</h2>
+            <p class="aib-muted">@Locale.T("ai.buyLead", PricePerCredit.ToString("0.##"), MinBuy.ToString("N0"))</p>
+            @if (!sheet.CanBuy)
+            {
+                <p class="aib-muted">@Locale.T("ai.noBuy")</p>
+            }
+            <div class="aib-buy">
+                <label class="aib-buy-field">
+                    <span>@Locale.T("ai.buyCredits")</span>
+                    <input type="number" inputmode="numeric" min="@MinBuy" max="@MaxBuy" step="1"
+                           value="@buyText" @oninput="OnBuyInput" disabled="@(busy || !sheet.CanBuy)" />
+                </label>
+                <div class="aib-buy-total">
+                    <small>@Locale.T("ai.buyTotal")</small>
+                    <strong>@BuyTotal.ToString("0.##") ৳</strong>
+                    <span>@Locale.T("ai.packPrice", BuyPrice.ToString("0.##"), BuyFee.ToString("0.##"), BuyTotal.ToString("0.##"))</span>
+                </div>
+                <button type="button" class="aib-btn is-primary" disabled="@(busy || !sheet.CanBuy || BuyError is not null)" @onclick="AskBuyCredits">@Locale.T("ai.buy")</button>
+            </div>
+            <div class="aib-buy-quick">
+                @foreach (var q in QuickAmounts)
+                {
+                    <button type="button" class="aib-chip @(BuyCredits == q ? "is-on" : null)" disabled="@(busy || !sheet.CanBuy)" @onclick="() => SetBuy(q)">@q.ToString("N0")</button>
+                }
+            </div>
+            @if (BuyError is { } buyErr && buyText.Length > 0)
+            {
+                <p class="aib-buy-err" role="alert">@buyErr</p>
+            }
+        </section>
+
+        @if (sheet.Costs.Count > 0)
+        {
+            <section class="aib-card">
+                <h2>@Locale.T("ai.costsTitle")</h2>
+                <p class="aib-muted">@Locale.T("ai.costsLead", sheet.Meter.Multiplier)</p>
+                <div class="aib-table-wrap">
+                    <table class="aib-table aib-costs">
+                        <thead>
+                            <tr>
+                                <th>@Locale.T("ai.col.task")</th>
+                                <th>@Locale.T("ai.col.credits")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in sheet.Costs)
+                            {
+                                <tr>
+                                    <td>@c.Label</td>
+                                    <td>@c.Credits.ToString("N0")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        @if (sheet.Models.Count > 0)
+        {
+            <section class="aib-card">
+                <h2>@Locale.T("ai.models")</h2>
+                <p class="aib-muted">@Locale.T("ai.modelHint")</p>
+                <div class="aib-models">
+                    <label class="aib-model @(selectedModelId is null ? "is-on" : null)">
+                        <input type="radio" name="aib-model" checked="@(selectedModelId is null)" disabled="@(!sheet.CanChangeModel || busy)" @onchange="() => selectedModelId = null" />
+                        <div>
+                            <strong>@Locale.T("ai.defaultModel")</strong>
+                        </div>
+                    </label>
+                    @foreach (var m in sheet.Models)
+                    {
+                        <label class="aib-model @(selectedModelId == m.ModelID ? "is-on" : null)">
+                            <input type="radio" name="aib-model" checked="@(selectedModelId == m.ModelID)" disabled="@(!sheet.CanChangeModel || busy)" @onchange="() => selectedModelId = m.ModelID" />
+                            <div>
+                                <strong>@ModelLabel(m.DisplayNameEn, m.DisplayNameBn)</strong>
+                                <span class="aib-tier">@m.TierLabelBn · @Locale.T("ai.multiplier", m.Multiplier)</span>
+                                @if (!string.IsNullOrWhiteSpace(m.DescriptionBn))
+                                {
+                                    <small>@m.DescriptionBn</small>
+                                }
+                            </div>
+                        </label>
+                    }
+                </div>
+                @if (sheet.CanChangeModel)
+                {
+                    <button type="button" class="aib-btn is-primary" disabled="@(busy || selectedModelId == sheet.SchoolModelID)" @onclick="SaveModelAsync">@Locale.T("ai.saveModel")</button>
+                }
+            </section>
+        }
+
+        @if (sheet.Notifications.Count > 0)
+        {
+            <section class="aib-card">
+                <h2>@Locale.T("ai.notifications")</h2>
+                <ul class="aib-notes">
+                    @foreach (var n in sheet.Notifications)
+                    {
+                        <li class="@(n.Read ? null : "is-unread")">
+                            <span>@n.Message</span>
+                            <small>@n.CreatedAt.ToString("dd MMM yyyy hh:mm tt")</small>
+                        </li>
+                    }
+                </ul>
+                @if (sheet.Notifications.Any(x => !x.Read))
+                {
+                    <button type="button" class="aib-btn" disabled="@busy" @onclick="MarkReadAsync">@Locale.T("ai.markRead")</button>
+                }
+            </section>
+        }
+
+        <section class="aib-card">
+            <h2>@Locale.T("ai.history")</h2>
+            @if (sheet.Purchases.Count == 0)
+            {
+                <p class="aib-muted">@Locale.T("ai.noData")</p>
+            }
+            else
+            {
+                <div class="aib-table-wrap">
+                    <table class="aib-table">
+                        <thead>
+                            <tr>
+                                <th>@Locale.T("ai.col.date")</th>
+                                <th>@Locale.T("ai.col.pack")</th>
+                                <th>@Locale.T("ai.col.credits")</th>
+                                <th>@Locale.T("ai.col.amount")</th>
+                                <th>@Locale.T("ai.col.source")</th>
+                                <th>@Locale.T("ai.col.status")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in sheet.Purchases)
+                            {
+                                <tr>
+                                    <td>@r.CreatedAt.ToString("dd MMM yyyy hh:mm tt")</td>
+                                    <td>@(string.IsNullOrWhiteSpace(r.PackName) ? Locale.T("ai.creditsName") : r.PackName)</td>
+                                    <td>@r.Credits.ToString("N0")</td>
+                                    <td>@r.TotalBdt.ToString("0.##")</td>
+                                    <td>@r.Source</td>
+                                    <td><span class="aib-status is-@r.Status.ToLowerInvariant()">@r.Status</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="aib-card">
+            <h2>@Locale.T("ai.usage")</h2>
+            @if (sheet.Usage.Count == 0)
+            {
+                <p class="aib-muted">@Locale.T("ai.noData")</p>
+            }
+            else
+            {
+                <div class="aib-table-wrap">
+                    <table class="aib-table">
+                        <thead>
+                            <tr>
+                                <th>@Locale.T("ai.col.date")</th>
+                                <th>@Locale.T("ai.col.user")</th>
+                                <th>@Locale.T("ai.col.task")</th>
+                                <th>@Locale.T("ai.col.model")</th>
+                                <th>@Locale.T("ai.col.credits")</th>
+                                <th>@Locale.T("ai.col.status")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var u in sheet.Usage)
+                            {
+                                <tr>
+                                    <td>@u.CreatedAt.ToString("dd MMM yyyy hh:mm tt")</td>
+                                    <td>@u.UserName</td>
+                                    <td>@ToolLabel(u.ToolName)</td>
+                                    <td>@(u.ModelName ?? "-")</td>
+                                    <td>@u.Credits</td>
+                                    <td>@u.Status</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+<ExamBusyOverlay Busy="paying" Title="@Locale.T("ai.paying")" />
+@if (confirmPack is not null)
+{
+    <div class="acc-result-back confirm-ask-back" @onclick="() => confirmPack = null">
+        <div class="acc-result confirm-ask" @onclick:stopPropagation="true" role="dialog" aria-modal="true">
+            <div class="acc-result-icon">?</div>
+            <h3>@Locale.T("ai.buyPack")</h3>
+            <p>@Locale.T("ai.confirmBuyCredits", confirmPack.Credits.ToString("N0"), confirmPack.PriceBdt.ToString("0.##"), confirmPack.GatewayFeeBdt.ToString("0.##"), confirmPack.TotalBdt.ToString("0.##"))</p>
+            <div class="confirm-ask-actions">
+                <button type="button" class="confirm-ask-btn cancel" @onclick="() => confirmPack = null">@Locale.T("ai.no")</button>
+                <button type="button" class="confirm-ask-btn ok" @onclick="BuyAsync">@Locale.T("ai.yes")</button>
+            </div>
+        </div>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="ai.billTitle" OnClose="() => popupText = null" />
+}
+
+@code {
+    private AiBillingPageDto sheet = new();
+    private bool loaded, busy, paying, popupError;
+    private string? popupText;
+    private AiPackDto? confirmPack;
+    private int? selectedModelId;
+    private PendingPayInfo? pendingPay;
+
+    private string buyText = "";
+
+    /// <summary>The live server could not be reached (desktop offline / server down).</summary>
+    private bool Offline => AgentApiClient.IsNetworkError(sheet.LoadError);
+
+    private decimal PricePerCredit => sheet.PricePerCredit > 0 ? sheet.PricePerCredit : 1m;
+    private int MinBuy => sheet.MinPurchaseCredits > 0 ? sheet.MinPurchaseCredits : 10;
+    private int MaxBuy => sheet.MaxPurchaseCredits >= MinBuy ? sheet.MaxPurchaseCredits : 100_000;
+    private int? BuyCredits => int.TryParse(buyText.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+    private decimal BuyPrice => Math.Round((BuyCredits ?? 0) * PricePerCredit, 2);
+    private decimal BuyFee => Math.Round(BuyPrice / 1000m * sheet.GatewayFeePerThousand, 2);
+    private decimal BuyTotal => BuyPrice + BuyFee;
+
+    /// <summary>Same limits the server checks (ai.buyMin / ai.buyMax).</summary>
+    private string? BuyError =>
+        BuyCredits is not { } n ? Locale.T("ai.buyInvalid")
+        : n < MinBuy ? Locale.T("ai.buyMin", MinBuy.ToString("N0"))
+        : n > MaxBuy ? Locale.T("ai.buyMax", MaxBuy.ToString("N0"))
+        : null;
+
+    private IEnumerable<int> QuickAmounts =>
+        new[] { MinBuy, 50, 100, 200, 500, 1000 }.Where(x => x >= MinBuy && x <= MaxBuy).Distinct().OrderBy(x => x);
+
+    private void OnBuyInput(ChangeEventArgs e) => buyText = (e.Value?.ToString() ?? "").Trim();
+
+    private void SetBuy(int credits) => buyText = credits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private void AskBuyCredits()
+    {
+        if (BuyError is not null || BuyCredits is not { } n)
+            return;
+        confirmPack = new AiPackDto { PackID = 0, PackName = Locale.T("ai.creditsName"), Credits = n, PriceBdt = BuyPrice, GatewayFeeBdt = BuyFee, TotalBdt = BuyTotal };
+    }
+
+    private int FreeUsedPercent =>
+        sheet.Meter.FreeQuota <= 0 ? 100 : Math.Clamp((int)Math.Round(sheet.Meter.FreeUsed * 100.0 / sheet.Meter.FreeQuota), 0, 100);
+
+    private string ModelLabel(string en, string bn) =>
+        Locale.IsBengali && !string.IsNullOrWhiteSpace(bn) ? bn : (string.IsNullOrWhiteSpace(en) ? bn : en);
+
+    private string ToolLabel(string tool)
+    {
+        var key = "ai.tool." + tool;
+        var text = Locale.T(key);
+        return text == key ? tool : text;
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        await CheckPendingAsync();
+        busy = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                popupText = Locale.T("subj.needOnline");
+                popupError = true;
+                return;
+            }
+            sheet = await AgentApi.GetBillingAsync(Session.AccessToken);
+            selectedModelId = sheet.SchoolModelID;
+            if (buyText.Length == 0)
+                SetBuy(Math.Max(MinBuy, Math.Min(100, MaxBuy)));
+            if (sheet.Meter.Ready)
+                Ai.SetMeter(sheet.Meter);
+        }
+        catch (Exception ex) { popupText = ex.Message; popupError = true; }
+        finally
+        {
+            busy = false;
+            loaded = true;
+        }
+    }
+
+    private async Task BuyAsync()
+    {
+        var pack = confirmPack;
+        confirmPack = null;
+        if (pack is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        paying = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var request = pack.PackID > 0 ? new AiBuyRequest { PackID = pack.PackID } : new AiBuyRequest { Credits = pack.Credits };
+            var result = await AgentApi.BuyPackAsync(Session.AccessToken, request);
+            if (result.Succeeded && result.LocalMode && string.IsNullOrWhiteSpace(result.CheckoutUrl))
+            {
+                popupText = result.Message ?? Locale.T("ai.localPay");
+                popupError = false;
+                return;
+            }
+            if (!result.Succeeded || string.IsNullOrWhiteSpace(result.CheckoutUrl))
+            {
+                popupText = result.Message ?? result.Error ?? Locale.T("ai.unavailable");
+                popupError = true;
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(result.SpOrderId))
+            {
+                try { await JS.InvokeVoidAsync("sikkhaloySavePendingPay", "ai", result.SpOrderId); }
+                catch { /* ignore */ }
+            }
+            // Same-tab navigation is the reliable path in the mobile WebView (window.open is often blocked).
+            try
+            {
+                var opened = await JS.InvokeAsync<bool>("sikkhaloyOpenUrl", result.CheckoutUrl);
+                if (!opened)
+                    Nav.NavigateTo(result.CheckoutUrl, forceLoad: true);
+            }
+            catch
+            {
+                Nav.NavigateTo(result.CheckoutUrl, forceLoad: true);
+            }
+            popupText = Locale.T("ai.payOpened");
+            popupError = false;
+        }
+        catch (Exception ex) { popupText = ex.Message; popupError = true; }
+        finally { paying = false; }
+    }
+
+    private async Task SaveModelAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busy = true;
+        try
+        {
+            var r = await AgentApi.SelectModelAsync(Session.AccessToken, new AiSelectModelRequest { ModelID = selectedModelId, OcrModelID = sheet.OcrModelID });
+            popupText = r.Succeeded ? (r.Message ?? Locale.T("acc.success")) : (r.Message ?? r.Error ?? Locale.T("ai.unavailable"));
+            popupError = !r.Succeeded;
+        }
+        catch (Exception ex) { popupText = ex.Message; popupError = true; }
+        finally { busy = false; }
+        if (!popupError)
+        {
+            await LoadAsync();
+            await Ai.RefreshAsync(force: true);
+        }
+    }
+
+    private async Task MarkReadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            await AgentApi.MarkNotificationsReadAsync(Session.AccessToken);
+            foreach (var n in sheet.Notifications)
+                n.Read = true;
+            Ai.MarkNotificationsReadLocal();
+        }
+        catch (Exception ex) { popupText = ex.Message; popupError = true; }
+    }
+
+    private sealed class PendingPayInfo
+    {
+        public string? kind { get; set; }
+        public string? spOrderId { get; set; }
+    }
+
+    private async Task CheckPendingAsync()
+    {
+        try
+        {
+            pendingPay = await JS.InvokeAsync<PendingPayInfo?>("sikkhaloyReadPendingPay");
+            if (pendingPay is not null && !string.Equals(pendingPay.kind, "ai", StringComparison.OrdinalIgnoreCase))
+                pendingPay = null;
+        }
+        catch { pendingPay = null; }
+    }
+
+    private async Task ClearPendingAsync()
+    {
+        try { await JS.InvokeVoidAsync("sikkhaloyClearPendingPay"); } catch { }
+        pendingPay = null;
+    }
+
+    private async Task VerifyPendingAsync()
+    {
+        if (pendingPay is null || string.IsNullOrWhiteSpace(pendingPay.spOrderId))
+            return;
+        // Same verification path as SMS recharge: the server callback verifies with ShurjoPay and redirects to /payment-result?kind=ai.
+        var url = "https://hybridapi.sikkhaloy.com/api/pay/shurjopay/callback?order_id=" + Uri.EscapeDataString(pendingPay.spOrderId);
+        try { await JS.InvokeVoidAsync("sikkhaloyClearPendingPay"); } catch { }
+        Nav.NavigateTo(url, forceLoad: true);
+    }
+}

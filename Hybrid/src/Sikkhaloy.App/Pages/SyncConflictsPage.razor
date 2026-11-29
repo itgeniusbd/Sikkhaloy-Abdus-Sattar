@@ -1,0 +1,396 @@
+@page "/accounts/sync-conflicts"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject SyncEngine Sync
+@inject NavigationManager Nav
+@inject AppHostInfo Host
+@using Sikkhaloy.Shared.Accounts
+
+@* Offline fee receipts the server refused (e.g. the dues were already paid online meanwhile). Nothing is lost: the
+   desktop keeps its copy, the server keeps a Hybrid_Sync_Conflict row; Accounts users decide what happens to the money. *@
+<div class="card structure-page emp-page acc-page rpt-page sc-page">
+    <h1>@Locale.T("sc.title")
+        @if (data is not null && data.OpenCount > 0)
+        {
+            <small class="sc-open-pill">@Locale.T("sc.openCount", data.OpenCount)</small>
+        }
+    </h1>
+    <p class="sc-lead">@Locale.T("sc.lead")</p>
+
+    @if (!Host.IsWeb && local.Count > 0)
+    {
+        <section class="sc-box sc-local">
+            <h2>@Locale.T("sc.localTitle", local.Count)</h2>
+            <p class="sc-hint">@Locale.T("sc.localHint")</p>
+            <div class="paid-table-wrap">
+                <table class="mgrid sc-grid">
+                    <thead>
+                        <tr>
+                            <th>@Locale.T("sc.offRef")</th>
+                            <th>@Locale.T("sc.student")</th>
+                            <th class="num">@Locale.T("acc.amount")</th>
+                            <th>@Locale.T("sc.collectedAt")</th>
+                            <th>@Locale.T("sc.reason")</th>
+                            <th class="no-print"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in local)
+                        {
+                            <tr>
+                                <td>@(row.OfflineRef ?? "—")</td>
+                                <td>
+                                    @if (row.IsPayment)
+                                    {
+                                        <span>@(row.StudentName ?? "—")</span>
+                                        <small class="sc-sub">@row.StudentCode</small>
+                                    }
+                                    else
+                                    {
+                                        <span>@row.Url</span>
+                                    }
+                                </td>
+                                <td class="num">@(row.IsPayment ? Tk(row.Amount) : "—")</td>
+                                <td>@When(row.CollectedAt ?? row.CreatedUtc.ToLocalTime())</td>
+                                <td>
+                                    <span class="sc-reason">@ReasonText(row.Code, row.Error)</span>
+                                    @if (row.ServerConflictId > 0)
+                                    {
+                                        <small class="sc-sub">@Locale.T("sc.serverNo", row.ServerConflictId)</small>
+                                    }
+                                </td>
+                                <td class="no-print sc-acts">
+                                    <button type="button" class="acc-btn" disabled="@busy" title="@Locale.T("sc.retryHint")" @onclick="() => RetryLocalAsync(row)">@Locale.T("sc.retry")</button>
+                                    <button type="button" class="acc-btn sc-danger" disabled="@busy" title="@Locale.T("sc.dismissHint")" @onclick="() => DismissLocalAsync(row)">@Locale.T("sc.dismiss")</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    <section class="sc-box">
+        <div class="rpt-filters no-print">
+            <label class="acc-check"><input type="radio" name="sc-filter" checked="@(!showAll)" @onchange="() => SetFilterAsync(false)" /><span>@Locale.T("sc.filterOpen")</span></label>
+            <label class="acc-check"><input type="radio" name="sc-filter" checked="@showAll" @onchange="() => SetFilterAsync(true)" /><span>@Locale.T("sc.filterAll")</span></label>
+            <button type="button" class="acc-btn" disabled="@busy" @onclick="LoadAsync">@Locale.T("sc.refresh")</button>
+        </div>
+        <NetBanner Text="@error" />
+        @if (data is not null && !data.SchemaReady)
+        {
+            <p class="sc-warn">@Locale.T("sc.noSchema")</p>
+        }
+        else if (data is not null)
+        {
+            <div class="paid-table-wrap">
+                <table class="mgrid sc-grid">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>@Locale.T("sc.student")</th>
+                            <th class="num">@Locale.T("acc.amount")</th>
+                            <th>@Locale.T("sc.collector")</th>
+                            <th>@Locale.T("sc.offRef")</th>
+                            <th>@Locale.T("sc.collectedAt")</th>
+                            <th>@Locale.T("sc.reason")</th>
+                            <th>@Locale.T("sc.status")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (data.Rows.Count == 0)
+                        {
+                            <tr><td colspan="8">@Locale.T(showAll ? "sc.emptyAll" : "sc.emptyOpen")</td></tr>
+                        }
+                        @foreach (var row in data.Rows)
+                        {
+                            <tr class="@(row.Status == SyncConflictStatus.Open ? "sc-is-open" : "sc-is-done")">
+                                <td>@row.ConflictID</td>
+                                <td>
+                                    <span>@(row.StudentName ?? "—")</span>
+                                    <small class="sc-sub">@row.StudentCode @(string.IsNullOrWhiteSpace(row.ClassName) ? "" : "· " + row.ClassName) @(string.IsNullOrWhiteSpace(row.RollNo) ? "" : "· " + Locale.T("sc.roll", row.RollNo))</small>
+                                    @if (row.Items.Count > 0)
+                                    {
+                                        <small class="sc-sub">@string.Join(", ", row.Items.Select(i => $"{i.Role} {i.PayFor}: {Tk(i.Amount)}"))</small>
+                                    }
+                                </td>
+                                <td class="num">@Tk(row.Amount)<small class="sc-sub">@row.AccountName</small></td>
+                                <td>@(row.CollectorName ?? "—")<small class="sc-sub">@row.CollectorUser</small></td>
+                                <td>@(row.OfflineRef ?? "—")</td>
+                                <td>
+                                    @When(row.CollectedAt ?? row.CreatedAt)
+                                    <small class="sc-sub">@Locale.T("sc.syncedAt", When(row.LastSeenAt ?? row.CreatedAt), row.Attempts)</small>
+                                </td>
+                                <td>
+                                    <span class="sc-reason">@ReasonText(row.ReasonCode, null)</span>
+                                    @if (!string.IsNullOrWhiteSpace(row.ReasonDetail))
+                                    {
+                                        <small class="sc-sub" title="@row.ReasonDetail">@row.ReasonDetail</small>
+                                    }
+                                </td>
+                                <td>
+                                    @if (row.Status == SyncConflictStatus.Open)
+                                    {
+                                        @if (data.CanResolve)
+                                        {
+                                            <button type="button" class="acc-btn acc-btn-primary no-print" disabled="@busy" @onclick="() => OpenResolve(row)">@Locale.T("sc.resolve")</button>
+                                        }
+                                        else
+                                        {
+                                            <span class="sc-status is-open">@Locale.T("sc.st.Open")</span>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="sc-status">@Locale.T("sc.st." + row.Status)</span>
+                                        @if (!string.IsNullOrWhiteSpace(row.ResolvedReceiptNo))
+                                        {
+                                            <a class="sc-sub" href="accounts/receipt/@Uri.EscapeDataString(row.ResolvedReceiptNo)">@Locale.T("sc.receiptNo", row.ResolvedReceiptNo)</a>
+                                        }
+                                        <small class="sc-sub">@row.ResolvedByName · @(row.ResolvedAt is { } at ? When(at) : "")</small>
+                                        @if (!string.IsNullOrWhiteSpace(row.ResolutionNote))
+                                        {
+                                            <small class="sc-sub sc-note">@row.ResolutionNote</small>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (!data.CanResolve && data.Rows.Any(x => x.Status == SyncConflictStatus.Open))
+            {
+                <p class="sc-hint">@Locale.T("sc.cannotResolve")</p>
+            }
+        }
+    </section>
+</div>
+
+@if (resolving is not null)
+{
+    <div class="acc-result-back" @onclick="CloseResolve">
+        <div class="acc-result is-ok sc-modal" @onclick:stopPropagation="true">
+            <h3>@Locale.T("sc.resolveTitle", resolving.ConflictID)</h3>
+            <p>@(resolving.StudentName) (@resolving.StudentCode) — @Tk(resolving.Amount) @Locale.T("acc.tk") · @(resolving.OfflineRef ?? "")</p>
+            <div class="sc-actions">
+                <label class="acc-check"><input type="radio" name="sc-act" checked="@(action == "advance")" @onchange="@(() => action = "advance")" /><span><b>@Locale.T("sc.act.advance")</b> — @Locale.T("sc.act.advanceHint")</span></label>
+                <label class="acc-check"><input type="radio" name="sc-act" checked="@(action == "refunded")" @onchange="@(() => action = "refunded")" /><span><b>@Locale.T("sc.act.refunded")</b> — @Locale.T("sc.act.refundedHint")</span></label>
+                <label class="acc-check"><input type="radio" name="sc-act" checked="@(action == "discard")" @onchange="@(() => action = "discard")" /><span><b>@Locale.T("sc.act.discard")</b> — @Locale.T("sc.act.discardHint")</span></label>
+            </div>
+            @if (action == "advance")
+            {
+                <label class="sc-field">@Locale.T("acc.account")
+                    <select @bind="accountInput">
+                        <option value="0">@Locale.T("sc.sameAccount", resolving.AccountName ?? "")</option>
+                        @foreach (var a in accounts)
+                        {
+                            <option value="@a.AccountID">@a.AccountName</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label class="sc-field">@Locale.T(action == "advance" ? "sc.noteOptional" : "sc.noteRequired")
+                <textarea rows="3" maxlength="500" @bind="note"></textarea>
+            </label>
+            @if (!string.IsNullOrWhiteSpace(resolveError))
+            {
+                <p class="sc-warn">@resolveError</p>
+            }
+            <div class="sc-modal-btns">
+                <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="ResolveAsync">@(busy ? Locale.T("acc.loading") : Locale.T("sc.confirm"))</button>
+                <button type="button" class="acc-btn" disabled="@busy" @onclick="CloseResolve">@Locale.T("acc.close")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(toast))
+{
+    <div class="acc-result-back" @onclick="() => toast = null">
+        <div class="acc-result is-ok" @onclick:stopPropagation="true">
+            <p>@toast</p>
+            <button type="button" class="acc-btn acc-btn-primary" @onclick="() => toast = null">@Locale.T("net.ok")</button>
+        </div>
+    </div>
+}
+
+@code {
+    private SyncConflictListDto? data;
+    private List<LocalSyncConflictDto> local = [];
+    private readonly List<CashAccountDto> accounts = [];
+    private bool showAll, busy;
+    private string error = "";
+    private string? toast;
+    private SyncConflictDto? resolving;
+    private string action = "advance";
+    private string note = "";
+    private string accountInput = "0";
+    private string? resolveError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.Current is null) { Nav.NavigateTo("/login", replace: true); return; }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = "";
+        try
+        {
+            if (!Host.IsWeb)
+                local = (await Api.GetLocalSyncConflictsAsync()).ToList();
+        }
+        catch
+        {
+            local = [];
+        }
+        try
+        {
+            data = await Api.GetSyncConflictsAsync(Session.AccessToken, showAll);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            data = null;
+            error = Locale.T("sc.forbidden");
+        }
+        catch (Exception ex)
+        {
+            data = null;
+            error = ex is HttpRequestException { StatusCode: null } || ex is TaskCanceledException
+                ? Locale.T("sc.needOnline")
+                : ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+        try { await Sync.RefreshConflictsAsync(Session.AccessToken); } catch { }
+    }
+
+    private async Task SetFilterAsync(bool all)
+    {
+        showAll = all;
+        await LoadAsync();
+    }
+
+    private async Task OpenResolve(SyncConflictDto row)
+    {
+        resolving = row;
+        action = "advance";
+        note = "";
+        accountInput = "0";
+        resolveError = null;
+        if (accounts.Count == 0)
+        {
+            try { accounts.AddRange(await Api.GetCashAccountsAsync(Session.AccessToken)); } catch { }
+        }
+    }
+
+    private void CloseResolve()
+    {
+        if (!busy)
+            resolving = null;
+    }
+
+    private async Task ResolveAsync()
+    {
+        if (resolving is null)
+            return;
+        if (action != "advance" && string.IsNullOrWhiteSpace(note))
+        {
+            resolveError = Locale.T("sc.needNote");
+            return;
+        }
+        busy = true;
+        resolveError = null;
+        try
+        {
+            var result = await Api.ResolveSyncConflictAsync(Session.AccessToken, resolving.ConflictID, new ResolveSyncConflictRequest
+            {
+                Action = action,
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                AccountID = int.TryParse(accountInput, out var a) ? a : 0
+            });
+            if (!result.Succeeded)
+            {
+                resolveError = ErrorText(result);
+                return;
+            }
+            toast = action == "advance"
+                ? Locale.T("sc.doneAdvance", result.ReceiptNo ?? "")
+                : Locale.T("sc.done");
+            resolving = null;
+        }
+        catch (Exception ex)
+        {
+            resolveError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+        if (resolving is null)
+            await LoadAsync();
+    }
+
+    private string ErrorText(AccountsResult result)
+    {
+        if (result.Error == "sc.notEnoughDue" && result.Detail?.Split('|') is [var available, var amount])
+            return Locale.T("sc.notEnoughDue", available, amount);
+        return Locale.T(result.Error ?? "acc.failed");
+    }
+
+    private async Task RetryLocalAsync(LocalSyncConflictDto row)
+    {
+        busy = true;
+        try
+        {
+            if (await Api.RetryLocalSyncConflictAsync(row.OutboxId))
+                toast = Locale.T("sc.retried");
+        }
+        finally
+        {
+            busy = false;
+        }
+        await LoadAsync();
+    }
+
+    private async Task DismissLocalAsync(LocalSyncConflictDto row)
+    {
+        busy = true;
+        try
+        {
+            await Api.DismissLocalSyncConflictAsync(row.OutboxId);
+        }
+        finally
+        {
+            busy = false;
+        }
+        await LoadAsync();
+    }
+
+    private string ReasonText(string? code, string? error)
+    {
+        var key = "sc.reason." + (string.IsNullOrWhiteSpace(code) ? "conflict" : code);
+        var text = Locale.T(key);
+        if (text == key)
+            text = Locale.T("sc.reason.conflict");
+        if (!string.IsNullOrWhiteSpace(error) && error != "acc.overDue")
+        {
+            var err = Locale.T(error);
+            if (!string.Equals(err, text, StringComparison.Ordinal))
+                text += " — " + err;
+        }
+        return text;
+    }
+
+    private static string When(DateTime at) =>
+        at.ToString("dd MMM yyyy, hh:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Tk(decimal n) => n.ToString("0.##");
+}

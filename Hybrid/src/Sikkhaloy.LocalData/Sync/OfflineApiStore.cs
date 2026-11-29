@@ -107,7 +107,14 @@ internal sealed partial class OfflineApiStore
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task SaveAsync(string key, string json, CancellationToken cancellationToken)
+    public Task SaveAsync(string key, string json, CancellationToken cancellationToken) =>
+        SaveAsync(key, json, keepPulledUtc: false, cancellationToken);
+
+    /// <summary>
+    /// keepPulledUtc = true for local (offline) edits of a server snapshot: the data is changed but it was NOT
+    /// downloaded again, so its "last updated from server" time must stay (stale-data guard on fee collection).
+    /// </summary>
+    public async Task SaveAsync(string key, string json, bool keepPulledUtc, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key) || json is null)
             return;
@@ -120,16 +127,29 @@ internal sealed partial class OfflineApiStore
             {
                 CacheKey = key,
                 PayloadJson = json,
-                PulledUtc = DateTime.UtcNow
+                // a snapshot first made locally was never downloaded: its age is unknown
+                PulledUtc = keepPulledUtc ? DateTime.MinValue : DateTime.UtcNow
             });
         }
         else
         {
             row.PayloadJson = json;
-            row.PulledUtc = DateTime.UtcNow;
+            if (!keepPulledUtc)
+                row.PulledUtc = DateTime.UtcNow;
         }
 
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>When the snapshot was last downloaded from the server (UTC), null when there is none.</summary>
+    public async Task<DateTime?> SnapshotPulledUtcAsync(string key, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var row = await db.ApiSnapshots.AsNoTracking()
+            .Where(x => x.CacheKey == key)
+            .Select(x => new { x.PulledUtc })
+            .FirstOrDefaultAsync(cancellationToken);
+        return row is null || row.PulledUtc == default ? null : DateTime.SpecifyKind(row.PulledUtc, DateTimeKind.Utc);
     }
 
     public async Task<string?> ReadRawAsync(string key, CancellationToken cancellationToken)
@@ -159,7 +179,10 @@ internal sealed partial class OfflineApiStore
     {
         var result = new OfflineQueueResult();
         if (string.Equals(url, "api/sync/accounts/collect", StringComparison.OrdinalIgnoreCase))
+        {
+            bodyJson = StampOfflineCollect(bodyJson, DateTime.Now);
             result.ReceiptNo = await ApplyCollectToCacheAsync(bodyJson, cancellationToken);
+        }
         else if (string.Equals(url, "api/sync/accounts/payorder", StringComparison.OrdinalIgnoreCase))
             await ApplyPayOrderToCacheAsync(bodyJson, cancellationToken);
         else if (string.Equals(url, "api/sync/accounts/add-more", StringComparison.OrdinalIgnoreCase))
@@ -187,11 +210,87 @@ internal sealed partial class OfflineApiStore
         return result;
     }
 
+    /// <summary>
+    /// Gives an offline receipt its identity once: idempotency key (ClientOpId), local receipt no (OFF-...) and the
+    /// real collected-at time (local clock, no offset). A retry always sends the same values.
+    /// </summary>
+    internal static string StampOfflineCollect(string bodyJson, DateTime collectedAt)
+    {
+        CollectPaymentRequest? request;
+        try
+        {
+            request = JsonSerializer.Deserialize<CollectPaymentRequest>(bodyJson, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return bodyJson;
+        }
+        if (request is null)
+            return bodyJson;
+        var changed = false;
+        if (request.ClientOpId is null || request.ClientOpId == Guid.Empty)
+        {
+            request.ClientOpId = Guid.NewGuid();
+            changed = true;
+        }
+        if (request.OfflineCollectedAt is null)
+        {
+            request.OfflineCollectedAt = DateTime.SpecifyKind(collectedAt, DateTimeKind.Unspecified);
+            changed = true;
+        }
+        if (string.IsNullOrWhiteSpace(request.OfflineRef))
+        {
+            request.OfflineRef = $"OFF-{collectedAt:yyyyMMdd-HHmmssfff}";
+            changed = true;
+        }
+        return changed ? JsonSerializer.Serialize(request, JsonOptions) : bodyJson;
+    }
+
+    /// <summary>
+    /// Queue rows written by an older app version have no ClientOpId: stamp them before the first send (and store it)
+    /// so a timeout + retry can never create a second receipt. Returns the body to send.
+    /// </summary>
+    public async Task<string> EnsureCollectIdentityAsync(OutboxEntry entry, string bodyToSend, CancellationToken cancellationToken)
+    {
+        var call = Parse(entry);
+        if (call is null)
+            return bodyToSend;
+        var stored = StampOfflineCollect(call.BodyJson, entry.CreatedUtc == default ? DateTime.Now : entry.CreatedUtc.ToLocalTime());
+        if (!ReferenceEquals(stored, call.BodyJson) && stored != call.BodyJson)
+        {
+            call.BodyJson = stored;
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            var row = await db.Outbox.FirstOrDefaultAsync(x => x.OutboxId == entry.OutboxId, cancellationToken);
+            if (row is not null)
+            {
+                row.PayloadJson = JsonSerializer.Serialize(call, JsonOptions);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        // carry the stored identity onto the remapped body that is actually sent
+        try
+        {
+            var identity = JsonSerializer.Deserialize<CollectPaymentRequest>(stored, JsonOptions);
+            var send = JsonSerializer.Deserialize<CollectPaymentRequest>(bodyToSend, JsonOptions);
+            if (identity is null || send is null)
+                return bodyToSend;
+            send.ClientOpId = identity.ClientOpId;
+            send.OfflineRef = identity.OfflineRef;
+            send.OfflineCollectedAt = identity.OfflineCollectedAt;
+            return JsonSerializer.Serialize(send, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return bodyToSend;
+        }
+    }
+
     public async Task<List<OutboxEntry>> LoadQueuedAsync(CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         return await db.Outbox
-            .Where(x => x.EntityType == EntityTypes.ApiCall)
+            .Where(x => x.EntityType == EntityTypes.ApiCall && x.Status != OutboxConflict)
             .OrderBy(x => x.OutboxId)
             .Take(40)
             .ToListAsync(cancellationToken);
@@ -216,6 +315,121 @@ internal sealed partial class OfflineApiStore
         row.AttemptCount++;
         row.LastError = error;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public const int OutboxConflict = 2;
+
+    public async Task<bool> HasQueuedApiCallsAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Outbox.AnyAsync(
+            x => x.EntityType == EntityTypes.ApiCall && x.Status != OutboxConflict, cancellationToken);
+    }
+
+    /// <summary>The server refused this write for good: keep it (money taken offline must not vanish) but stop retrying.</summary>
+    public async Task MarkConflictAsync(long outboxId, string? code, string? error, int conflictId, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var row = await db.Outbox.FirstOrDefaultAsync(x => x.OutboxId == outboxId, cancellationToken);
+        if (row is null)
+            return;
+        row.AttemptCount++;
+        row.Status = OutboxConflict;
+        row.ConflictCode = string.IsNullOrWhiteSpace(code) ? "conflict" : code;
+        row.LastError = error;
+        if (conflictId > 0)
+            row.ServerConflictId = conflictId;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<List<LocalSyncConflictDto>> ListLocalConflictsAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.Outbox.AsNoTracking()
+            .Where(x => x.EntityType == EntityTypes.ApiCall && x.Status == OutboxConflict)
+            .OrderBy(x => x.OutboxId)
+            .ToListAsync(cancellationToken);
+        var list = new List<LocalSyncConflictDto>();
+        var scope = await CurrentScopeAsync(cancellationToken);
+        foreach (var row in rows)
+        {
+            var call = Parse(row);
+            var dto = new LocalSyncConflictDto
+            {
+                OutboxId = row.OutboxId,
+                Url = call?.Url ?? "",
+                Code = row.ConflictCode,
+                Error = row.LastError,
+                ServerConflictId = row.ServerConflictId ?? 0,
+                CreatedUtc = DateTime.SpecifyKind(row.CreatedUtc, DateTimeKind.Utc),
+                Attempts = row.AttemptCount
+            };
+            if (call is not null && string.Equals(call.Url, "api/sync/accounts/collect", StringComparison.OrdinalIgnoreCase))
+            {
+                dto.IsPayment = true;
+                CollectPaymentRequest? request = null;
+                try { request = JsonSerializer.Deserialize<CollectPaymentRequest>(call.BodyJson, JsonOptions); }
+                catch (JsonException) { }
+                if (request is not null)
+                {
+                    dto.OfflineRef = request.OfflineRef;
+                    dto.ClientOpId = request.ClientOpId;
+                    dto.CollectedAt = request.OfflineCollectedAt;
+                    dto.StudentID = request.StudentID;
+                    dto.StudentCode = request.StudentCode;
+                    dto.Amount = request.Items.Where(x => x.PaidAmount > 0).Sum(x => x.PaidAmount);
+                    LocalStudent? student = null;
+                    if (scope is not null && request.StudentID > 0)
+                        student = await db.Students.AsNoTracking().FirstOrDefaultAsync(
+                            x => x.SchoolID == scope.Value.SchoolId && x.ServerId == request.StudentID, cancellationToken);
+                    if (student is null && !string.IsNullOrWhiteSpace(request.StudentCode))
+                        student = await FindLocalStudentAsync(request.StudentCode, cancellationToken);
+                    dto.StudentName = student?.StudentsName;
+                    dto.StudentCode ??= student?.StudentCode;
+                }
+            }
+            list.Add(dto);
+        }
+        return list;
+    }
+
+    /// <summary>Local conflict rows that carry a ClientOpId (to ask the server what became of them).</summary>
+    public async Task<List<(long OutboxId, Guid Op)>> LocalConflictOpsAsync(CancellationToken cancellationToken)
+    {
+        var list = new List<(long, Guid)>();
+        foreach (var row in await ListLocalConflictsAsync(cancellationToken))
+        {
+            if (row.ClientOpId is { } op && op != Guid.Empty)
+                list.Add((row.OutboxId, op));
+        }
+        return list;
+    }
+
+    /// <summary>Send a conflict row again on the next sync (e.g. after the pay order was fixed on the server).</summary>
+    public async Task<bool> RetryConflictAsync(long outboxId, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var row = await db.Outbox.FirstOrDefaultAsync(
+            x => x.OutboxId == outboxId && x.Status == OutboxConflict, cancellationToken);
+        if (row is null)
+            return false;
+        row.Status = 0;
+        row.LastError = null;
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Remove a conflict row from this computer (only conflicts can be removed this way).</summary>
+    public async Task<bool> DismissConflictAsync(long outboxId, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var row = await db.Outbox.FirstOrDefaultAsync(
+            x => x.OutboxId == outboxId && x.Status == OutboxConflict, cancellationToken);
+        if (row is null)
+            return false;
+        db.Outbox.Remove(row);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     public static QueuedApiPost? Parse(OutboxEntry entry)
@@ -495,9 +709,9 @@ internal sealed partial class OfflineApiStore
 
         var paid = request.Items.ToDictionary(x => x.PayOrderID, x => x.PaidAmount);
         var paidTotal = request.Items.Sum(x => x.PaidAmount);
-        var now = DateTime.Now;
+        var now = request.OfflineCollectedAt ?? DateTime.Now;
         var paidDate = request.PaidDate ?? now;
-        var receiptNo = $"OFF-{now:yyyyMMdd-HHmmssfff}";
+        var receiptNo = string.IsNullOrWhiteSpace(request.OfflineRef) ? $"OFF-{now:yyyyMMdd-HHmmssfff}" : request.OfflineRef;
         var receiptId = unchecked((int)(now.Ticks & 0x7FFFFFFF));
         if (receiptId == 0) receiptId = 1;
         receiptId = -receiptId;
@@ -637,7 +851,7 @@ internal sealed partial class OfflineApiStore
         if (unpaid is not null)
         {
             unpaid.RemoveAll(x => paid.ContainsKey(x.PayOrderID));
-            await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), cancellationToken);
+            await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), keepPulledUtc: true, cancellationToken);
         }
 
         if (bundle is not null && key is not null)
@@ -670,7 +884,7 @@ internal sealed partial class OfflineApiStore
                 EducationYearID = request.EducationYearID,
                 ReceivedBy = receivedBy
             });
-            await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), cancellationToken);
+            await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), keepPulledUtc: true, cancellationToken);
         }
 
         return receiptNo;
@@ -681,6 +895,9 @@ internal sealed partial class OfflineApiStore
         StudentID = x.ServerId ?? 0,
         StudentClassID = x.StudentClassServerId ?? 0,
         ClassID = x.ClassID ?? 0,
+        SubjectGroupID = x.SubjectGroupID ?? 0,
+        SectionID = x.SectionID ?? 0,
+        ShiftID = x.ShiftID ?? 0,
         ID = x.StudentCode,
         Name = x.StudentsName,
         RollNo = x.RollNo,

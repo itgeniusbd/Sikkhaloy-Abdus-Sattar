@@ -211,3 +211,50 @@ public sealed class SaveStudentFaultReportsBulkRequest
     public DateTime? Date { get; set; }
     public List<StudentFaultReportLineRequest> Items { get; set; } = [];
 }
+
+/// <summary>"শিক্ষার্থীর রিপোর্ট" page (/students/reports): one dbo.Student_Fault row with the student's placement.</summary>
+public sealed class StudentFaultReportRowDto
+{
+    public int StudentFaultID { get; set; }
+    public string StudentCode { get; set; } = "";
+    public string StudentsName { get; set; } = "";
+    public string? RollNo { get; set; }
+    public string? ClassName { get; set; }
+    public string? SectionName { get; set; }
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "";
+    public DateTime? Date { get; set; }
+    public string PostBy { get; set; } = "";
+}
+
+public sealed class StudentFaultReportPageDto
+{
+    /// <summary>All matches (the page loads them in pages).</summary>
+    public int Total { get; set; }
+    public List<StudentFaultReportRowDto> Rows { get; set; } = [];
+    /// <summary>Report titles used this session, most used first ("report type" filter). Only on the first page.</summary>
+    public List<string> Titles { get; set; } = [];
+}
+
+/// <summary>Student picker row for adding reports (no phone numbers).</summary>
+public sealed class StudentFaultStudentDto
+{
+    /// <summary>dbo.Student.StudentID (photo lookup on the selected-student card).</summary>
+    public int StudentID { get; set; }
+    public string StudentCode { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? RollNo { get; set; }
+    public string? ClassName { get; set; }
+    public string? SectionName { get; set; }
+    public string? GroupName { get; set; }
+    public string? ShiftName { get; set; }
+    public string? Gender { get; set; }
+}
+
+/// <summary>Same report line(s) for one or many students (single report, daily report rows or a whole class).</summary>
+public sealed class SaveStudentFaultReportsMultiRequest
+{
+    public List<string> StudentCodes { get; set; } = [];
+    public DateTime? Date { get; set; }
+    public List<StudentFaultReportLineRequest> Items { get; set; } = [];
+}

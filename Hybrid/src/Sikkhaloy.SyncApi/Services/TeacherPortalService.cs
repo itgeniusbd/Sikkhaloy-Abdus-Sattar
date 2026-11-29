@@ -189,17 +189,19 @@ ORDER BY StartDate DESC, EducationYearID DESC
         dto.Days = await QueryListAsync(session, """
 SELECT CAST(r.AttendanceDate AS date) AS AttendanceDate,
        ISNULL(r.AttendanceStatus, N'') AS Attendance,
-       r.EntryTime, r.ExitTime
+       r.EntryTime, r.ExitTime, ISNULL(LTRIM(RTRIM(sc.ScheduleName)), N'') AS ScheduleName
 FROM dbo.Employee_Attendance_Record AS r
 INNER JOIN dbo.Teacher AS t ON t.EmployeeID = r.EmployeeID AND t.SchoolID = r.SchoolID
+LEFT JOIN dbo.Attendance_Schedule AS sc ON sc.ScheduleID = r.Attendance_ScheduleID AND sc.SchoolID = r.SchoolID
 WHERE t.TeacherID = @TeacherID AND r.SchoolID = @SchoolID
-ORDER BY r.AttendanceDate
+ORDER BY r.AttendanceDate, r.Employee_Attendance_RecordID
 """, ct, r => new StudentPortalAttendanceDayDto
         {
             Date = Day(r["AttendanceDate"]) ?? DateTime.MinValue,
             Status = Text(r["Attendance"]),
             EntryTime = TimeText(r["EntryTime"]),
-            ExitTime = TimeText(r["ExitTime"])
+            ExitTime = TimeText(r["ExitTime"]),
+            ScheduleName = Text(r["ScheduleName"])
         });
 
         foreach (var day in dto.Days)
@@ -1091,7 +1093,15 @@ SELECT TOP 1 Teacher_BackDate_Attendance FROM dbo.Account WHERE SchoolID = @Scho
             dto.TodayStatus = day.Status;
             dto.TodayEntry = day.EntryTime;
             dto.TodayExit = day.ExitTime;
+            dto.TodayScheduleName = day.ScheduleName;
         }
+        // one block per schedule of today, in entry order (rows without an entry time, e.g. an absent mark, come last)
+        dto.TodaySchedules = att.Days
+            .Where(x => x.Date.Date == today)
+            .Select((x, i) => (Row: x, Index: i, Sort: DateTime.TryParse(x.EntryTime, out var at) ? at.TimeOfDay : TimeSpan.MaxValue))
+            .OrderBy(x => x.Sort).ThenBy(x => x.Index)
+            .Select(x => new TeacherPortalTodayDto { ScheduleName = x.Row.ScheduleName ?? "", Status = x.Row.Status, EntryTime = x.Row.EntryTime, ExitTime = x.Row.ExitTime })
+            .ToList();
 
         foreach (var row in att.Days.Where(x => x.Date.Year == today.Year && x.Date.Month == today.Month))
         {

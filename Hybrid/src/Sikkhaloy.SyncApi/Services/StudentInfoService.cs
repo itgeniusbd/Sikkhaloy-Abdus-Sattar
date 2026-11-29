@@ -1723,7 +1723,7 @@ ORDER BY Income_PayOrder.StartDate
     }
 
     private static void AddNullableId(SqlCommand cmd, string name, int id) =>
-        cmd.Parameters.AddWithValue(name, id > 0 ? id : DBNull.Value);
+        cmd.Parameters.AddWithValue(name, id > 0 ? id : 0); // V2 stores 0 for "no section/shift/group"
 
     private static List<string> ParseIds(string? ids) =>
         (ids ?? "")

@@ -1083,6 +1083,8 @@ FROM Exam_Full_Marks WHERE SchoolID = @SchoolID AND SubjectID = @SubjectID AND E
                 pct = ToDbl(reader["PassPercentage"]);
             }
         }
+        // every bad cell is collected (not just the first) so the page can highlight all of them; nothing is saved
+        var invalid = new List<MarkCellIssueDto>();
         foreach (var student in request.Students)
         {
             if (request.AllSubExams && student.Subs.Count > 0)
@@ -1090,14 +1092,30 @@ FROM Exam_Full_Marks WHERE SchoolID = @SchoolID AND SubjectID = @SubjectID AND E
                 foreach (var sub in student.Subs)
                 {
                     if (!sub.Absent && sub.MarksObtained is null) continue;
-                    if (sub.MarksObtained is > 0 && sub.MarksObtained > sub.FullMark) return Fail("exam.overMark");
+                    if (MarksRules.Problem(sub.MarksObtained, sub.FullMark, sub.Absent) is { } subIssue)
+                    {
+                        invalid.Add(new MarkCellIssueDto { StudentID = student.StudentID, SubExamID = sub.SubExamID, Marks = sub.MarksObtained, FullMark = sub.FullMark, Kind = subIssue });
+                        continue;
+                    }
                     rows.Add(new MarkSaveRow(student.StudentID, sub.SubExamID, sub.Absent ? null : sub.MarksObtained, sub.Absent, sub.FullMark, sub.PassMark, sub.PassPercentage));
                 }
                 continue;
             }
             if (!student.Absent && student.MarksObtained is null) continue;
-            if (student.MarksObtained is > 0 && student.MarksObtained > full) return Fail("exam.overMark");
+            if (MarksRules.Problem(student.MarksObtained, full, student.Absent) is { } issue)
+            {
+                invalid.Add(new MarkCellIssueDto { StudentID = student.StudentID, SubExamID = request.AllSubExams ? 0 : request.SubExamID, Marks = student.MarksObtained, FullMark = full, Kind = issue });
+                continue;
+            }
             rows.Add(new MarkSaveRow(student.StudentID, request.SubExamID, student.Absent ? null : student.MarksObtained, student.Absent, full, pass, pct));
+        }
+        if (invalid.Count > 0)
+        {
+            return new ExamResult
+            {
+                Error = invalid.Any(x => x.Kind == MarksRules.Over) ? "exam.overMark" : "exam.negMark",
+                InvalidCells = invalid.Take(1000).ToList()
+            };
         }
         if (rows.Count == 0) return Fail("exam.needMark");
         await SaveMarksBatchAsync(con, session, request, rows, ct);

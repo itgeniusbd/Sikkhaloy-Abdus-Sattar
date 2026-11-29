@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Sikkhaloy.Shared.Accounts;
 using Sikkhaloy.Shared.Access;
@@ -61,6 +63,7 @@ public sealed class SyncController : ControllerBase
     private readonly AuthorityBasicService _authorityBasic;
     private readonly AuthorityInvoiceService _authorityInvoice;
     private readonly AuthorityAdminService _authorityAdmin;
+    private static readonly JsonSerializerOptions Ndjson = new(JsonSerializerDefaults.Web);
 
     public SyncController(
         StudentSyncService students,
@@ -946,6 +949,48 @@ public sealed class SyncController : ControllerBase
         return Ok(await _studentInfo.DeleteFaultReportAsync(session, id, cancellationToken));
     }
 
+    /// <summary>শিক্ষার্থীর রিপোর্ট page (/students/reports): office users only, own school, current session.</summary>
+    [HttpGet("student-info/fault-reports/search")]
+    public async Task<ActionResult<StudentFaultReportPageDto>> SearchStudentFaultReports(
+        [FromQuery] int classId, [FromQuery] int groupId, [FromQuery] int sectionId, [FromQuery] int shiftId,
+        [FromQuery] string? q, [FromQuery] string? title, [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int skip, [FromQuery] int take, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return Forbid();
+        return Ok(await _studentInfo.SearchFaultReportsAsync(session, classId, groupId, sectionId, shiftId, q, title, from, to, skip, take, cancellationToken));
+    }
+
+    /// <summary>Student picker of the শিক্ষার্থীর রিপোর্ট page (ID, name, roll, class, section; no phone numbers).</summary>
+    [HttpGet("student-info/fault-reports/students")]
+    public async Task<ActionResult<List<StudentFaultStudentDto>>> StudentFaultReportStudents(
+        [FromQuery] int classId, [FromQuery] int groupId, [FromQuery] int sectionId, [FromQuery] int shiftId,
+        [FromQuery] string? q, [FromQuery] int take, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return Forbid();
+        return Ok(await _studentInfo.ListFaultReportStudentsAsync(session, classId, groupId, sectionId, shiftId, q, take, cancellationToken));
+    }
+
+    /// <summary>Same report line(s) for one or many students (শিক্ষার্থীর রিপোর্ট page and the AI assistant's card).</summary>
+    [HttpPost("student-info/fault-reports/multi")]
+    public async Task<ActionResult<StudentInfoResult>> SaveStudentFaultReportsMulti(
+        [FromBody] SaveStudentFaultReportsMultiRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!IsOfficeRole(session))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
+        if (!await guard.AllowStudentReportSaveAsync(session, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
+        return Ok(await _studentInfo.SaveFaultReportsMultiAsync(session, request, cancellationToken));
+    }
+
+    private static bool IsOfficeRole(SessionSnapshot session) =>
+        string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
+
     [HttpGet("student-info/placement")]
     public async Task<ActionResult<StudentPlacementDto?>> StudentPlacement(
         [FromQuery] string? id, CancellationToken cancellationToken)
@@ -1101,9 +1146,11 @@ public sealed class SyncController : ControllerBase
 
     [HttpPost("student-mgmt/notices")]
     public async Task<ActionResult<StudentInfoResult>> SmSaveNotice(
-        [FromBody] SaveNoticeRequest request, CancellationToken cancellationToken)
+        [FromBody] SaveNoticeRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
+        if (!await guard.AllowNoticeSaveAsync(session, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
         return Ok(await _studentMgmt.SaveNoticeAsync(session, request, cancellationToken));
     }
 
@@ -1528,10 +1575,10 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/payorder/students")]
-    public async Task<ActionResult<IReadOnlyList<PayOrderStudentDto>>> AccPayOrderStudents(int classId, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<PayOrderStudentDto>>> AccPayOrderStudents(int classId, string? ids, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.ListPayOrderStudentsAsync(session, classId, cancellationToken));
+        return Ok(await _accounts.ListPayOrderStudentsAsync(session, classId, ids, cancellationToken));
     }
 
     [HttpPost("accounts/payorder")]
@@ -1542,17 +1589,73 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/payorder/unpaid")]
-    public async Task<ActionResult<IReadOnlyList<UnpaidPayOrderDto>>> AccUnpaid(int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<UnpaidPayOrderDto>>> AccUnpaid(int classId, int roleId, DateTime? endDate, string? ids, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.ListUnpaidAsync(session, classId, roleId, endDate, cancellationToken));
+        return Ok(await _accounts.ListUnpaidAsync(session, classId, roleId, endDate, ids, cancellationToken));
     }
 
     [HttpPost("accounts/payorder/remove")]
-    public async Task<ActionResult<AccountsResult>> AccRemovePayOrders([FromBody] RemovePayOrderRequest request, CancellationToken cancellationToken)
+    public async Task AccRemovePayOrders([FromBody] RemovePayOrderRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.RemovePayOrdersAsync(session, request, cancellationToken));
+        Response.ContentType = "application/x-ndjson; charset=utf-8";
+        Response.Headers.CacheControl = "no-store";
+        HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+
+        try
+        {
+            await Response.StartAsync(cancellationToken);
+            var result = await _accounts.RemovePayOrdersAsync(session, request, async (done, total, saved, ct) =>
+            {
+                await WriteRemoveProgressAsync(new RemovePayOrderProgress
+                {
+                    Done = done,
+                    Total = total,
+                    Saved = saved
+                }, ct);
+            }, cancellationToken);
+
+            var totalIds = request is null ? 0 : request.PayOrderIDs.Where(id => id > 0).Distinct().Count();
+            await WriteRemoveProgressAsync(new RemovePayOrderProgress
+            {
+                Done = result.Succeeded ? totalIds : result.Count,
+                Total = totalIds,
+                Saved = result.Saved,
+                Failed = result.Failed,
+                DeletedIds = result.DeletedIds,
+                Finished = true,
+                Succeeded = result.Succeeded,
+                Error = result.Error
+            }, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            if (!Response.HasStarted)
+                throw;
+            try
+            {
+                await WriteRemoveProgressAsync(new RemovePayOrderProgress
+                {
+                    Finished = true,
+                    Succeeded = false,
+                    Error = "acc.failed"
+                }, CancellationToken.None);
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private async Task WriteRemoveProgressAsync(RemovePayOrderProgress row, CancellationToken cancellationToken)
+    {
+        await Response.WriteAsync(JsonSerializer.Serialize(row, Ndjson) + "\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
     }
 
     [HttpPost("accounts/payorder/dates")]
@@ -1625,11 +1728,88 @@ public sealed class SyncController : ControllerBase
         return Ok(await _accounts.GetStudentBundleAsync(session, id, cancellationToken));
     }
 
+    /// <summary>Header the desktop sends when it replays a write from its offline queue (outbox).</summary>
+    public const string QueuedWriteHeader = "X-Sikkhaloy-Queued";
+
     [HttpPost("accounts/collect")]
     public async Task<ActionResult<AccountsResult>> AccCollect([FromBody] CollectPaymentRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _accounts.CollectAsync(session, request, cancellationToken));
+        var result = await _accounts.CollectAsync(session, request, cancellationToken);
+        if (result.Succeeded)
+            return Ok(result);
+        // a refused collection is never "200 OK": 409 = already paid / more than due, 422 = invalid, 500 = retry later
+        var status = AccountsService.CollectCodes.HttpStatus(result.Code);
+        if ((status is 409 or 422) && Request.Headers.ContainsKey(QueuedWriteHeader))
+        {
+            result.Conflict = true;
+            result.ConflictId = await _accounts.RecordSyncConflictAsync(
+                session, "api/sync/accounts/collect", request, result, CancellationToken.None);
+        }
+        return StatusCode(status, result);
+    }
+
+    /// <summary>
+    /// Admin always; others when the page is in their menu - the same tree the sidebar and MainLayout's page check
+    /// use, so a Hybrid-only page follows its Link_Pages registration (granted only) once Hybrid_Pages_Register.sql
+    /// has run, and the old implicit rule (e.g. Sync Conflicts with Payment Collection) before that.
+    /// </summary>
+    private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken cancellationToken)
+    {
+        if (session.SchoolID <= 0 || session.RegistrationID <= 0)
+            return false;
+        var menu = await _masters.GetMenuAsync(session, cancellationToken);
+        // Admin: every page except those the Authority hid for the school
+        if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return !menu.IsHiddenRoute(route);
+        return menu.ContainsRoute(route);
+    }
+
+    [HttpGet("accounts/sync-conflicts")]
+    public async Task<ActionResult<SyncConflictListDto>> AccSyncConflicts(string? status, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        // see: whoever has the Sync Conflicts page (Admin; else granted, or implied by Payment Collection / Collect by
+        // date / Accounts Summary while the page is not registered); resolve: Admin + Accounts Summary
+        if (!await HoldsPageAsync(session, HybridMenuRoutes.SyncConflictsRoute, cancellationToken))
+            return Forbid();
+        var all = string.Equals(status, "all", StringComparison.OrdinalIgnoreCase);
+        var dto = await _accounts.ListSyncConflictsAsync(session, all, cancellationToken);
+        dto.CanResolve = await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken);
+        return Ok(dto);
+    }
+
+    [HttpGet("accounts/sync-conflicts/count")]
+    public async Task<ActionResult<SyncConflictCountDto>> AccSyncConflictCount(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.SchoolID <= 0
+            || !await HoldsPageAsync(session, HybridMenuRoutes.SyncConflictsRoute, cancellationToken))
+            return Ok(new SyncConflictCountDto());
+        return Ok(new SyncConflictCountDto { Open = await _accounts.CountOpenSyncConflictsAsync(session, cancellationToken) });
+    }
+
+    [HttpPost("accounts/sync-conflicts/{id:int}/resolve")]
+    public async Task<ActionResult<AccountsResult>> AccSyncConflictResolve(int id, [FromBody] ResolveSyncConflictRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await _reports.HoldsMenuRouteAsync(session, "/accounts/reports/summary", cancellationToken))
+            return Forbid();
+        var result = await _accounts.ResolveSyncConflictAsync(session, id, request, cancellationToken);
+        if (result.Succeeded)
+            return Ok(result);
+        // missing note / bad action / already resolved = 400; not enough due etc. = the collect codes (409 / 422 / 500)
+        return StatusCode(string.IsNullOrWhiteSpace(result.Code) ? 400 : AccountsService.CollectCodes.HttpStatus(result.Code), result);
+    }
+
+    /// <summary>The desktop asks what became of its refused offline receipts (any user of the school, own school only).</summary>
+    [HttpPost("accounts/sync-conflicts/state")]
+    public async Task<ActionResult<List<SyncConflictStateDto>>> AccSyncConflictState([FromBody] SyncConflictStateRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.SchoolID <= 0)
+            return Ok(new List<SyncConflictStateDto>());
+        return Ok(await _accounts.SyncConflictStatesAsync(session, request?.Ops, cancellationToken));
     }
 
     [HttpPost("accounts/add-more")]
@@ -1945,10 +2125,20 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpGet("accounts/reports/paid")]
-    public async Task<ActionResult<PaidDetailsDto>> AccReportPaid(string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    public async Task<ActionResult<PaidDetailsDto>> AccReportPaid(string? yearId, int classId, string? groupId, string? sectionId, DateTime? from, DateTime? to, int? receivedBy, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _reports.GetPaidAsync(session, yearId, classId, groupId, sectionId, from, to, cancellationToken));
+        return Ok(await _reports.GetPaidAsync(session, yearId, classId, groupId, sectionId, from, to, receivedBy, cancellationToken));
+    }
+
+    [HttpGet("accounts/reports/user-summary")]
+    public async Task<ActionResult<UserAccountsSummaryDto>> AccReportUserSummary(DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        // the page's own access: Admin; others when granted (registered page) or, while not registered, via Accounts Summary
+        if (!await HoldsPageAsync(session, HybridMenuRoutes.UserAccountsSummaryRoute, cancellationToken))
+            return Forbid();
+        return Ok(await _reports.GetUserAccountsAsync(session, from, to, cancellationToken));
     }
 
     [HttpGet("accounts/reports/my")]
@@ -2267,10 +2457,14 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("exam/publish")]
-    public async Task<ActionResult<ExamResult>> ExamPublish([FromBody] ExamPublishRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ExamResult>> ExamPublish([FromBody] ExamPublishRequest request,
+        [FromServices] Sikkhaloy.SyncApi.Services.Push.PushNotifier push, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _exams.PublishResultAsync(session, request, cancellationToken));
+        var result = await _exams.PublishResultAsync(session, request, cancellationToken);
+        if (result.Succeeded && request is not null)
+            _ = push.NotifyResultAsync(session, request.ClassID, request.ExamID, cumulative: false);
+        return Ok(result);
     }
 
     [HttpPost("exam/delete-result")]
@@ -2292,6 +2486,13 @@ public sealed class SyncController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         return Ok(await _officeSms.SendExamMeritSmsAsync(session, request, cancellationToken));
+    }
+
+    [HttpPost("exam/merit/push")]
+    public async Task<ActionResult<ExamMeritPushResult>> ExamMeritPush([FromBody] ExamMeritSmsRequest? request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _officeSms.SendExamMeritPushAsync(session, request, cancellationToken));
     }
 
     
@@ -2360,10 +2561,14 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("exam/cumulative/publish")]
-    public async Task<ActionResult<ExamResult>> ExamCumulativePublish([FromBody] CumulativePublishRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<ExamResult>> ExamCumulativePublish([FromBody] CumulativePublishRequest request,
+        [FromServices] Sikkhaloy.SyncApi.Services.Push.PushNotifier push, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _exams.PublishCumulativeResultAsync(session, request, cancellationToken));
+        var result = await _exams.PublishCumulativeResultAsync(session, request, cancellationToken);
+        if (result.Succeeded && request is not null)
+            _ = push.NotifyResultAsync(session, request.ClassID, request.CumulativeNameID, cumulative: true);
+        return Ok(result);
     }
 
     [HttpGet("exam/cumulative/merit")]
@@ -2443,9 +2648,11 @@ public sealed class SyncController : ControllerBase
     }
 
     [HttpPost("sms/send")]
-    public async Task<ActionResult<SmsResult>> SmsSend([FromBody] SendOfficeSmsRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<SmsResult>> SmsSend([FromBody] SendOfficeSmsRequest request, [FromServices] LegacyEndpointGuard guard, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
+        if (!await guard.AllowSmsSendAsync(session, request?.Mode, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new SmsResult { Succeeded = false, Error = "auth.forbidden" });
         return Ok(await _officeSms.SendAsync(session, request, cancellationToken));
     }
 
@@ -3102,8 +3309,8 @@ public sealed class SyncController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         var result = await _inventory.SaveSaleAsync(session, request, cancellationToken);
-        if (result.Succeeded && request.SendSms && result.Id > 0)
-            _ = _sms.SendInventorySaleAsync(session, result.Id, cancellationToken);
+        if (result.Succeeded && result.Id > 0)
+            _ = _sms.SendInventorySaleAsync(session, result.Id, CancellationToken.None, request.SendSms);
         return Ok(result);
     }
 
@@ -3286,10 +3493,27 @@ public sealed class SyncController : ControllerBase
         return session.IsAuthority ? null : Forbid();
     }
 
+    private AuthorityPageGuard PageGuard => HttpContext.RequestServices.GetRequiredService<AuthorityPageGuard>();
+
+    /// <summary>
+    /// Page Access check for authority pages: main Authority always passes; a Sub-Authority needs the page granted
+    /// in /authority/page-access (see AuthorityPageCatalog / AuthorityPageGuard).
+    /// </summary>
+    private async Task<ActionResult?> AuthorityPageForbidAsync(SessionSnapshot session, string slug, CancellationToken cancellationToken) =>
+        await PageGuard.AllowsAsync(session, slug, cancellationToken) ? null : Forbid();
+
+    [HttpGet("authority/my-pages")]
+    public async Task<ActionResult<AuthorityMyPagesDto>> AuthorityMyPages(CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        return Ok(await PageGuard.GetMyPagesAsync(session, cancellationToken));
+    }
+
     [HttpGet("authority/signup/lookups")]
     public async Task<ActionResult<SignupLookupsDto>> AuthoritySignupLookups(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetSignupLookupsAsync(session, cancellationToken));
     }
 
@@ -3298,6 +3522,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] SignupUserRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.CreateSignupUserAsync(session, request, cancellationToken));
     }
 
@@ -3306,7 +3531,17 @@ public sealed class SyncController : ControllerBase
         [FromBody] SignupInstitutionRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.CreateInstitutionAsync(session, request, cancellationToken));
+    }
+
+    [HttpPost("authority/signup/login-sms")]
+    public async Task<ActionResult<AuthorityResult>> AuthoritySignupLoginSms(
+        [FromBody] SignupLoginSmsRequest? request, CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.SignupInstitution, cancellationToken) is { } noPage) return noPage;
+        return Ok(await _authorityBasic.ResendSignupLoginSmsAsync(session, request, cancellationToken));
     }
 
     [HttpGet("authority/user-info")]
@@ -3368,6 +3603,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<ResetSchoolOptionDto>>> AuthorityResetSchools(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetSchoolsAsync(session, cancellationToken));
     }
 
@@ -3376,6 +3612,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetYearsAsync(session, schoolId, cancellationToken));
     }
 
@@ -3384,6 +3621,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, [FromQuery] string? mode, [FromQuery] int educationYearId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.PreviewResetAsync(session, schoolId, mode ?? "", educationYearId, cancellationToken));
     }
 
@@ -3392,6 +3630,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.GetResetProgressAsync(session, schoolId, cancellationToken));
     }
 
@@ -3400,6 +3639,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] ResetExecuteRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.StartResetAsync(session, request, cancellationToken));
     }
 
@@ -3408,6 +3648,7 @@ public sealed class SyncController : ControllerBase
         [FromQuery] int schoolId, [FromQuery] string? yearIds, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.PreviewResetImagesAsync(session, schoolId, ParseIds(yearIds), cancellationToken));
     }
 
@@ -3416,6 +3657,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] ResetImageRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.ResetData, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authorityBasic.DeleteResetImagesAsync(session, request, cancellationToken));
     }
 
@@ -3915,6 +4157,8 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<AuthUnreadDto>> AuthorityUnread(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (!await PageGuard.AllowsAsync(session, AuthorityPageCatalog.Messages, cancellationToken))
+            return Ok(new AuthUnreadDto()); // no inbox access: no badge, no 403 from the header poll
         return Ok(await _authority.GetUnreadAsync(session, cancellationToken));
     }
 
@@ -3922,6 +4166,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<AuthMessagePageDto>> AuthorityMessages(CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.GetMessagesAsync(session, cancellationToken));
     }
 
@@ -3930,6 +4175,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] AuthMessageReadRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.MarkMessageReadAsync(session, request, cancellationToken));
     }
 
@@ -3938,7 +4184,17 @@ public sealed class SyncController : ControllerBase
         [FromBody] AuthNoticeIdRequest? request, CancellationToken cancellationToken)
     {
         if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
         return Ok(await _authority.DeleteContactAsync(session, request?.Id ?? 0, cancellationToken));
+    }
+
+    [HttpPost("authority/messages/delete-support")]
+    public async Task<ActionResult<AuthorityResult>> AuthorityDeleteSupport(
+        [FromBody] AuthNoticeIdRequest? request, CancellationToken cancellationToken)
+    {
+        if (AuthorityOrForbid(out var session) is { } deny) return deny;
+        if (await AuthorityPageForbidAsync(session, AuthorityPageCatalog.Messages, cancellationToken) is { } noPage) return noPage;
+        return Ok(await _authority.DeleteSupportAsync(session, request?.Id ?? 0, cancellationToken));
     }
 }
 

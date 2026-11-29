@@ -1,0 +1,17 @@
+# Local preview, secrets, and generated/heavy files — do not commit
+site/local-preview/
+site/preview-screens/
+site/node_modules/
+site/dist/
+site/dist/api/config.json
+site/dist/install.lock
+site/dist/uploads/
+**/ADMIN-LOGIN.txt
+**/install-secrets.json
+**/.env
+**/*secret*
+**/*.sql
+bsm image/
+clean-export/
+media-videos/
+baitussalam-backup*.zip

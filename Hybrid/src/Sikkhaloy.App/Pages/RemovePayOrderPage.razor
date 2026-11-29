@@ -25,17 +25,56 @@
                 }
             </select>
         </section>
+        @if (groups.Count > 0)
+        {
+            <section class="sal-box is-group">
+                <span class="sal-box-h">@Locale.T("si.group")</span>
+                <select @bind="groupInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allGroup")</option>
+                    @foreach (var item in groups)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
+        @if (sections.Count > 0)
+        {
+            <section class="sal-box is-section">
+                <span class="sal-box-h">@Locale.T("si.section")</span>
+                <select @bind="sectionInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allSection")</option>
+                    @foreach (var item in sections)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
+        @if (shifts.Count > 0)
+        {
+            <section class="sal-box is-shift">
+                <span class="sal-box-h">@Locale.T("si.shift")</span>
+                <select @bind="shiftInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allShift")</option>
+                    @foreach (var item in shifts)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
         <section class="sal-box is-sid acc-grow">
             <span class="sal-box-h">@Locale.T("acc.idsHint")</span>
-            <input class="si-find-input" type="text" placeholder="@Locale.T("acc.idsHint")" @bind="idText" disabled="@busy" />
+            <input class="si-find-input" type="text" placeholder="@Locale.T("acc.idsHint")" @bind="idText" @bind:event="oninput" @onkeydown="OnIdKey" disabled="@busy" />
         </section>
-        <button type="button" class="sal-gen" disabled="@busy" @onclick="FindIds">@Locale.T("acc.findStudent")</button>
+        <button type="button" class="sal-gen" disabled="@busy" @onclick="FindIdsAsync">@Locale.T("acc.findStudent")</button>
     </div>
 
     @if (students.Count > 0)
     {
         <section class="po-section is-assigned">
-            <div class="po-section-head">@Locale.T("acc.selectStudentsRoles") (@VisibleStudents.Count())</div>
+            <div class="po-section-head">@Locale.T("acc.stepStudents") (@VisibleStudents.Count())</div>
             <div class="po-students">
                 <table class="mgrid">
                     <thead>
@@ -71,10 +110,10 @@
         </section>
     }
 
-    @if (rolePicks.Count > 0)
+    @if (rolePicks.Count > 0 && VisibleStudents.Any(x => x.Selected))
     {
         <section class="po-section is-open">
-            <div class="po-section-head">@Locale.T("acc.selectRoleFind")</div>
+            <div class="po-section-head">@Locale.T("acc.stepRoles")</div>
             <div class="po-check-grid">
                 <label class="acc-check po-check-all">
                     <input type="checkbox" checked="@allRoles" @onchange="ToggleRoles" disabled="@busy" />
@@ -91,58 +130,18 @@
         </section>
     }
 
-    @if (payForPicks.Count > 0)
-    {
-        <section class="po-section">
-            <div class="po-section-head">@Locale.T("acc.selectPayFor")</div>
-            <div class="po-payfor-box">
-                <table class="mgrid">
-                    <thead>
-                        <tr>
-                            <th class="act">
-                                <label class="acc-check">
-                                    <input type="checkbox" checked="@allPayFors" @onchange="TogglePayFors" disabled="@busy" />
-                                    <span>@Locale.T("att.all")</span>
-                                </label>
-                            </th>
-                            <th>@Locale.T("acc.payFor")</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    @foreach (var item in payForPicks)
-                    {
-                        <tr class="@(item.Selected ? "is-picked" : null)">
-                            <td class="act">
-                                <label class="acc-check acc-check-only">
-                                    <input type="checkbox" checked="@item.Selected" disabled="@busy" @onchange="e => SetPayFor(item, e)" />
-                                </label>
-                            </td>
-                            <td>@item.Name</td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    }
-
-    @if (unpaid.Count > 0)
-    {
-        <div class="sal-bar no-print">
-            <section class="sal-box is-date">
-                <span class="sal-box-h">@Locale.T("acc.end")</span>
-                <input type="date" @bind="end" disabled="@busy" />
-            </section>
-            <button type="button" class="sal-gen" disabled="@busy" @onclick="FindRows">@Locale.T("acc.findInRoles")</button>
-        </div>
-    }
-
     @if (found)
     {
         <section class="po-section is-warn">
-            <div class="po-section-head">@Locale.T("acc.remove") (@rows.Count)</div>
+            <div class="po-section-head">
+                <span>@Locale.T("acc.stepOrders") (@rows.Count)</span>
+                <label class="po-end-filter">
+                    <span>@Locale.T("acc.end")</span>
+                    <input type="date" @bind="end" @bind:after="RefreshRows" disabled="@busy" />
+                </label>
+            </div>
             <div class="po-students">
-                <table class="mgrid">
+                <table class="mgrid po-stack">
                     <thead>
                         <tr>
                             <th class="act">
@@ -176,14 +175,14 @@
                                         <input type="checkbox" checked="@row.Selected" disabled="@busy" @onchange="e => SetRow(row, e)" />
                                     </label>
                                 </td>
-                                <td>@row.ID</td>
-                                <td>@row.ClassName</td>
-                                <td>@row.Name</td>
-                                <td>@row.Role</td>
-                                <td>@row.PayFor</td>
-                                <td>@row.Amount.ToString("0.##")</td>
-                                <td>@row.StartDate.ToString("dd-MMM-yyyy")</td>
-                                <td>@row.EndDate.ToString("dd-MMM-yyyy")</td>
+                                <td data-label="@Locale.T("emp.id")">@row.ID</td>
+                                <td data-label="@Locale.T("si.class")">@row.ClassName</td>
+                                <td data-label="@Locale.T("si.name")">@row.Name</td>
+                                <td data-label="@Locale.T("acc.roleName")">@row.Role</td>
+                                <td data-label="@Locale.T("acc.payFor")">@row.PayFor</td>
+                                <td data-label="@Locale.T("acc.amount")">@row.Amount.ToString("0.##")</td>
+                                <td data-label="@Locale.T("acc.start")">@row.StartDate.ToString("dd-MMM-yyyy")</td>
+                                <td data-label="@Locale.T("acc.end")">@row.EndDate.ToString("dd-MMM-yyyy")</td>
                             </tr>
                         }
                     }
@@ -191,12 +190,12 @@
                 </table>
             </div>
         </section>
-        @if (rows.Count > 0)
-        {
-            <div class="sal-bar no-print po-action">
-                <button type="button" class="sal-del" disabled="@busy" @onclick="SaveAsync">@Locale.T("acc.removePayorder")</button>
-            </div>
-        }
+    }
+    @if (found && rows.Count > 0)
+    {
+        <div class="po-dock no-print">
+            <button type="button" class="po-order-btn" disabled="@busy" @onclick="SaveAsync">@Locale.T("acc.removePayorder")</button>
+        </div>
     }
 </div>
 
@@ -234,22 +233,40 @@
 
 @code {
     private readonly List<SchoolClassDto> classes = [];
+    private readonly List<ClassPartDto> groups = [];
+    private readonly List<ClassPartDto> sections = [];
+    private readonly List<ClassPartDto> shifts = [];
+    private ClassStructureDto? structure;
     private readonly List<UnpaidPayOrderDto> unpaid = [];
     private readonly List<StudentPick> students = [];
     private readonly List<NamedPick> rolePicks = [];
-    private readonly List<NamedPick> payForPicks = [];
     private readonly List<UnpaidPayOrderDto> rows = [];
     private readonly HashSet<string> idFilter = new(StringComparer.OrdinalIgnoreCase);
     private string classInput = "0";
+    private string groupInput = "0", sectionInput = "0", shiftInput = "0";
     private string idText = "";
     private DateTime? end;
-    private bool busy, found, allStudents, allRoles, allPayFors, allRows, popupError;
+    private bool busy, found, allStudents, allRoles, allRows, popupError;
     private string? popupText, progStatus;
     private int progTotal, progDone;
     private int ClassId => int.TryParse(classInput, out var n) ? n : 0;
+    private int GroupId => int.TryParse(groupInput, out var n) ? n : 0;
+    private int SectionId => int.TryParse(sectionInput, out var n) ? n : 0;
+    private int ShiftId => int.TryParse(shiftInput, out var n) ? n : 0;
     private int ProgPct => progTotal <= 0 ? 0 : (int)Math.Round(100.0 * progDone / progTotal);
-    private IEnumerable<StudentPick> VisibleStudents =>
-        idFilter.Count == 0 ? students : students.Where(x => idFilter.Contains(x.ID));
+    private IEnumerable<StudentPick> VisibleStudents
+    {
+        get
+        {
+            IEnumerable<StudentPick> rows = students;
+            if (idFilter.Count > 0)
+                rows = rows.Where(x => idFilter.Contains(x.ID));
+            if (GroupId > 0) rows = rows.Where(x => x.SubjectGroupID == GroupId);
+            if (SectionId > 0) rows = rows.Where(x => x.SectionID == SectionId);
+            if (ShiftId > 0) rows = rows.Where(x => x.ShiftID == ShiftId);
+            return rows;
+        }
+    }
 
     private sealed class StudentPick
     {
@@ -257,6 +274,9 @@
         public string ID { get; set; } = "";
         public string Name { get; set; } = "";
         public string? ClassName { get; set; }
+        public int SubjectGroupID { get; set; }
+        public int SectionID { get; set; }
+        public int ShiftID { get; set; }
         public bool Selected { get; set; }
     }
 
@@ -270,7 +290,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!await OnlineAsync()) return;
-        var structure = await Api.GetClassStructureAsync(Session.AccessToken!);
+        structure = await Api.GetClassStructureAsync(Session.AccessToken!);
         classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
     }
 
@@ -290,6 +310,7 @@
         allStudents = IsOn(e);
         foreach (var row in VisibleStudents)
             row.Selected = allStudents;
+        RefreshRows();
     }
 
     private void SetStudent(StudentPick row, ChangeEventArgs e)
@@ -297,6 +318,7 @@
         row.Selected = IsOn(e);
         var list = VisibleStudents.ToList();
         allStudents = list.Count > 0 && list.All(x => x.Selected);
+        RefreshRows();
     }
 
     private void ToggleRoles(ChangeEventArgs e)
@@ -304,25 +326,14 @@
         allRoles = IsOn(e);
         foreach (var item in rolePicks)
             item.Selected = allRoles;
+        RefreshRows();
     }
 
     private void SetRole(NamedPick item, ChangeEventArgs e)
     {
         item.Selected = IsOn(e);
         allRoles = rolePicks.Count > 0 && rolePicks.All(x => x.Selected);
-    }
-
-    private void TogglePayFors(ChangeEventArgs e)
-    {
-        allPayFors = IsOn(e);
-        foreach (var item in payForPicks)
-            item.Selected = allPayFors;
-    }
-
-    private void SetPayFor(NamedPick item, ChangeEventArgs e)
-    {
-        item.Selected = IsOn(e);
-        allPayFors = payForPicks.Count > 0 && payForPicks.All(x => x.Selected);
+        RefreshRows();
     }
 
     private void ToggleRows(ChangeEventArgs e)
@@ -338,19 +349,83 @@
         allRows = rows.Count > 0 && rows.All(x => x.Selected);
     }
 
-    private void FindIds()
+    private Task OnIdKey(KeyboardEventArgs e) =>
+        e.Key == "Enter" ? FindIdsAsync() : Task.CompletedTask;
+
+    private async Task FindIdsAsync()
     {
+        var parts = idText.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (parts.Count == 0)
+        {
+            idFilter.Clear();
+            if (classInput is "0")
+                ShowPopup(Locale.T("acc.needId"), true);
+            return;
+        }
+        if (classInput is "0")
+        {
+            await LoadByIdsAsync(string.Join(",", parts));
+            return;
+        }
         idFilter.Clear();
-        foreach (var part in idText.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in parts)
             idFilter.Add(part);
-        if (idFilter.Count == 0) return;
+        if (!VisibleStudents.Any())
+        {
+            ShowPopup(Locale.T("acc.idMiss"), true);
+            return;
+        }
         foreach (var row in VisibleStudents)
             row.Selected = true;
-        allStudents = VisibleStudents.Any() && VisibleStudents.All(x => x.Selected);
+        allStudents = VisibleStudents.All(x => x.Selected);
+    }
+
+    private async Task LoadByIdsAsync(string ids)
+    {
+        ClearLists();
+        if (!await OnlineAsync()) return;
+        busy = true;
+        await PaintAsync();
+        try
+        {
+            unpaid.AddRange(await Api.GetUnpaidPayOrdersAsync(Session.AccessToken!, 0, 0, null, ids: ids));
+            FillPicks();
+            foreach (var row in students)
+                row.Selected = true;
+            allStudents = students.Count > 0;
+            if (students.Count == 0)
+                ShowPopup(Locale.T("acc.idMiss"), true);
+        }
+        catch (Exception ex) { ShowPopup(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private void RefreshParts(bool reset)
+    {
+        if (reset)
+            groupInput = sectionInput = shiftInput = "0";
+        groups.Clear();
+        sections.Clear();
+        shifts.Clear();
+        if (structure is null || ClassId <= 0) return;
+        var parts = structure.AssignedParts(ClassId);
+        groups.AddRange(parts.Groups);
+        sections.AddRange(parts.Sections);
+        shifts.AddRange(parts.Shifts);
+    }
+
+    private void OnPartChanged()
+    {
+        var list = VisibleStudents.ToList();
+        allStudents = list.Count > 0 && list.All(x => x.Selected);
+        RefreshRows();
     }
 
     private async Task LoadAsync()
     {
+        RefreshParts(true);
         ClearLists();
         if (classInput is "0") return;
         if (!await OnlineAsync()) return;
@@ -360,33 +435,35 @@
         {
             var classId = ClassId < 0 ? 0 : ClassId;
             unpaid.AddRange(await Api.GetUnpaidPayOrdersAsync(Session.AccessToken!, classId, 0, null));
-            students.AddRange(unpaid
-                .GroupBy(x => x.StudentID)
-                .Select(g =>
-                {
-                    var first = g.First();
-                    return new StudentPick
-                    {
-                        StudentID = first.StudentID,
-                        ID = first.ID,
-                        Name = first.Name,
-                        ClassName = first.ClassName
-                    };
-                })
-                .OrderBy(x => x.ID));
-            rolePicks.AddRange(unpaid
-                .GroupBy(x => x.RoleID)
-                .Select(g => new NamedPick { Id = g.Key, Name = g.First().Role })
-                .OrderBy(x => x.Name));
-            payForPicks.AddRange(unpaid
-                .Select(x => x.PayFor.Trim())
-                .Where(x => x.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(x => x)
-                .Select(x => new NamedPick { Name = x }));
+            FillPicks();
         }
         catch (Exception ex) { ShowPopup(ex.Message, true); }
         finally { busy = false; }
+    }
+
+    private void FillPicks()
+    {
+        students.AddRange(unpaid
+            .GroupBy(x => x.StudentID)
+            .Select(g =>
+            {
+                var first = g.First();
+                return new StudentPick
+                {
+                    StudentID = first.StudentID,
+                        ID = first.ID,
+                        Name = first.Name,
+                        ClassName = first.ClassName,
+                        SubjectGroupID = first.SubjectGroupID,
+                        SectionID = first.SectionID,
+                        ShiftID = first.ShiftID
+                    };
+            })
+            .OrderBy(x => x.ID));
+        rolePicks.AddRange(unpaid
+            .GroupBy(x => x.RoleID)
+            .Select(g => new NamedPick { Id = g.Key, Name = g.First().Role })
+            .OrderBy(x => x.Name));
     }
 
     private void ClearLists()
@@ -394,32 +471,30 @@
         unpaid.Clear();
         students.Clear();
         rolePicks.Clear();
-        payForPicks.Clear();
         rows.Clear();
-        found = allStudents = allRoles = allPayFors = allRows = false;
+        found = allStudents = allRoles = allRows = false;
         idFilter.Clear();
     }
 
-    private void FindRows()
+    private void RefreshRows()
     {
+        var keep = rows.Where(x => !x.Selected).Select(x => x.PayOrderID).ToHashSet();
         rows.Clear();
-        found = true;
-        allRows = false;
         var studentIds = VisibleStudents.Where(x => x.Selected).Select(x => x.StudentID).ToHashSet();
         var roleIds = rolePicks.Where(x => x.Selected).Select(x => x.Id).ToHashSet();
-        var payFors = payForPicks.Where(x => x.Selected).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (studentIds.Count == 0) { ShowPopup(Locale.T("acc.needStudents"), true); return; }
-        if (roleIds.Count == 0) { ShowPopup(Locale.T("acc.needRoles"), true); return; }
+        found = studentIds.Count > 0 && roleIds.Count > 0;
+        if (!found)
+        {
+            allRows = false;
+            return;
+        }
         rows.AddRange(unpaid.Where(x =>
             studentIds.Contains(x.StudentID)
             && roleIds.Contains(x.RoleID)
-            && (payFors.Count == 0 || payFors.Contains(x.PayFor))
-            && (end is null || x.EndDate <= end.Value.Date)));
+            && (end is null || x.EndDate.Date <= end.Value.Date)));
         foreach (var row in rows)
-            row.Selected = true;
-        allRows = rows.Count > 0;
-        if (rows.Count == 0)
-            ShowPopup(Locale.T("acc.empty"), true);
+            row.Selected = !keep.Contains(row.PayOrderID);
+        allRows = rows.Count > 0 && rows.All(x => x.Selected);
     }
 
     private async Task SaveAsync()
@@ -434,37 +509,40 @@
         progDone = 0;
         progStatus = Locale.T("acc.removeStarting", ids.Count);
         await PaintAsync();
-        var deleted = 0;
-        var skipped = 0;
-        const int batch = 8;
         try
         {
-            for (var i = 0; i < ids.Count; i += batch)
+            var result = await Api.RemovePayOrdersAsync(Session.AccessToken!, new RemovePayOrderRequest { PayOrderIDs = ids }, onProgress: async p =>
             {
-                var chunk = ids.Skip(i).Take(batch).ToList();
-                progStatus = Locale.T("acc.removeProgress", i, ids.Count);
-                await PaintAsync();
-                var result = await Api.RemovePayOrdersAsync(Session.AccessToken!, new RemovePayOrderRequest { PayOrderIDs = chunk });
-                if (!result.Succeeded && deleted == 0 && skipped == 0 && i == 0)
-                {
-                    ShowPopup(Locale.T(result.Error ?? "acc.failed"), true);
+                if (p.Total > 0)
+                    progTotal = p.Total;
+                if (p.Done == progDone && p.Total == progTotal)
                     return;
-                }
-                var removed = result.DeletedIds.Count > 0
-                    ? result.DeletedIds
-                    : (result.Succeeded && result.Failed == 0 ? chunk : new List<int>());
-                deleted += removed.Count;
-                skipped += chunk.Count - removed.Count;
-                progDone = Math.Min(i + chunk.Count, ids.Count);
-                progStatus = Locale.T("acc.removeProgress", progDone, ids.Count);
-                var gone = removed.ToHashSet();
-                rows.RemoveAll(x => gone.Contains(x.PayOrderID));
-                unpaid.RemoveAll(x => gone.Contains(x.PayOrderID));
+                progDone = p.Done;
+                progStatus = Locale.T("acc.removeProgress", progDone, progTotal);
+                await PaintAsync();
+            });
+            if (!result.Succeeded && result.Saved <= 0 && result.DeletedIds.Count == 0)
+            {
+                ShowPopup(Locale.T(result.Error ?? "acc.failed"), true);
+                return;
+            }
+            var removed = result.DeletedIds.Count > 0
+                ? result.DeletedIds
+                : (result.Succeeded && result.Failed == 0 ? ids : new List<int>());
+            var gone = removed.ToHashSet();
+            rows.RemoveAll(x => gone.Contains(x.PayOrderID));
+            unpaid.RemoveAll(x => gone.Contains(x.PayOrderID));
+            var deleted = removed.Count;
+            var skipped = ids.Count - deleted;
+            if (progDone < progTotal)
+            {
+                progDone = progTotal;
+                progStatus = Locale.T("acc.removeProgress", progDone, progTotal);
                 await PaintAsync();
             }
-            busy = false;
+            await Task.Delay(350);
+            allRows = rows.Count > 0 && rows.All(x => x.Selected);
             ShowPopup(skipped == 0 ? Locale.T("acc.removedCount", deleted) : Locale.T("acc.removePartial", deleted, skipped), skipped > 0);
-            allRows = false;
         }
         catch (Exception ex)
         {

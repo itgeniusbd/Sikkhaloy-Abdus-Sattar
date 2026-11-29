@@ -13,14 +13,17 @@ public sealed class PaymentSmsService
     private readonly ReportsService _reports;
     private readonly LocalOfficeMode _local;
     private readonly OfficeSmsGateway _gateway;
+    private readonly Push.PushNotifier _push;
 
     public PaymentSmsService(
-        EduConnectionFactory connections, ReportsService reports, LocalOfficeMode local, OfficeSmsGateway gateway)
+        EduConnectionFactory connections, ReportsService reports, LocalOfficeMode local, OfficeSmsGateway gateway,
+        Push.PushNotifier push)
     {
         _connections = connections;
         _reports = reports;
         _local = local;
         _gateway = gateway;
+        _push = push;
     }
 
     public async Task<PaymentSmsSettingDto> GetSettingAsync(SessionSnapshot session, CancellationToken cancellationToken)
@@ -106,7 +109,7 @@ ORDER BY pr.PayOrderID
             details.ToString(), cancellationToken);
     }
 
-    public async Task<AccountsResult> SendInventorySaleAsync(SessionSnapshot session, int saleId, CancellationToken cancellationToken)
+    public async Task<AccountsResult> SendInventorySaleAsync(SessionSnapshot session, int saleId, CancellationToken cancellationToken, bool sendSms = true)
     {
         if (saleId <= 0)
             return new AccountsResult { Error = "acc.needReceipt" };
@@ -165,6 +168,14 @@ ORDER BY l.SaleLineID
                     details.Append(" x").Append(Fmt(qty));
             }
         }
+
+        if (studentId > 0)
+        {
+            await _push.NotifyPaymentAsync(session, studentId, studentCode, party, amount, receiptNo, false,
+                cancellationToken, details.ToString(), due, "sale");
+        }
+        if (!sendSms)
+            return new AccountsResult { Succeeded = true };
 
         phone = (phone ?? "").Trim();
         if (!IsValidBdMobile(phone))
@@ -244,7 +255,11 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
             balance = value is null or DBNull ? 0 : Convert.ToInt32(value);
         }
 
+        // Two independent buttons: SMS only, or push only (the push needs no SMS balance and no phone number).
+        var pushOnly = string.Equals(request.Channel, "push", StringComparison.OrdinalIgnoreCase);
+        var summary = new DueSendSummary { Selected = ids.Count, SmsBalance = balance, PushOnly = pushOnly };
         var jobs = new List<(int StudentId, string Phone, string Message, int Count)>();
+        var duePushes = new List<(int StudentId, string Code, string Name, decimal Due, string Details)>();
         foreach (var id in ids)
         {
             var detail = await _reports.GetDueDetailsAsync(session, id, request.RoleId, cancellationToken);
@@ -252,6 +267,13 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
                 detail = await LookupStudentAsync(con, session.SchoolID, id, cancellationToken);
             if (detail.StudentID <= 0)
             {
+                summary.NoDue++;
+                jobs.Add((0, "", "", 0));
+                continue;
+            }
+            if (detail.Due <= 0)
+            {
+                summary.NoDue++;
                 jobs.Add((0, "", "", 0));
                 continue;
             }
@@ -259,19 +281,35 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
             var dueDetails = string.Join(", ", detail.Lines.Select(x =>
                 $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} Tk"));
             var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school);
+            // The push always carries every head (খাত) and month, even when the SMS template leaves {DueDetails} out.
+            duePushes.Add((detail.StudentID, detail.ID, detail.Name, detail.Due,
+                string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} টাকা"))));
             if (!IsValidBdMobile(phone))
             {
+                summary.NoPhone++;
                 jobs.Add((detail.StudentID, phone, msg, 0));
                 continue;
             }
             jobs.Add((detail.StudentID, phone, msg, SmsCount(msg)));
         }
 
+        // Push-only button: free push (text or voice by the school's payment mode), whatever the SMS balance or phone numbers are.
+        // The SMS button never sends a push.
+        if (pushOnly)
+        {
+            await SendDuePushesAsync(session, duePushes, summary, cancellationToken);
+            return new AccountsResult { Succeeded = summary.PushQueued > 0, Count = summary.PushQueued, Summary = summary };
+        }
+
         var needed = jobs.Sum(x => x.Count);
+        summary.SmsNeeded = needed;
         if (needed == 0)
-            return new AccountsResult { Succeeded = false, Failed = ids.Count, Error = "acc.smsNoPhone" };
+            return new AccountsResult { Succeeded = false, Failed = ids.Count, Error = "acc.smsNoPhone", Summary = summary };
         if (balance < needed)
-            return new AccountsResult { Error = "acc.smsLow", Count = balance };
+        {
+            summary.SmsLowBalance = true;
+            return new AccountsResult { Succeeded = false, Error = "acc.smsLow", Count = balance, Summary = summary };
+        }
 
         var sent = 0;
         var failed = 0;
@@ -319,7 +357,81 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
             sent++;
         }
 
-        return new AccountsResult { Succeeded = sent > 0, Saved = sent, Failed = failed, Count = sent };
+        summary.SmsSent = sent;
+        summary.SmsFailed = failed - summary.NoDue - summary.NoPhone;
+        if (summary.SmsFailed < 0)
+            summary.SmsFailed = 0;
+        return new AccountsResult { Succeeded = sent > 0, Saved = sent, Failed = failed, Count = sent, Summary = summary };
+    }
+
+    private async Task SendDuePushesAsync(
+        SessionSnapshot session, List<(int StudentId, string Code, string Name, decimal Due, string Details)> duePushes,
+        DueSendSummary summary, CancellationToken cancellationToken)
+    {
+        foreach (var due in duePushes)
+        {
+            var pushed = await _push.NotifyStudentDueAsync(session, due.StudentId, due.Code, due.Name, due.Due, due.Details, cancellationToken);
+            summary.PushMode = pushed.Mode;
+            switch (pushed.Status)
+            {
+                case "queued":
+                    summary.PushQueued++;
+                    if (pushed.Devices == 0)
+                        summary.PushNoDevice++;
+                    break;
+                case "dup":
+                    summary.PushDuplicate++;
+                    break;
+                case "off":
+                    summary.PushOff = "off";
+                    break;
+                case "payment":
+                    summary.PushOff = "payment";
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Read-only preview of <see cref="SendDueSmsAsync"/> (same template and message rules) for the AI confirm card:
+    /// one sample message, valid/invalid phone counts and the total SMS parts. Sends nothing.
+    /// </summary>
+    public async Task<DueSmsPreview> PreviewDueSmsAsync(SessionSnapshot session, IReadOnlyList<string> ids, string? roleId, CancellationToken cancellationToken)
+    {
+        var preview = new DueSmsPreview();
+        if (ids.Count == 0)
+            return preview;
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+        var template = await ReadDueTemplateAsync(con, session.SchoolID, cancellationToken);
+        var school = await SessionSchool.ResolveNameAsync(session, con, cancellationToken);
+        await using (var bal = new SqlCommand("SELECT TOP 1 SMS_Balance FROM dbo.SMS WHERE SchoolID = @SchoolID", con))
+        {
+            bal.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            var value = await bal.ExecuteScalarAsync(cancellationToken);
+            preview.Balance = value is null or DBNull ? 0 : Convert.ToInt32(value);
+        }
+        foreach (var id in ids)
+        {
+            var detail = await _reports.GetDueDetailsAsync(session, id, roleId, cancellationToken);
+            if (detail.StudentID <= 0 || detail.Due <= 0)
+            {
+                preview.Skipped++;
+                continue;
+            }
+            var dueDetails = string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} Tk"));
+            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school);
+            if (!IsValidBdMobile((detail.Phone ?? "").Trim()))
+            {
+                preview.InvalidPhones++;
+                continue;
+            }
+            preview.ValidPhones++;
+            preview.TotalParts += SmsCount(msg);
+            preview.Sample ??= msg;
+        }
+        preview.HasTemplate = !string.IsNullOrWhiteSpace(template);
+        return preview;
     }
 
     public async Task TrySendAfterCollectAsync(
@@ -349,6 +461,47 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
         catch
         {
         }
+    }
+
+    /// <summary>
+    /// After a fee collection (background): free Web Push to the student's devices, then the receipt SMS when
+    /// <paramref name="sendSms"/> - unless the school turned on "পুশ গেলে SMS পাঠাবে না" and a device accepted the push.
+    /// </summary>
+    public async Task TryNotifyAfterCollectAsync(
+        SessionSnapshot session, int studentId, decimal amount, string receiptNo, string details, bool sendSms,
+        CancellationToken cancellationToken, bool sendPush = true)
+    {
+        if (!sendPush && !sendSms)
+            return;
+        string code = "", name = "";
+        decimal due = 0;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(cancellationToken);
+            await using var cmd = new SqlCommand(
+                "SELECT ID, StudentsName FROM dbo.Student WHERE StudentID = @SID AND SchoolID = @SchoolID", con);
+            cmd.Parameters.AddWithValue("@SID", studentId);
+            cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                code = reader["ID"]?.ToString() ?? "";
+                name = reader["StudentsName"]?.ToString() ?? "";
+            }
+            await reader.CloseAsync();
+            if (!string.IsNullOrWhiteSpace(code))
+                due = await CurrentDueAsync(con, code, session.SchoolID, cancellationToken);
+        }
+        catch
+        {
+        }
+        // push and SMS are separate switches on the collect page: no push when the push switch is off
+        var pushed = sendPush && await _push.NotifyPaymentAsync(
+            session, studentId, code, name, amount, receiptNo, sendSms, cancellationToken, details, due);
+        if (!sendSms || pushed)
+            return;
+        await TrySendAfterCollectAsync(session, studentId, "", "", "", amount, receiptNo, details, cancellationToken);
     }
 
     private async Task<AccountsResult> SendCoreAsync(
@@ -634,16 +787,12 @@ WHERE st.ID = @ID AND st.SchoolID = @SchID AND po.SchoolID = @SchID
         await con.OpenAsync(cancellationToken);
         foreach (var row in request.Rows)
         {
-            if (!row.SendSms)
-                continue;
             var status = (row.Attendance ?? "").Trim();
-            if (status is not ("Abs" or "Late" or "Bunk"))
+            var pushable = Push.PushNotifier.IsPushAttendance(status);
+            if (!row.SendSms && !pushable)
                 continue;
             try
             {
-                if (await AttendanceSmsAlreadySentAsync(con, session, row.StudentID, request.AttendanceDate, cancellationToken))
-                    continue;
-
                 var phone = (row.Phone ?? "").Trim();
                 var name = row.Name ?? "";
                 var code = row.ID ?? "";
@@ -661,6 +810,15 @@ WHERE st.ID = @ID AND st.SchoolID = @SchID AND po.SchoolID = @SchID
                         phone = reader["SMSPhoneNo"]?.ToString() ?? phone;
                     }
                 }
+
+                // One attendance switch covers entry, exit, late, late absent and absent.
+                // "Skip SMS when the push arrived" replaces the SMS only after a device accepts it.
+                if (pushable && await _push.NotifyAttendanceAsync(session, row.StudentID, code, name, status, request.AttendanceDate, cancellationToken))
+                    continue;
+                if (!row.SendSms || status is not ("Abs" or "Late" or "Bunk"))
+                    continue;
+                if (await AttendanceSmsAlreadySentAsync(con, session, row.StudentID, request.AttendanceDate, cancellationToken))
+                    continue;
 
                 if (!IsValidBdMobile(phone))
                     continue;
@@ -733,4 +891,15 @@ WHERE oi.SchoolID = @SchoolID AND oi.StudentID = @SID
         var value = await cmd.ExecuteScalarAsync(cancellationToken);
         return value is not null and not DBNull;
     }
+}
+
+public sealed class DueSmsPreview
+{
+    public string? Sample { get; set; }
+    public int ValidPhones { get; set; }
+    public int InvalidPhones { get; set; }
+    public int Skipped { get; set; }
+    public int TotalParts { get; set; }
+    public int Balance { get; set; }
+    public bool HasTemplate { get; set; }
 }

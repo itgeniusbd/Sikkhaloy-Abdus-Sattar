@@ -107,7 +107,7 @@
     </div>
 
     <div class="att-table-wrap sj-grid">
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <colgroup>
                 <col class="col-pick" />
                 <col class="col-id" />
@@ -152,10 +152,10 @@
                                 <input type="checkbox" checked="@row.Selected" disabled="@busy" @onchange="e => SetSelected(row, e)" />
                             </label>
                         </td>
-                        <td>@row.ID</td>
-                        <td class="col-name si-name">@row.Name</td>
-                        <td>@row.RollNo</td>
-                        <td class="col-status">
+                        <td data-label="@Locale.T("si.id")">@row.ID</td>
+                        <td data-label="@Locale.T("att.studentName")" class="col-name si-name">@row.Name</td>
+                        <td data-label="@Locale.T("att.rollNo")">@row.RollNo</td>
+                        <td data-label="@Locale.T("att.status")" class="col-status">
                             <span class="readm-type att-status-row">
                                 @foreach (var status in Statuses)
                                 {
@@ -170,7 +170,7 @@
                                 }
                             </span>
                         </td>
-                        <td class="col-comment">
+                        <td data-label="@Locale.T("att.comment")" class="col-comment">
                             @if (!string.IsNullOrWhiteSpace(row.LeaveRange))
                             {
                                 <span class="att-leave">@row.LeaveRange</span>
@@ -178,9 +178,9 @@
                             <textarea class="att-comment @(row.Attendance == "Pre" ? "is-off" : null)"
                                       rows="3" @bind="row.Reason" disabled="@(busy || row.Attendance == "Pre")"></textarea>
                         </td>
-                        <td class="col-taken"><span class="att-taken">@(row.TakenBy ?? "—")</span></td>
-                        <td class="col-phone">@(row.Phone ?? "—")</td>
-                        <td class="act">
+                        <td data-label="@Locale.T("att.takenBy")" class="col-taken"><span class="att-taken">@(row.TakenBy ?? "—")</span></td>
+                        <td data-label="@Locale.T("emp.phone")" class="col-phone">@(row.Phone ?? "—")</td>
+                        <td data-label="@Locale.T("att.sms")" class="act">
                             <input type="checkbox" @bind="row.SendSms" disabled="@(busy || row.Attendance == "Pre")" />
                         </td>
                     </tr>

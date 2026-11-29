@@ -51,7 +51,7 @@
     </div>
 
     <div class="sj-grid att-table-wrap">
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("att.type")</th>
@@ -76,20 +76,20 @@
                 @foreach (var row in rows)
                 {
                     <tr>
-                        <td>
+                        <td data-label="@Locale.T("att.type")">
                             <span class="type-badge @(row.Type == "Employee" ? "type-emp" : "type-stu")">
                                 @(row.Type == "Employee" ? Locale.T("att.employee") : Locale.T("att.student"))
                             </span>
                         </td>
-                        <td>@row.ID</td>
-                        <td>@row.Name</td>
-                        <td>@row.ClassOrDesignation</td>
-                        <td>@row.LeaveType</td>
-                        <td>@row.StartDate.ToString("dd MMM yyyy")</td>
-                        <td>@row.EndDate.ToString("dd MMM yyyy")</td>
-                        <td>@row.Days</td>
-                        <td>@row.Description</td>
-                        <td class="act no-print">
+                        <td data-label="@Locale.T("si.id")">@row.ID</td>
+                        <td data-label="@Locale.T("si.name")">@row.Name</td>
+                        <td data-label="@Locale.T("si.class")">@row.ClassOrDesignation</td>
+                        <td data-label="@Locale.T("att.leaveType")">@row.LeaveType</td>
+                        <td data-label="@Locale.T("att.from")">@row.StartDate.ToString("dd MMM yyyy")</td>
+                        <td data-label="@Locale.T("att.to")">@row.EndDate.ToString("dd MMM yyyy")</td>
+                        <td data-label="@Locale.T("att.daysCount")">@row.Days</td>
+                        <td data-label="@Locale.T("att.reason")">@row.Description</td>
+                        <td data-label="@Locale.T("att.reprint")" class="act no-print">
                             @if (row.Type != "Employee")
                             {
                                 <button type="button" class="link-btn" disabled="@busy"

@@ -375,7 +375,7 @@
     {
         if (string.IsNullOrWhiteSpace(value) || value.StartsWith("00:00", StringComparison.Ordinal))
             return "-";
-        return value.Trim();
+        return ClockText.Format(value);
     }
 
     private static string NotifyClass(string attendance)

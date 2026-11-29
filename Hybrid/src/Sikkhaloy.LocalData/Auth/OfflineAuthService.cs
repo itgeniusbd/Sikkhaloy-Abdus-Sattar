@@ -101,6 +101,56 @@ public sealed class OfflineAuthService
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Background agent: the login saved on this PC for <paramref name="userName"/> (or, when null, the most recent
+    /// online login). Null when there is none. The token is used as saved; nothing is decrypted or re-entered.
+    /// </summary>
+    public async Task<SavedLogin?> GetSavedLoginAsync(string? userName, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var query = db.Sessions.AsNoTracking();
+        var cached = string.IsNullOrWhiteSpace(userName)
+            ? (await query.ToListAsync(cancellationToken)).OrderByDescending(x => x.CachedUtc).FirstOrDefault()
+            : await query.FirstOrDefaultAsync(x => x.UserName == userName, cancellationToken)
+              ?? (await query.ToListAsync(cancellationToken))
+                  .FirstOrDefault(x => string.Equals(x.UserName, userName, StringComparison.OrdinalIgnoreCase));
+        if (cached is null || string.IsNullOrWhiteSpace(cached.AccessToken))
+            return null;
+
+        return new SavedLogin(new SessionSnapshot
+        {
+            UserName = cached.UserName,
+            Role = cached.Role,
+            SchoolID = cached.SchoolID,
+            SchoolName = cached.SchoolName,
+            RegistrationID = cached.RegistrationID,
+            EducationYearID = cached.EducationYearID,
+            DeviceId = cached.DeviceId,
+            DisplayName = string.IsNullOrWhiteSpace(cached.DisplayName) ? cached.UserName : cached.DisplayName,
+            StudentID = cached.StudentID,
+            StudentClassID = cached.StudentClassID,
+            ClassID = cached.ClassID,
+            StudentCode = cached.StudentCode ?? "",
+            ClassName = cached.ClassName ?? "",
+            SectionName = cached.SectionName ?? ""
+        }, cached.AccessToken, cached.TokenExpiresAt);
+    }
+
+    /// <summary>Background agent: keeps the saved login's token after the server renewed it.</summary>
+    public async Task UpdateCachedTokenAsync(string userName, string accessToken, DateTimeOffset expiresAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(accessToken))
+            return;
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var existing = await db.Sessions.FindAsync(new object[] { userName }, cancellationToken);
+        if (existing is null || existing.TokenExpiresAt >= expiresAt)
+            return;
+        existing.AccessToken = accessToken;
+        existing.TokenExpiresAt = expiresAt;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<LoginResponse> TryOfflineLoginAsync(string userName, string password, CancellationToken cancellationToken = default)
     {
         try
@@ -199,3 +249,6 @@ public sealed class OfflineAuthService
         return CryptographicOperations.FixedTimeEquals(a, b);
     }
 }
+
+/// <summary>A login saved on this PC (session, its access token and when the token expires).</summary>
+public sealed record SavedLogin(SessionSnapshot Session, string AccessToken, DateTimeOffset ExpiresAt);

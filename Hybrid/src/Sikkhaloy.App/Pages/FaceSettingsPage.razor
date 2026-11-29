@@ -1,0 +1,552 @@
+@page "/attendance/face-settings"
+@inherits LocaleAwareComponent
+@implements IAsyncDisposable
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using System.Globalization
+@using Sikkhaloy.Shared.Face
+
+@* Face + GPS attendance: school location (geofence), enable switches and the face-match rules. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=11" />
+<div class="sms-ui-page fc-page fs-page">
+    <header class="sms-ui-hero">
+        <div class="sms-ui-hero-copy">
+            <span class="sms-ui-hero-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3"/><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/></svg>
+            </span>
+            <div>
+                <h1>@Locale.T("face.set.title")<span class="fs-light">@Info(Locale.T("face.set.sub"))</span></h1>
+            </div>
+        </div>
+    </header>
+
+    @if (loading)
+    {
+        <div class="sms-ui-alert is-info">@Locale.T("face.loading")</div>
+    }
+    else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+    {
+        <div class="sms-ui-alert is-warn">@FaceText.ErrorText(Locale, model?.LoadError ?? "face.badReply")</div>
+    }
+    else
+    {
+        @if (!model.SchemaReady)
+        {
+            <div class="sms-ui-alert is-warn">@Locale.T("face.dbNotReady")</div>
+        }
+            // the proof card is built once; it sits under the left column, or under the right one when the voice card there is short (Azure)
+            RenderFragment proofCard = @<section class="fs-card c-proof" style="--fs-accent:#64748b;--fs-tint:#e2e8f0">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.3-2h5.4L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="13" r="3.3"/></svg></span><h2>@Locale.T("face.set.proofH")</h2>
+                    @Info(Locale.T("face.set.proofNote"),
+                        Locale.T("face.set.proofText", model.ProofSamplePercent.ToString("0.##", CultureInfo.InvariantCulture)),
+                        model.ProofRetentionDays > 0 ? Locale.T("face.set.proofDays", model.ProofRetentionDays, model.ProofRetentionDays * 3) : Locale.T("face.set.proofKeep"),
+                        Locale.T("face.set.proofScore", model.ProofConfidentScore.ToString("0.00", CultureInfo.InvariantCulture)))</header>
+                <div class="fs-pills">
+                    <span class="fc-pill">@Locale.T("face.ui.sample", model.ProofSamplePercent.ToString("0.##", CultureInfo.InvariantCulture))</span>
+                    <span class="fc-pill">@(model.ProofRetentionDays > 0 ? Locale.T("face.ui.keepDays", model.ProofRetentionDays) : Locale.T("face.ui.keepForever"))</span>
+                    <span class="fc-pill">@Locale.T("face.ui.score", model.ProofConfidentScore.ToString("0.00", CultureInfo.InvariantCulture))</span>
+                </div>
+            </section>;
+        <div class="fs-cards @(VoiceTall ? "is-tall" : "is-short")">
+            <div class="fs-col fs-col-a">
+            @* ---------------- school location (geofence) ---------------- *@
+            <section class="fs-card c-loc" style="--fs-accent:#0ea5e9;--fs-tint:#e0f2fe">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></span><h2>@Locale.T("face.set.geo")</h2>@Info(Locale.T("face.set.geoNote"), Locale.T("face.set.tip"))</header>
+                <div class="fs-fields">
+                    <div class="fs-field"><label class="fs-lab" for="fs-lat">@Locale.T("face.set.lat")</label>
+                        <input id="fs-lat" type="text" inputmode="decimal" @bind="latText" @bind:event="oninput" placeholder="@Locale.T("face.set.latPh")" /></div>
+                    <div class="fs-field"><label class="fs-lab" for="fs-lon">@Locale.T("face.set.lon")</label>
+                        <input id="fs-lon" type="text" inputmode="decimal" @bind="lonText" @bind:event="oninput" placeholder="@Locale.T("face.set.lonPh")" /></div>
+                    <div class="fs-field"><div class="fs-lab"><label for="fs-rad">@Locale.T("face.set.radius")</label>@Info(Locale.T("face.set.radiusHint"))</div>
+                        <input id="fs-rad" type="number" min="10" max="2000" @bind="radius" /></div>
+                </div>
+                <div class="fs-actions">
+                    <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="UseHereAsync">@Locale.T("face.set.here")</button>
+                    @if (!string.IsNullOrEmpty(hereNote)) { <span class="fc-muted">@hereNote</span> }
+                </div>
+            </section>
+
+            @* ---------------- on / off switches ---------------- *@
+            <section class="fs-card c-sw" style="--fs-accent:#10b981;--fs-tint:#d1fae5">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg></span><h2>@Locale.T("face.set.sw")</h2>@Info(Locale.T("face.set.swNote"))</header>
+                <div class="fs-opts">
+                    <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.KioskEnabled" /><span>@Locale.T("face.set.kiosk")</span></label>@Info(Locale.T("face.set.kioskD"))</div>
+                    <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.TeacherPhoneEnabled" /><span>@Locale.T("face.set.phone")</span></label>@Info(Locale.T("face.set.phoneD"))</div>
+                    <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.RejectMock" /><span>@Locale.T("face.set.mock")</span></label>@Info(Locale.T("face.set.mockD"))</div>
+                </div>
+            </section>
+
+            @* ---------------- auto absent ---------------- *@
+            <section class="fs-card c-aa fc-aa" style="--fs-accent:#f59e0b;--fs-tint:#fef3c7">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><h2>@Locale.T("face.set.aa")</h2>@Info(Locale.T("face.set.aaNote"), Locale.T("face.set.aaHelp"))</header>
+                <div class="fs-opts is-inline" role="radiogroup" aria-label="@Locale.T("face.set.aa")">
+                    <div class="fs-opt"><label class="fs-check"><input type="radio" name="fc-aa" checked="@(AaMode == "auto")" @onchange="@(() => SetAa("auto"))" /><span>@Locale.T("face.set.aaAuto")</span></label>@Info(Locale.T("face.set.aaAutoD"))</div>
+                    <div class="fs-opt"><label class="fs-check"><input type="radio" name="fc-aa" checked="@(AaMode == "on")" @onchange="@(() => SetAa("on"))" /><span>@Locale.T("face.set.aaOn")</span></label>@Info(Locale.T("face.set.aaOnD"))</div>
+                    <div class="fs-opt"><label class="fs-check"><input type="radio" name="fc-aa" checked="@(AaMode == "off")" @onchange="@(() => SetAa("off"))" /><span>@Locale.T("face.set.aaOff")</span></label>@Info(Locale.T("face.set.aaOffD"))</div>
+                </div>
+                <div class="fc-aa-state @(model.AutoAbsentActive ? "is-on" : "is-off")">
+                    <b>@Locale.T("face.set.aaNow"):</b>
+                    <span class="fc-pill @(model.AutoAbsentActive ? "is-ok" : "is-warn")">@Locale.T(model.AutoAbsentActive ? "face.set.aaIsOn" : "face.set.aaIsOff")</span>
+                    <span>@Locale.T("face.set.aaR." + model.AutoAbsentReason)</span>
+                    @if (AaMode == "auto" && model.DesktopActivity) { @Info(Locale.T("face.set.aaInfoAuto")) }
+                    @if (AaMode != savedAaMode) { <em class="fc-muted"> - @Locale.T("face.set.aaUnsaved")</em> }
+                </div>
+                @if (AaMode == "on" && model.DesktopRecent)
+                {
+                    <div class="sms-ui-alert is-warn">@Locale.T("face.set.aaWarnOn", model.AutoAbsentMixedMinutes.ToString(CultureInfo.InvariantCulture))</div>
+                }
+                @if (!model.AutoAbsentColumn)
+                {
+                    <div class="sms-ui-alert is-warn">@Locale.T("face.set.aaNoCol")</div>
+                }
+            </section>
+
+                @if (!ProofInB) { @proofCard }
+            </div>
+            <div class="fs-col fs-col-b">
+            @* ---------------- gate tablet voice ---------------- *@
+            <section class="fs-card c-voice fc-voice" style="--fs-accent:#8b5cf6;--fs-tint:#ede9fe">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></span><h2>@Locale.T("face.voice.h")</h2>@Info(Locale.T("face.voice.note"))</header>
+                @if (!model.VoiceColumns)
+                {
+                    <div class="sms-ui-alert is-warn">@Locale.T("face.voice.noColumns")</div>
+                }
+                <div class="fs-fields is-stack">
+                    <div class="fs-field"><div class="fs-lab"><label for="fs-prov">@Locale.T("face.voice.provider")</label>@Info(Locale.T("face.voice.p.browser"), Locale.T("face.voice.p.azure"), Locale.T("face.voice.p.elevenlabs"), Locale.T("face.voice.p.voicestudio"))</div>
+                        <select id="fs-prov" @bind="VoiceProviderValue" @bind:after="OnProviderChangedAsync">
+                            <option value="browser">@Locale.T("face.voice.p.browser.short")</option>
+                            <option value="azure">@Locale.T("face.voice.p.azure.short")</option>
+                            <option value="elevenlabs">@Locale.T("face.voice.p.elevenlabs.short")</option>
+                            <option value="voicestudio">@Locale.T("face.voice.p.voicestudio.short")</option>
+                        </select></div>
+                    @if (VoiceProviderValue == "elevenlabs" && VoicePickerOn)
+                    {
+                        <div class="fs-field"><div class="fs-lab"><label for="fs-vid">@Locale.T("face.voice.id")</label>@Info(Locale.T("face.voice.el.hint"), Locale.T("face.voice.idHint.elevenlabs"))</div>
+                            <div class="fc-voice-pick">
+                                <select id="fs-vid" @bind="VoiceChoice">
+                                    <option value="">@Locale.T("face.voice.el.choose")</option>
+                                    @foreach (var v in voiceList!.Voices)
+                                    {
+                                        <option value="@v.VoiceId">@VoiceLabel(v)</option>
+                                    }
+                                    <option value="@CustomValue">@Locale.T("face.voice.el.custom")</option>
+                                </select>
+                                @if (!string.IsNullOrEmpty(SelectedVoice?.PreviewUrl))
+                                {
+                                    <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || voiceBusy)" @onclick="PreviewAsync"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5z"/></svg><span>@Locale.T("face.voice.el.preview")</span></button>
+                                }
+                            </div>
+                            @if (ShowCustomId)
+                            {
+                                <input type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="@Locale.T("face.voice.el.customId")" aria-label="@Locale.T("face.voice.el.customId")" @bind="model.VoiceId" @bind:event="oninput" />
+                            }</div>
+                    }
+                    else if (VoiceProviderValue != "browser")
+                    {
+                        <div class="fs-field"><div class="fs-lab"><label for="fs-vid">@Locale.T("face.voice.id")</label>@Info(Locale.T("face.voice.idHint." + VoiceProviderValue))</div>
+                            <input id="fs-vid" type="text" maxlength="100" autocomplete="off" spellcheck="false" @bind="model.VoiceId" @bind:event="oninput" />
+                            @if (VoiceProviderValue == "elevenlabs" && voicesLoading)
+                            {
+                                <small class="fc-muted">@Locale.T("face.voice.el.loading")</small>
+                            }
+                            else if (VoiceProviderValue == "elevenlabs" && voiceList is { Configured: true, Failed: true })
+                            {
+                                <small class="fc-bad">@Locale.T("face.voice.el.failed")@ListReason</small>
+                            }</div>
+                    }
+                </div>
+                @if (VoiceProviderValue != "browser")
+                {
+                    <p class="fc-voice-state">
+                        <span class="fc-pill @(VoiceReady ? "is-ok" : "is-warn")">@Locale.T(VoiceReady ? "face.voice.ready" : "face.voice.notReady")</span>
+                    </p>
+                    @if (VoiceProviderValue == "elevenlabs")
+                    {
+                        <div class="fc-credit-box @(credits is { Zero: true } ? "is-zero" : credits is { Low: true } ? "is-low" : null)">
+                            <div class="fs-credit-head"><h3>@Locale.T("face.vc.h")</h3>@Info(Locale.T("face.vc.note"))</div>
+                            @if (credits is null || !string.IsNullOrWhiteSpace(credits.LoadError))
+                            {
+                                <small>@Locale.T("face.vc.loading")</small>
+                            }
+                            else if (credits.PerThousand <= 0)
+                            {
+                                <small>@Locale.T("face.vc.free")</small>
+                            }
+                            else if (!credits.Ready)
+                            {
+                                <span class="fc-credit-msg is-warn">@Locale.T("face.vc.notReady")</span>
+                            }
+                            else
+                            {
+                                <p class="fc-credit-row">
+                                    <span>@Locale.T("face.vc.balance")</span>
+                                    <b class="fc-credit-num">@credits.Balance.ToString("N0", CultureInfo.InvariantCulture) @Locale.T("face.vc.unit")</b>
+                                    @if (credits.Zero) { <span class="fc-credit-msg is-bad">@Locale.T("face.vc.zero")</span> }
+                                    else if (credits.Low) { <span class="fc-credit-msg is-warn">@Locale.T("face.vc.low")</span> }
+                                    else { <span class="fc-pill is-ok">@Locale.T("face.vc.ok")</span> }
+                                </p>
+                                <p class="fc-credit-row">
+                                    <span>@RateText(credits)</span>
+                                    @if (!credits.Zero) { <span>@Locale.T("face.vc.approx", credits.ApproxChars.ToString("N0", CultureInfo.InvariantCulture))</span> }
+                                </p>
+                                <a class="sms-ui-btn @(credits.Zero || credits.Low ? null : "is-ghost")" href="ai/billing">@Locale.T("face.vc.recharge")</a>
+                            }
+                        </div>
+                    }
+                    <div class="fs-opts">
+                        @if (VoiceNeedsConsent)
+                        {
+                            <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.VoiceConsent" /><span>@Locale.T("face.voice.consent")</span></label>
+                                @Info(Locale.T("face.voice.consentNote"), model.VoiceConsent && !string.IsNullOrEmpty(model.VoiceConsentBy) ? Locale.T("face.voice.consentBy", model.VoiceConsentBy, model.VoiceConsentAt) : "")</div>
+                        }
+                        <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.VoiceWarm" /><span>@Locale.T("face.voice.warm")</span></label>@Info(Locale.T("face.voice.warmD"))</div>
+                    </div>
+                    <div class="fs-actions">
+                        <button type="button" class="sms-ui-btn is-ghost" disabled="@(busy || voiceBusy)" @onclick="TestVoiceAsync">@Locale.T(voiceBusy ? "face.voice.testing" : "face.voice.test")</button>
+                        @if (!string.IsNullOrEmpty(voiceNote)) { <span class="@(voiceOk ? "fc-ok" : "fc-bad")">@voiceNote</span> }
+                        @if (VoiceProviderValue == "voicestudio") { @Info(Locale.T("face.voice.credit")) }
+                    </div>
+                }
+            </section>
+
+            @* ---------------- face-match rules ---------------- *@
+            <section class="fs-card c-rules" style="--fs-accent:#ec4899;--fs-tint:#fce7f3">
+                <header class="fs-head"><span class="fs-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg></span><h2>@Locale.T("face.set.rules")</h2>@Info(Locale.T("face.set.rulesNote"))</header>
+                <div class="fs-opts">
+                    <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.TeacherLiveness" /><span>@Locale.T("face.set.tLive")</span></label>@Info(Locale.T("face.set.tLiveD"))</div>
+                    <div class="fs-opt"><label class="fs-check"><input type="checkbox" @bind="model.StudentLiveness" /><span>@Locale.T("face.set.sLive")</span></label>@Info(Locale.T("face.set.sLiveD"))</div>
+                </div>
+                <div class="fs-fields fs-gap-top">
+                    <div class="fs-field"><label class="fs-lab" for="fs-mode">@Locale.T("face.set.mode")</label>
+                        <select id="fs-mode" @bind="model.LivenessMode">
+                            <option value="Blink">@Locale.T("face.set.blink")</option>
+                            <option value="Turn">@Locale.T("face.set.turn")</option>
+                        </select></div>
+                    <div class="fs-field"><div class="fs-lab"><label for="fs-max">@Locale.T("face.set.max")</label>@Info(Locale.T("face.set.maxHint"))</div>
+                        <input id="fs-max" type="text" inputmode="decimal" @bind="maxText" @bind:event="oninput" /></div>
+                    <div class="fs-field"><div class="fs-lab"><label for="fs-margin">@Locale.T("face.set.margin")</label>@Info(Locale.T("face.set.marginHint"))</div>
+                        <input id="fs-margin" type="text" inputmode="decimal" @bind="marginText" @bind:event="oninput" /></div>
+                </div>
+            </section>
+                @if (ProofInB) { @proofCard }
+            </div>
+        </div>
+
+        <div class="fs-savebar">
+            <button type="button" class="sms-ui-btn" disabled="@(busy || !model.SchemaReady)" @onclick="SaveAsync">@Locale.T("face.save")</button>
+            <button type="button" class="sms-ui-btn is-ghost" disabled="@busy" @onclick="LoadAsync">@Locale.T("face.refresh")</button>
+            @if (!string.IsNullOrEmpty(message)) { <span class="@(saved ? "fc-ok" : "fc-bad")">@message</span> }
+            <span class="fs-priv"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span> @Locale.T("face.set.privacyH").TrimEnd(':', ' ')@Info(Locale.T("face.set.privacy"))</span>
+        </div>
+    }
+</div>
+
+@code {
+    private FaceSettingsDto? model;
+    private IJSObjectReference? infoModule;
+
+    // the small (i) icon: opens a popover with the explanation (click / tap, closes on outside click or Esc: face-info.js). Only the one-line label stays on the page.
+    private RenderFragment Info(params string[] texts) => @<span class="fs-info">
+        <button type="button" class="fs-info-btn" aria-expanded="false" aria-haspopup="true" aria-label="@Locale.T("face.ui.info")" title="@Locale.T("face.ui.info")"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg></button>
+        <span class="fs-pop" role="note">@foreach (var text in texts.Where(x => !string.IsNullOrWhiteSpace(x))) { <span>@text</span> }</span>
+    </span>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            infoModule = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-info.js?v=2");
+            await infoModule.InvokeVoidAsync("attach");
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // no popovers (the page still works: the sentences just stay hidden)
+        }
+    }
+    private bool loading = true;
+    private bool busy;
+    private bool saved;
+    private string? message;
+    private string latText = "";
+    private string lonText = "";
+    private string maxText = "0.50";
+    private string marginText = "0.08";
+    private int radius = 50;
+    private string? hereNote;
+    private IJSObjectReference? module;
+    private IJSObjectReference? voiceModule;
+    private bool voiceBusy;
+    private bool voiceOk;
+    private string? voiceNote;
+    private FaceVoiceListDto? voiceList;     // the voices of the server's ElevenLabs account (null = not asked yet)
+    private bool voicesLoading;
+    // " (HTTP 401 missing_permissions)": why the list failed, in the provider's words (no key); a SyncApi that does not know the endpoint says so
+    private string ListReason =>
+        !string.IsNullOrEmpty(voiceList?.LoadError) ? " (" + FaceText.ErrorText(Locale, voiceList!.LoadError) + ")"
+        : !string.IsNullOrEmpty(voiceList?.Reason) ? " (" + voiceList!.Reason + ")" : "";
+    private bool voiceCustom;                  // "Other voice" chosen: the Voice ID is typed / pasted
+    private const string CustomValue = "__custom__";
+    private FaceVoiceCreditsDto? credits;     // the school's bought AI credits + the ElevenLabs rate (null = not loaded yet)
+
+    // "1 credit per 500 characters" when the rate makes that a whole number (the default 2 per 1000), else "N credits per 1000 characters"
+    private string RateText(FaceVoiceCreditsDto c)
+    {
+        var per500 = c.PerThousand / 2m;
+        return per500 >= 1 && per500 == decimal.Truncate(per500)
+            ? Locale.T("face.vc.rate500", per500.ToString("0", CultureInfo.InvariantCulture))
+            : Locale.T("face.vc.rate", c.PerThousand.ToString("0.##", CultureInfo.InvariantCulture));
+    }
+
+    // the drop-down is shown when the server could list the account's voices; otherwise the Voice ID stays a text box
+    private bool VoicePickerOn => voiceList is { Failed: false, Voices.Count: > 0 };
+    private bool VoiceTall => VoiceProviderValue is "elevenlabs" or "voicestudio" or "azure";
+    private bool ProofInB => VoiceProviderValue == "azure";
+    private FaceVoiceItemDto? SelectedVoice =>
+        string.IsNullOrWhiteSpace(model?.VoiceId) || voiceList is null ? null : voiceList.Voices.FirstOrDefault(v => v.VoiceId == model.VoiceId!.Trim());
+    // a saved Voice ID that is not in the account list (another account, typed by hand) is shown as "Other voice" with its ID in the box
+    private bool ShowCustomId => voiceCustom || (!string.IsNullOrWhiteSpace(model?.VoiceId) && SelectedVoice is null);
+    private string VoiceChoice
+    {
+        get => ShowCustomId ? CustomValue : SelectedVoice?.VoiceId ?? "";
+        set
+        {
+            if (model is null)
+                return;
+            voiceNote = null;
+            _ = StopPreviewAsync();
+            if (value == CustomValue)
+            {
+                voiceCustom = true;
+                return;
+            }
+            voiceCustom = false;
+            model.VoiceId = value;
+        }
+    }
+    private string VoiceLabel(FaceVoiceItemDto v)
+    {
+        var extra = string.Join(", ", new[] { v.Language, v.Gender }.Where(x => !string.IsNullOrEmpty(x)));
+        return extra.Length == 0 ? v.Name : $"{v.Name} ({extra})";
+    }
+
+    private Task OnProviderChangedAsync() => VoiceProviderValue == "elevenlabs" ? EnsureVoicesAsync() : Task.CompletedTask;
+
+    private async Task EnsureVoicesAsync()
+    {
+        if (voicesLoading || (voiceList is not null && !voiceList.Failed))
+            return;
+        voicesLoading = true;
+        try
+        {
+            voiceList = await FaceApi.GetElevenVoicesAsync(Session.AccessToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            voiceList = new FaceVoiceListDto { Configured = true, Failed = true };
+        }
+        voicesLoading = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PreviewAsync()
+    {
+        var url = SelectedVoice?.PreviewUrl;
+        if (string.IsNullOrEmpty(url))
+            return;
+        try
+        {
+            voiceModule ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/voice-test.js?v=2");
+            if (!await voiceModule.InvokeAsync<bool>("playUrl", url))
+            {
+                voiceOk = false;
+                voiceNote = Locale.T("face.voice.el.previewFail");
+            }
+        }
+        catch (JSException)
+        {
+            voiceOk = false;
+            voiceNote = Locale.T("face.voice.el.previewFail");
+        }
+    }
+
+    private async Task StopPreviewAsync()
+    {
+        if (voiceModule is null)
+            return;
+        try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
+    }
+
+    private async Task RefreshCreditsAsync() => credits = await FaceApi.GetVoiceCreditsAsync(Session.AccessToken);
+
+    // the voice service of the form (the server sends "browser" when nothing was chosen)
+    private string VoiceProviderValue
+    {
+        get => string.IsNullOrEmpty(model?.VoiceProvider) ? "browser" : model!.VoiceProvider!;
+        set
+        {
+            if (model is not null)
+                model.VoiceProvider = value;
+            voiceNote = null;
+        }
+    }
+    private bool VoiceReady => model is not null && model.VoiceReadyProviders.Contains(VoiceProviderValue);
+    // a custom voice id of ElevenLabs / VoiceStudio is a cloned voice: it needs the speaker's permission
+    private bool VoiceNeedsConsent => VoiceProviderValue is "elevenlabs" or "voicestudio" && !string.IsNullOrWhiteSpace(model?.VoiceId);
+
+    private async Task TestVoiceAsync()
+    {
+        if (model is null)
+            return;
+        voiceBusy = true;
+        voiceNote = null;
+        var result = await FaceApi.TestVoiceAsync(Session.AccessToken, new FaceVoiceTestRequest
+        {
+            Provider = VoiceProviderValue,
+            VoiceId = model.VoiceId,
+            Text = Locale.T("face.voice.testText"),
+            Lang = Locale.Code == "en" ? "en" : "bn",
+            Consent = model.VoiceConsent
+        });
+        voiceOk = result.Succeeded && !string.IsNullOrEmpty(result.AudioBase64);
+        if (voiceOk)
+        {
+            try
+            {
+                voiceModule ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/voice-test.js?v=2");
+                await voiceModule.InvokeAsync<bool>("playBase64", result.AudioBase64);
+                voiceNote = Locale.T(result.Fallback ? "face.vc.testFallback" : result.Cached ? "face.voice.testCached" : "face.voice.testOk");
+            }
+            catch (JSException)
+            {
+                voiceOk = false;
+                voiceNote = FaceText.ErrorText(Locale, "face.badReply");
+            }
+        }
+        else
+            voiceNote = FaceText.ErrorText(Locale, result.Error ?? "face.badReply") + (string.IsNullOrEmpty(result.Detail) ? "" : " (" + result.Detail + ")");
+        if (VoiceProviderValue == "elevenlabs")
+            await RefreshCreditsAsync();          // the test may have used credits
+        voiceBusy = false;
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    // the auto-absent choice: auto | on | off (the server resolves it; the stored NULL / 1 / 0 never shows here)
+    private string AaMode => model?.AutoAbsentMode ?? "auto";
+    private string savedAaMode = "auto";   // what the server has now (the radios may differ until Save)
+    private void SetAa(string mode)
+    {
+        if (model is not null)
+            model.AutoAbsentMode = mode;
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        message = null;
+        model = await FaceApi.GetSettingsAsync(Session.AccessToken);
+        if (string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            await RefreshCreditsAsync();
+            voiceCustom = false;
+            if (VoiceProviderValue == "elevenlabs")
+                _ = EnsureVoicesAsync();          // not awaited: the page shows at once, the drop-down appears when the list arrives
+            savedAaMode = model.AutoAbsentMode ?? "auto";
+            latText = model.Latitude?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
+            lonText = model.Longitude?.ToString("0.######", CultureInfo.InvariantCulture) ?? "";
+            radius = model.RadiusMeters;
+            maxText = model.MaxDistance.ToString("0.00", CultureInfo.InvariantCulture);
+            marginText = model.LowScoreMargin.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+        loading = false;
+    }
+
+    private static bool TryNumber(string text, out double value) =>
+        double.TryParse((text ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+    private async Task UseHereAsync()
+    {
+        busy = true;
+        hereNote = Locale.T("face.set.hereGetting");
+        try
+        {
+            module ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/face-core.js?v=4");
+            await module.InvokeVoidAsync("setLang", Locale.Code);
+            var fix = await module.InvokeAsync<Fix>("getPosition", 20000);
+            latText = fix.Latitude.ToString("0.######", CultureInfo.InvariantCulture);
+            lonText = fix.Longitude.ToString("0.######", CultureInfo.InvariantCulture);
+            hereNote = Locale.T("face.set.hereDone", fix.Accuracy.ToString("0", CultureInfo.InvariantCulture));
+        }
+        catch (JSException ex)
+        {
+            hereNote = ex.Message.Replace("Error: ", "").Split('\n')[0];
+        }
+        busy = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (model is null)
+            return;
+        saved = false;
+        message = null;
+        if (!string.IsNullOrWhiteSpace(latText) || !string.IsNullOrWhiteSpace(lonText))
+        {
+            if (!TryNumber(latText, out var lat) || !TryNumber(lonText, out var lon))
+            {
+                message = FaceText.ErrorText(Locale, "face.badLocation");
+                return;
+            }
+            model.Latitude = lat;
+            model.Longitude = lon;
+        }
+        else
+        {
+            model.Latitude = null;
+            model.Longitude = null;
+        }
+        if (!TryNumber(maxText, out var max) || !TryNumber(marginText, out var margin))
+        {
+            message = FaceText.ErrorText(Locale, "face.badThreshold");
+            return;
+        }
+        model.MaxDistance = max;
+        model.LowScoreMargin = margin;
+        model.RadiusMeters = radius;
+        busy = true;
+        var result = await FaceApi.SaveSettingsAsync(Session.AccessToken, model);
+        busy = false;
+        saved = result.Succeeded;
+        var text = result.Succeeded ? Locale.T("face.saved") : FaceText.ErrorText(Locale, result.Error);
+        if (result.Succeeded)
+            await LoadAsync();   // the resolved auto-absent state after the save
+        message = text;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+        if (infoModule is not null)
+        {
+            try { await infoModule.InvokeVoidAsync("detach"); await infoModule.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+        if (voiceModule is not null)
+        {
+            try { await voiceModule.InvokeVoidAsync("stop"); await voiceModule.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
+
+    private sealed class Fix
+    {
+        public double Latitude { get; set; }
+        public double Longitude { get; set; }
+        public double Accuracy { get; set; }
+    }
+}

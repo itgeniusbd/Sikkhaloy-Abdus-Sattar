@@ -7,6 +7,7 @@
 @inject ISyncApiClient Api
 @inject OfflineAuthService OfflineAuth
 @inject IJSRuntime JS
+@inject AuthorityAccess Access
 @using Sikkhaloy.App.Pages
 
 <style>
@@ -143,15 +144,18 @@
             </button>
             <div class="ad-header-spacer"></div>
             <div class="header-actions">
-                <a class="ad-mail" href="authority/messages" title="@Locale.T("msg.inbox")">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="currentColor" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5L4 8V6l8 5 8-5v2z"/>
-                    </svg>
-                    @if (unread > 0)
-                    {
-                        <span class="ad-mail-badge">@(unread > 99 ? "99+" : unread.ToString())</span>
-                    }
-                </a>
+                @if (Access.Allows(AuthorityPageCatalog.Messages) == true)
+                {
+                    <a class="ad-mail" href="authority/messages" title="@Locale.T("msg.inbox")">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="currentColor" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5L4 8V6l8 5 8-5v2z"/>
+                        </svg>
+                        @if (unread > 0)
+                        {
+                            <span class="ad-mail-badge">@(unread > 99 ? "99+" : unread.ToString())</span>
+                        }
+                    </a>
+                }
                 <LanguageSwitch />
                 <span class="badge @(online ? "on" : "off")">@(online ? Locale.T("online") : Locale.T("offline"))</span>
                 <button type="button" class="ad-header-logout" @onclick="Logout">
@@ -291,6 +295,7 @@
         Locale.Changed += OnLocale;
         Nav.LocationChanged += OnLocation;
         Session.Changed += OnSession;
+        Access.Changed += OnSession;
         photoUrl = Sync.GetProfilePhotoDataUrl(Session.Current!.RegistrationID);
         await LoadPhotoAsync();
         await LoadUnreadAsync();
@@ -477,6 +482,12 @@
         {
             if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
                 return;
+            await Access.RefreshAsync();
+            if (Access.Allows(AuthorityPageCatalog.Messages) == false)
+            {
+                unread = 0;
+                return;
+            }
             unread = (await Api.GetAuthorityUnreadAsync(Session.AccessToken!)).Count;
             await InvokeAsync(StateHasChanged);
         }
@@ -528,5 +539,6 @@
         Locale.Changed -= OnLocale;
         Nav.LocationChanged -= OnLocation;
         Session.Changed -= OnSession;
+        Access.Changed -= OnSession;
     }
 }

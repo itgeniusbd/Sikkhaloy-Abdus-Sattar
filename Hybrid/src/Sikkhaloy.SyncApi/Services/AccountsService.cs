@@ -5,7 +5,7 @@ using Sikkhaloy.Shared.Auth;
 
 namespace Sikkhaloy.SyncApi.Services;
 
-public sealed class AccountsService
+public sealed partial class AccountsService
 {
     private readonly EduConnectionFactory _connections;
     private readonly PaymentSmsService _sms;
@@ -426,21 +426,56 @@ WHERE AssignRoleID = @ID AND SchoolID = @SchoolID
     }
 
     public async Task<IReadOnlyList<PayOrderStudentDto>> ListPayOrderStudentsAsync(
-        SessionSnapshot session, int classId, CancellationToken cancellationToken)
+        SessionSnapshot session, int classId, CancellationToken cancellationToken) =>
+        await ListPayOrderStudentsAsync(session, classId, null, cancellationToken);
+
+    public async Task<IReadOnlyList<PayOrderStudentDto>> ListPayOrderStudentsAsync(
+        SessionSnapshot session, int classId, string? ids, CancellationToken cancellationToken)
     {
+        var idList = (ids ?? "")
+            .Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var packed = new List<string>();
+        foreach (var part in idList)
+        {
+            packed.Add(part);
+            if (long.TryParse(part, out var number))
+                packed.Add(number.ToString());
+        }
+        var idBag = "," + string.Join(",", packed.Distinct(StringComparer.OrdinalIgnoreCase)) + ",";
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
         await using var cmd = new SqlCommand("""
-SELECT sc.StudentID, sc.StudentClassID, sc.ClassID, s.ID, s.StudentsName, sc.RollNo, ISNULL(sc.Is_New, 1) AS IsNew
+SELECT sc.StudentID, sc.StudentClassID, sc.ClassID,
+       ISNULL(sc.SubjectGroupID, 0) AS SubjectGroupID, ISNULL(sc.SectionID, 0) AS SectionID, ISNULL(sc.ShiftID, 0) AS ShiftID,
+       s.ID, s.StudentsName, sc.RollNo, ISNULL(sc.Is_New, 1) AS IsNew
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS s ON sc.StudentID = s.StudentID
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @YearID AND s.Status = N'Active'
   AND (@ClassID = 0 OR sc.ClassID = @ClassID)
+  AND (
+        @HasIds = 0
+        OR CHARINDEX(N',' + s.ID + N',', @Ids) > 0
+        OR (
+            TRY_CAST(s.ID AS bigint) IS NOT NULL
+            AND CHARINDEX(N',' + CAST(TRY_CAST(s.ID AS bigint) AS nvarchar(30)) + N',', @Ids) > 0
+            AND (
+                SELECT COUNT(DISTINCT sx.ID)
+                FROM dbo.Student AS sx
+                INNER JOIN dbo.StudentsClass AS scx ON scx.StudentID = sx.StudentID
+                WHERE scx.SchoolID = @SchoolID
+                  AND TRY_CAST(sx.ID AS bigint) = TRY_CAST(s.ID AS bigint)
+            ) = 1
+        )
+      )
 ORDER BY CASE WHEN ISNUMERIC(sc.RollNo) = 1 THEN CAST(sc.RollNo AS INT) ELSE 0 END, s.ID
 """, con);
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
         cmd.Parameters.AddWithValue("@YearID", session.EducationYearID);
         cmd.Parameters.AddWithValue("@ClassID", classId);
+        cmd.Parameters.AddWithValue("@HasIds", idList.Count == 0 ? 0 : 1);
+        cmd.Parameters.AddWithValue("@Ids", idList.Count == 0 ? "," : idBag);
         var items = new List<PayOrderStudentDto>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -450,6 +485,9 @@ ORDER BY CASE WHEN ISNUMERIC(sc.RollNo) = 1 THEN CAST(sc.RollNo AS INT) ELSE 0 E
                 StudentID = ToInt(reader["StudentID"]),
                 StudentClassID = ToInt(reader["StudentClassID"]),
                 ClassID = ToInt(reader["ClassID"]),
+                SubjectGroupID = ToInt(reader["SubjectGroupID"]),
+                SectionID = ToInt(reader["SectionID"]),
+                ShiftID = ToInt(reader["ShiftID"]),
                 ID = reader["ID"]?.ToString() ?? "",
                 Name = reader["StudentsName"]?.ToString() ?? "",
                 RollNo = NullString(reader["RollNo"]),
@@ -471,6 +509,7 @@ ORDER BY CASE WHEN ISNUMERIC(sc.RollNo) = 1 THEN CAST(sc.RollNo AS INT) ELSE 0 E
         await con.OpenAsync(cancellationToken);
         var saved = 0;
         var failed = 0;
+        var blocked = 0;
         foreach (var studentClassId in request.StudentClassIDs.Distinct())
         {
             int studentId, classId;
@@ -514,9 +553,9 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @YearID AND StudentClassID = @S
                     cnt.Parameters.AddWithValue("@RoleID", item.RoleID);
                     count = ToInt(await cnt.ExecuteScalarAsync(cancellationToken) ?? 0);
                 }
-                if (count >= limit)
+                if (limit > 0 && count >= limit)
                 {
-                    failed++;
+                    blocked++;
                     continue;
                 }
                 await using var cmd = new SqlCommand("""
@@ -545,25 +584,56 @@ VALUES
                 saved++;
             }
         }
-        return saved == 0 ? Fail("acc.payorderNone") : Ok(saved: saved, failed: failed);
+        if (saved == 0)
+            return Fail(blocked > 0 ? "acc.overLimit" : "acc.payorderNone");
+        return Ok(saved: saved, failed: failed + blocked);
     }
 
     public async Task<IReadOnlyList<UnpaidPayOrderDto>> ListUnpaidAsync(
-        SessionSnapshot session, int classId, int roleId, DateTime? endDate, CancellationToken cancellationToken)
+        SessionSnapshot session, int classId, int roleId, DateTime? endDate, string? ids, CancellationToken cancellationToken)
     {
+        var idList = (ids ?? "")
+            .Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var packed = new List<string>();
+        foreach (var part in idList)
+        {
+            packed.Add(part);
+            if (long.TryParse(part, out var number))
+                packed.Add(number.ToString());
+        }
+        var idBag = "," + string.Join(",", packed.Distinct(StringComparer.OrdinalIgnoreCase)) + ",";
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
         await using var cmd = new SqlCommand("""
 SELECT po.PayOrderID, po.RoleID, po.StudentID, po.ClassID, s.ID, s.StudentsName,
-       ISNULL(c.Class, N'') AS ClassName, r.Role, po.PayFor, po.Amount, po.StartDate, po.EndDate
+       ISNULL(c.Class, N'') AS ClassName, r.Role, po.PayFor, po.Amount, po.StartDate, po.EndDate,
+       ISNULL(sc.SubjectGroupID, 0) AS SubjectGroupID, ISNULL(sc.SectionID, 0) AS SectionID, ISNULL(sc.ShiftID, 0) AS ShiftID
 FROM dbo.Income_PayOrder AS po
 INNER JOIN dbo.Student AS s ON po.StudentID = s.StudentID
 INNER JOIN dbo.Income_Roles AS r ON po.RoleID = r.RoleID
 LEFT JOIN dbo.CreateClass AS c ON po.ClassID = c.ClassID
+LEFT JOIN dbo.StudentsClass AS sc ON sc.StudentClassID = po.StudentClassID
 WHERE po.SchoolID = @SchoolID AND po.EducationYearID = @YearID AND po.PaidAmount <= 0
   AND (@ClassID = 0 OR po.ClassID = @ClassID)
   AND (@RoleID = 0 OR po.RoleID = @RoleID)
   AND (@EndDate IS NULL OR po.EndDate <= @EndDate)
+  AND (
+        @HasIds = 0
+        OR CHARINDEX(N',' + s.ID + N',', @Ids) > 0
+        OR (
+            TRY_CAST(s.ID AS bigint) IS NOT NULL
+            AND CHARINDEX(N',' + CAST(TRY_CAST(s.ID AS bigint) AS nvarchar(30)) + N',', @Ids) > 0
+            AND (
+                SELECT COUNT(DISTINCT sx.ID)
+                FROM dbo.Student AS sx
+                INNER JOIN dbo.StudentsClass AS scx ON scx.StudentID = sx.StudentID
+                WHERE scx.SchoolID = @SchoolID
+                  AND TRY_CAST(sx.ID AS bigint) = TRY_CAST(s.ID AS bigint)
+            ) = 1
+        )
+      )
 ORDER BY s.ID, po.EndDate
 """, con);
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -571,6 +641,8 @@ ORDER BY s.ID, po.EndDate
         cmd.Parameters.AddWithValue("@ClassID", classId);
         cmd.Parameters.AddWithValue("@RoleID", roleId);
         cmd.Parameters.AddWithValue("@EndDate", (object?)endDate?.Date ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@HasIds", idList.Count == 0 ? 0 : 1);
+        cmd.Parameters.AddWithValue("@Ids", idList.Count == 0 ? "," : idBag);
         var items = new List<UnpaidPayOrderDto>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -581,6 +653,9 @@ ORDER BY s.ID, po.EndDate
                 RoleID = ToInt(reader["RoleID"]),
                 StudentID = ToInt(reader["StudentID"]),
                 ClassID = ToInt(reader["ClassID"]),
+                SubjectGroupID = ToInt(reader["SubjectGroupID"]),
+                SectionID = ToInt(reader["SectionID"]),
+                ShiftID = ToInt(reader["ShiftID"]),
                 ID = reader["ID"]?.ToString() ?? "",
                 Name = reader["StudentsName"]?.ToString() ?? "",
                 ClassName = NullString(reader["ClassName"]),
@@ -594,7 +669,11 @@ ORDER BY s.ID, po.EndDate
         return items;
     }
 
-    public async Task<AccountsResult> RemovePayOrdersAsync(SessionSnapshot session, RemovePayOrderRequest? request, CancellationToken cancellationToken)
+    public async Task<AccountsResult> RemovePayOrdersAsync(
+        SessionSnapshot session,
+        RemovePayOrderRequest? request,
+        Func<int, int, int, CancellationToken, Task>? onProgress,
+        CancellationToken cancellationToken)
     {
         var ids = request?.PayOrderIDs.Where(x => x > 0).Distinct().ToList() ?? [];
         if (ids.Count == 0)
@@ -603,6 +682,7 @@ ORDER BY s.ID, po.EndDate
         await con.OpenAsync(cancellationToken);
         var deletedIds = new List<int>();
         var skipped = 0;
+        var done = 0;
         foreach (var id in ids)
         {
             // Each pay order has its own transaction, so one failure cannot block the others.
@@ -643,6 +723,10 @@ WHERE PayOrderID = @ID AND SchoolID = @SchoolID AND PaidAmount <= 0
                 try { await tx.RollbackAsync(cancellationToken); } catch (InvalidOperationException) { }
                 skipped++;
             }
+
+            done++;
+            if (onProgress is not null)
+                await onProgress(done, ids.Count, deletedIds.Count, cancellationToken);
         }
         var result = Ok(saved: deletedIds.Count, failed: skipped);
         result.DeletedIds = deletedIds;
@@ -1239,67 +1323,212 @@ ORDER BY CASE WHEN sc.EducationYearID = @YearID THEN 0 ELSE 1 END,
 
     public async Task<AccountsResult> CollectAsync(SessionSnapshot session, CollectPaymentRequest? request, CancellationToken cancellationToken)
     {
-        if (request is null || request.StudentID <= 0 || request.AccountID <= 0)
-            return Fail("acc.needPay");
-        var items = request.Items.Where(x => x.PayOrderID > 0 && x.PaidAmount > 0).ToList();
-        if (items.Count == 0)
-            return Fail("acc.needRows");
-        var paidDate = request.PaidDate ?? DateTime.Now;
-        if (request.PaidDate is { } picked)
-        {
-            if (picked.Date > DateTime.Today)
-                return Fail("acc.futureDate");
-            if (picked.TimeOfDay == TimeSpan.Zero)
-                paidDate = picked.Date.Add(DateTime.Now.TimeOfDay);
-        }
+        var invalid = ValidateCollect(request, out var paidDate, out var items);
+        if (invalid is not null)
+            return invalid;
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        var schema = await GetSyncSchemaAsync(con, cancellationToken);
         await using var tx = (SqlTransaction)await con.BeginTransactionAsync(cancellationToken);
         try
         {
-            await using (var opts = new SqlCommand("SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET ANSI_WARNINGS ON; SET ANSI_PADDING ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON;", con, tx))
-                await opts.ExecuteNonQueryAsync(cancellationToken);
-            var payOrderIds = items.Select(x => x.PayOrderID).Distinct().ToList();
-            var orders = await LoadPayOrdersBatchAsync(con, tx, session.SchoolID, payOrderIds, cancellationToken);
-            foreach (var item in items)
+            await SetCollectOptionsAsync(con, tx, cancellationToken);
+            var outcome = await CollectCoreAsync(con, tx, schema, session.SchoolID, session.RegistrationID,
+                session.EducationYearID, request!, items, paidDate, cancellationToken);
+            if (!outcome.Result.Succeeded || outcome.Result.Duplicate)
             {
-                if (!orders.TryGetValue(item.PayOrderID, out var due) || item.PaidAmount > due.Due)
-                {
-                    await tx.RollbackAsync(cancellationToken);
-                    return Fail("acc.overDue");
-                }
+                // rejected (nothing written) or the same offline receipt was already saved earlier
+                await tx.RollbackAsync(cancellationToken);
+                return outcome.Result;
             }
+            await tx.CommitAsync(cancellationToken);
 
-            int receiptId;
-            var receiptNo = "";
-            var receiptClassId = request.StudentClassID;
+            if (outcome.Orders is not null)
+            {
+                var details = string.Concat(items.Select(x =>
+                {
+                    var order = outcome.Orders[x.PayOrderID];
+                    return $", {order.Role}: {order.PayFor}";
+                }));
+                // free Web Push to the student's devices always; the receipt SMS only when asked (and, with the
+                // school's "skip SMS when the push arrived" setting, only when no device accepted the push)
+                _ = _sms.TryNotifyAfterCollectAsync(session, request!.StudentID, outcome.Total,
+                    outcome.Result.ReceiptNo ?? "", details, request.SendSms, CancellationToken.None, request.SendPush ?? true);
+            }
+            return outcome.Result;
+        }
+        catch (SqlException ex) when (ex.Number is 2601 or 2627
+                                      && ex.Message.Contains("Client_Op", StringComparison.OrdinalIgnoreCase)
+                                      && request?.ClientOpId is { } op && op != Guid.Empty)
+        {
+            // two retries of the same offline receipt raced: the other one won, return its receipt
+            try { await tx.RollbackAsync(cancellationToken); } catch { }
+            var existing = await FindReceiptByClientOpAsync(session.SchoolID, op, cancellationToken);
+            if (existing is not null)
+                return new AccountsResult { Succeeded = true, Duplicate = true, Id = existing.Value.Id, ReceiptNo = existing.Value.No, Saved = items.Count };
+            return Fail("acc.failed", CollectCodes.Error);
+        }
+        catch (Exception ex)
+        {
+            try { await tx.RollbackAsync(cancellationToken); } catch { }
+            return new AccountsResult
+            {
+                Error = string.IsNullOrWhiteSpace(ex.Message) ? "acc.failed" : ex.Message,
+                Code = CollectCodes.Error
+            };
+        }
+    }
+
+    /// <summary>Reason codes of a rejected fee collection (AccountsResult.Code) and their HTTP status.</summary>
+    public static class CollectCodes
+    {
+        public const string Invalid = "invalid";
+        public const string AlreadyPaid = "alreadyPaid";
+        public const string OverDue = "overDue";
+        public const string PayOrderMissing = "payOrderMissing";
+        public const string Error = "error";
+
+        /// <summary>409 = the server's data says no (already paid / more than due / pay order gone) - permanent;
+        /// 422 = the request itself is invalid - permanent; 500 = unexpected error - the desktop retries later.</summary>
+        public static int HttpStatus(string? code) => code switch
+        {
+            AlreadyPaid or OverDue or PayOrderMissing => 409,
+            Invalid => 422,
+            _ => 500
+        };
+    }
+
+    private static AccountsResult Fail(string error, string code, string? detail = null) =>
+        new() { Error = error, Code = code, Detail = detail };
+
+    private static AccountsResult? ValidateCollect(
+        CollectPaymentRequest? request, out DateTime paidDate, out List<CollectPaymentItem> items)
+    {
+        paidDate = DateTime.Now;
+        items = [];
+        if (request is null || request.StudentID <= 0 || request.AccountID <= 0)
+            return Fail("acc.needPay", CollectCodes.Invalid);
+        items = request.Items.Where(x => x.PayOrderID > 0 && x.PaidAmount > 0).ToList();
+        if (items.Count == 0)
+            return Fail("acc.needRows", CollectCodes.Invalid);
+        if (request.PaidDate is { } picked)
+        {
+            if (picked.Date > DateTime.Today)
+                return Fail("acc.futureDate", CollectCodes.Invalid);
+            paidDate = picked.TimeOfDay == TimeSpan.Zero ? picked.Date.Add(DateTime.Now.TimeOfDay) : picked;
+        }
+        else if (UsableCollectedAt(request.OfflineCollectedAt) is { } at)
+        {
+            // offline receipt: the real time the money was taken, not the time it reached the server
+            paidDate = at;
+        }
+        return null;
+    }
+
+    /// <summary>The desktop's offline collected-at time when it is believable (not in the future, not absurdly old).</summary>
+    private static DateTime? UsableCollectedAt(DateTime? value)
+    {
+        if (value is not { } at)
+            return null;
+        var now = DateTime.Now;
+        if (at > now.AddMinutes(10) || at < now.AddDays(-OfflineFeeGuard.MaxCollectedAgeDays))
+            return null;
+        return at > now ? now : at;
+    }
+
+    private static async Task SetCollectOptionsAsync(SqlConnection con, SqlTransaction tx, CancellationToken ct)
+    {
+        await using var opts = new SqlCommand("SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET ANSI_WARNINGS ON; SET ANSI_PADDING ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON;", con, tx);
+        await opts.ExecuteNonQueryAsync(ct);
+    }
+
+    private sealed class CollectOutcome
+    {
+        public AccountsResult Result { get; init; } = new();
+        public Dictionary<int, PayOrderPayInfo>? Orders { get; init; }
+        public decimal Total { get; init; }
+    }
+
+    /// <summary>
+    /// One receipt inside the caller's transaction: idempotency check (Client_Op_Id), pay-order due check, receipt,
+    /// payment rows (their trigger adds the cash + Account_Log), pay order paid amounts, receipt total.
+    /// Any failure returns Succeeded=false and the caller rolls the whole transaction back (nothing half-saved).
+    /// </summary>
+    private static async Task<CollectOutcome> CollectCoreAsync(
+        SqlConnection con, SqlTransaction tx, SyncSchema schema, int schoolId, int collectorRegId, int yearId,
+        CollectPaymentRequest request, List<CollectPaymentItem> items, DateTime paidDate, CancellationToken cancellationToken)
+    {
+        var op = request.ClientOpId is { } g && g != Guid.Empty ? g : (Guid?)null;
+        if (schema.ReceiptColumns && op is not null)
+        {
+            await using var find = new SqlCommand("""
+SELECT TOP (1) MoneyReceiptID, CAST(MoneyReceipt_SN AS nvarchar(20)) AS SN
+FROM dbo.Income_MoneyReceipt WITH (UPDLOCK, HOLDLOCK)
+WHERE SchoolID = @SchoolID AND Client_Op_Id = @Op
+""", con, tx);
+            find.Parameters.AddWithValue("@SchoolID", schoolId);
+            find.Parameters.Add("@Op", SqlDbType.UniqueIdentifier).Value = op.Value;
+            await using var r = await find.ExecuteReaderAsync(cancellationToken);
+            if (await r.ReadAsync(cancellationToken))
+            {
+                return new CollectOutcome
+                {
+                    Result = new AccountsResult
+                    {
+                        Succeeded = true,
+                        Duplicate = true,
+                        Id = ToInt(r[0]),
+                        ReceiptNo = r[1]?.ToString(),
+                        Saved = items.Count
+                    }
+                };
+            }
+        }
+
+        var payOrderIds = items.Select(x => x.PayOrderID).Distinct().ToList();
+        var orders = await LoadPayOrdersBatchAsync(con, tx, schoolId, payOrderIds, cancellationToken);
+        foreach (var item in items)
+        {
+            if (!orders.TryGetValue(item.PayOrderID, out var due))
+                return new CollectOutcome { Result = Fail("acc.overDue", CollectCodes.PayOrderMissing, $"PayOrder {item.PayOrderID} not found") };
+            if (due.Due <= 0)
+                return new CollectOutcome { Result = Fail("acc.overDue", CollectCodes.AlreadyPaid, $"PayOrder {item.PayOrderID} ({due.Role} {due.PayFor}) already paid; sent {item.PaidAmount:0.##}") };
+            if (item.PaidAmount > due.Due)
+                return new CollectOutcome { Result = Fail("acc.overDue", CollectCodes.OverDue, $"PayOrder {item.PayOrderID} ({due.Role} {due.PayFor}) due {due.Due:0.##}; sent {item.PaidAmount:0.##}") };
+        }
+
+        var receiptClassId = request.StudentClassID;
+        foreach (var item in items)
+        {
+            var order = orders[item.PayOrderID];
+            if (order.EducationYearID == yearId && order.StudentClassID > 0)
+            {
+                receiptClassId = order.StudentClassID;
+                break;
+            }
+        }
+        if (receiptClassId <= 0)
+        {
             foreach (var item in items)
             {
                 var order = orders[item.PayOrderID];
-                if (order.EducationYearID == session.EducationYearID && order.StudentClassID > 0)
+                if (order.StudentClassID > 0)
                 {
                     receiptClassId = order.StudentClassID;
                     break;
                 }
             }
-            if (receiptClassId <= 0)
-            {
-                foreach (var item in items)
-                {
-                    var order = orders[item.PayOrderID];
-                    if (order.StudentClassID > 0)
-                    {
-                        receiptClassId = order.StudentClassID;
-                        break;
-                    }
-                }
-            }
-            // Receipt number: per-school SEQUENCE via dbo.usp_NextMoneyReceiptSN (never reused after a
-            // crash / deleted receipt). Falls back to the old MAX+1 when the procedure is not installed yet
-            // or this app's DB user has no EXECUTE on it (Database\ReceiptSN\receipt_sn_grant.sql not run),
-            // so fee collection never fails with "EXECUTE permission was denied". The procedure self-heals
-            // past any number the fallback used, and the unique index still blocks duplicates.
-            await using (var rec = new SqlCommand("""
+        }
+
+        int receiptId;
+        var receiptNo = "";
+        // Receipt number: per-school SEQUENCE via dbo.usp_NextMoneyReceiptSN (never reused after a
+        // crash / deleted receipt). Falls back to the old MAX+1 when the procedure is not installed yet
+        // or this app's DB user has no EXECUTE on it (Database\ReceiptSN\receipt_sn_grant.sql not run),
+        // so fee collection never fails with "EXECUTE permission was denied". The procedure self-heals
+        // past any number the fallback used, and the unique index still blocks duplicates.
+        // Offline columns (Database\Sync_Conflict_Migration.sql) are written only when they exist.
+        var receiptSql = """
 DECLARE @Sn int;
 IF OBJECT_ID(N'dbo.usp_NextMoneyReceiptSN', N'P') IS NOT NULL
    AND HAS_PERMS_BY_NAME(N'dbo.usp_NextMoneyReceiptSN', N'OBJECT', N'EXECUTE') = 1
@@ -1313,95 +1542,110 @@ BEGIN
     SET @Sn = @Sn + 1;
 END;
 INSERT INTO dbo.Income_MoneyReceipt
-    (StudentID, RegistrationID, StudentClassID, PaidDate, EducationYearID, PaymentBy, SchoolID, MoneyReceipt_SN, CollectionDate)
+    (StudentID, RegistrationID, StudentClassID, PaidDate, EducationYearID, PaymentBy, SchoolID, MoneyReceipt_SN, CollectionDate/*OFFCOLS*/)
 VALUES
-    (@SID, @RID, @SCID, @PaidDate, @YearID, N'Institution', @SchoolID, @Sn, GETDATE());
+    (@SID, @RID, @SCID, @PaidDate, @YearID, N'Institution', @SchoolID, @Sn, GETDATE()/*OFFVALS*/);
 SELECT CAST(SCOPE_IDENTITY() AS int), CAST(@Sn AS nvarchar(20));
-""", con, tx))
-            {
-                rec.Parameters.AddWithValue("@SID", request.StudentID);
-                rec.Parameters.AddWithValue("@RID", session.RegistrationID);
-                rec.Parameters.AddWithValue("@SCID", receiptClassId);
-                rec.Parameters.AddWithValue("@YearID", session.EducationYearID);
-                rec.Parameters.AddWithValue("@PaidDate", paidDate);
-                rec.Parameters.AddWithValue("@SchoolID", session.SchoolID);
-                await using var reader = await rec.ExecuteReaderAsync(cancellationToken);
-                if (!await reader.ReadAsync(cancellationToken))
-                {
-                    await reader.CloseAsync();
-                    await tx.RollbackAsync(cancellationToken);
-                    return Fail("acc.receiptFail");
-                }
-                receiptId = ToInt(reader[0]);
-                receiptNo = reader[1]?.ToString() ?? "";
-            }
-            if (receiptId <= 0)
-            {
-                await tx.RollbackAsync(cancellationToken);
-                return Fail("acc.receiptFail");
-            }
-
-            decimal total = 0;
-            await using (var ins = new SqlCommand(BuildPaymentInsertSql(items.Count), con, tx))
-            {
-                ins.Parameters.AddWithValue("@SID", request.StudentID);
-                ins.Parameters.AddWithValue("@RID", session.RegistrationID);
-                ins.Parameters.AddWithValue("@Date", paidDate);
-                ins.Parameters.AddWithValue("@MID", receiptId);
-                ins.Parameters.AddWithValue("@SchID", session.SchoolID);
-                ins.Parameters.AddWithValue("@AccID", request.AccountID);
-                for (var i = 0; i < items.Count; i++)
-                {
-                    var order = orders[items[i].PayOrderID];
-                    ins.Parameters.AddWithValue($"@Role{i}", order.RoleID);
-                    ins.Parameters.AddWithValue($"@PID{i}", items[i].PayOrderID);
-                    ins.Parameters.AddWithValue($"@PA{i}", items[i].PaidAmount);
-                    ins.Parameters.AddWithValue($"@PF{i}", order.PayFor);
-                    ins.Parameters.AddWithValue($"@SCID{i}", order.StudentClassID);
-                    ins.Parameters.AddWithValue($"@EID{i}", order.EducationYearID);
-                    total += items[i].PaidAmount;
-                }
-                await ins.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            await using (var upd = new SqlCommand(BuildPayOrderUpdateSql(items.Count), con, tx))
-            {
-                upd.Parameters.AddWithValue("@Date", paidDate);
-                upd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
-                for (var i = 0; i < items.Count; i++)
-                {
-                    upd.Parameters.AddWithValue($"@PID{i}", items[i].PayOrderID);
-                    upd.Parameters.AddWithValue($"@PA{i}", items[i].PaidAmount);
-                }
-                await upd.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            await using (var tot = new SqlCommand("UPDATE dbo.Income_MoneyReceipt SET TotalAmount = @T WHERE MoneyReceiptID = @MID", con, tx))
-            {
-                tot.Parameters.AddWithValue("@T", total);
-                tot.Parameters.AddWithValue("@MID", receiptId);
-                await tot.ExecuteNonQueryAsync(cancellationToken);
-            }
-            await ApplyInventoryFeePaymentsAsync(con, tx, session.SchoolID, items, cancellationToken);
-            await tx.CommitAsync(cancellationToken);
-
-            if (request.SendSms)
-            {
-                var details = string.Concat(items.Select(x =>
-                {
-                    var order = orders[x.PayOrderID];
-                    return $", {order.Role}: {order.PayFor}";
-                }));
-                _ = _sms.TrySendAfterCollectAsync(session, request.StudentID, "", "", "", total, receiptNo,
-                    details, CancellationToken.None);
-            }
-            return new AccountsResult { Succeeded = true, Id = receiptId, Saved = items.Count, ReceiptNo = receiptNo };
-        }
-        catch (Exception ex)
+""";
+        if (schema.ReceiptColumns)
         {
-            try { await tx.RollbackAsync(cancellationToken); } catch { }
-            return new AccountsResult { Error = string.IsNullOrWhiteSpace(ex.Message) ? "acc.failed" : ex.Message };
+            receiptSql = receiptSql
+                .Replace("/*OFFCOLS*/", ", Offline_Ref, Offline_CollectedAt, Client_Op_Id")
+                .Replace("/*OFFVALS*/", ", @OffRef, @OffAt, @Op");
         }
+        await using (var rec = new SqlCommand(receiptSql, con, tx))
+        {
+            rec.Parameters.AddWithValue("@SID", request.StudentID);
+            rec.Parameters.AddWithValue("@RID", collectorRegId);
+            rec.Parameters.AddWithValue("@SCID", receiptClassId);
+            rec.Parameters.AddWithValue("@YearID", yearId);
+            rec.Parameters.AddWithValue("@PaidDate", paidDate);
+            rec.Parameters.AddWithValue("@SchoolID", schoolId);
+            if (schema.ReceiptColumns)
+            {
+                var offRef = string.IsNullOrWhiteSpace(request.OfflineRef) ? null : request.OfflineRef.Trim();
+                if (offRef is { Length: > 50 }) offRef = offRef[..50];
+                rec.Parameters.Add("@OffRef", SqlDbType.NVarChar, 50).Value = (object?)offRef ?? DBNull.Value;
+                rec.Parameters.Add("@OffAt", SqlDbType.DateTime).Value = SqlSafeDate(request.OfflineCollectedAt) ?? (object)DBNull.Value;
+                rec.Parameters.Add("@Op", SqlDbType.UniqueIdentifier).Value = (object?)op ?? DBNull.Value;
+            }
+            await using var reader = await rec.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+                return new CollectOutcome { Result = Fail("acc.receiptFail", CollectCodes.Error) };
+            receiptId = ToInt(reader[0]);
+            receiptNo = reader[1]?.ToString() ?? "";
+        }
+        if (receiptId <= 0)
+            return new CollectOutcome { Result = Fail("acc.receiptFail", CollectCodes.Error) };
+
+        decimal total = 0;
+        await using (var ins = new SqlCommand(BuildPaymentInsertSql(items.Count), con, tx))
+        {
+            ins.Parameters.AddWithValue("@SID", request.StudentID);
+            ins.Parameters.AddWithValue("@RID", collectorRegId);
+            ins.Parameters.AddWithValue("@Date", paidDate);
+            ins.Parameters.AddWithValue("@MID", receiptId);
+            ins.Parameters.AddWithValue("@SchID", schoolId);
+            ins.Parameters.AddWithValue("@AccID", request.AccountID);
+            for (var i = 0; i < items.Count; i++)
+            {
+                var order = orders[items[i].PayOrderID];
+                ins.Parameters.AddWithValue($"@Role{i}", order.RoleID);
+                ins.Parameters.AddWithValue($"@PID{i}", items[i].PayOrderID);
+                ins.Parameters.AddWithValue($"@PA{i}", items[i].PaidAmount);
+                ins.Parameters.AddWithValue($"@PF{i}", order.PayFor);
+                ins.Parameters.AddWithValue($"@SCID{i}", order.StudentClassID);
+                ins.Parameters.AddWithValue($"@EID{i}", order.EducationYearID);
+                total += items[i].PaidAmount;
+            }
+            await ins.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var upd = new SqlCommand(BuildPayOrderUpdateSql(items.Count), con, tx))
+        {
+            upd.Parameters.AddWithValue("@Date", paidDate);
+            upd.Parameters.AddWithValue("@SchoolID", schoolId);
+            for (var i = 0; i < items.Count; i++)
+            {
+                upd.Parameters.AddWithValue($"@PID{i}", items[i].PayOrderID);
+                upd.Parameters.AddWithValue($"@PA{i}", items[i].PaidAmount);
+            }
+            await upd.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var tot = new SqlCommand("UPDATE dbo.Income_MoneyReceipt SET TotalAmount = @T WHERE MoneyReceiptID = @MID", con, tx))
+        {
+            tot.Parameters.AddWithValue("@T", total);
+            tot.Parameters.AddWithValue("@MID", receiptId);
+            await tot.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await ApplyInventoryFeePaymentsAsync(con, tx, schoolId, items, cancellationToken);
+        return new CollectOutcome
+        {
+            Result = new AccountsResult { Succeeded = true, Id = receiptId, Saved = items.Count, ReceiptNo = receiptNo },
+            Orders = orders,
+            Total = total
+        };
+    }
+
+    private static DateTime? SqlSafeDate(DateTime? value) =>
+        value is { } d && d.Year >= 1900 && d.Year <= 9999 ? d : null;
+
+    private async Task<(int Id, string No)?> FindReceiptByClientOpAsync(int schoolId, Guid op, CancellationToken ct)
+    {
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT TOP (1) MoneyReceiptID, CAST(MoneyReceipt_SN AS nvarchar(20))
+FROM dbo.Income_MoneyReceipt
+WHERE SchoolID = @SchoolID AND Client_Op_Id = @Op
+""", con);
+        cmd.Parameters.AddWithValue("@SchoolID", schoolId);
+        cmd.Parameters.Add("@Op", SqlDbType.UniqueIdentifier).Value = op;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct))
+            return null;
+        return (ToInt(r[0]), r[1]?.ToString() ?? "");
     }
 
     private sealed class PayOrderPayInfo

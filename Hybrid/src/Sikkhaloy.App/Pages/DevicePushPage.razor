@@ -1,0 +1,1269 @@
+@page "/attendance/device-push"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IDevicePushApiClient DevicePushApi
+@inject ISyncApiClient SyncApi
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+@using Sikkhaloy.Shared.DevicePush
+
+@* Attendance devices that push punches straight to the server (no tablet, no desktop software). Secrets are shown once.
+   One view: a compact top bar (connection, server values as copy chips, buttons), the devices as a row of small cards, and the punches as a
+   horizontal photo-card slider. The long instructions open as popups. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/face-pages.css?v=2" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/devicepush/devicepush.css?v=23" />
+<div class="sms-ui-page fc-page dp-page dp-one @(tab == "today" ? "" : "is-table")">
+    @if (loading)
+    {
+        <div class="sms-ui-alert is-info">@Locale.T("dp.loading")</div>
+    }
+    else if (model is null || !string.IsNullOrWhiteSpace(model.LoadError))
+    {
+        <div class="sms-ui-alert is-warn">@Err(model?.LoadError ?? "face.badReply")</div>
+    }
+    else
+    {
+        var activeDevices = model.Devices.Where(d => d.IsActive).ToList();
+        var onlineCount = activeDevices.Count(d => d.IsOnline);
+        var todayRows = TodayRows();
+        var stuckList = StuckList();
+        var stuckCount = stuck?.Total ?? stuckList.Count;
+        var deletedCount = stuck?.DeletedDeviceTotal ?? stuckList.Count(r => r.DeviceDeleted);
+        var activeTab = tab == "deleted" && deletedCount == 0 ? "today" : tab;
+        var tabRows = activeTab == "deleted" ? stuckList.Where(r => r.DeviceDeleted).ToList() : stuckList;
+        var shown = Shown(todayRows);
+        var unmappedCount = unmapped?.Items.Count ?? 0;
+        <header class="dp-top">
+            <div class="dp-top-row">
+                <div class="dp-brand">
+                    <span class="dp-logo" aria-hidden="true">@Svg("wifi")</span>
+                    <div class="dp-brand-text">
+                        <h1>@Locale.T("dp.title")</h1>
+                        <span class="dp-conn-sum @(activeDevices.Count == 0 ? "" : onlineCount > 0 ? "is-ok" : "is-bad")" role="status">
+                            <i class="dp-dot" aria-hidden="true"></i>@(activeDevices.Count == 0 ? Locale.T("dp.top.none") : Locale.T("dp.top.conn", onlineCount, activeDevices.Count))
+                        </span>
+                    </div>
+                </div>
+                <div class="dp-chips" role="group" aria-label="@Locale.T("dp.setup.title")">
+                    <button type="button" class="dp-chip" title="@Locale.T("dp.chip.tip")" @onclick='() => CopyAsync("host", model.Setup.Host)'>
+                        <span>@Locale.T("dp.setup.host")</span><b>@model.Setup.Host</b><i aria-hidden="true">@(copied == "host" ? Svg("check") : Svg("copy"))</i>
+                    </button>
+                    <button type="button" class="dp-chip" title="@Locale.T("dp.chip.tip")" @onclick='() => CopyAsync("port", model.Setup.Port.ToString())'>
+                        <span>@Locale.T("dp.setup.port")</span><b>@model.Setup.Port</b><i aria-hidden="true">@(copied == "port" ? Svg("check") : Svg("copy"))</i>
+                    </button>
+                    <button type="button" class="dp-chip is-static" tabindex="-1" disabled>
+                        <span>@Locale.T("dp.setup.https")</span><b>@(model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</b>
+                    </button>
+                </div>
+            </div>
+            <div class="dp-bar" role="toolbar">
+                <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="OpenNew">@Svg("plus")<span>@Locale.T("dp.btn.new")</span></button>
+                <button type="button" class="dp-btn" disabled="@(busy || model.Devices.Count == 0)" title="@Locale.T("dpu.btnTip")" @onclick='() => OpenPop("users")'>@Svg("users")<span>@Locale.T("dpu.btn")</span></button>
+                <button type="button" class="dp-btn" @onclick='() => OpenPop("write")'>@Svg("edit")<span>@Locale.T("dp.h.write")</span></button>
+                <button type="button" class="dp-btn" @onclick='() => OpenPop("serial")'>@Svg("hash")<span>@Locale.T("dp.h.serial")</span></button>
+                <button type="button" class="dp-btn" @onclick='() => OpenPop("short")'>@Svg("key")<span>@Locale.T("dp.h.short")</span></button>
+                <button type="button" class="dp-btn" @onclick='() => OpenPop("clock")'>@Svg("clock")<span>@Locale.T("dp.h.clock")</span></button>
+                <button type="button" class="dp-btn" @onclick='() => OpenPop("help")'>@Svg("help")<span>@Locale.T("dp.h.help")</span></button>
+            </div>
+        </header>
+
+        @if (!model.SchemaReady || (!model.Setup.UseHttps && !model.Setup.HttpAllowed) || (model.SchemaReady && !model.PushToggleReady))
+        {
+            <div class="dp-notes">
+                @if (!model.SchemaReady) { <div class="sms-ui-alert is-warn">@Locale.T("dp.dbNotReady")</div> }
+                @if (!model.Setup.UseHttps && !model.Setup.HttpAllowed) { <div class="sms-ui-alert is-warn">@Locale.T("dp.httpWarn")</div> }
+                @if (model.SchemaReady && !model.PushToggleReady) { <div class="sms-ui-alert is-warn">@Locale.T("dp.takeNeedsSql")</div> }
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(deleteMsg) || !string.IsNullOrEmpty(listError) || !string.IsNullOrEmpty(reprocessMsg))
+        {
+            <div class="dp-flash" role="status" aria-live="polite">
+                @if (!string.IsNullOrEmpty(deleteMsg)) { <span class="fc-ok">@deleteMsg</span> }
+                @if (!string.IsNullOrEmpty(reprocessMsg)) { <span class="fc-ok">@reprocessMsg</span> }
+                @if (!string.IsNullOrEmpty(listError)) { <span class="fc-bad">@listError</span> }
+            </div>
+        }
+
+        <section class="dp-devs" aria-labelledby="dp-devs-h">
+            <div class="dp-sec-head">
+                <h2 id="dp-devs-h">@Locale.T("dp.list.title")</h2>
+                <span class="dp-count">@Locale.T("dp.list.count", activeDevices.Count)</span>
+                <span class="dp-live">@Locale.T("dp.live", ClockText.Format(model.ServerNow))</span>
+            </div>
+            @if (model.Devices.Count == 0)
+            {
+                <div class="dp-empty">
+                    <span>@Locale.T("dp.none")</span>
+                    <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="OpenNew">@Svg("plus")<span>@Locale.T("dp.btn.new")</span></button>
+                </div>
+            }
+            else
+            {
+                <div class="dp-slider" data-dp-slider>
+                    <button type="button" class="dp-nav is-prev" data-dir="-1" aria-label="@Locale.T("dp.nav.prev")" title="@Locale.T("dp.nav.prev")">@Svg("left")</button>
+                    <div class="dp-strip dp-strip-dev" data-dp-strip tabindex="0" role="region" aria-label="@Locale.T("dp.list.title")">
+                        @foreach (var d in model.Devices)
+                        {
+                            var snText = "SN " + d.SerialNumber + (string.IsNullOrWhiteSpace(d.Location) ? "" : " · " + d.Location);
+                            var connText = d.IsOnline ? Locale.T("dp.conn.on") : Locale.T("dp.conn.off");
+                            <article class="dp-dc @(d.IsActive ? "" : "is-off")">
+                                <div class="dp-dc-top">
+                                    <span class="dp-dc-ico @(d.IsOnline ? "is-on" : "is-off")" role="img" aria-label="@connText" title="@connText">@Svg("wifi")</span>
+                                    <div class="dp-dc-title">
+                                        <h3 title="@d.Name">@d.Name</h3>
+                                        <span class="dp-pills">
+                                            <span class="fc-pill @(d.IsOnline ? "is-ok" : "is-bad")">@connText</span>
+                                            <span class="fc-pill @(d.IsActive ? "is-ok" : "")">@(d.IsActive ? Locale.T("dp.active") : Locale.T("dp.off"))</span>
+                                            @if (d.AuthMode != DevicePushAuth.Token) { <span class="fc-pill is-warn">@Locale.T("dp.mode.serial")</span> }
+                                            @if (!d.TakeAttendance) { <span class="fc-pill is-warn" title="@Locale.T("dp.takeOffWarn", d.DisabledCount)">@Locale.T("dp.takeOff")</span> }
+                                            @if (d.UnmappedCount > 0) { <span class="fc-pill is-warn" title="@Locale.T("dp.s.unmapped")">@Locale.T("dp.s.unmapped"): @d.UnmappedCount</span> }
+                                        </span>
+                                    </div>
+                                    <span class="dp-dc-acts">
+                                        <button type="button" class="dp-ibtn" title="@Locale.T("dp.edit")" aria-label="@Locale.T("dp.edit")" disabled="@busy" @onclick="() => BeginEdit(d)">@Svg("edit")</button>
+                                        <button type="button" class="dp-ibtn" title="@Locale.T("dp.newSecret")" aria-label="@Locale.T("dp.newSecret")" disabled="@busy" @onclick="() => AskToken(d)">@Svg("key")</button>
+                                        <button type="button" class="dp-ibtn is-danger" title="@Locale.T("dp.delete")" aria-label="@Locale.T("dp.delete")" disabled="@busy" @onclick="() => AskDelete(d)">@Svg("trash")</button>
+                                    </span>
+                                </div>
+                                <div class="dp-sn" title="@snText">@snText</div>
+                                <div class="dp-stats">
+                                    <div class="dp-kv" title="@(!d.IsOnline && d.LastSeenAt is null ? Locale.T("dp.conn.never") : "")"><span>@Locale.T("dp.s.seen")</span><b>@Short(d.LastSeenAt)</b></div>
+                                    <div class="dp-kv"><span>@Locale.T("dp.s.push")</span><b>@Short(d.LastPushAt)</b></div>
+                                    <div class="dp-kv"><span>@Locale.T("dp.s.today")</span><b>@d.TodayPushed</b></div>
+                                    <div class="dp-kv"><span>@Locale.T("dp.s.total")</span><b>@d.TotalPushed</b></div>
+                                </div>
+                                @if (d.ClockSkewSeconds is int skew && Math.Abs(skew) > 120)
+                                {
+                                    <div class="dp-skew" title="@Locale.T("dp.skew", (skew / 60).ToString("+#;-#;0"), DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skew))">
+                                        <span>@Locale.T("dp.skewShort", (skew / 60).ToString("+#;-#;0"))</span>
+                                        <button type="button" class="dp-mini" disabled="@busy" @onclick="() => UseSuggestedOffset(d, skew)">@Locale.T("dp.useOffset", DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skew))</button>
+                                    </div>
+                                }
+                            </article>
+                        }
+                    </div>
+                    <button type="button" class="dp-nav is-next" data-dir="1" aria-label="@Locale.T("dp.nav.next")" title="@Locale.T("dp.nav.next")">@Svg("right")</button>
+                </div>
+            }
+        </section>
+
+        <section class="dp-punch" aria-label="@Locale.T("dp.recent.title")">
+            <div class="dp-sec-head">
+                <div class="dp-tabs" role="tablist" aria-label="@Locale.T("dp.tabs")">
+                    <button type="button" role="tab" class="dp-tab @(activeTab == "today" ? "is-on" : "")" aria-selected="@(activeTab == "today")" @onclick='() => SetTab("today")'>@Locale.T("dp.tab.today") <b>@todayRows.Count</b></button>
+                    <button type="button" role="tab" class="dp-tab is-warn @(activeTab == "stuck" ? "is-on" : "")" aria-selected="@(activeTab == "stuck")" @onclick='() => SetTab("stuck")'>@Locale.T("dp.fil.stuck") <b>@stuckCount</b></button>
+                    @if (deletedCount > 0 || activeTab == "deleted")
+                    {
+                        <button type="button" role="tab" class="dp-tab @(activeTab == "deleted" ? "is-on" : "")" aria-selected="@(activeTab == "deleted")" @onclick='() => SetTab("deleted")'>@Locale.T("dp.fil.deleted") <b>@deletedCount</b></button>
+                    }
+                </div>
+                @if (recent is not null && recent.Items.Count > 0 && (!recent.PeopleReady || !recent.StatusReady))
+                {
+                    var oldHint = Locale.T(recent.PeopleReady ? "dp.status.old" : "dp.people.old");
+                    <span class="dp-oldsrv" role="status" title="@oldHint">@oldHint</span>
+                }
+                @if (activeTab == "today")
+                {
+                    <button type="button" class="dp-ibtn dp-pp" data-dp-pp hidden aria-pressed="false" title="@Locale.T("dp.marquee.pause")" aria-label="@Locale.T("dp.marquee.pause")" data-label-pause="@Locale.T("dp.marquee.pause")" data-label-play="@Locale.T("dp.marquee.play")"><span class="dp-pp-pause">@Svg("pause")</span><span class="dp-pp-play">@Svg("play")</span></button>
+                }
+                else
+                {
+                    <div class="dp-bulk">
+                        @if (stuck is not null && stuck.ProcessableTotal > 0)
+                        {
+                            <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
+                        }
+                        @if (activeTab == "stuck" && stuck is not null && stuck.Total > 0)
+                        {
+                            <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeAll">@Svg("trash")<span>@Locale.T("dp.stuck.deleteAll", stuck.Total)</span></button>
+                        }
+                        @if (stuck is not null && stuck.DeletedDeviceTotal > 0 && (activeTab == "deleted" || stuck.DeletedDeviceTotal < stuck.Total))
+                        {
+                            <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeDeleted"><span>@Locale.T("dp.stuck.deleteDeleted", stuck.DeletedDeviceTotal)</span></button>
+                        }
+                        @if (stuckCount > 0)
+                        {
+                            <button type="button" class="dp-btn" @onclick='() => OpenPop("stuck")'><span>@Locale.T("dp.bulk.manage", stuckCount)</span></button>
+                        }
+                        @if (unmappedCount > 0)
+                        {
+                            <button type="button" class="dp-btn is-warn" @onclick='() => OpenPop("unmapped")'>@Locale.T("dp.unm.btn", unmappedCount)</button>
+                        }
+                    </div>
+                }
+            </div>
+            @if (activeTab == "today")
+            {
+                @if (recent is not null && recent.StatusReady && todayRows.Count > 0)
+                {
+                    var schedules = Schedules(todayRows);
+                    var activeSched = ActiveSched(schedules);
+                    <div class="dp-fbar" role="group" aria-label="@Locale.T("dp.fbar")">
+                        <label class="dp-sel"><span>@Locale.T("dp.sch.pick")</span>
+                            <select value="@activeSched" @onchange="OnSchedChanged">
+                                <option value="0">@Locale.T("dp.sch.all")</option>
+                                @foreach (var s in schedules)
+                                {
+                                    <option value="@s.Id">@s.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <span class="dp-chks">
+                            @foreach (var c in CatOrder)
+                            {
+                                var on = cats.Contains(c);
+                                var cls = CatClass(c);
+                                var catCount = CatCount(todayRows, c, activeSched);
+                                <label class="dp-chk is-@cls @(on ? "" : "is-off")">
+                                    <input type="checkbox" checked="@on" @onchange="e => ToggleCat(c, e.Value is true)" />
+                                    <span>@Locale.T("dp.stf." + cls)</span>
+                                    <b>@catCount</b>
+                                </label>
+                            }
+                        </span>
+                    </div>
+                }
+                @if (recent is null || todayRows.Count == 0)
+                {
+                    <p class="dp-empty-text">@(recent?.LoadError is { Length: > 0 } re ? Err(re) : Locale.T("dp.tab.noToday"))</p>
+                }
+                else if (shown.Count == 0)
+                {
+                    <p class="dp-empty-text">@Locale.T("dp.recent.filtered")</p>
+                }
+                else
+                {
+                    <div class="dp-slider dp-slider-punch" data-dp-slider>
+                        <button type="button" class="dp-nav is-prev" data-dir="-1" aria-label="@Locale.T("dp.nav.prev")" title="@Locale.T("dp.nav.prev")">@Svg("left")</button>
+                        <div class="dp-strip dp-strip-punch" data-dp-strip data-dp-marquee data-dp-key="@FilterKey(todayRows)" tabindex="0" role="region" aria-label="@Locale.T("dp.tab.today")">
+                            <div class="dp-track">
+                            @foreach (var r in shown)
+                            {
+                                var name = string.IsNullOrWhiteSpace(r.PersonName) ? Locale.T("dp.recent.row", r.Pin) : r.PersonName;
+                                var noMsg = !string.IsNullOrEmpty(r.NoMessage) ? Locale.T("dp.nomsg." + r.NoMessage) : "";
+                                var device = r.NoPunch ? SourceText(r.Source) : r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
+                                var badge = BadgeText(r);
+                                var npCls = r.NoPunch ? " is-np" : "";
+                                var schLabel = string.IsNullOrWhiteSpace(r.ScheduleName) ? "" : Locale.T("dp.sch.label", r.ScheduleName);
+                                <article class="dp-card is-@(Tone(r) + npCls)" @key="r.LogId" data-id="@r.LogId" title="@(name + " - " + device + (schLabel.Length > 0 ? " - " + schLabel : ""))">
+                                    <div class="dp-ph">
+                                        <img src="@PhotoSrc(r)" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='@DefaultAvatar'" />
+                                        <span class="dp-st">@badge</span>
+                                        @if (r.IsExit && StatusClass(r).Length > 0) { <span class="dp-ex">@Locale.T("dp.st.exit")</span> }
+                                        @if (r.InTime is not null || r.NoPunch)
+                                        {
+                                            <span class="dp-io is-in" title="@Locale.T("dp.t.in")"><i>@Locale.T("dp.t.in")</i><b>@(r.InTime is { } tin ? ClockText.Format(tin) : "\u2014")</b></span>
+                                            <span class="dp-io is-out" title="@Locale.T("dp.t.out")"><i>@Locale.T("dp.t.out")</i><b>@(r.OutTime is { } tout ? ClockText.Format(tout) : "\u2014")</b></span>
+                                        }
+                                        else
+                                        {
+                                            <span class="dp-tm">@TimeBadge(r.SchoolTime)</span>
+                                        }
+                                        @if (noMsg.Length > 0) { <span class="dp-sms @(r.InTime is null ? "" : "is-up")" title="@noMsg" aria-label="@noMsg">SMS</span> }
+                                    </div>
+                                    <div class="dp-nm">@name</div>
+                                    <div class="dp-sub"><span class="dp-dv" title="@device">@device</span>@if (schLabel.Length > 0) { <span class="dp-sc" title="@schLabel">@schLabel</span> }</div>
+                                </article>
+                            }
+                            </div>
+                            <div class="dp-clone" aria-hidden="true"></div>
+                        </div>
+                        <button type="button" class="dp-nav is-next" data-dir="1" aria-label="@Locale.T("dp.nav.next")" title="@Locale.T("dp.nav.next")">@Svg("right")</button>
+                    </div>
+                }
+            }
+            else
+            {
+                @if (askPurge is not null && pop != "stuck")
+                {
+                    <div class="dp-ask" role="alertdialog">@Locale.T("dp.stuck.askGroup", askPurgeCount, askPurgeLabel)
+                        <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="PurgeAsync">@Locale.T("dp.row.yes")</button>
+                        <button type="button" class="dp-btn" disabled="@busy" @onclick="() => askPurge = null">@Locale.T("dp.cancel")</button>
+                    </div>
+                }
+                @if (tabRows.Count == 0)
+                {
+                    <p class="dp-empty-text">@(stuckRows?.LoadError is { Length: > 0 } se2 ? Err(se2) : Locale.T("dp.stuck.none"))</p>
+                }
+                else
+                {
+                    <div class="dp-tbl-wrap" tabindex="0" role="region" aria-label="@Locale.T(activeTab == "deleted" ? "dp.fil.deleted" : "dp.fil.stuck")">
+                        <table class="dp-tbl">
+                            <thead>
+                                <tr>
+                                    <th>@Locale.T("dp.tbl.time")</th>
+                                    <th>@Locale.T("dp.tbl.pin")</th>
+                                    <th>@Locale.T("dp.tbl.name")</th>
+                                    <th>@Locale.T("dp.tbl.device")</th>
+                                    <th>@Locale.T("dp.tbl.reason")</th>
+                                    <th class="c-act">@Locale.T("dp.tbl.act")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var r in tabRows)
+                            {
+                                var device = r.DeviceDeleted || string.IsNullOrEmpty(r.DeviceName) ? Locale.T("dp.deletedDevice") : r.DeviceName;
+                                var reasonText = !string.IsNullOrEmpty(r.Reason) && r.Reason != "OK" ? ReasonText(r.Reason) : "";
+                                var hint = StuckRowHint(r);
+                                var noMsg = !string.IsNullOrEmpty(r.NoMessage) ? Locale.T("dp.nomsg." + r.NoMessage) : "";
+                                var detail = string.Join(" - ", new[] { reasonText, hint, noMsg }.Where(x => x.Length > 0));
+                                var msg = rowMsgId == r.LogId && !string.IsNullOrEmpty(rowMsg) ? rowMsg : "";
+                                <tr @key="r.LogId" class="is-@Tone(r)">
+                                    <td class="c-time">@Short(r.SchoolTime)</td>
+                                    <td class="c-pin">@r.Pin</td>
+                                    <td class="c-name" title="@r.PersonName">@(string.IsNullOrWhiteSpace(r.PersonName) ? "\u2014" : r.PersonName)</td>
+                                    <td class="c-dev" title="@device">@device</td>
+                                    <td class="c-why"><span class="dp-tag is-@Tone(r)">@ResultText(r.Result)</span> <span class="dp-why-text">@detail</span>@if (msg.Length > 0) { <span class="dp-why-text is-msg">@msg</span> }</td>
+                                    <td class="c-act">
+                                        @if (askRowId == r.LogId)
+                                        {
+                                            <span class="dp-row-ask" role="alertdialog" aria-label="@Locale.T("dp.row.askDelete")"><span>@Locale.T("dp.row.askShort")</span>
+                                                <button type="button" class="dp-mini is-danger" disabled="@busy" @onclick="() => DeleteRowAsync(r)">@Locale.T("dp.row.yesShort")</button>
+                                                <button type="button" class="dp-mini" disabled="@busy" @onclick="() => askRowId = 0">@Locale.T("dp.cancel")</button>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            @if (r.CanProcess)
+                                            {
+                                                <button type="button" class="dp-cbtn" title="@Locale.T("dp.row.process")" aria-label="@Locale.T("dp.row.process")" disabled="@busy" @onclick="() => ProcessRowAsync(r)">@Svg("redo")</button>
+                                            }
+                                            <button type="button" class="dp-cbtn is-danger" title="@Locale.T("dp.row.delete")" aria-label="@Locale.T("dp.row.delete")" disabled="@busy" @onclick="() => AskRow(r)">@Svg("trash")</button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (stuck is not null && (activeTab == "deleted" ? stuck.DeletedDeviceTotal : stuck.Total) > tabRows.Count)
+                    {
+                        <p class="dp-tbl-more">@Locale.T("dp.tbl.more", tabRows.Count, activeTab == "deleted" ? stuck.DeletedDeviceTotal : stuck.Total)</p>
+                    }
+                }
+            }
+        </section>
+
+        @if (pop != "")
+        {
+            <div class="dp-modal" @onclick="CloseModal" role="presentation">
+                <div class="dp-sheet is-@pop" @ref="modalEl" role="dialog" aria-modal="true" aria-labelledby="dp-dlg-title" tabindex="-1" @onclick:stopPropagation="true">
+                    <div class="dp-sheet-head">
+                        @if (pop == "users")
+                        {
+                            <div class="dp-head-ic" aria-hidden="true">@Svg("users")</div>
+                            <div class="dp-head-tx"><h3 id="dp-dlg-title">@PopTitle()</h3><small>@Locale.T("dpu.sub")</small></div>
+                        }
+                        else
+                        {
+                            <h3 id="dp-dlg-title">@PopTitle()</h3>
+                        }
+                        <button type="button" class="dp-x" @attributes="DlgFirst" aria-label="@Locale.T("dp.close")" title="@Locale.T("dp.close")" disabled="@busy" @onclick="CloseModal">&times;</button>
+                    </div>
+                    <div class="dp-sheet-body @(pop == "users" ? "is-flush" : "")">
+                        @switch (pop)
+                        {
+                            case "users":
+                                <DevicePushUsersPanel OnClose="CloseModal" />
+                                break;
+                            case "write":
+                                <p class="dp-lead">@Locale.T("dp.setup.sub")</p>
+                                <div class="dp-kvrow">
+                                    <button type="button" class="dp-chip" title="@Locale.T("dp.chip.tip")" @onclick='() => CopyAsync("host", model.Setup.Host)'><span>@Locale.T("dp.setup.host")</span><b>@model.Setup.Host</b><i aria-hidden="true">@(copied == "host" ? Svg("check") : Svg("copy"))</i></button>
+                                    <button type="button" class="dp-chip" title="@Locale.T("dp.chip.tip")" @onclick='() => CopyAsync("port", model.Setup.Port.ToString())'><span>@Locale.T("dp.setup.port")</span><b>@model.Setup.Port</b><i aria-hidden="true">@(copied == "port" ? Svg("check") : Svg("copy"))</i></button>
+                                    <span class="dp-chip is-static"><span>@Locale.T("dp.setup.https")</span><b>@(model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</b></span>
+                                </div>
+                                <ol class="dp-steps">
+                                    <li>@Locale.T("dp.setup.step1")</li>
+                                    <li>@Locale.T("dp.setup.step2")</li>
+                                    <li>@Locale.T("dp.setup.step3")</li>
+                                    <li>@Locale.T("dp.setup.step4")</li>
+                                    <li>@Locale.T("dp.setup.step5")</li>
+                                </ol>
+                                break;
+                            case "serial":
+                                <ol class="dp-steps">
+                                    <li>@Locale.T("dp.setup.easy.1")</li>
+                                    <li>@Locale.T("dp.setup.easy.2")</li>
+                                    <li>@Locale.T("dp.setup.easy.3", model.Setup.Host, model.Setup.Port, model.Setup.UseHttps ? Locale.T("dp.yes") : Locale.T("dp.no"))</li>
+                                    <li>@Locale.T("dp.setup.easy.4")</li>
+                                </ol>
+                                <div class="fc-note">@Locale.T("dp.setup.easy.note")</div>
+                                break;
+                            case "short":
+                                <p class="dp-lead"><strong>@Locale.T("dp.setup.short.title")</strong></p>
+                                <p>@Locale.T("dp.setup.short.body", model.Setup.Host)</p>
+                                <div class="fc-note"><strong>@Locale.T("dp.key.title")</strong> @Locale.T("dp.key.body")</div>
+                                break;
+                            case "clock":
+                                <ol class="dp-steps">
+                                    <li>@Locale.T("dp.setup.step5")</li>
+                                    <li>@Locale.T("dp.f.offsetHint")</li>
+                                    <li>@Locale.T("dp.clock.note")</li>
+                                </ol>
+                                @if (model.Devices.Count > 0)
+                                {
+                                    <ul class="dp-clock-list">
+                                        @foreach (var d in model.Devices)
+                                        {
+                                            <li><b>@d.Name</b> <span class="fc-muted">@Locale.T("dp.f.offset"): @d.ClockOffsetMinutes@(d.ClockSkewSeconds is int sk ? " · " + Locale.T("dp.skewShort", (sk / 60).ToString("+#;-#;0")) : "")</span></li>
+                                        }
+                                    </ul>
+                                }
+                                break;
+                            case "help":
+                                <div class="fc-note">@Locale.T("dp.desktopNote")</div>
+                                <ul class="dp-steps">
+                                    <li>@Locale.T("dp.help.1")</li>
+                                    <li>@Locale.T("dp.help.2")</li>
+                                    <li>@Locale.T("dp.help.3")</li>
+                                    <li>@Locale.T("dp.reprocessHint")</li>
+                                </ul>
+                                <p class="fc-muted">@Locale.T("dp.live", ClockText.Format(model.ServerNow))</p>
+                                break;
+                            case "device":
+                                <div class="fc-grid dp-form">
+                                    @if (editId == 0)
+                                    {
+                                        <label class="fc-field"><span>@Locale.T("dp.f.serial")</span>
+                                            <input type="text" maxlength="50" autocomplete="off" data-dp-first @bind="fSerial" @bind:event="oninput" placeholder="@Locale.T("dp.f.serialPh")" />
+                                            <small>@Locale.T("dp.f.serialHint")</small></label>
+                                    }
+                                    <label class="fc-field"><span>@Locale.T("dp.f.name")</span>
+                                        <input type="text" maxlength="100" @bind="fName" @bind:event="oninput" placeholder="@Locale.T("dp.f.namePh")" /></label>
+                                    <label class="fc-field"><span>@Locale.T("dp.f.location")</span>
+                                        <input type="text" maxlength="100" @bind="fLocation" @bind:event="oninput" /></label>
+                                    <label class="fc-field"><span>@Locale.T("dp.f.offset")</span>
+                                        <input type="number" step="1" min="-840" max="840" @bind="fOffset" />
+                                        <small>@Locale.T("dp.f.offsetHint")</small></label>
+                                    <label class="fc-field"><span>@Locale.T("dp.f.auth")</span>
+                                        <select @bind="fAuth">
+                                            <option value="@DevicePushAuth.Token">@Locale.T("dp.auth.token")</option>
+                                            <option value="@DevicePushAuth.SerialOnly">@Locale.T("dp.auth.serial")</option>
+                                        </select></label>
+                                    <label class="fc-field"><span>@Locale.T("dp.f.ips")</span>
+                                        <input type="text" maxlength="200" @bind="fIps" @bind:event="oninput" />
+                                        <small>@Locale.T("dp.f.ipsHint")</small></label>
+                                </div>
+                                @if (editId != 0)
+                                {
+                                    <div class="dp-checks">
+                                        <label class="fc-check"><input type="checkbox" @bind="editActive" /><span><b>@Locale.T("dp.f.active")</b></span></label>
+                                        @if (model.PushToggleReady)
+                                        {
+                                            <label class="fc-check"><input type="checkbox" @bind="editTake" /><span><b>@Locale.T("dp.f.take")</b><br /><small>@Locale.T("dp.f.takeHint")</small></span></label>
+                                        }
+                                    </div>
+                                }
+                                else if (fAuth == DevicePushAuth.Token)
+                                {
+                                    <div class="dp-checks">
+                                        <label class="fc-check"><input type="checkbox" @bind="newShort" /><span><b>@Locale.T("dp.f.short")</b><br /><small>@Locale.T("dp.f.shortHint")</small></span></label>
+                                    </div>
+                                }
+                                @if (fAuth == DevicePushAuth.SerialOnly)
+                                {
+                                    <div class="sms-ui-alert is-warn">@Locale.T("dp.auth.serialWarn")</div>
+                                }
+                                @if (!string.IsNullOrEmpty(formError)) { <p class="fc-bad" role="alert">@formError</p> }
+                                break;
+                            case "secret":
+                                @if (reveal is not null && !string.IsNullOrEmpty(reveal.Token))
+                                {
+                                    <p class="dp-lead"><strong>@revealName</strong></p>
+                                    @if (!string.IsNullOrEmpty(reveal.ShortAddress))
+                                    {
+                                        <div class="dp-secret">
+                                            <span class="fc-muted">@Locale.T("dp.secret.shortTitle")</span>
+                                            <span class="fc-token dp-short">@reveal.ShortAddress</span>
+                                            <span class="fc-muted">@Locale.T("dp.secret.shortNote")</span>
+                                            <button type="button" class="dp-btn" @onclick="CopyShortAsync">@Svg(copied == "short" ? "check" : "copy")<span>@(copied == "short" ? Locale.T("dp.copied") : Locale.T("dp.copyShort"))</span></button>
+                                        </div>
+                                    }
+                                    <div class="dp-secret">
+                                        <span class="fc-muted">@Locale.T("dp.secret.key")</span>
+                                        <span class="fc-token">@reveal.Token</span>
+                                        <button type="button" class="dp-btn" @onclick="CopyKeyAsync">@Svg(copied == "key" ? "check" : "copy")<span>@(copied == "key" ? Locale.T("dp.copied") : Locale.T("dp.copyKey"))</span></button>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(reveal.TokenUrl))
+                                    {
+                                        <div class="dp-secret">
+                                            <span class="fc-muted">@Locale.T("dp.secret.url")</span>
+                                            <span class="fc-token">@reveal.TokenUrl</span>
+                                            <button type="button" class="dp-btn" @onclick="CopyUrlAsync">@Svg(copied == "url" ? "check" : "copy")<span>@(copied == "url" ? Locale.T("dp.copied") : Locale.T("dp.copyUrl"))</span></button>
+                                        </div>
+                                    }
+                                }
+                                break;
+                            case "token":
+                                <p>@Locale.T("dp.newSecretAsk")</p>
+                                break;
+                            case "delete":
+                                <p>@Locale.T("dp.deleteHint")</p>
+                                break;
+                            case "unmapped":
+                                <p class="fc-muted">@Locale.T("dp.unm.sub")</p>
+                                @if (unmapped is null || unmapped.Items.Count == 0)
+                                {
+                                    <p class="fc-muted">@(unmapped?.LoadError is { Length: > 0 } ue ? Err(ue) : Locale.T("dp.unm.none"))</p>
+                                }
+                                else
+                                {
+                                    @foreach (var u in unmapped.Items)
+                                    {
+                                        <div class="dp-row">@Locale.T("dp.unm.row", u.Pin, u.Count, When(u.LastAt), u.DeviceName)</div>
+                                    }
+                                }
+                                break;
+                            case "stuck":
+                                <p class="fc-muted">@Locale.T("dp.stuck.sub")</p>
+                                @if (stuck is null || stuck.Groups.Count == 0)
+                                {
+                                    <p class="fc-muted">@(stuck?.LoadError is { Length: > 0 } se ? Err(se) : Locale.T("dp.stuck.none"))</p>
+                                }
+                                else
+                                {
+                                    @foreach (var g in stuck.Groups)
+                                    {
+                                        <div class="dp-row">
+                                            <span class="fc-pill is-warn">@ResultText(g.Result)</span>
+                                            @if (!string.IsNullOrEmpty(g.Reason) && g.Reason != "OK") { <span class="fc-muted">@ReasonText(g.Reason)</span> }
+                                            <span class="fc-muted">@(g.DeviceDeleted ? Locale.T("dp.deletedDevice") : g.DeviceName)</span>
+                                            <strong>@Locale.T("dp.stuck.count", g.Count)</strong>
+                                            <span class="dp-row-actions">
+                                                <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="() => AskPurgeGroup(g)">@Locale.T("dp.stuck.deleteGroup")</button>
+                                            </span>
+                                            @if (StuckHint(g) is { Length: > 0 } groupHint) { <span class="fc-muted dp-hint">@groupHint</span> }
+                                        </div>
+                                    }
+                                    <p class="fc-muted">@Locale.T("dp.reprocessHint")</p>
+                                    @if (askPurge is not null)
+                                    {
+                                        <div class="dp-ask" role="alertdialog">@Locale.T("dp.stuck.askGroup", askPurgeCount, askPurgeLabel)
+                                            <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="PurgeAsync">@Locale.T("dp.row.yes")</button>
+                                            <button type="button" class="dp-btn" disabled="@busy" @onclick="() => askPurge = null">@Locale.T("dp.cancel")</button>
+                                        </div>
+                                    }
+                                }
+                                break;
+                        }
+                    </div>
+                    @if (pop != "users")
+                    {
+                        <div class="dp-sheet-foot">
+                            @switch (pop)
+                            {
+                                case "device":
+                                    <button type="button" class="dp-btn is-primary" disabled="@(busy || !FormValid())" @onclick="SubmitDeviceAsync">@(editId == 0 ? Locale.T("dp.register") : Locale.T("dp.save"))</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "token":
+                                    <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="() => NewTokenAsync(false)">@Locale.T("dp.confirm")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="() => NewTokenAsync(true)">@Locale.T("dp.newSecretShort")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "delete":
+                                    <button type="button" class="dp-btn is-danger-solid" disabled="@busy" @onclick="() => DeleteDeviceAsync()">@Locale.T("dp.delete")</button>
+                                    <button type="button" class="dp-btn" disabled="@busy" @onclick="CloseModal">@Locale.T("dp.cancel")</button>
+                                    break;
+                                case "unmapped":
+                                    @if (stuck is not null && stuck.ProcessableTotal > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
+                                    }
+                                    <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                                case "stuck":
+                                    @if (stuck is not null && stuck.ProcessableTotal > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-primary" disabled="@busy" @onclick="ReprocessAndCloseAsync">@Svg("redo")<span>@Locale.T("dp.stuck.process", stuck.ProcessableTotal)</span></button>
+                                    }
+                                    @if (stuck is not null && stuck.Total > 0)
+                                    {
+                                        <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeAll">@Locale.T("dp.stuck.deleteAll", stuck.Total)</button>
+                                    }
+                                    @if (stuck is not null && stuck.DeletedDeviceTotal > 0 && stuck.DeletedDeviceTotal < stuck.Total)
+                                    {
+                                        <button type="button" class="dp-btn is-danger" disabled="@busy" @onclick="AskPurgeDeleted">@Locale.T("dp.stuck.deleteDeleted", stuck.DeletedDeviceTotal)</button>
+                                    }
+                                    <button type="button" class="dp-btn" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                                default:
+                                    <button type="button" class="dp-btn is-primary" @onclick="CloseModal">@Locale.T("dp.close")</button>
+                                    break;
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+@code {
+    private const string DefaultAvatar = "_content/Sikkhaloy.App/img/default-avatar.svg";
+    private const int RecentTake = 200;     // today's attendance cards and the stuck table: the newest 200 of each (the server caps a list at 200)
+
+    private DevicePushPageDto? model;
+    private DevicePushUnmappedPageDto? unmapped;
+    private DevicePushRecentPageDto? recent;        // today's attendance (scope "today")
+    private DevicePushRecentPageDto? stuckRows;     // punches still waiting (scope "stuck")
+    private DevicePushStuckDto? stuck;
+    private long askRowId, rowMsgId;
+    private string? rowMsg;
+    private DevicePushPurgeRequest? askPurge;
+    private int askPurgeCount;
+    private string askPurgeLabel = "";
+    private bool loading = true;
+    private bool busy;
+    private string? formError;
+    private string? reprocessMsg;
+    private string tab = "today";                   // today | stuck | deleted
+    private string apiBase = "";
+
+    // popup: "" = none, else users | write | serial | short | clock | help | device | secret | token | delete | unmapped | stuck
+    private string pop = "";
+    private string popShown = "";
+    private ElementReference modalEl;
+
+    // device form (register / edit share the fields)
+    private string fSerial = "", fName = "", fLocation = "", fIps = "";
+    private int fOffset;
+    private string fAuth = DevicePushAuth.Token;
+    private bool newShort;
+
+    private DevicePushCreateResult? reveal;
+    private string revealName = "";
+    private string? copied;
+    private IJSObjectReference? helpers;
+    private DotNetObjectReference<DevicePushPage>? self;
+
+    private int editId, askTokenId, askDeleteId;
+    private bool editActive = true, editTake = true;
+    private string? deleteMsg, listError;      // listError: edit / new secret / delete of a device and stored punches (shown in the flash line under the top bar)
+
+    private const int AutoRefreshSeconds = 30;   // the device polls about every 30 s; the badge itself is decided by the server clock (DevicePushOnline)
+    private System.Threading.Timer? refreshTimer;
+    private bool refreshing, disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        apiBase = string.IsNullOrWhiteSpace(SyncApi.ApiBaseUrl) ? "http://127.0.0.1:5135" : SyncApi.ApiBaseUrl.TrimEnd('/');
+        await LoadAsync();
+        refreshTimer = new System.Threading.Timer(_ => _ = InvokeAsync(RefreshAsync), null,
+            TimeSpan.FromSeconds(AutoRefreshSeconds), TimeSpan.FromSeconds(AutoRefreshSeconds));
+    }
+
+    /// <summary>Strips (arrows, drag) and popups (focus, Escape) are plain JavaScript helpers; without them the page still works with normal scrolling.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (disposed)
+            return;
+        try
+        {
+            var module = await HelpersAsync();
+            await module.InvokeVoidAsync("initStrips");
+            if (pop != "" && popShown != pop)
+            {
+                popShown = pop;
+                self ??= DotNetObjectReference.Create(this);
+                await module.InvokeVoidAsync("openModal", modalEl, self);
+            }
+            else if (pop == "" && popShown != "")
+            {
+                popShown = "";
+                await module.InvokeVoidAsync("closeModal");
+            }
+        }
+        catch (Exception)
+        {
+            // no JavaScript helpers: the page keeps working
+        }
+    }
+
+    /// <summary>Escape inside a popup (called from devicepush.js).</summary>
+    [JSInvokable]
+    public Task OnModalEscape() => InvokeAsync(() =>
+    {
+        if (!busy)
+            CloseModal();
+        StateHasChanged();
+    });
+
+    /// <summary>Quiet reload while the page is open: keeps what the office is typing, never replaces good data with an error.</summary>
+    private async Task RefreshAsync()
+    {
+        if (disposed || busy || refreshing || loading)
+            return;
+        refreshing = true;
+        try
+        {
+            var next = await DevicePushApi.GetDevicesAsync(Session.AccessToken);
+            if (string.IsNullOrWhiteSpace(next.LoadError))
+            {
+                model = next;
+                if (next.SchemaReady)
+                {
+                    var u = await DevicePushApi.GetUnmappedAsync(Session.AccessToken);
+                    if (string.IsNullOrWhiteSpace(u.LoadError)) unmapped = u;
+                    var r = await DevicePushApi.GetRecentAsync(Session.AccessToken, RecentTake, "today");
+                    if (string.IsNullOrWhiteSpace(r.LoadError)) recent = r;
+                    var sr = await DevicePushApi.GetRecentAsync(Session.AccessToken, RecentTake, "stuck");
+                    if (string.IsNullOrWhiteSpace(sr.LoadError)) stuckRows = sr;
+                    var s = await DevicePushApi.GetStuckAsync(Session.AccessToken);
+                    if (string.IsNullOrWhiteSpace(s.LoadError)) stuck = s;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // the next tick tries again
+        }
+        finally
+        {
+            refreshing = false;
+            if (!disposed)
+                StateHasChanged();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = model is null;
+        model = await DevicePushApi.GetDevicesAsync(Session.AccessToken);
+        if (model.SchemaReady && string.IsNullOrWhiteSpace(model.LoadError))
+        {
+            unmapped = await DevicePushApi.GetUnmappedAsync(Session.AccessToken);
+            recent = await DevicePushApi.GetRecentAsync(Session.AccessToken, RecentTake, "today");
+            stuckRows = await DevicePushApi.GetRecentAsync(Session.AccessToken, RecentTake, "stuck");
+            stuck = await DevicePushApi.GetStuckAsync(Session.AccessToken);
+        }
+        loading = false;
+    }
+
+    private string Err(string? code) =>
+        code is not null && code.StartsWith("dp.err.", StringComparison.Ordinal)
+            ? Locale.T(code)
+            : FaceText.ErrorText(Locale, code);
+
+    /// <summary>Why a punch was kept / not applied: this page's own wording first (device switch, student / employee switch, PIN), the face texts otherwise.</summary>
+    private string ReasonText(string reason)
+    {
+        var key = "dp.reason." + reason;
+        var text = Locale.T(key);
+        return text == key ? FaceText.ReasonText(Locale, reason, reason) : text;
+    }
+
+    private string When(DateTime? value) => value is null ? Locale.T("dp.never") : ClockText.Stamp(value.Value);
+
+    /// <summary>Compact time for the small cards: today = "3:56 PM", another day = "26-10 3:56 PM".</summary>
+    private string Short(DateTime? value)
+    {
+        if (value is null)
+            return Locale.T("dp.never");
+        var today = (model?.ServerNow ?? DateTime.Now).Date;
+        return value.Value.Date == today
+            ? ClockText.Format(value.Value)
+            : value.Value.ToString("dd-MM", System.Globalization.CultureInfo.InvariantCulture) + " " + ClockText.Format(value.Value);
+    }
+
+    private string TimeBadge(DateTime time) => Short(time);
+
+    private string ResultText(string result)
+    {
+        var key = "dp.res." + result;
+        var text = Locale.T(key);
+        return text == key ? result : text;
+    }
+
+    private static bool IsApplied(DevicePushRecentDto r) => r.Result is DevicePushResults.Applied or DevicePushResults.Duplicate;
+
+    /// <summary>green = became attendance, grey = already recorded, red = the ID or person is the problem, amber = waiting for a switch / clock / age.</summary>
+    private static string Tone(DevicePushRecentDto r) => StatusClass(r) is { Length: > 0 } sc ? sc : r.Result switch
+    {
+        DevicePushResults.Applied => "ok",
+        DevicePushResults.Duplicate => "dup",
+        DevicePushResults.Unmapped or DevicePushResults.Rejected => "bad",
+        _ => "warn"
+    };
+
+    private DateTime TodayDate => (model is { ServerNow.Year: > 2000 } ? model.ServerNow : DateTime.Now).Date;
+
+    /// <summary>Today's slider: punches that became attendance on today's school date, plus today's records that have no punch (auto absent / manual, NoPunch). The server already sends only those; an older server sends every result, so the page filters again.</summary>
+    private List<DevicePushRecentDto> TodayRows()
+    {
+        var rows = (recent?.Items ?? []).Where(r => r.Result == DevicePushResults.Applied && r.SchoolTime.Date == TodayDate).ToList();
+        // one card per attendance record: an entry punch and the exit punch of the same person and schedule are one record. The server already sends the latest punch only;
+        // an older server sends every punch, so the page keeps the latest one (time, then log id) of each person + schedule. Rows with no person or no schedule stay as they are.
+        var latest = new Dictionary<(string?, int, int), DevicePushRecentDto>();
+        foreach (var r in rows)
+        {
+            if (r.PersonId <= 0 || r.ScheduleId <= 0)
+                continue;
+            var key = (r.PersonType, r.PersonId, r.ScheduleId);
+            if (!latest.TryGetValue(key, out var best) || r.SchoolTime > best.SchoolTime || (r.SchoolTime == best.SchoolTime && r.LogId > best.LogId))
+                latest[key] = r;
+        }
+        return rows.Where(r => r.PersonId <= 0 || r.ScheduleId <= 0 || ReferenceEquals(latest[(r.PersonType, r.PersonId, r.ScheduleId)], r)).ToList();
+    }
+
+    /// <summary>Device label of a card that has no punch: where its attendance record came from (auto absent / manual / Face), or a dash when unknown.</summary>
+    private string SourceText(string? source) => source switch
+    {
+        "auto" => Locale.T("dp.src.auto"),
+        "manual" => Locale.T("dp.src.manual"),
+        "face" => Locale.T("dp.src.face"),
+        _ => "\u2014"
+    };
+
+    /// <summary>The stuck table: punches still waiting (same filter on an older server that ignores the scope).</summary>
+    private List<DevicePushRecentDto> StuckList() =>
+        (stuckRows?.Items ?? []).Where(r => DevicePushResults.Stuck.Contains(r.Result)).ToList();
+
+    private void SetTab(string next)
+    {
+        tab = next;
+        askRowId = 0;
+        askPurge = null;
+        rowMsg = null;
+        listError = reprocessMsg = null;
+    }
+
+    private List<DevicePushRecentDto> Shown(List<DevicePushRecentDto> today)
+    {
+        var active = ActiveSched(Schedules(today));
+        return today.Where(r => PassesStatus(r, active)).ToList();
+    }
+    // ---- attendance-status filter (same four outcomes as the Face kiosk: P / L / A / LA) ----
+    private static readonly string[] CatOrder = ["P", "L", "A", "LA"];
+    private readonly HashSet<string> cats = ["P", "L", "A", "LA"];
+    private int sched;
+
+    /// <summary>Status class of an applied punch (pre / late / lateabs / abs); empty when the punch has no attendance status (not applied, a duplicate, an old server or a deleted record).</summary>
+    private static string StatusClass(DevicePushRecentDto r) =>
+        r.Result == DevicePushResults.Applied && Cat(r) is { } c ? CatClass(c) : "";
+
+    /// <summary>Face rule: Pre = P, Late = L, Late Abs = LA, everything else counts as A.</summary>
+    private static string? Cat(DevicePushRecentDto r) =>
+        !IsApplied(r) || string.IsNullOrWhiteSpace(r.Status) ? null
+        : r.Status.Trim() switch { "Pre" => "P", "Late" => "L", "Late Abs" => "LA", _ => "A" };
+
+    private static string CatClass(string cat) => cat switch { "P" => "pre", "L" => "late", "LA" => "lateabs", _ => "abs" };
+
+    private string BadgeText(DevicePushRecentDto r) =>
+        StatusClass(r) is { Length: > 0 } sc ? Locale.T("dp.st." + sc) : ResultText(r.Result);
+
+    private static List<(int Id, string Name)> Schedules(List<DevicePushRecentDto> today) =>
+        today.Where(r => IsApplied(r) && r.ScheduleId > 0)
+            .GroupBy(r => r.ScheduleId)
+            .Select(g => (g.Key, g.Select(x => x.ScheduleName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "#" + g.Key))
+            .OrderBy(s => s.Item2, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    private int ActiveSched(List<(int Id, string Name)> list) => sched > 0 && list.Any(s => s.Id == sched) ? sched : 0;
+
+    private static int CatCount(List<DevicePushRecentDto> today, string cat, int activeSched) =>
+        today.Count(r => Cat(r) == cat && (activeSched == 0 || r.ScheduleId == activeSched));
+
+    /// <summary>The status boxes and the schedule choose which of today's cards show.</summary>
+    private bool PassesStatus(DevicePushRecentDto r, int activeSched)
+    {
+        if (Cat(r) is { } c && !cats.Contains(c))
+            return false;
+        return activeSched == 0 || r.ScheduleId == activeSched;
+    }
+
+    /// <summary>Changes whenever any filter changes, so the marquee restarts from the first card.</summary>
+    private string FilterKey(List<DevicePushRecentDto> today) => ActiveSched(Schedules(today)) + "|" + string.Concat(CatOrder.Where(cats.Contains));
+    private void OnSchedChanged(ChangeEventArgs e) => sched = int.TryParse(e.Value?.ToString(), out var v) ? v : 0;
+
+    private void ToggleCat(string cat, bool on)
+    {
+        if (on) cats.Add(cat);
+        else cats.Remove(cat);
+    }
+
+    private string PhotoSrc(DevicePushRecentDto r) =>
+        string.IsNullOrEmpty(r.PhotoPath) ? DefaultAvatar : apiBase + r.PhotoPath;
+
+    private Dictionary<string, object> DlgFirst => FirstAttr(pop != "device");
+
+    private static Dictionary<string, object> FirstAttr(bool on) => on ? new() { ["data-dp-first"] = true } : new();
+
+    private static readonly Dictionary<string, string> Icons = new()
+    {
+        ["wifi"] = "<path d=\"M5 12.55a11 11 0 0 1 14.08 0\"/><path d=\"M1.42 9a16 16 0 0 1 21.16 0\"/><path d=\"M8.53 16.11a6 6 0 0 1 6.95 0\"/><line x1=\"12\" y1=\"20\" x2=\"12.01\" y2=\"20\"/>",
+        ["users"] = "<path d=\"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M23 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>",
+        ["plus"] = "<line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>",
+        ["edit"] = "<path d=\"M12 20h9\"/><path d=\"M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z\"/>",
+        ["hash"] = "<line x1=\"4\" y1=\"9\" x2=\"20\" y2=\"9\"/><line x1=\"4\" y1=\"15\" x2=\"20\" y2=\"15\"/><line x1=\"10\" y1=\"3\" x2=\"8\" y2=\"21\"/><line x1=\"16\" y1=\"3\" x2=\"14\" y2=\"21\"/>",
+        ["key"] = "<path d=\"M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4\"/>",
+        ["clock"] = "<circle cx=\"12\" cy=\"12\" r=\"10\"/><polyline points=\"12 6 12 12 16 14\"/>",
+        ["help"] = "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\"/><line x1=\"12\" y1=\"17\" x2=\"12.01\" y2=\"17\"/>",
+        ["trash"] = "<polyline points=\"3 6 5 6 21 6\"/><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 5v6m4-6v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2\"/>",
+        ["redo"] = "<polyline points=\"23 4 23 10 17 10\"/><path d=\"M20.49 15a9 9 0 1 1-2.12-9.36L23 10\"/>",
+        ["copy"] = "<rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/>",
+        ["check"] = "<polyline points=\"20 6 9 17 4 12\"/>",
+        ["pause"] = "<rect x=\"6\" y=\"4\" width=\"4\" height=\"16\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\"/>",
+        ["play"] = "<polygon points=\"6 3 20 12 6 21 6 3\"/>",
+        ["left"] = "<polyline points=\"15 18 9 12 15 6\"/>",
+        ["right"] = "<polyline points=\"9 18 15 12 9 6\"/>"
+    };
+
+    /// <summary>Fixed inline icons (nothing user typed goes into the markup).</summary>
+    private static MarkupString Svg(string name) => new(
+        "<svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\" focusable=\"false\">"
+        + (Icons.TryGetValue(name, out var body) ? body : "") + "</svg>");
+
+    private string PopTitle() => pop switch
+    {
+        "users" => Locale.T("dpu.title"),
+        "write" => Locale.T("dp.h.write"),
+        "serial" => Locale.T("dp.setup.easy.title"),
+        "short" => Locale.T("dp.h.short"),
+        "clock" => Locale.T("dp.h.clock"),
+        "help" => Locale.T("dp.h.help"),
+        "device" => editId == 0 ? Locale.T("dp.new.title") : Locale.T("dp.edit.title") + (model?.Devices.FirstOrDefault(d => d.DeviceID == editId) is { } d ? ": " + d.Name : ""),
+        "secret" => Locale.T("dp.secret.title"),
+        "token" => Locale.T("dp.newSecret"),
+        "delete" => Locale.T("dp.delete"),
+        "unmapped" => Locale.T("dp.unm.title"),
+        "stuck" => Locale.T("dp.stuck.title"),
+        _ => ""
+    };
+
+    private async Task<IJSObjectReference> HelpersAsync() =>
+        helpers ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/devicepush/devicepush.js?v=3");
+
+    private void OpenPop(string which)
+    {
+        copied = null;
+        pop = which;
+    }
+
+    /// <summary>Backdrop, the x button and Escape. Nothing closes while a request runs. The shown-once secret is forgotten with its popup.</summary>
+    private void CloseModal()
+    {
+        if (busy)
+            return;
+        if (pop == "secret")
+            reveal = null;
+        pop = "";
+        editId = askTokenId = askDeleteId = 0;
+        askPurge = null;
+        formError = null;
+        copied = null;
+    }
+
+    private Task CopyKeyAsync() => CopyAsync("key", reveal?.Token);
+
+    private Task CopyUrlAsync() => CopyAsync("url", reveal?.TokenUrl);
+
+    private Task CopyShortAsync() => CopyAsync("short", reveal?.ShortAddress);
+
+    private async Task CopyAsync(string which, string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        try
+        {
+            copied = await (await HelpersAsync()).InvokeAsync<bool>("copyText", text) ? which : null;
+        }
+        catch (Exception)
+        {
+            copied = null;
+        }
+        if (copied != which)
+            return;
+        StateHasChanged();
+        await Task.Delay(1800);
+        if (copied == which && !disposed)
+        {
+            copied = null;
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        refreshTimer?.Dispose();
+        self?.Dispose();
+        if (helpers is not null)
+        {
+            try
+            {
+                await helpers.InvokeVoidAsync("closeModal");
+                await helpers.InvokeVoidAsync("disposeStrips");
+                await helpers.DisposeAsync();
+            }
+            catch (Exception) { /* the circuit is already gone */ }
+        }
+        base.Dispose();
+    }
+
+    private bool FormValid() =>
+        !string.IsNullOrWhiteSpace(fName) && (editId != 0 || !string.IsNullOrWhiteSpace(fSerial));
+
+    private void OpenNew()
+    {
+        listError = deleteMsg = reprocessMsg = formError = null;
+        reveal = null;
+        editId = askTokenId = askDeleteId = 0;
+        fSerial = fName = fLocation = fIps = "";
+        fOffset = 0;
+        fAuth = DevicePushAuth.Token;
+        newShort = false;
+        OpenPop("device");
+    }
+
+    private Task SubmitDeviceAsync() => editId == 0 ? CreateAsync() : SaveAsync();
+
+    private async Task CreateAsync()
+    {
+        busy = true;
+        formError = null;
+        reveal = null;
+        copied = null;
+        var result = await DevicePushApi.CreateAsync(Session.AccessToken, new DevicePushCreateRequest
+        {
+            SerialNumber = fSerial.Trim(),
+            Name = fName.Trim(),
+            Location = string.IsNullOrWhiteSpace(fLocation) ? null : fLocation.Trim(),
+            ClockOffsetMinutes = fOffset,
+            AuthMode = fAuth,
+            AllowedIps = string.IsNullOrWhiteSpace(fIps) ? null : fIps.Trim(),
+            ShortCode = newShort && fAuth == DevicePushAuth.Token
+        });
+        if (result.Succeeded)
+        {
+            reveal = result;
+            revealName = fName.Trim();
+            fSerial = fName = fLocation = fIps = "";
+            fOffset = 0;
+            fAuth = DevicePushAuth.Token;
+            newShort = false;
+            await LoadAsync();
+            pop = !string.IsNullOrEmpty(result.Token) ? "secret" : "";
+        }
+        else
+        {
+            formError = Err(result.Error);
+        }
+        busy = false;
+    }
+
+    private void BeginEdit(DevicePushDeviceDto d)
+    {
+        listError = deleteMsg = reprocessMsg = formError = null;
+        askTokenId = askDeleteId = 0;
+        editId = d.DeviceID;
+        fName = d.Name;
+        fLocation = d.Location ?? "";
+        fOffset = d.ClockOffsetMinutes;
+        fAuth = d.AuthMode;
+        fIps = d.AllowedIps ?? "";
+        editActive = d.IsActive;
+        editTake = d.TakeAttendance;
+        OpenPop("device");
+    }
+
+    private void UseSuggestedOffset(DevicePushDeviceDto d, int skewSeconds)
+    {
+        BeginEdit(d);
+        fOffset = DevicePushClock.SuggestedOffset(d.ClockOffsetMinutes, skewSeconds);
+    }
+
+    private void AskToken(DevicePushDeviceDto d)
+    {
+        listError = deleteMsg = reprocessMsg = null;
+        editId = askDeleteId = 0;
+        askTokenId = d.DeviceID;
+        OpenPop("token");
+    }
+
+    private void AskDelete(DevicePushDeviceDto d)
+    {
+        listError = deleteMsg = reprocessMsg = null;
+        editId = askTokenId = 0;
+        askDeleteId = d.DeviceID;
+        OpenPop("delete");
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        formError = null;
+        var result = await DevicePushApi.UpdateAsync(Session.AccessToken, new DevicePushUpdateRequest
+        {
+            DeviceID = editId,
+            Name = fName.Trim(),
+            Location = string.IsNullOrWhiteSpace(fLocation) ? null : fLocation.Trim(),
+            IsActive = editActive,
+            TakeAttendance = editTake,
+            ClockOffsetMinutes = fOffset,
+            AuthMode = fAuth,
+            AllowedIps = string.IsNullOrWhiteSpace(fIps) ? null : fIps.Trim()
+        });
+        if (result.Succeeded)
+        {
+            reprocessMsg = result.Count > 0 ? Locale.T("dp.offsetSaved", result.Count) : null;
+            await LoadAsync();
+            busy = false;
+            CloseModal();
+            return;
+        }
+        formError = Err(result.Error);
+        busy = false;
+    }
+
+    private async Task NewTokenAsync(bool shortCode)
+    {
+        if (model?.Devices.FirstOrDefault(x => x.DeviceID == askTokenId) is not { } d)
+            return;
+        busy = true;
+        listError = null;
+        copied = null;
+        var result = await DevicePushApi.NewTokenAsync(Session.AccessToken, d.DeviceID, shortCode: shortCode);
+        askTokenId = 0;
+        if (result.Succeeded)
+        {
+            reveal = result;
+            revealName = d.Name;
+            await LoadAsync();
+            pop = !string.IsNullOrEmpty(result.Token) ? "secret" : "";
+        }
+        else
+        {
+            listError = Err(result.Error);
+            pop = "";
+        }
+        busy = false;
+    }
+
+    private async Task DeleteDeviceAsync()
+    {
+        if (askDeleteId == 0)
+            return;
+        busy = true;
+        listError = null;
+        deleteMsg = null;
+        var result = await DevicePushApi.DeleteAsync(Session.AccessToken, askDeleteId);
+        askDeleteId = 0;
+        if (result.Succeeded)
+        {
+            deleteMsg = Locale.T("dp.deleted");
+            await LoadAsync();
+        }
+        else
+            listError = Err(result.Error);
+        pop = "";
+        busy = false;
+    }
+
+    private async Task ReprocessAsync()
+    {
+        busy = true;
+        listError = null;
+        reprocessMsg = null;
+        var result = await DevicePushApi.ReprocessAsync(Session.AccessToken);
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.reprocessed", result.Count);
+        else
+            listError = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private async Task ReprocessAndCloseAsync()
+    {
+        await ReprocessAsync();
+        pop = "";
+    }
+
+    private string StuckHint(DevicePushStuckGroupDto g) =>
+        g.Result == DevicePushResults.TooOld ? Locale.T("dp.stuck.hint.TooOld", model?.BackfillDays ?? 0)
+        : g.Result == DevicePushResults.Disabled && !g.CanProcess ? Locale.T("dp.stuck.hint.deviceOff")
+        : "";
+
+    private string StuckRowHint(DevicePushRecentDto r) =>
+        r.Result == DevicePushResults.TooOld ? Locale.T("dp.stuck.hint.TooOld", model?.BackfillDays ?? 0)
+        : r.Result == DevicePushResults.Disabled ? Locale.T("dp.stuck.hint.deviceOff")
+        : "";
+
+    private void AskRow(DevicePushRecentDto r)
+    {
+        listError = rowMsg = null;
+        askPurge = null;
+        askRowId = askRowId == r.LogId ? 0 : r.LogId;
+    }
+
+    private async Task DeleteRowAsync(DevicePushRecentDto r)
+    {
+        busy = true;
+        listError = rowMsg = null;
+        var result = await DevicePushApi.DeleteLogsAsync(Session.AccessToken, new DevicePushLogIdsRequest { LogIds = [r.LogId], IncludeApplied = r.IsProtected });
+        askRowId = 0;
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.row.deleted");
+        else
+            listError = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+
+    private async Task ProcessRowAsync(DevicePushRecentDto r)
+    {
+        busy = true;
+        listError = reprocessMsg = null;
+        askRowId = 0;
+        var result = await DevicePushApi.ProcessLogsAsync(Session.AccessToken, new DevicePushLogIdsRequest { LogIds = [r.LogId] });
+        await LoadAsync();
+        rowMsgId = r.LogId;
+        if (!result.Succeeded)
+        {
+            listError = Err(result.Error);
+            rowMsg = null;
+        }
+        else if ((stuckRows?.Items.FirstOrDefault(x => x.LogId == r.LogId) ?? recent?.Items.FirstOrDefault(x => x.LogId == r.LogId)) is { } now)
+        {
+            rowMsg = DevicePushResults.IsProtected(now.Result)
+                ? Locale.T("dp.row.done")
+                : Locale.T("dp.row.still", ResultText(now.Result) + (string.IsNullOrEmpty(now.Reason) || now.Reason == "OK" ? "" : ": " + ReasonText(now.Reason)));
+        }
+        else
+            rowMsg = Locale.T("dp.row.gone");
+        busy = false;
+    }
+
+    private void AskPurgeGroup(DevicePushStuckGroupDto g) =>
+        AskPurge(new DevicePushPurgeRequest { Result = g.Result, Reason = g.Reason, EmptyReason = string.IsNullOrEmpty(g.Reason), DeviceId = g.DeviceId }, g.Count,
+            g.DeviceDeleted ? Locale.T("dp.deletedDevice") : g.DeviceName);
+
+    private void AskPurgeAll() => AskPurge(new DevicePushPurgeRequest(), stuck?.Total ?? 0, Locale.T("dp.stuck.scopeAll"));
+
+    private void AskPurgeDeleted() => AskPurge(new DevicePushPurgeRequest { OnlyDeletedDevices = true }, stuck?.DeletedDeviceTotal ?? 0, Locale.T("dp.stuck.scopeDeleted"));
+
+    private void AskPurge(DevicePushPurgeRequest request, int count, string label)
+    {
+        listError = reprocessMsg = null;
+        askRowId = 0;
+        askPurge = request;
+        askPurgeCount = count;
+        askPurgeLabel = label;
+    }
+
+    private async Task PurgeAsync()
+    {
+        if (askPurge is null)
+            return;
+        busy = true;
+        listError = reprocessMsg = null;
+        var result = await DevicePushApi.PurgeStuckAsync(Session.AccessToken, askPurge);
+        askPurge = null;
+        if (result.Succeeded)
+            reprocessMsg = Locale.T("dp.stuck.deleted", result.Count);
+        else
+            listError = Err(result.Error);
+        await LoadAsync();
+        busy = false;
+    }
+}

@@ -15,9 +15,53 @@ public sealed class MenuTreeDto
 {
     public List<MenuCategoryDto> Categories { get; set; } = [];
 
+    /// <summary>
+    /// Hybrid-only routes (<see cref="HybridMenuRoutes.HybridOnlyPages"/>) that have their own dbo.Link_Pages row
+    /// (Hybrid\Database\Hybrid_Pages_Register.sql). Such a page is only in the tree when it is granted (Admin: always),
+    /// it is never added implicitly by <see cref="HybridMenuRoutes.Deduplicate"/>. Filled by the server; kept in the
+    /// desktop's cached menu so the offline tree follows the same rule. Empty (old server / script not run) = the
+    /// old implicit rules (inventory for everyone, AI billing with SMS Recharge, ...).
+    /// </summary>
+    public List<string> RegisteredRoutes { get; set; } = [];
+
+    /// <summary>
+    /// Routes the Authority hid for this school (Authority > School links): not in the tree, and closed for every user
+    /// including the Admin (see <see cref="IsHiddenRoute"/>). Kept in the desktop's cached menu, so it applies offline too.
+    /// </summary>
+    public List<string> HiddenRoutes { get; set; } = [];
+
+    /// <summary>True when the page (or a secondary page whose every parent page) is hidden for this school.</summary>
+    public bool IsHiddenRoute(string? route)
+    {
+        var want = RoutePath(route);
+        if (want.Length == 0 || HiddenRoutes is null || HiddenRoutes.Count == 0)
+            return false;
+        bool Hidden(string r) => HiddenRoutes.Any(h => string.Equals(RoutePath(h), RoutePath(r), StringComparison.OrdinalIgnoreCase));
+        if (Hidden(want))
+            return true;
+        var parents = HybridMenuRoutes.ChildParents(want);
+        return parents.Count > 0 && parents.All(Hidden);
+    }
+
+    /// <summary>True when <paramref name="route"/> is a registered Hybrid-only page (see <see cref="RegisteredRoutes"/>).</summary>
+    public bool IsRegistered(string? route)
+    {
+        var want = RoutePath(route);
+        if (want.Length == 0 || RegisteredRoutes is null)
+            return false;
+        foreach (var item in RegisteredRoutes)
+        {
+            if (string.Equals(RoutePath(item), want, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public bool ContainsRoute(string? route)
     {
-        var want = (route ?? "").Trim().TrimStart('/');
+        // Query string / fragment never change which page opens: "students?class=5" is the "students" page
+        // (dashboard class links, accounts summary links, pay-order redirects) - compare the path only.
+        var want = RoutePath(route);
         if (string.IsNullOrWhiteSpace(want))
             return false;
         foreach (var category in Categories ?? [])
@@ -40,7 +84,7 @@ public sealed class MenuTreeDto
     }
 
     /// <summary>
-    /// Exact menu route, or a receipt page implied by a parent permission:
+    /// Exact menu route, a secondary page opened from a granted parent page (see HybridMenuRoutes.ChildRoutes), or a receipt page implied by a parent permission:
     /// any page that creates or lists that receipt type grants opening/printing it.
     /// </summary>
     public bool CanOpenRoute(string? route)
@@ -48,7 +92,14 @@ public sealed class MenuTreeDto
         if (ContainsRoute(route))
             return true;
         var kind = HybridMenuRoutes.ReceiptKindOf(route);
-        return kind is not null && HasReceiptParent(kind);
+        if (kind is not null && HasReceiptParent(kind))
+            return true;
+        foreach (var parent in HybridMenuRoutes.ChildParents(route))
+        {
+            if (ContainsRoute(parent))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>True when the user holds any parent page for this receipt type (see <see cref="ReceiptKind"/>).</summary>
@@ -65,10 +116,20 @@ public sealed class MenuTreeDto
     private static bool RouteMatches(string? linkRoute, string want)
     {
         // Exact route only — parent /students must NOT grant /students/new (per-page access).
-        var have = (linkRoute ?? "").Trim().TrimStart('/');
+        var have = RoutePath(linkRoute);
         if (string.IsNullOrWhiteSpace(have))
             return false;
         return have.Equals(want, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Route path only: no leading/trailing slash, query string or fragment.</summary>
+    public static string RoutePath(string? route)
+    {
+        var path = (route ?? "").Trim();
+        var cut = path.IndexOfAny(['?', '#']);
+        if (cut >= 0)
+            path = path[..cut];
+        return path.Trim().Trim('/');
     }
 }
 
@@ -194,16 +255,208 @@ public static class HybridMenuRoutes
         return [];
     }
 
+    // ---- Secondary (child) routes: opened from a button/link inside a parent page ----
+
+    /// <summary>
+    /// A page that is not a sidebar/Page Access row of its own but is reached from a button or link inside one or more
+    /// parent pages (details, edit-by-id, print, assign...). Holding ANY parent page opens it. Pattern segments:
+    /// literal, {int} (digits), {guid}. Institution scoping stays server-side (the pages only call endpoints that
+    /// filter by the session's school).
+    /// </summary>
+    public sealed record ChildRoute(string Pattern, IReadOnlyList<string> Parents);
+
+    /// <summary>
+    /// Secondary routes that follow their parent page. Deliberately NOT here (stay exact Page Access / Admin-only):
+    /// basic-settings/website-api-key (secret), create-sub-admin, page-access and sub-admin-status (Admin only inside
+    /// the page too), and routes that are themselves sidebar pages (staff/employees/deactivated, committee/donor-login,
+    /// sms/templates, exam/cumulative, ...).
+    /// </summary>
+    public static readonly IReadOnlyList<ChildRoute> ChildRoutes =
+    [
+        // Student details (list "Details" button, print-form "Print with data") and edit-by-id (student name links).
+        new("students/details", ["students", "admission/print-form"]),
+        new("students/details/{guid}", ["students", "admission/print-form"]),
+        new("students/{guid}", ["students", "student-mgmt/edit"]),
+        new("admission/re-admission/assign/{int}", ["admission/re-admission"]),
+        new("student-mgmt/class-change/{int}", ["student-mgmt/class-change"]),
+        new("staff/employees/{int}/edit", ["staff/employees", "staff/employees/deactivated", "staff/employees/new", "staff/teachers/new"]),
+        new("attendance/student/leave/print/{int}", ["attendance/student/leave", "attendance/leave-report"]),
+        new("exam/cumulative-result-card", ["exam/cumulative-result", "exam/cumulative-merit"]),
+        new("exam/result-card-bn", ["exam/result-card", "exam/merit-madrasa"]),
+        new("routine/exam-bn", ["routine/exam"]),
+        new("committee/donation-templates", ["committee/donations", "committee/donation-pay-order"])
+    ];
+
+    /// <summary>Parent menu routes that open this secondary route (empty when it is not a secondary route).</summary>
+    public static IReadOnlyList<string> ChildParents(string? route)
+    {
+        var path = MenuTreeDto.RoutePath(route);
+        if (path.Length == 0)
+            return [];
+        var segs = path.Split('/');
+        foreach (var rule in ChildRoutes)
+        {
+            if (ChildMatches(rule.Pattern.Split('/'), segs))
+                return rule.Parents;
+        }
+        return [];
+    }
+
+    private static bool ChildMatches(string[] pattern, string[] segs)
+    {
+        if (pattern.Length != segs.Length)
+            return false;
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var want = pattern[i];
+            var have = segs[i];
+            if (want == "{int}")
+            {
+                if (have.Length == 0 || !have.All(char.IsAsciiDigit))
+                    return false;
+            }
+            else if (want == "{guid}")
+            {
+                if (!Guid.TryParse(have, out _))
+                    return false;
+            }
+            else if (!want.Equals(have, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Pages every logged-in office user may open regardless of page-access permission (not menu items).
+    /// </summary>
+    public static readonly string[] PublicOfficeRoots =
+    [
+        "dashboard",           // home after login
+        "feedback",            // header bell / sidebar: complaints & suggestions inbox
+        "profile",             // profile/update-info, profile/password (header profile menu)
+        "support",             // sidebar "Need Help? Contact Support Team / Contact Now"
+        "invoice",             // school bill: invoice, invoice/due, invoice/paid, invoice/receipt/{id}
+        "attendance/display",  // attendance display screen
+        "payment/callback",    // online payment return (redirects to API callback)
+        "payment/cancel",      // online payment cancelled
+        "payment-result"       // online payment result
+    ];
+
+    public static bool IsPublicOfficePath(string? path)
+    {
+        var p = MenuTreeDto.RoutePath(path);
+        if (p.Length == 0)
+            return true;
+        foreach (var root in PublicOfficeRoots)
+        {
+            if (p.Equals(root, StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+    // ---- Hybrid-only pages (no legacy .aspx menu row) ----
+
+    /// <summary>A Hybrid-only sidebar page and where it is registered in dbo.Link_Pages (Manage Page Access).</summary>
+    public sealed record HybridOnlyPage(string Route, string Title, string Category, string SubCategory);
+
+    /// <summary>
+    /// Every Hybrid-only sidebar page. Hybrid\Database\Hybrid_Pages_Register.sql registers the same list (keep both
+    /// in step). Before a page is registered it is added implicitly (Deduplicate / Ensure*); once registered it
+    /// follows page access like any other page (Sub-Admin: only when granted).
+    /// </summary>
+    public static readonly IReadOnlyList<HybridOnlyPage> HybridOnlyPages =
+    [
+        // Face + GPS attendance admin pages (Hybrid\Database\Face_Attendance_Pages_Register.sql), grouped as Attendances > Face Attendance.
+        // Registered = page access like any other page.
+        new("/attendance/face-settings", "Face Attendance Settings", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-enroll", "Face Enrollment", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-devices", "Face Gate Devices", "Attendances", FaceAttendanceSub),
+        new("/attendance/face-review", "Face Attendance Review", "Attendances", FaceAttendanceSub),
+        // QR card attendance (Hybrid\Database\Qr_Attendance_Pages_Register.sql), in the same sub category.
+        new("/attendance/qr-scan", "QR Attendance Scan", "Attendances", FaceAttendanceSub),
+        new("/attendance/qr-settings", "QR Attendance Settings", "Attendances", FaceAttendanceSub),
+        new("/attendance/qr-cards", "QR ID Cards", "Attendances", FaceAttendanceSub),
+        // Attendance devices that push punches straight to the server (Hybrid\Database\Device_Push_Pages_Register.sql), flat under Attendances.
+        new("/attendance/device-push", "Device Push Setup", "Attendances", ""),
+        new("/inventory/items", "Item Add", "Inventory", ""),
+        new("/inventory/suppliers", "Supplier", "Inventory", ""),
+        new("/inventory/purchase", "Purchase", "Inventory", ""),
+        new("/inventory/purchase-report", "Purchase Report", "Inventory", ""),
+        new("/inventory/sale", "Sale", "Inventory", ""),
+        new("/inventory/sale-report", "Sale Report", "Inventory", ""),
+        new("/inventory/stock", "Stock Report", "Inventory", ""),
+        new("/ai/billing", "AI Balance & Packs", "SMS", ""),
+        new("/students/reports", "Student Reports", "Student Management", ""),
+        new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
+        new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
+        new("/accounts/sync-conflicts", "Sync Conflicts", "Accounts", "Income"),
+        new("/accounts/reports/user-summary", "Income Expense Summary by user", "Accounts", "All Session Report"),
+        new("/sms/push", "Push Notification", "SMS", "")
+    ];
+
+    /// <summary>
+    /// The Hybrid-only route a Link_Pages.PageURL stands for, or null. Accepts "/inventory/items", "inventory/items",
+    /// "~/inventory/items" and a full URL ("https://hybrid.sikkhaloy.com/inventory/items" - what the register script
+    /// stores, so the same row also opens the Hybrid page from the old V2 menu).
+    /// </summary>
+    public static string? HybridOnlyRouteOf(string? pageUrl)
+    {
+        var path = (pageUrl ?? "").Trim().Replace('\\', '/');
+        if (path.StartsWith('~'))
+            path = path[1..];
+        var scheme = path.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0)
+        {
+            var slash = path.IndexOf('/', scheme + 3);
+            path = slash >= 0 ? path[slash..] : "";
+        }
+        path = MenuTreeDto.RoutePath(path);
+        if (path.Length == 0)
+            return null;
+        foreach (var page in HybridOnlyPages)
+        {
+            if (string.Equals(page.Route.Trim('/'), path, StringComparison.OrdinalIgnoreCase))
+                return page.Route;
+        }
+        return null;
+    }
+
     public static void Apply(MenuLinkDto link)
     {
         var url = (link.PageUrl ?? "").Replace("~", "", StringComparison.Ordinal).Trim();
         var lower = url.ToLowerInvariant();
+
+        // A registered Hybrid-only page (Hybrid_Pages_Register.sql) or an injected link: its PageURL is the route.
+        var hybridOnly = HybridOnlyRouteOf(link.PageUrl);
+        if (hybridOnly is not null)
+        {
+            link.Route = hybridOnly;
+            link.Ready = true;
+            return;
+        }
 
         // Hybrid-only page injected by EnsureAttendanceGuideline (LinkID -9301). The app re-runs Apply on the
         // stored menu, so without this rule that link turned into "/coming-soon/-9301" and a second copy was added.
         if (lower.Contains("attendance/guideline"))
         {
             link.Route = AttendanceGuidelineRoute;
+            link.Ready = true;
+            return;
+        }
+
+        if (lower.TrimStart('/') == "sms/push")
+        {
+            link.Route = PushNotificationRoute;
+            link.Ready = true;
+            return;
+        }
+
+        if (lower.TrimStart('/') == "ai/billing")
+        {
+            link.Route = AiBillingRoute;
             link.Ready = true;
             return;
         }
@@ -797,6 +1050,14 @@ public static class HybridMenuRoutes
             || title.Equals("Expenditure", StringComparison.OrdinalIgnoreCase))
         {
             link.Route = "/accounts/expense";
+            link.Ready = true;
+            return;
+        }
+
+        if (lower.Contains("userwise_account_report.aspx")
+            || title.Equals("Income Expense Summary by user", StringComparison.OrdinalIgnoreCase))
+        {
+            link.Route = "/accounts/reports/user-summary";
             link.Ready = true;
             return;
         }
@@ -1467,6 +1728,251 @@ public static class HybridMenuRoutes
         EnsureInventory(tree);
         EnsureAttendanceGuideline(tree);
         EnsureGuardianContact(tree);
+        EnsureAiBilling(tree);
+        EnsureStudentReports(tree);
+        EnsureUserAccountsSummary(tree);
+        EnsureSyncConflicts(tree);
+        EnsurePushNotification(tree);
+        GroupFaceAttendance(tree);
+        OrderTailCategories(tree);
+    }
+
+    /// <summary>Name of the sub category (menu group) that holds the face attendance pages inside "Attendances".</summary>
+    public const string FaceAttendanceSub = "Face Attendance";
+    private const int FaceAttendanceSubId = -9801;
+
+    private static readonly string[] FaceAttendanceRoutes =
+    [
+        "/attendance/face-settings",
+        "/attendance/face-enroll",
+        "/attendance/face-devices",
+        "/attendance/face-review",
+        "/attendance/qr-scan",
+        "/attendance/qr-settings",
+        "/attendance/qr-cards"
+    ];
+
+    /// <summary>
+    /// Groups the 4 face attendance admin pages into one sub category "Face Attendance" of the category they are in
+    /// (Attendances), like "Student" and "Employee". The register script puts them there in the database; this does
+    /// the same in code, so the sidebar looks right before the script has run (the pages are flat in Attendances) and
+    /// on a cached menu. Pages already in that sub category are left alone; nothing is added that was not in the tree.
+    /// </summary>
+    private static void GroupFaceAttendance(MenuTreeDto tree)
+    {
+        bool IsFace(MenuLinkDto link) => FaceAttendanceRoutes.Any(route => RouteIs(link, route));
+
+        var home = tree.Categories.FirstOrDefault(category =>
+            (category.Links ?? []).Any(IsFace)
+            || (category.Subs ?? []).Any(sub => !NameIs(sub.Name, FaceAttendanceSub) && (sub.Links ?? []).Any(IsFace)));
+        if (home is null)
+            return;
+
+        var moved = new List<MenuLinkDto>();
+        foreach (var links in (home.Subs ?? []).Where(sub => !NameIs(sub.Name, FaceAttendanceSub)).Select(sub => sub.Links).Prepend(home.Links))
+        {
+            moved.AddRange(links.Where(IsFace));
+            links.RemoveAll(link => IsFace(link));
+        }
+        home.Subs.RemoveAll(sub => sub.Links.Count == 0);
+
+        var group = home.Subs.FirstOrDefault(sub => NameIs(sub.Name, FaceAttendanceSub));
+        if (group is null)
+        {
+            group = new MenuSubDto
+            {
+                SubCategoryID = FaceAttendanceSubId,
+                Name = FaceAttendanceSub,
+                Sort = home.Subs.Count == 0 ? 1 : home.Subs.Max(sub => sub.Sort) + 1
+            };
+            home.Subs.Add(group);
+        }
+
+        foreach (var link in moved)
+        {
+            if (!group.Links.Any(existing => RouteIs(existing, link.Route)))
+                group.Links.Add(link);
+        }
+
+        var order = FaceAttendanceRoutes.ToList();
+        group.Links = group.Links
+            .OrderBy(link => order.FindIndex(route => RouteIs(link, route)))
+            .ToList();
+    }
+
+    public const string InventoryCategory = "Inventory";
+    public const string InvoiceCategory = "SIKKHALOY INVOICE";
+
+    /// <summary>
+    /// Fixed bottom of the sidebar, whatever Link_Category.Ascending says (same for Admin / Sub-Admin, Web / desktop,
+    /// fresh or cached menu): ... Committee, Inventory, [Complaints &amp; suggestions - static link in SidebarMenu],
+    /// SIKKHALOY INVOICE. Inventory goes right after Committee (else after Routines, else just before the invoice
+    /// group); the invoice group is always last.
+    /// </summary>
+    private static void OrderTailCategories(MenuTreeDto tree)
+    {
+        var cats = tree.Categories;
+        var invoice = cats.FirstOrDefault(c => NameIs(c.Name, InvoiceCategory));
+        if (invoice is not null)
+        {
+            cats.Remove(invoice);
+            cats.Add(invoice);
+        }
+
+        var inventory = cats.FirstOrDefault(c => NameIs(c.Name, InventoryCategory));
+        if (inventory is null)
+            return;
+        cats.Remove(inventory);
+        var at = cats.FindIndex(c => NameIs(c.Name, "Committee"));
+        if (at < 0)
+            at = cats.FindIndex(c => NameIs(c.Name, "Routines"));
+        if (at >= 0)
+            cats.Insert(at + 1, inventory);
+        else if (invoice is not null)
+            cats.Insert(cats.IndexOf(invoice), inventory);
+        else
+            cats.Add(inventory);
+    }
+
+    /// <summary>Groups the sidebar draws below the static "Complaints &amp; suggestions" link (the invoice group).</summary>
+    public static bool IsBelowFeedback(MenuCategoryDto category) => NameIs(category.Name, InvoiceCategory);
+
+    public const string UserAccountsSummaryRoute = "/accounts/reports/user-summary";
+    private const int UserAccountsSummaryLinkId = -9701;
+
+    /// <summary>
+    /// Hybrid page "Income Expense Summary by user" (V2 UserWise_Account_Report.aspx, only linked from Accounts Summary /
+    /// Income Expense Net there, no Link_Pages row): added right after "Accounts Summary" (Accounts › All Session Report)
+    /// for every user who sees Accounts Summary, so the same people get it, sub-admins pass MainLayout's per-page check
+    /// and the AI assistant can open it.
+    /// </summary>
+    public const string SyncConflictsRoute = "/accounts/sync-conflicts";
+    private const int SyncConflictsLinkId = -9702;
+
+    /// <summary>
+    /// Hybrid-only page "Sync Conflicts": offline receipts the server refused (e.g. already paid online). Right after
+    /// Payment Collection (else Collect by date, else Accounts Summary), so collectors and accounts users holding one
+    /// of those pages see it; being in the tree lets them pass MainLayout's per-page check.
+    /// </summary>
+    private static void EnsureSyncConflicts(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(SyncConflictsRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, SyncConflictsRoute))))
+            return;
+        foreach (var anchor in new[] { "/accounts/collect", "/accounts/collect-by-date", "/accounts/reports/summary" })
+        {
+            var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, anchor)));
+            if (target is null)
+                continue;
+            var at = target.FindIndex(link => RouteIs(link, anchor));
+            target.Insert(at + 1, Link(SyncConflictsLinkId, "Sync Conflicts", SyncConflictsRoute));
+            return;
+        }
+    }
+
+    private static void EnsureUserAccountsSummary(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(UserAccountsSummaryRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, UserAccountsSummaryRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/accounts/reports/summary")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/accounts/reports/summary"));
+        target.Insert(at + 1, Link(UserAccountsSummaryLinkId, "Income Expense Summary by user", UserAccountsSummaryRoute));
+    }
+
+    public const string StudentReportsRoute = "/students/reports";
+    private const int StudentReportsLinkId = -9601;
+
+    /// <summary>
+    /// Hybrid-only page "Student Reports" (শিক্ষার্থীর রিপোর্ট, dbo.Student_Fault; before only a tab on the student
+    /// details page): the LAST item of the "Student Management" menu group for every user who sees that group
+    /// (else after "Student List"). Being in the tree lets sub-admins pass MainLayout's per-page check and the
+    /// AI assistant find / open the page.
+    /// </summary>
+    private static void EnsureStudentReports(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(StudentReportsRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, StudentReportsRoute))))
+            return;
+
+        var link = Link(StudentReportsLinkId, "Student Reports", StudentReportsRoute);
+        List<MenuLinkDto>? target = null;
+        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Student Management"));
+        if (cat is not null)
+        {
+            target = cat.Links is { Count: > 0 }
+                ? cat.Links
+                : (cat.Subs ?? []).LastOrDefault(s => s.Links is { Count: > 0 })?.Links;
+        }
+        target ??= tree.Categories
+            .SelectMany(c => c.Subs ?? [])
+            .FirstOrDefault(s => NameIs(s.Name, "Student Management") && s.Links is { Count: > 0 })?.Links;
+        target ??= lists.FirstOrDefault(links => links.Any(x =>
+            (x.Route ?? "").Trim().StartsWith("/student-mgmt/", StringComparison.OrdinalIgnoreCase)));
+        if (target is not null)
+        {
+            target.Add(link);
+            return;
+        }
+
+        var list = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, "/students")));
+        if (list is null)
+            return;
+        list.Insert(list.FindIndex(x => RouteIs(x, "/students")) + 1, link);
+    }
+
+    public const string PushNotificationRoute = "/sms/push";
+    private const int PushNotificationLinkId = -9503;
+
+    /// <summary>
+    /// Hybrid-only page "Push Notification" (free Web Push to guardians / teachers, /sms/push): right after "Send SMS"
+    /// for every user who can send SMS, until it is registered in Link_Pages (Hybrid_Pages_Register.sql).
+    /// </summary>
+    private static void EnsurePushNotification(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(PushNotificationRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, PushNotificationRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/sms/send")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/sms/send"));
+        target.Insert(at + 1, Link(PushNotificationLinkId, "Push Notification", PushNotificationRoute));
+    }
+
+    private const string AiBillingRoute = "/ai/billing";
+
+    /// <summary>
+    /// Hybrid-only page "AI Balance &amp; Packs" (LinkID -9501): added right after "SMS Recharge" for every user who
+    /// can recharge SMS, so the same people can buy AI credit packs (and sub-admins pass the per-page check).
+    /// </summary>
+    private static void EnsureAiBilling(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(AiBillingRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, AiBillingRoute))))
+            return;
+        var target = lists.FirstOrDefault(links => links.Any(link => RouteIs(link, "/sms/recharge")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(link => RouteIs(link, "/sms/recharge"));
+        target.Insert(at + 1, Link(-9501, "AI Balance & Packs", AiBillingRoute));
     }
 
     private const string GuardianContactRoute = "/student-info/guardian-contact";
@@ -1481,7 +1987,8 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-        if (lists.Any(links => links.Any(link => RouteIs(link, GuardianContactRoute))))
+        if (tree.IsRegistered(GuardianContactRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, GuardianContactRoute))))
             return;
 
         foreach (var anchor in new[] { "/students", "/sms/send" })
@@ -1511,7 +2018,8 @@ public static class HybridMenuRoutes
         // drop a stale copy of this injected link that lost its route (old "/coming-soon/-9301" duplicate)
         foreach (var links in lists)
             links.RemoveAll(link => link.LinkID == AttendanceGuidelineLinkId && !RouteIs(link, AttendanceGuidelineRoute));
-        if (lists.Any(links => links.Any(link => RouteIs(link, AttendanceGuidelineRoute))))
+        if (tree.IsRegistered(AttendanceGuidelineRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, AttendanceGuidelineRoute))))
             return;
 
         var target = lists.FirstOrDefault(links => links.Any(IsStudentAttendanceLink));
@@ -1525,26 +2033,13 @@ public static class HybridMenuRoutes
     private static bool IsStudentAttendanceLink(MenuLinkDto link) =>
         (link.Route ?? "").Trim().StartsWith("/attendance/student/", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Inventory group (placed by OrderTailCategories). Pages not registered in Link_Pages yet are added for everyone (old
+    /// rule); registered ones come only from the user's page access (Admin: all), so a Sub-Admin without any granted
+    /// inventory page gets no Inventory group at all.
+    /// </summary>
     private static void EnsureInventory(MenuTreeDto tree)
     {
-        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Inventory"));
-        if (cat is null)
-        {
-            cat = new MenuCategoryDto
-            {
-                CategoryID = -9200,
-                Name = "Inventory",
-                Sort = 85,
-                Links = []
-            };
-            var at = tree.Categories.FindIndex(c => NameIs(c.Name, "Routines"));
-            if (at >= 0)
-                tree.Categories.Insert(at + 1, cat);
-            else
-                tree.Categories.Add(cat);
-        }
-
-        cat.Links ??= [];
         MenuLinkDto[] wanted =
         [
             Link(-9201, "Item Add", "/inventory/items"),
@@ -1555,7 +2050,27 @@ public static class HybridMenuRoutes
             Link(-9205, "Sale Report", "/inventory/sale-report"),
             Link(-9206, "Stock Report", "/inventory/stock")
         ];
-        foreach (var link in wanted)
+
+        var cat = tree.Categories.FirstOrDefault(c => NameIs(c.Name, "Inventory"));
+        var implicitLinks = wanted.Where(link => !tree.IsRegistered(link.Route)).ToList();
+        if (cat is null)
+        {
+            if (implicitLinks.Count == 0)
+                return;
+            cat = new MenuCategoryDto
+            {
+                CategoryID = -9200,
+                Name = "Inventory",
+                Sort = 85,
+                Links = []
+            };
+            tree.Categories.Add(cat);
+        }
+
+        // position: OrderTailCategories (after Committee, before SIKKHALOY INVOICE), not Link_Category.Ascending
+
+        cat.Links ??= [];
+        foreach (var link in implicitLinks)
         {
             if (cat.Links.Any(x => SameInvLink(x, link)))
                 continue;
@@ -1573,6 +2088,8 @@ public static class HybridMenuRoutes
         }
         leftover.RemoveAll(IsTemporarilyHidden);
         cat.Links.AddRange(leftover);
+        if (cat.Links.Count == 0 && (cat.Subs ?? []).All(sub => (sub.Links ?? []).Count == 0))
+            tree.Categories.Remove(cat);
     }
 
     private static bool SameInvLink(MenuLinkDto existing, MenuLinkDto wanted) =>

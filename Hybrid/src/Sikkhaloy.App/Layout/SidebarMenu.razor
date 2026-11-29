@@ -14,8 +14,34 @@
         <p class="menu-empty">@Locale.T("menu.syncHint")</p>
     }
 
-    @foreach (var category in Menu.Categories ?? [])
+    @* order at the bottom: ... Committee, Inventory, Complaints & suggestions, SIKKHALOY INVOICE (HybridMenuRoutes) *@
+    @foreach (var category in (Menu.Categories ?? []).Where(c => !HybridMenuRoutes.IsBelowFeedback(c)))
     {
+        @Group(category)
+    }
+
+    <NavLink href="feedback" Match="NavLinkMatch.Prefix" class="menu-top">
+        <svg class="menu-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6Z"/>
+            <path d="M10.2 19.2a2 2 0 0 0 3.6 0"/>
+        </svg>
+        <span>@Locale.T("fb.title")</span>
+        @if (Inbox.UnreadCount > 0)
+        {
+            <em class="menu-unread">@Inbox.BadgeText</em>
+        }
+    </NavLink>
+
+    @foreach (var category in (Menu.Categories ?? []).Where(HybridMenuRoutes.IsBelowFeedback))
+    {
+        @Group(category)
+    }
+
+    <HelpMenuLink />
+</nav>
+
+@code {
+    private RenderFragment Group(MenuCategoryDto category) => @<text>
         <details class="menu-group" open="@IsGroupOpen(category)">
             <summary @onclick="() => ToggleGroup(category)" @onclick:preventDefault="true">
                 <span class="menu-left">
@@ -39,6 +65,10 @@
                                 <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                                     <span class="menu-dot"></span>
                                     <span>@Locale.Menu(link.Title)</span>
+                                    @if (ConflictCount > 0 && IsConflictLink(link))
+                                    {
+                                        <em class="menu-unread">@ConflictCount</em>
+                                    }
                                 </NavLink>
                             }
                         </div>
@@ -49,31 +79,24 @@
                     <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                         <span class="menu-dot"></span>
                         <span>@Locale.Menu(link.Title)</span>
+                        @if (ConflictCount > 0 && IsConflictLink(link))
+                        {
+                            <em class="menu-unread">@ConflictCount</em>
+                        }
                     </NavLink>
                 }
             </div>
         </details>
-    }
+    </text>;
 
-    <NavLink href="feedback" Match="NavLinkMatch.Prefix" class="menu-top">
-        <svg class="menu-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6Z"/>
-            <path d="M10.2 19.2a2 2 0 0 0 3.6 0"/>
-        </svg>
-        <span>@Locale.T("fb.title")</span>
-        @if (Inbox.UnreadCount > 0)
-        {
-            <em class="menu-unread">@Inbox.BadgeText</em>
-        }
-    </NavLink>
-
-    <HelpMenuLink />
-</nav>
-
-@code {
     [Parameter, EditorRequired]
     public MenuTreeDto Menu { get; set; } = new();
     [Parameter] public string Lang { get; set; } = "";
+    /// <summary>Open sync conflicts: shown as a count on the "Sync Conflicts" link.</summary>
+    [Parameter] public int ConflictCount { get; set; }
+
+    private static bool IsConflictLink(MenuLinkDto link) =>
+        string.Equals((link.Route ?? "").Trim().TrimEnd('/'), "/accounts/sync-conflicts", StringComparison.OrdinalIgnoreCase);
 
     private string? openGroup;
     private string? openSubKey;

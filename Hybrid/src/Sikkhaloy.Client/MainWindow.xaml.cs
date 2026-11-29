@@ -1,4 +1,6 @@
 using System.Windows;
+using Microsoft.AspNetCore.Components.WebView;
+using Microsoft.Web.WebView2.Core;
 using Sikkhaloy.Client.Updates;
 
 namespace Sikkhaloy.Client;
@@ -14,6 +16,40 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
     }
+
+    /// <summary>
+    /// AI assistant voice input (Web Speech API) asks for the microphone. WebView2 would otherwise show its own prompt
+    /// (or deny); the app's own pages are trusted, so microphone / camera are allowed for the app origin only.
+    /// Every other origin and permission keeps WebView2's default handling.
+    /// </summary>
+    private void OnBlazorWebViewInitialized(object? sender, BlazorWebViewInitializedEventArgs e)
+    {
+        try
+        {
+            e.WebView.CoreWebView2.PermissionRequested += OnPermissionRequested;
+        }
+        catch (Exception ex)
+        {
+            HybridUpdateService.Log("webview permission hook failed: " + ex.Message);
+        }
+    }
+
+    private static void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        if (e.PermissionKind is not (CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera))
+            return;
+        if (!IsAppOrigin(e.Uri))
+            return;
+        e.State = CoreWebView2PermissionState.Allow;
+        e.Handled = true;
+    }
+
+    /// <summary>BlazorWebView serves the app from https://0.0.0.1/ (.NET 8+) or https://0.0.0.0/ (legacy switch).</summary>
+    private static bool IsAppOrigin(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.Scheme == Uri.UriSchemeHttps
+        && uri.IsDefaultPort
+        && (uri.Host == "0.0.0.1" || uri.Host == "0.0.0.0");
 
     /// <summary>Shows the update banner when the auto-updater finds a newer version.</summary>
     public void AttachUpdater(HybridUpdateService updater)

@@ -48,7 +48,7 @@
     </div>
 
     <div class="sj-grid">
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("si.id")</th>
@@ -74,17 +74,17 @@
                 @foreach (var row in rows)
                 {
                     <tr>
-                        <td>@row.ID</td>
-                        <td class="si-name">@row.Name</td>
-                        <td>@row.MonthName</td>
-                        <td>@row.WorkingDays</td>
-                        <td>@row.Present</td>
-                        <td>@row.Absent</td>
-                        <td>@row.LateAbs</td>
-                        <td>@row.Late</td>
-                        <td>@row.Leave</td>
-                        <td>@row.Bunk</td>
-                        <td>@row.FineAmount.ToString("0.##")</td>
+                        <td data-label="@Locale.T("si.id")">@row.ID</td>
+                        <td data-label="@Locale.T("si.name")" class="si-name">@row.Name</td>
+                        <td data-label="@Locale.T("att.selectMonth")">@row.MonthName</td>
+                        <td data-label="@Locale.T("att.working")">@row.WorkingDays</td>
+                        <td data-label="@Locale.T("att.pre")">@row.Present</td>
+                        <td data-label="@Locale.T("att.abs")">@row.Absent</td>
+                        <td data-label="@Locale.T("att.lateAbs")">@row.LateAbs</td>
+                        <td data-label="@Locale.T("att.lateStatus")">@row.Late</td>
+                        <td data-label="@Locale.T("att.leave")">@row.Leave</td>
+                        <td data-label="@Locale.T("att.bunk")">@row.Bunk</td>
+                        <td data-label="@Locale.T("att.fineAmt")">@row.FineAmount.ToString("0.##")</td>
                     </tr>
                 }
             }

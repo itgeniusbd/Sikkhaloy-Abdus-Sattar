@@ -40,6 +40,16 @@ public sealed class WebsiteStatsDto
     public int Staff { get; set; }
     public string? EducationYear { get; set; }
     public List<WebsiteClassCountDto> Classes { get; set; } = [];
+    /// <summary>Per active (Payment Active / IsActive) education year. Empty when none; one or more when years are active.</summary>
+    public List<WebsiteSessionStatsDto> Sessions { get; set; } = [];
+}
+
+public sealed class WebsiteSessionStatsDto
+{
+    public int EducationYearId { get; set; }
+    public string? EducationYear { get; set; }
+    public int Students { get; set; }
+    public List<WebsiteClassCountDto> Classes { get; set; } = [];
 }
 
 public sealed class WebsiteClassCountDto

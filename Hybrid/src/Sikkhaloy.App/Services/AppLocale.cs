@@ -82,7 +82,7 @@ public sealed class AppLocale
             return;
 
         Code = next;
-        File.WriteAllText(_path, Code);
+        try { File.WriteAllText(_path, Code); } catch { }
         Changed?.Invoke();
     }
 

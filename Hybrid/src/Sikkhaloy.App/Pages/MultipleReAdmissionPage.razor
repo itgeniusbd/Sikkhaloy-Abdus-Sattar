@@ -104,7 +104,7 @@
     </div>
 
     <div class="records-wrap">
-        <table class="records-table">
+        <table class="records-table tbl-cards">
             <thead>
                 <tr>
                     <th class="check">
@@ -136,12 +136,12 @@
                         <td class="check">
                             <input type="checkbox" @bind="row.Selected" />
                         </td>
-                        <td>@row.Name</td>
-                        <td>@row.StudentCode</td>
-                        <td>@row.Gender</td>
-                        <td>@row.SmsPhone</td>
-                        <td>@row.RollNo</td>
-                        <td>
+                        <td data-label="@Locale.T("students.name")">@row.Name</td>
+                        <td data-label="@Locale.T("students.id")">@row.StudentCode</td>
+                        <td data-label="@Locale.T("students.gender")">@row.Gender</td>
+                        <td data-label="@Locale.T("readm.sms")">@row.SmsPhone</td>
+                        <td data-label="@Locale.T("students.roll")">@row.RollNo</td>
+                        <td data-label="@Locale.T("mreadm.merit")">
                             <input class="readm-newroll" type="text" @bind="row.NewRoll" />
                         </td>
                     </tr>
@@ -206,7 +206,7 @@
             @if (subjects.Count > 0)
             {
                 <div class="readm-subjects records-wrap">
-                    <table class="records-table">
+                    <table class="records-table tbl-cards">
                         <thead>
                             <tr>
                                 <th>@Locale.T("readm.subjects")</th>
@@ -218,9 +218,9 @@
                         @foreach (var subject in subjects)
                         {
                             <tr>
-                                <td>@subject.SubjectName</td>
-                                <td class="check"><input type="checkbox" @bind="subject.Selected" /></td>
-                                <td>
+                                <td data-label="@Locale.T("readm.subjects")">@subject.SubjectName</td>
+                                <td data-label="@Locale.T("readm.select")" class="check"><input type="checkbox" @bind="subject.Selected" /></td>
+                                <td data-label="@Locale.T("readm.subjectType")">
                                     <span class="readm-type">
                                         <label class="choice-inline">
                                             <input type="radio" name="type-@subject.SubjectID" checked="@(subject.SubjectType == "Compulsory")"

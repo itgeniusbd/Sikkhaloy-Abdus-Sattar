@@ -109,7 +109,7 @@
     <div class="att-table-wrap sj-grid">
     @if (tab == "records")
     {
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("att.date")</th>
@@ -133,15 +133,15 @@
                 @foreach (var row in records)
                 {
                     <tr>
-                        <td>@row.AttendanceDate.ToString("dd MMM yyyy")</td>
-                        <td>@row.ID</td>
-                        <td class="si-name att-wrap">@row.Name</td>
-                        <td class="att-wrap">@row.ClassName</td>
-                        <td>@row.RollNo</td>
-                        <td><span class="att-pill @Pill(row.Attendance)">@StatusLabel(row.Attendance)</span></td>
-                        <td>@row.EntryTime</td>
-                        <td>@row.ExitTime</td>
-                        <td class="att-wrap">@row.Reason</td>
+                        <td data-label="@Locale.T("att.date")">@row.AttendanceDate.ToString("dd MMM yyyy")</td>
+                        <td data-label="@Locale.T("si.id")">@row.ID</td>
+                        <td data-label="@Locale.T("si.name")" class="si-name att-wrap">@row.Name</td>
+                        <td data-label="@Locale.T("si.class")" class="att-wrap">@row.ClassName</td>
+                        <td data-label="@Locale.T("si.roll")">@row.RollNo</td>
+                        <td data-label="@Locale.T("att.status")"><span class="att-pill @Pill(row.Attendance)">@StatusLabel(row.Attendance)</span></td>
+                        <td data-label="@Locale.T("att.entry")">@ClockText.Format(row.EntryTime)</td>
+                        <td data-label="@Locale.T("att.exit")">@ClockText.Format(row.ExitTime)</td>
+                        <td data-label="@Locale.T("att.comment")" class="att-wrap">@row.Reason</td>
                     </tr>
                 }
             }
@@ -150,7 +150,7 @@
     }
     else
     {
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("si.id")</th>
@@ -174,15 +174,15 @@
                 @foreach (var row in summary)
                 {
                     <tr>
-                        <td>@row.ID</td>
-                        <td class="si-name att-wrap">@row.Name</td>
-                        <td>@row.RollNo</td>
-                        <td>@row.Present</td>
-                        <td>@row.Absent</td>
-                        <td>@row.Late</td>
-                        <td>@row.LateAbs</td>
-                        <td>@row.Leave</td>
-                        <td>@row.Bunk</td>
+                        <td data-label="@Locale.T("si.id")">@row.ID</td>
+                        <td data-label="@Locale.T("si.name")" class="si-name att-wrap">@row.Name</td>
+                        <td data-label="@Locale.T("si.roll")">@row.RollNo</td>
+                        <td data-label="@Locale.T("att.pre")">@row.Present</td>
+                        <td data-label="@Locale.T("att.abs")">@row.Absent</td>
+                        <td data-label="@Locale.T("att.lateStatus")">@row.Late</td>
+                        <td data-label="@Locale.T("att.lateAbs")">@row.LateAbs</td>
+                        <td data-label="@Locale.T("att.leave")">@row.Leave</td>
+                        <td data-label="@Locale.T("att.bunk")">@row.Bunk</td>
                     </tr>
                 }
             }

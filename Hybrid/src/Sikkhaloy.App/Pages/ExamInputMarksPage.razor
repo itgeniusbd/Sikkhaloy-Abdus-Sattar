@@ -3,6 +3,8 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject IJSRuntime Js
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
 
 <div class="card structure-page emp-page acc-page exam-page exam-input-page tch-marks-page" id="tm-top">
     <section class="tm-hero">
@@ -25,7 +27,7 @@
     <article class="tm-filters">
         <label class="tm-field">
             <span class="tm-ico" aria-hidden="true">@CalIco</span>
-            <select @bind="examId" @bind:after="OnExamAsync" disabled="@busy" aria-label="@Locale.T("tch.exam")">
+            <select data-agent="m-exam" @bind="examId" @bind:after="OnExamAsync" disabled="@busy" aria-label="@Locale.T("tch.exam")">
                 <option value="0">@Locale.T("exam.selectExamName")</option>
                 @foreach (var item in filters.Exams)
                 {
@@ -36,7 +38,7 @@
         <div class="tm-row @ClassRowClass">
             <label class="tm-field">
                 <span class="tm-ico" aria-hidden="true">@CapIco</span>
-                <select @bind="classId" @bind:after="OnClassAsync" disabled="@busy" aria-label="@Locale.T("stu.class")">
+                <select data-agent="m-class" @bind="classId" @bind:after="OnClassAsync" disabled="@busy" aria-label="@Locale.T("stu.class")">
                     <option value="0">@Locale.T("si.selectClass")</option>
                     @foreach (var item in filters.Classes)
                     {
@@ -48,7 +50,7 @@
             {
                 <label class="tm-field">
                     <span class="tm-ico" aria-hidden="true">@UserIco</span>
-                    <select @bind="sectionId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.section")">
+                    <select data-agent="m-section" @bind="sectionId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.section")">
                         <option value="0">@Locale.T("exam.allSection")</option>
                         @foreach (var item in filters.Sections)
                         {
@@ -61,7 +63,7 @@
             {
                 <label class="tm-field">
                     <span class="tm-ico" aria-hidden="true">@UsersIco</span>
-                    <select @bind="groupId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.group")">
+                    <select data-agent="m-group" @bind="groupId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.group")">
                         <option value="0">@Locale.T("exam.selectGroup")</option>
                         @foreach (var item in filters.Groups)
                         {
@@ -74,7 +76,7 @@
             {
                 <label class="tm-field">
                     <span class="tm-ico" aria-hidden="true">@ClockIco</span>
-                    <select @bind="shiftId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.shift")">
+                    <select data-agent="m-shift" @bind="shiftId" @bind:after="LoadJoinAsync" disabled="@busy" aria-label="@Locale.T("si.shift")">
                         <option value="0">@Locale.T("exam.allShift")</option>
                         @foreach (var item in filters.Shifts)
                         {
@@ -87,7 +89,7 @@
         <div class="tm-row @(filters.SubExams.Count > 0 ? "is-2" : "is-1")">
             <label class="tm-field">
                 <span class="tm-ico" aria-hidden="true">@LeafIco</span>
-                <select @bind="subjectId" @bind:after="OnSubjectAsync" disabled="@busy" aria-label="@Locale.T("tch.subject")">
+                <select data-agent="m-subject" @bind="subjectId" @bind:after="OnSubjectAsync" disabled="@busy" aria-label="@Locale.T("tch.subject")">
                     <option value="0">@Locale.T("exam.selectSubject")</option>
                     @foreach (var item in filters.Subjects)
                     {
@@ -99,7 +101,7 @@
             {
                 <label class="tm-field">
                     <span class="tm-ico" aria-hidden="true">@LayersIco</span>
-                    <select @bind="subExamId" @bind:after="OnSubExamAsync" disabled="@busy" aria-label="@Locale.T("tch.subExam")">
+                    <select data-agent="m-subexam" @bind="subExamId" @bind:after="OnSubExamAsync" disabled="@busy" aria-label="@Locale.T("tch.subExam")">
                         <option value="0">@Locale.T("exam.selectSub")</option>
                         @foreach (var item in filters.SubExams)
                         {
@@ -179,7 +181,11 @@
                                             <div class="tm-sub">
                                                 <small>@LocalizeSubExam(sub.SubExamName) @Locale.T("exam.fmShort", sub.FullMark)</small>
                                                 <div class="tm-sub-in">
-                                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                                    <input class="@MarksSheetCheck.CellClass(sub.MarksObtained, sub.FullMark, sub.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                                           data-agent="@($"m-{student.StudentClassID}-{sub.SubExamID}")"
+                                                           data-full="@MarksSheetCheck.FullAttr(sub.FullMark)"
+                                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sub.FullMark))"
+                                                           aria-invalid="@MarksSheetCheck.AriaInvalid(sub.MarksObtained, sub.FullMark, sub.Absent)"
                                                            @bind="sub.MarksObtained" disabled="@(busy || sub.Absent)" />
                                                     <label title="@Locale.T("exam.abs")">
                                                         <input type="checkbox" tabindex="-1" checked="@sub.Absent" disabled="@busy"
@@ -192,7 +198,11 @@
                                 }
                                 else
                                 {
-                                    <input class="tm-mark-in" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                    <input class="@MarksSheetCheck.CellClass(student.MarksObtained, sheet.FullMark, student.Absent)" type="number" step="0.01" inputmode="decimal" enterkeyhint="next"
+                                           data-agent="@($"m-{student.StudentClassID}-0")"
+                                           data-full="@MarksSheetCheck.FullAttr(sheet.FullMark)"
+                                           title="@Locale.T("exam.cellFull", MarksSheetCheck.Num(sheet.FullMark))"
+                                           aria-invalid="@MarksSheetCheck.AriaInvalid(student.MarksObtained, sheet.FullMark, student.Absent)"
                                            @bind="student.MarksObtained" disabled="@(busy || student.Absent)" />
                                 }
                             </td>
@@ -211,7 +221,7 @@
             <div class="tm-save-wrap is-sticky no-print">
                 <div class="tm-save-row">
                     <button type="button" class="tm-next" disabled="@busy" @onmousedown:preventDefault @onclick="FocusNextMark">@DownIco @Locale.T("tch.nextBox")</button>
-                    <button type="button" class="tm-save @(busy ? "is-busy" : null)" disabled="@busy" @onclick="SaveAsync">
+                    <button type="button" data-agent="m-save" class="tm-save @(busy ? "is-busy" : null)" disabled="@busy" @onclick="SaveAsync">
                         @if (busy)
                         {
                             <span class="tm-save-spin" aria-hidden="true"></span>
@@ -232,7 +242,7 @@
 <ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@busyMessage" />
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
-    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
+    <ResultPopup Text="@popupText" Items="popupItems" Error="popupError" ErrorTitle="exam.failed" OnClose="ClosePopup" />
 }
 
 @code {
@@ -255,6 +265,8 @@
     private int examId, classId, subjectId, subExamId, groupId, sectionId, shiftId;
     private bool busy, popupError, hideName, shown, toastError;
     private string? popupText, toastText;
+    private List<string>? popupItems;
+    private string? focusKey; // first wrong marks cell, focused when the popup closes
     private string busyTitle = "";
     private string? busyMessage;
     private string sortKey = "roll";
@@ -386,12 +398,20 @@
         finally { ClearBusy(); }
     }
 
-    private async Task SaveAsync()
+    private async Task SaveAsync() => await SaveCoreAsync();
+
+    /// <summary>The page's save (button and visual-mode submit use the same path).</summary>
+    private async Task<AgentSubmitResult> SaveCoreAsync()
     {
+        // wrong cells (over full marks / negative / not a number) are shown and nothing is sent to the server
+        var unreadable = await MarksSheetCheck.UnreadableAsync(Js);
+        var issues = FindIssues(unreadable);
+        if (issues.Count > 0)
+            return new AgentSubmitResult { Message = ShowIssues(issues) };
         await SetBusyAsync(Locale.T("exam.savingMarks"), Locale.T("exam.pleaseWait"));
         try
         {
-            if (!await OnlineAsync()) return;
+            if (!await OnlineAsync()) return new AgentSubmitResult { Message = Locale.T("subj.needOnline") };
             var result = await Api.SaveExamInputMarksAsync(Session.AccessToken!, new SaveInputMarksRequest
             {
                 ClassID = classId,
@@ -401,11 +421,104 @@
                 AllSubExams = AllSubs,
                 Students = sheet.Students
             });
-            if (!result.Succeeded) { Show(Locale.T(result.Error ?? "exam.failed"), true); return; }
-            Show(Locale.T(result.Queued ? "sync.savedOffline" : "exam.inputOk"));
+            if (!result.Succeeded)
+            {
+                if (result.InvalidCells is { Count: > 0 })
+                {
+                    // the server refused these cells (its own full marks): highlight and list them like the local check
+                    MarksSheetCheck.AdoptServerFullMarks(sheet, AllSubs, result.InvalidCells);
+                    var serverIssues = FindIssues(null);
+                    if (serverIssues.Count > 0)
+                        return new AgentSubmitResult { Message = ShowIssues(serverIssues) };
+                }
+                var err = Locale.T(result.Error ?? "exam.failed");
+                Show(err, true);
+                return new AgentSubmitResult { Message = err };
+            }
+            var ok = Locale.T(result.Queued ? "sync.savedOffline" : "exam.inputOk");
+            Show(ok);
+            return new AgentSubmitResult { Ok = true, Message = ok };
         }
-        catch (Exception ex) { Show(ex.Message, true); }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+            return new AgentSubmitResult { Message = ex.Message };
+        }
         finally { ClearBusy(); }
+    }
+
+    // ------------------------------------------------------------------ AI visual mode (AgentPageDriver)
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Driver.Attach(this);
+    }
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+
+    public string AgentRoute => "/exam/input";
+    public bool AgentReady => _ready && !busy;
+
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => ApplyAgentStepAsync(step), ex => AgentStepResult.Stop(ex.Message));
+
+    // AgentCallAsync re-renders when the save ends (busy overlay / spinner cleared on screen)
+    public Task<AgentSubmitResult> AgentSubmitAsync() =>
+        AgentCallAsync(SaveCoreAsync, ex => new AgentSubmitResult { Message = ex.Message });
+
+    private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
+    {
+        popupText = null;
+        if (step.Op == "row")
+            return AgentMarksFill.Apply(sheet, AllSubs, step, Locale);
+        if (step.Op != "select")
+            return AgentStepResult.Done;
+        switch (step.Field)
+        {
+            case "exam":
+                if (!AgentMarksFill.Has(filters.Exams, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("tch.exam")));
+                examId = step.Id;
+                await OnExamAsync();
+                break;
+            case "class":
+                if (!AgentMarksFill.Has(filters.Classes, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("stu.class")));
+                classId = step.Id;
+                await OnClassAsync();
+                break;
+            case "section":
+                if (!AgentMarksFill.Has(filters.Sections, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("si.section")));
+                sectionId = step.Id;
+                await LoadJoinAsync();
+                break;
+            case "group":
+                if (!AgentMarksFill.Has(filters.Groups, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("si.group")));
+                groupId = step.Id;
+                await LoadJoinAsync();
+                break;
+            case "shift":
+                if (!AgentMarksFill.Has(filters.Shifts, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("si.shift")));
+                shiftId = step.Id;
+                await LoadJoinAsync();
+                break;
+            case "subject":
+                if (!AgentMarksFill.Has(filters.Subjects, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("tch.subject")));
+                subjectId = step.Id;
+                await OnSubjectAsync();
+                if (!shown) return AgentStepResult.Stop(popupText ?? Locale.T("stu.empty"));
+                break;
+            case "subExam":
+                if (!AgentMarksFill.Has(filters.SubExams, step.Id)) return AgentStepResult.Stop(Locale.T("ai.drive.noOption", Locale.T("tch.subExam")));
+                subExamId = step.Id;
+                await OnSubExamAsync();
+                if (!shown) return AgentStepResult.Stop(popupText ?? Locale.T("stu.empty"));
+                break;
+        }
+        return AgentStepResult.Done;
     }
 
     private void SortBy(string key)
@@ -477,11 +590,37 @@
     {
         popupText = text;
         popupError = err;
+        popupItems = null;
+        focusKey = null;
         toastText = text;
         toastError = err;
     }
 
-    private void ClosePopup() => popupText = null;
+    private List<MarkCellIssue> FindIssues(ICollection<string>? unreadable) =>
+        MarksSheetCheck.Find(Rows, sheet, AllSubs, LocalizeSubExam, Locale.T("exam.obtain"), unreadable);
+
+    /// <summary>Popup with the count and the wrong cells; closing it jumps to the first one. Returns the text for the assistant.</summary>
+    private string ShowIssues(List<MarkCellIssue> issues)
+    {
+        var (text, items) = MarksSheetCheck.Message(Locale, issues, hideName);
+        Show(text, true);
+        popupItems = items;
+        focusKey = issues[0].Key;
+        return MarksSheetCheck.AgentText(text, items);
+    }
+
+    private async Task ClosePopup()
+    {
+        popupText = null;
+        popupItems = null;
+        var key = focusKey;
+        focusKey = null;
+        if (key is null)
+            return;
+        StateHasChanged();
+        await Task.Yield();
+        await MarksSheetCheck.FocusAsync(Js, key);
+    }
 
     private async Task SetBusyAsync(string title, string? message = null)
     {

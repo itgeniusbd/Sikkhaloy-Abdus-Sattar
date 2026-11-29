@@ -749,7 +749,7 @@ WHERE oi.SchoolID = @SchoolID
         {
             return new AttendanceResult { Succeeded = false, Error = "att.failed", Message = ex.Message };
         }
-        if (rows.Any(x => x.SendSms))
+        if (rows.Any(x => x.SendSms || Push.PushNotifier.IsPushAttendance(x.Attendance)))
             _ = _sms.TrySendManualAttendanceAsync(session, request, CancellationToken.None);
         return new AttendanceResult { Succeeded = true, Saved = rows.Count };
     }
@@ -986,9 +986,23 @@ ELSE
         int scheduleId, DateTime from, DateTime to, CancellationToken cancellationToken,
         IReadOnlyCollection<int>? scheduleIds = null)
     {
-        var like = string.IsNullOrWhiteSpace(status) || status == "%" ? "%" : status.Trim();
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        return await ListStudentRecordsAsync(con, null, session, status, classId, groupId, sectionId, shiftId, scheduleId, from, to, cancellationToken, scheduleIds);
+    }
+
+    /// <summary>
+    /// The records page. It lists what the attendance display shows: every record of a student who belongs to the signed-in session (a StudentsClass row in that
+    /// year), whichever year the record itself was stamped with. Rows written by a device in another year (the school's flags pointed at last year) still show.
+    /// Class 0 = every class.
+    /// </summary>
+    internal static async Task<IReadOnlyList<StudentAttendanceRecordDto>> ListStudentRecordsAsync(
+        SqlConnection con, SqlTransaction? tx,
+        SessionSnapshot session, string? status, int classId, int groupId, int sectionId, int shiftId,
+        int scheduleId, DateTime from, DateTime to, CancellationToken cancellationToken,
+        IReadOnlyCollection<int>? scheduleIds = null)
+    {
+        var like = string.IsNullOrWhiteSpace(status) || status == "%" ? "%" : status.Trim();
         await using var cmd = new SqlCommand("""
 SELECT CAST(ar.AttendanceDate AS DATE) AS AttendanceDate, ar.Attendance, ar.Reason,
        CONVERT(varchar(8), ar.EntryTime, 108) AS EntryTime,
@@ -996,20 +1010,27 @@ SELECT CAST(ar.AttendanceDate AS DATE) AS AttendanceDate, ar.Attendance, ar.Reas
        s.ID, s.StudentsName, sc.RollNo, cc.Class
 FROM dbo.Attendance_Record AS ar
 INNER JOIN dbo.Student AS s ON ar.StudentID = s.StudentID
-INNER JOIN dbo.StudentsClass AS sc ON ar.StudentClassID = sc.StudentClassID
-INNER JOIN dbo.CreateClass AS cc ON ar.ClassID = cc.ClassID
-WHERE ar.SchoolID = @SchoolID AND ar.EducationYearID = @EducationYearID
+OUTER APPLY (
+    SELECT TOP (1) x.StudentClassID, x.EducationYearID, x.ClassID, x.RollNo, x.SubjectGroupID, x.SectionID, x.ShiftID
+    FROM dbo.StudentsClass AS x
+    WHERE x.StudentID = ar.StudentID AND x.SchoolID = @SchoolID
+      AND (x.EducationYearID = @EducationYearID OR x.StudentClassID = ar.StudentClassID)
+    ORDER BY CASE WHEN x.EducationYearID = @EducationYearID THEN 0 ELSE 1 END,
+             CASE WHEN x.StudentClassID = ar.StudentClassID THEN 0 ELSE 1 END, x.StudentClassID DESC) AS sc
+LEFT JOIN dbo.CreateClass AS cc ON cc.ClassID = ISNULL(sc.ClassID, ar.ClassID)
+WHERE ar.SchoolID = @SchoolID
+  AND (ar.EducationYearID = @EducationYearID OR sc.EducationYearID = @EducationYearID)
   AND s.Status = N'Active'
   AND ar.Attendance LIKE @Status
   AND CAST(ar.AttendanceDate AS DATE) >= @FromDate
   AND CAST(ar.AttendanceDate AS DATE) <= @ToDate
-  AND (@ClassID = 0 OR ar.ClassID = @ClassID)
+  AND (@ClassID = 0 OR ISNULL(sc.ClassID, ar.ClassID) = @ClassID)
   AND /*SCHEDULES*/
   AND (@GroupID = 0 OR ISNULL(sc.SubjectGroupID, 0) = @GroupID)
   AND (@SectionID = 0 OR ISNULL(sc.SectionID, 0) = @SectionID)
   AND (@ShiftID = 0 OR ISNULL(sc.ShiftID, 0) = @ShiftID)
 ORDER BY ar.AttendanceDate DESC, s.ID
-""", con);
+""", con, tx);
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
         cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
         cmd.Parameters.AddWithValue("@Status", like);
@@ -1084,7 +1105,7 @@ SELECT CAST(r.AttendanceDate AS DATE) AS AttendanceDate, r.AttendanceStatus,
 FROM dbo.Employee_Attendance_Record AS r
 INNER JOIN dbo.VW_Emp_Info AS v ON r.EmployeeID = v.EmployeeID
 WHERE r.SchoolID = @SchoolID
-  AND v.EmployeeType LIKE @Type
+  AND ISNULL(v.EmployeeType, N'') LIKE @Type
   AND r.AttendanceStatus LIKE @Status
   AND CAST(r.AttendanceDate AS DATE) >= @FromDate
   AND CAST(r.AttendanceDate AS DATE) <= @ToDate

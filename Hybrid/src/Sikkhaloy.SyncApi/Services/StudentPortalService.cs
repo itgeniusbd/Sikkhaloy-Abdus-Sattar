@@ -191,9 +191,12 @@ ORDER BY AttendanceDate
         }
 
         dto.Holidays = await QueryListAsync(session, """
-SELECT CAST(HolidayDate AS date) AS HolidayDate, HolidayName
-FROM dbo.Employee_Holiday
-WHERE SchoolID = @SchoolID
+SELECT CAST(h.HolidayDate AS date) AS HolidayDate, h.HolidayName
+FROM dbo.Employee_Holiday AS h
+INNER JOIN dbo.Education_Year AS y ON y.EducationYearID = @EducationYearID
+WHERE h.SchoolID = @SchoolID
+  AND CAST(h.HolidayDate AS date) >= CAST(y.StartDate AS date)
+  AND CAST(h.HolidayDate AS date) <= CAST(y.EndDate AS date)
 """, ct, r => new StudentPortalHolidayDto
         {
             Date = Day(r["HolidayDate"]) ?? DateTime.MinValue,

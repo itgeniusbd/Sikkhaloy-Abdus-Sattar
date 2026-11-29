@@ -1,0 +1,294 @@
+@using Sikkhaloy.Shared.Push
+@inherits LocaleAwareComponent
+@implements IDisposable
+@inject PushInbox Inbox
+@inject NavigationManager Nav
+@inject AppSession Session
+@inject IJSRuntime Js
+
+<div class="sp-page">
+    @if (selected is null)
+    {
+        <div class="sp-page-h">
+            <h1>@Locale.T("ntf.title")</h1>
+            <button type="button" class="sp-mark-all" disabled="@(Inbox.UnreadCount == 0)" @onclick="MarkAllAsync">
+                @Locale.T("ntf.markAll")
+            </button>
+        </div>
+        <p class="ntf-lead">@Locale.T("ntf.lead")</p>
+        <div class="sp-tabs ntf-filters">
+            @foreach (var chip in Chips)
+            {
+                <button type="button" class="@(filter == chip ? "is-on" : null)" @onclick="() => filter = chip">@ChipLabel(chip)</button>
+            }
+        </div>
+        @if (loading)
+        {
+            <article class="sp-card"><p class="sp-empty">@Locale.T("stu.loading")</p></article>
+        }
+        else if (!string.IsNullOrWhiteSpace(ErrorText))
+        {
+            <article class="sp-card">
+                <p class="sp-empty">@ErrorText</p>
+                <button type="button" class="sp-mark-all" @onclick="ReloadAsync">@Locale.T("ntf.retry")</button>
+            </article>
+        }
+        else if (Filtered.Count == 0)
+        {
+            <article class="sp-card"><p class="sp-empty">@Locale.T(Inbox.Items.Count == 0 ? "ntf.empty" : "ntf.emptyFilter")</p></article>
+        }
+        else
+        {
+            @foreach (var group in Groups)
+            {
+                <h2 class="ntf-sec">@group.Title</h2>
+                @foreach (var row in group.Rows)
+                {
+                    <button type="button" class="ntf-item @(row.Unread ? "is-unread" : null)" @onclick="() => OpenAsync(row)">
+                        <span class="ntf-item-top">
+                            <span class="ntf-kind @KindClass(row.Kind)">@KindLabel(row.Kind)</span>
+                            <time>@When(row.CreatedAt)</time>
+                        </span>
+                        @if (!string.IsNullOrWhiteSpace(row.Title))
+                        {
+                            <strong>@row.Title</strong>
+                        }
+                        <p>@row.Body</p>
+                        @if (HasAudio(row))
+                        {
+                            <span class="ntf-play @(playingId == row.Id ? "is-on" : null)" role="button" tabindex="0"
+                                  @onclick="() => PlayAsync(row)" @onclick:stopPropagation="true">
+                                @(playingId == row.Id ? Locale.T("ntf.stopListen") : "\u25b6 " + Locale.T("ntf.listen"))
+                            </span>
+                            @if (failedId == row.Id)
+                            {
+                                <span class="ntf-play-note">@Locale.T("ntf.noPlay")</span>
+                            }
+                        }
+                    </button>
+                }
+            }
+        }
+    }
+    else
+    {
+        <div class="sp-page-h">
+            <button type="button" class="sp-mark-all" @onclick="CloseDetail">@Locale.T("ntf.back")</button>
+        </div>
+        <article class="sp-card ntf-detail">
+            <span class="ntf-kind @KindClass(selected.Kind)">@KindLabel(selected.Kind)</span>
+            <time>@When(selected.CreatedAt)</time>
+            @if (!string.IsNullOrWhiteSpace(selected.Title))
+            {
+                <h2>@selected.Title</h2>
+            }
+            <p>@selected.Body</p>
+            @if (HasAudio(selected))
+            {
+                <button type="button" class="ntf-play @(playingId == selected.Id ? "is-on" : null)" @onclick="() => PlayAsync(selected)">
+                    @(playingId == selected.Id ? Locale.T("ntf.stopListen") : "\u25b6 " + Locale.T("ntf.listen"))
+                </button>
+                @if (failedId == selected.Id)
+                {
+                    <span class="ntf-play-note">@Locale.T("ntf.noPlay")</span>
+                }
+            }
+            @if (CanOpen(selected.Url))
+            {
+                <a class="ntf-open" href="@selected.Url">@Locale.T("ntf.open")</a>
+            }
+        </article>
+    }
+</div>
+
+@code {
+    private static readonly string[] Chips = ["all", "attendance", "payment", "notice", "result", "office", "voice"];
+
+    [Parameter] public string ListHref { get; set; } = "student/notifications";
+
+    private bool loading = true;
+    private string filter = "all";
+    private PushInboxItemDto? selected;
+    private long playingId;
+    private long failedId;
+
+    private string ErrorText => string.IsNullOrWhiteSpace(Inbox.Error) ? "" : Locale.T(Inbox.Error == "push.noSchema" ? "ntf.notReady" : "ntf.fail");
+
+    private List<PushInboxItemDto> Filtered =>
+        Inbox.Items.Where(x => filter == "all" || GroupOf(x.Kind) == filter).ToList();
+
+    private IReadOnlyList<(string Title, List<PushInboxItemDto> Rows)> Groups
+    {
+        get
+        {
+            var list = new List<(string, List<PushInboxItemDto>)>();
+            var unread = Filtered.Where(x => x.Unread).ToList();
+            var read = Filtered.Where(x => !x.Unread).ToList();
+            if (unread.Count > 0)
+                list.Add(($"{Locale.T("ntf.unread")} ({unread.Count})", unread));
+            if (read.Count > 0)
+                list.Add((Locale.T("ntf.earlier"), read));
+            return list;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Inbox.Changed += OnInbox;
+        loading = Inbox.Items.Count == 0 && string.IsNullOrWhiteSpace(Inbox.Error);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        await Inbox.RefreshAsync();
+        loading = false;
+        var logId = ReadLog(Nav.Uri);
+        if (logId > 0)
+        {
+            var row = Inbox.Items.FirstOrDefault(x => x.LogId == logId);
+            if (row is not null)
+                await OpenAsync(row);
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OpenAsync(PushInboxItemDto row)
+    {
+        if (row.Unread)
+            await Inbox.MarkReadAsync(row.Id);
+        // a voice announcement, or any text (payment / attendance) that also carries its spoken copy, opens the voice screen
+        if ((GroupOf(row.Kind) == "voice" || HasAudio(row)) && !ListHref.StartsWith("donor", StringComparison.Ordinal))
+        {
+            var root = ListHref.StartsWith("teacher", StringComparison.Ordinal) ? "teacher" : "student";
+            Nav.NavigateTo($"/{root}/voice?log={row.LogId}");
+            return;
+        }
+        selected = row;
+    }
+
+    private static bool HasAudio(PushInboxItemDto row) => Playable(row.AudioUrl).Length > 0;
+
+    private static string Playable(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return "";
+        const string prefix = "api/push/audio/";
+        var at = url.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        return at >= 0 ? "/push-audio/" + url[(at + prefix.Length)..] : "";
+    }
+
+    /// <summary>Plays the saved spoken copy right in the list (a tap on the button is a user gesture, so the phone allows the sound).</summary>
+    private async Task PlayAsync(PushInboxItemDto row)
+    {
+        if (playingId == row.Id)
+        {
+            await StopAsync();
+            return;
+        }
+        failedId = 0;
+        playingId = row.Id;
+        if (row.Unread)
+            await Inbox.MarkReadAsync(row.Id);
+        var heard = false;
+        try
+        {
+            heard = await Js.InvokeAsync<bool>("sikkhaloyVoice.playFile", Playable(row.AudioUrl));
+        }
+        catch (JSException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        if (playingId == row.Id)
+        {
+            playingId = 0;
+            if (!heard)
+                failedId = row.Id;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StopAsync()
+    {
+        playingId = 0;
+        try { await Js.InvokeVoidAsync("sikkhaloyVoice.stop"); }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private void CloseDetail()
+    {
+        _ = StopAsync();
+        selected = null;
+        if (Nav.ToAbsoluteUri(Nav.Uri).Query.Length > 0)
+            Nav.NavigateTo(ListHref, replace: true);
+    }
+
+    private Task MarkAllAsync() => Inbox.MarkAllReadAsync();
+
+    private async Task ReloadAsync()
+    {
+        loading = true;
+        await Inbox.RefreshAsync();
+        loading = false;
+    }
+
+    private void OnInbox() => _ = InvokeAsync(StateHasChanged);
+
+    private string ChipLabel(string chip) => Locale.T("ntf." + chip);
+
+    private string KindLabel(string kind) => Locale.T("ntf." + GroupOf(kind));
+
+    private static string KindClass(string kind) => "is-" + GroupOf(kind);
+
+    private static string GroupOf(string? kind) => (kind ?? "").Trim().ToLowerInvariant() switch
+    {
+        "attendance" => "attendance",
+        "payment" => "payment",
+        "notice" or "homework" => "notice",
+        "result" => "result",
+        "test" => "test",
+        "voice" => "voice",
+        _ => "office"
+    };
+
+    private static string When(DateTime at) => at.ToString("dd MMM yyyy, h:mm tt");
+
+    private bool CanOpen(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !url.StartsWith('/') || url.StartsWith("//", StringComparison.Ordinal))
+            return false;
+        if (url.StartsWith("/notifications", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (Session.IsStudent)
+            return url.StartsWith("/student/", StringComparison.OrdinalIgnoreCase) || url.Equals("/student", StringComparison.OrdinalIgnoreCase);
+        if (Session.IsTeacher)
+            return url.StartsWith("/teacher/", StringComparison.OrdinalIgnoreCase) || url.Equals("/teacher", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
+
+    private static long ReadLog(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return 0;
+        foreach (var part in parsed.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == "log" && long.TryParse(Uri.UnescapeDataString(kv[1]), out var id))
+                return id;
+        }
+        return 0;
+    }
+
+    public override void Dispose()
+    {
+        Inbox.Changed -= OnInbox;
+        if (playingId != 0)
+            _ = StopAsync();
+        base.Dispose();
+    }
+}

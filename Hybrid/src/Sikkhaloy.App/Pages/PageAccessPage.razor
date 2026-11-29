@@ -25,32 +25,46 @@
             <div class="ok">@message</div>
         }
 
-        <div class="pa-bar">
-            <label class="pa-user">
-                @Locale.T("access.select")
-                <select @bind="userName" @bind:after="OnUserChanged" disabled="@busy">
-                    <option value="">@Locale.T("access.select")</option>
-                    @foreach (var item in subAdmins)
-                    {
-                        <option value="@item.UserName">@item.Name</option>
-                    }
-                </select>
-            </label>
-            @if (pages.Count > 0)
-            {
-                <span class="pa-count">@Locale.T("access.picked", selectedCount, pages.Count)</span>
-            }
-            <button type="button" class="btn-primary pa-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("access.update")</button>
-        </div>
         @if (subAdmins.Count == 0 && !busy)
         {
             <p class="muted">@Locale.T("access.noSubAdmins")</p>
         }
+        @if (unregistered.Count > 0)
+        {
+            <div class="pa-unreg">
+                <strong>@Locale.T("access.unregTitle", unregistered.Count)</strong>
+                <span>@string.Join(", ", unregistered.Select(x => Locale.Menu(x.Title)))</span>
+                <small>@Locale.T("access.unregHint")</small>
+            </div>
+        }
 
+        @* No inner scroll box: the whole list is one page that scrolls with the window. The selector + Update bar and
+           the column titles stay on top (sticky thead) so Update is always one click away. *@
         <div class="access-grid pa-grid">
             <table class="mgrid">
                 <thead>
-                    <tr>
+                    <tr class="pa-bar-row">
+                        <th colspan="3">
+                            <div class="pa-bar">
+                                <label class="pa-user">
+                                    @Locale.T("access.select")
+                                    <select @bind="userName" @bind:after="OnUserChanged" disabled="@busy">
+                                        <option value="">@Locale.T("access.select")</option>
+                                        @foreach (var item in subAdmins)
+                                        {
+                                            <option value="@item.UserName">@item.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (pages.Count > 0)
+                                {
+                                    <span class="pa-count">@Locale.T("access.picked", selectedCount, pages.Count)</span>
+                                }
+                                <button type="button" class="btn-primary pa-save" disabled="@busy" @onclick="SaveAsync">@Locale.T("access.update")</button>
+                            </div>
+                        </th>
+                    </tr>
+                    <tr class="pa-head-row">
                         <th>@Locale.T("access.category")</th>
                         <th>@Locale.T("access.subCategory")</th>
                         <th class="access-all">
@@ -94,6 +108,7 @@
 @code {
     private readonly List<SubAdminDto> subAdmins = [];
     private List<PageRow> pages = [];
+    private List<UnregisteredPageDto> unregistered = [];
     private string userName = "";
     private bool busy;
     private string? error;
@@ -153,6 +168,7 @@
         {
             var data = await Api.GetPageAccessAsync(Session.AccessToken, userName);
             pages = BuildRows(data.Pages);
+            unregistered = data.UnregisteredPages ?? [];
         }
         catch (Exception ex)
         {

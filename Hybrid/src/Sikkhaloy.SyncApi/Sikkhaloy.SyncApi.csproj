@@ -5,16 +5,22 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Sikkhaloy.SyncApi</RootNamespace>
+    <UserSecretsId>sikkhaloy-syncapi-dev</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.8" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="9.0.8" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.2" />
+    <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Sikkhaloy.Shared\Sikkhaloy.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('App_Data\firebase-adminsdk.json')">
+    <Content Update="App_Data\firebase-adminsdk.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Fallback if Directory.Build.targets is not imported -->

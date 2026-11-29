@@ -632,6 +632,20 @@
             <div class="dash-hero-actions">
                 <span class="dash-pending-pill">@Locale.T("dash.pending"): @stats.PendingSync</span>
                 <button class="btn-primary" @onclick="SyncNow" disabled="@busy">@(busy ? Locale.T("students.syncing") : Locale.T("students.sync"))</button>
+                @if (IsSchoolOffice)
+                {
+                    <TutorLaunchButton Mode="institution" />
+                }
+            </div>
+        }
+        else
+        {
+            <div class="dash-hero-actions">
+                <InstallAppButton Variant="chip" />
+                @if (IsSchoolOffice)
+                {
+                    <TutorLaunchButton Mode="institution" />
+                }
             </div>
         }
     </div>
@@ -1963,6 +1977,11 @@
         }
         quickMenu.Categories ??= [];
     }
+
+    private bool IsSchoolOffice =>
+        Session.Current is { SchoolID: > 0 } s
+        && (string.Equals(s.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase));
 
     private bool CanOpenQuick(string route)
     {

@@ -46,6 +46,9 @@ public sealed class ProfileResult
     public string? Error { get; set; }
     public string? DisplayName { get; set; }
     public string? PhotoDataUrl { get; set; }
+    public string? AccessToken { get; set; }
+    public string? RefreshToken { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
 }
 
 public sealed class HeaderColorRequest

@@ -115,6 +115,8 @@ public sealed class StudentPortalAttendanceDayDto
     public string Status { get; set; } = "";
     public string? EntryTime { get; set; }
     public string? ExitTime { get; set; }
+    /// <summary>Teachers with several schedules a day have one row per schedule; the name of this row's schedule (empty when unknown).</summary>
+    public string? ScheduleName { get; set; }
 }
 
 public sealed class StudentPortalHolidayDto

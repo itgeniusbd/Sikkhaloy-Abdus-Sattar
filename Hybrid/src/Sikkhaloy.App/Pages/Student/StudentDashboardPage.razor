@@ -7,6 +7,7 @@
 @inject StudentNoticeInbox Inbox
 
 <div class="sp-dash">
+    <InstallAppButton Variant="card" />
     @if (dash is null && loading)
     {
         <p class="sp-empty">@Locale.T("stu.loading")</p>
@@ -88,6 +89,9 @@
             <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
             <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
             <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
+        </div>
+        <div class="sp-tutor-banner">
+            <TutorLaunchButton Student="true" NextPath="/tutors" />
         </div>
 
         @* ── 4. Last exam ── *@

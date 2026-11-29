@@ -6,6 +6,27 @@ public sealed class AuthorityResult
     public string? Error { get; set; }
     public string? Message { get; set; }
     public int Id { get; set; }
+    /// <summary>Login-credential SMS outcome (signup institution / resend only).</summary>
+    public SignupSmsResult? Sms { get; set; }
+}
+
+public sealed class SignupSmsResult
+{
+    /// <summary>sent | local (dev: logged, not delivered) | failed | skipped (no valid mobile) | off (unchecked)</summary>
+    public string Status { get; set; } = "";
+    public string? Error { get; set; }
+    /// <summary>Masked recipient, e.g. 017*****678.</summary>
+    public string? Phone { get; set; }
+    public int Parts { get; set; }
+}
+
+/// <summary>Resend the signup login SMS. The password comes from the signup page memory only.</summary>
+public sealed class SignupLoginSmsRequest
+{
+    public int SchoolId { get; set; }
+    public string UserName { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string Phone { get; set; } = "";
 }
 
 public sealed class AuthorityOptionDto
@@ -48,6 +69,9 @@ public sealed class SignupInstitutionRequest
     public int ReferrerId { get; set; }
     public string Commission { get; set; } = "10";
     public int DurationYears { get; set; } = 2;
+    /// <summary>Principal's mobile for the login SMS only (not stored; SchoolInfo has no column for it).</summary>
+    public string PrincipalPhone { get; set; } = "";
+    public bool SendLoginSms { get; set; } = true;
 }
 
 public sealed class SignupLookupsDto
@@ -164,6 +188,33 @@ public sealed class ResetProgressDto
     public string Status { get; set; } = "Idle";
     public string? Message { get; set; }
     public int Percent { get; set; }
+    /// <summary>Background job id (server-side runner). Empty when only a stored DB row exists.</summary>
+    public string JobId { get; set; } = "";
+    public int SchoolId { get; set; }
+    public int? EducationYearId { get; set; }
+    /// <summary>Phase: Plan, Count, Delete, Cleanup, Finish.</summary>
+    public string Phase { get; set; } = "";
+    /// <summary>Current step label (usually a table name).</summary>
+    public string Step { get; set; } = "";
+    public int StepIndex { get; set; }
+    public int StepCount { get; set; }
+    public long StepDeleted { get; set; }
+    public long StepTotal { get; set; }
+    /// <summary>First failed step (table) when Status = Error.</summary>
+    public string ErrorStep { get; set; } = "";
+    public int ElapsedSeconds { get; set; }
+    public bool Interrupted { get; set; }
+    public List<ResetStepDto> Steps { get; set; } = [];
+}
+
+public sealed class ResetStepDto
+{
+    public string Name { get; set; } = "";
+    /// <summary>Pending, Running, Done, Error, Skipped.</summary>
+    public string Status { get; set; } = "Pending";
+    public long Deleted { get; set; }
+    public long Total { get; set; }
+    public string? Error { get; set; }
 }
 
 public sealed class ResetExecuteRequest

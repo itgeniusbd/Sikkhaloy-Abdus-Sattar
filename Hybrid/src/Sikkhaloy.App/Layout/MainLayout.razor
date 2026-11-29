@@ -10,6 +10,7 @@
 @inject SyncLoopService SyncLoop
 @inject AdminFeedbackInbox FeedbackInbox
 @inject AppHostInfo Host
+@inject PushDeviceService PushDevice
 
 @if (Session.IsAuthority)
 {
@@ -25,7 +26,7 @@ else
     }
     <aside class="app-sidebar @(menuOpen ? "is-open" : null)">
         <div class="sidebar-profile">
-            <a class="sidebar-photo-link" href="@(Session.Access.IsBlocked ? "invoice/due" : "dashboard")" title="@Locale.T("nav.dashboard")">
+            <a class="sidebar-photo-link" href="@(Session.Access.IsBlocked ? "invoice/due" : "dashboard")" title="@(Locale.IsBengali ? "ড্যাশবোর্ডে ফিরুন" : "Back to dashboard")">
                 <span class="sidebar-photo-ring" aria-hidden="true"></span>
                 <span class="sidebar-photo-glow" aria-hidden="true"></span>
                 <span class="sidebar-photo">
@@ -93,7 +94,7 @@ else
             }
             else
             {
-                <SidebarMenu Menu="menu" Lang="@Locale.Code" />
+                <SidebarMenu Menu="menu" Lang="@Locale.Code" ConflictCount="conflicts" />
             }
         </div>
     </aside>
@@ -118,7 +119,7 @@ else
             else
             {
                 <div class="header-brand">
-                    <a class="header-logo-link" href="@(Session.Access.IsBlocked ? "invoice/due" : "dashboard")" title="@Locale.T("nav.dashboard")">
+                    <a class="header-logo-link" href="@(Session.Access.IsBlocked ? "invoice/due" : "dashboard")" title="@(Locale.IsBengali ? "ড্যাশবোর্ডে ফিরুন" : "Back to dashboard")">
                         @if (!string.IsNullOrWhiteSpace(logoUrl))
                         {
                             <img class="header-logo" src="@logoUrl" alt="@schoolName" />
@@ -185,18 +186,36 @@ else
                         }
                     </a>
                 }
+                @if (!Session.Access.IsBlocked)
+                {
+                    <AiMeterChip />
+                }
                 <LanguageSwitch />
-                <span class="badge @(online ? "on" : "off")" title="@StatusHint">@(online ? Locale.T("online") : Locale.T("offline"))</span>
+                @if (Host.IsWeb)
+                {
+                    @* reloads only the CURRENT page (same URL/route); replaces the old pull-to-refresh gesture *@
+                    <button type="button" class="header-reload" title="@Locale.T("header.reload")" aria-label="@Locale.T("header.reload")" @onclick="ReloadPage">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
+                        </svg>
+                    </button>
+                }
                 @if (!Host.IsWeb)
                 {
+                    <span class="badge @(online ? "on" : "off")" title="@StatusHint">@(online ? Locale.T("online") : Locale.T("offline"))</span>
                     <span class="badge queue">@Locale.T("sync.queue", pending)</span>
+                    <BackgroundSyncBadge />
                 }
-                <button type="button" class="header-logout" title="@Locale.T("logout")" @onclick="Logout">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path fill="currentColor" d="M10 17v-3H3v-4h7V7l5 5-5 5zm9-14H9c-1.1 0-2 .9-2 2v3h2V5h10v14H9v-3H7v3c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
-                    </svg>
-                </button>
+                @if (conflicts > 0 && CanSeeConflicts)
+                {
+                    <a class="badge sync-conflict" href="accounts/sync-conflicts" title="@Locale.T("sc.badgeHint")">@Locale.T("sc.badge", conflicts)</a>
+                }
             </div>
+            <button type="button" class="header-logout" title="@Locale.T("logout")" @onclick="Logout">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="currentColor" d="M10 17v-3H3v-4h7V7l5 5-5 5zm9-14H9c-1.1 0-2 .9-2 2v3h2V5h10v14H9v-3H7v3c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
+                </svg>
+            </button>
         </header>
         @if (adminNotices.Count > 0)
         {
@@ -226,10 +245,26 @@ else
             {
                 <div class="year-loading">@Locale.T("sidebar.yearLoading")</div>
             }
-            @Body
+            <PushOptIn />
+            @if (closedPage)
+            {
+                <div class="card school-closed-page" role="alert">
+                    <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                    <h2>@Sikkhaloy.Shared.Authority.SchoolLinkFilter.ClosedMessage</h2>
+                    <a class="btn" href="dashboard">@(Locale.IsBengali ? "ড্যাশবোর্ডে ফিরুন" : "Back to dashboard")</a>
+                </div>
+            }
+            else
+            {
+                @Body
+            }
         </main>
     </div>
     <GoToTop />
+    @if (!Session.Access.IsBlocked)
+    {
+        <AiAssistantPanel />
+    }
 </div>
 <ExamBusyOverlay Busy="@SyncOverlay" Title="@Locale.T("sync.loginTitle")" Message="@Locale.T("sync.loginWait")" />
 @if (showAdminNotice)
@@ -286,6 +321,11 @@ else
 @code {
     private bool online;
     private int pending;
+    private int conflicts;
+    private bool conflictBadgeAsked;
+    private bool CanSeeConflicts =>
+        menuReady && (string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+                      || menu.CanOpenRoute("accounts/sync-conflicts"));
     private bool yearBusy;
     private bool profileMenuOpen;
     private bool menuOpen;
@@ -375,6 +415,12 @@ else
             return;
         }
 
+        if (Session.IsDonor)
+        {
+            Nav.NavigateTo("/donor/notifications", replace: true);
+            return;
+        }
+
         if (Session.IsAuthority)
         {
             Nav.NavigateTo("/authority", replace: true);
@@ -390,6 +436,7 @@ else
         RefreshStatus();
         await LoadOfficeAsync();
         await LoadHeaderColorAsync();
+        AskConflictBadge();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -468,15 +515,45 @@ else
         EnforcePageAccess();
     }
 
+    /// <summary>Once per layout: read this computer's and the school's open sync conflicts for the header badge
+    /// (afterwards every sync run keeps the count up to date).</summary>
+    private void AskConflictBadge()
+    {
+        if (conflictBadgeAsked || Session.Current is null || Session.IsStudent || Session.IsTeacher)
+            return;
+        conflictBadgeAsked = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Sync.RefreshConflictsAsync(Session.AccessToken);
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    /// <summary>The page is hidden for this school by the Authority (School links): the layout shows a notice instead of the page.</summary>
+    private bool closedPage;
+
     private void EnforcePageAccess()
     {
         if (!menuReady || enforcingAccess || Session.Current is null)
             return;
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Trim('/');
+        var closed = !HybridMenuRoutes.IsPublicOfficePath(path) && menu.IsHiddenRoute(path);
+        if (closed != closedPage)
+        {
+            closedPage = closed;
+            _ = InvokeAsync(StateHasChanged);
+        }
+        if (closed)
+            return;
         if (string.Equals(Session.Current.Role, "Admin", StringComparison.OrdinalIgnoreCase))
             return;
 
-        var path = Nav.ToBaseRelativePath(Nav.Uri).Trim('/');
-        if (IsPublicOfficePath(path))
+        if (HybridMenuRoutes.IsPublicOfficePath(path))
             return;
         // CanOpenRoute = exact menu route, or a receipt page implied by a page that creates/lists that receipt type.
         if (menu.CanOpenRoute(path))
@@ -485,42 +562,6 @@ else
         enforcingAccess = true;
         Nav.NavigateTo("/dashboard", replace: true);
         enforcingAccess = false;
-    }
-
-    /// <summary>
-    /// Pages every logged-in office user may open regardless of page-access permission
-    /// (not menu items, so the exact-menu-route check would bounce them to the dashboard).
-    /// </summary>
-    private static readonly string[] PublicOfficeRoots =
-    [
-        "dashboard",           // home after login
-        "feedback",            // header bell / sidebar: complaints & suggestions inbox
-        "profile",             // profile/update-info, profile/password (header profile menu)
-        "support",             // sidebar "Need Help? Contact Support Team / Contact Now"
-        "invoice",             // school bill: invoice, invoice/due, invoice/paid, invoice/receipt/{id}
-        "attendance/display",  // attendance display screen
-        "payment/callback",    // online payment return (redirects to API callback)
-        "payment/cancel",      // online payment cancelled
-        "payment-result"       // online payment result
-    ];
-
-    private static bool IsPublicOfficePath(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return true;
-        var cut = path.IndexOfAny(['?', '#']);
-        if (cut >= 0)
-            path = path[..cut];
-        path = path.Trim('/');
-        if (path.Length == 0)
-            return true;
-        foreach (var root in PublicOfficeRoots)
-        {
-            if (path.Equals(root, StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
     }
 
     private static bool IsInvoiceDuePath(string path) =>
@@ -537,12 +578,16 @@ else
     }
 
     private void ToggleMenu() => menuOpen = !menuOpen;
+
+    // Full reload of the current URL (query and route kept), never the dashboard.
+    private void ReloadPage() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
     private void CloseMenu() => menuOpen = false;
 
     private void RefreshStatus()
     {
         online = Sync.IsOnline;
         pending = Sync.PendingCount;
+        conflicts = Sync.ConflictBadgeCount;
         StateHasChanged();
     }
 
@@ -792,6 +837,8 @@ else
 
     private void Logout()
     {
+        if (!Session.IsImpersonating)
+            _ = PushDevice.ForgetThisDeviceAsync(Session.AccessToken);
         Session.Clear();
         Nav.NavigateTo("/", replace: true);
     }

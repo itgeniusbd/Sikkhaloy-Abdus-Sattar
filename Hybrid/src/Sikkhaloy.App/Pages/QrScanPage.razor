@@ -1,0 +1,138 @@
+@page "/attendance/qr-scan"
+@inherits LocaleAwareComponent
+@implements IAsyncDisposable
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime Js
+@using System.Text.Json
+@using Sikkhaloy.Shared.Face
+
+@* QR card attendance (Page Access: only users holding this page). The scanner, queue and voice live in face/qr-scan.js; this page
+   only sends each punch / loads the roster with the signed-in token. The server checks card, location, schedule and cool-down. *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/qr-scan.css?v=4" />
+@* Full-screen scan layout: title / help are in the (i) popup, the app header and notice line are hidden while this page is open (qr-scan.js). *@
+<div class="qr-scan-page qr-scan-bare">
+    <div @ref="root"></div>
+</div>
+
+@code {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private ElementReference root;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<QrScanPage>? self;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            self = DotNetObjectReference.Create(this);
+            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-scan.js?v=4");
+            var about = new { title = Locale.T("qr.page.scan"), body = Locale.T("qr.page.sub"), extra = Locale.T("qr.page.kiosk") };
+            await module.InvokeVoidAsync("mountPage", root, self, Locale.Code, about);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    /// <summary>One punch from the scanner (JSON in, { status, json } out). status 0 / 401 / 5xx keep it in the device queue.</summary>
+    [JSInvokable]
+    public async Task<string> Send(string body)
+    {
+        FacePunchRequest? request;
+        try { request = JsonSerializer.Deserialize<FacePunchRequest>(body, Json); }
+        catch (JsonException) { request = null; }
+        if (request is null)
+            return Wrap(400, new FacePunchResult { Reason = "BadRequest" });
+        var result = await FaceApi.QrPunchAsync(Session.AccessToken, request);
+        var status = result.Reason switch
+        {
+            "NetworkError" when result.Message == "auth.expired" => 401,
+            "NetworkError" => 0,
+            "Forbidden" => 401,
+            "Busy" => 429,
+            "DbError" or "NoSchema" => 503,
+            _ => 200
+        };
+        if (status == 200 && string.IsNullOrEmpty(result.Message) is false && result.Outcome == "Rejected")
+            result.Message = FaceText.ReasonText(Locale, result.Reason, result.Message);
+        return Wrap(status, result);
+    }
+
+    [JSInvokable]
+    public async Task<string> Roster()
+    {
+        var roster = await FaceApi.GetQrRosterAsync(Session.AccessToken);
+        var status = roster.Error switch
+        {
+            null => 200,
+            "auth.expired" or "auth.forbidden" => 401,
+            "face.networkError" => 0,
+            _ => 503
+        };
+        return Wrap(status, roster);
+    }
+
+    /// <summary>One spoken line with the school's face-kiosk voice: { status, b64, fallback }. 409 = the school uses the browser voice.</summary>
+    [JSInvokable]
+    public async Task<string> Speak(string text, string lang, bool warm)
+    {
+        var r = await FaceApi.QrSpeakAsync(Session.AccessToken, new FaceVoiceSpeakRequest { Text = text, Lang = lang, Warm = warm });
+        var status = r.Succeeded ? 200 : r.Error switch
+        {
+            "face.voice.off" or "face.voice.consent" or "face.voice.needId" or "auth.forbidden" => 409,
+            "face.voice.quota" or "face.voice.rate" => 429,
+            "face.networkError" => 0,
+            "auth.expired" => 401,
+            _ => 502
+        };
+        return JsonSerializer.Serialize(new { status, b64 = r.AudioBase64, fallback = r.Fallback }, Json);
+    }
+
+    /// <summary>Small photo data URL of a scanned person ("" = none).</summary>
+    [JSInvokable]
+    public async Task<string> Photo(string kind, int id)
+    {
+        var r = await FaceApi.GetQrPhotoAsync(Session.AccessToken, kind, id);
+        return r.Succeeded ? r.Message ?? "" : "";
+    }
+
+    /// <summary>Today's "attendance done" list with small photos.</summary>
+    [JSInvokable]
+    public async Task<string> Recent()
+    {
+        var recent = await FaceApi.GetQrRecentAsync(Session.AccessToken, 40);
+        var status = recent.Error switch
+        {
+            null => 200,
+            "auth.expired" or "auth.forbidden" => 401,
+            "face.networkError" => 0,
+            _ => 503
+        };
+        return Wrap(status, recent);
+    }
+
+    private static string Wrap(int status, object json) =>
+        JsonSerializer.Serialize(new { status, json }, Json);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("unmountPage", root);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+        self?.Dispose();
+    }
+}

@@ -172,6 +172,8 @@ public sealed class DueSmsRequest
 {
     public List<string> Ids { get; set; } = [];
     public string? RoleId { get; set; }
+    /// <summary>"sms" (default) = SMS only, "push" = free app push only (text or voice by the school's payment mode).</summary>
+    public string? Channel { get; set; }
 }
 
 public sealed class PayorderReportDto
@@ -200,6 +202,51 @@ public sealed class PaidDetailsDto
 {
     public decimal Total { get; set; }
     public List<PaidReceiptDto> Receipts { get; set; } = [];
+    /// <summary>Received By filter the list / total were built with (null = all collectors).</summary>
+    public int? ReceivedBy { get; set; }
+    /// <summary>Who collected how much for the same filters (always every collector).</summary>
+    public List<PaidCollectorDto> Collectors { get; set; } = [];
+}
+
+/// <summary>Income Expense Summary by user (V2 UserWise_Account_Report.aspx).</summary>
+public sealed class UserAccountsSummaryDto
+{
+    public DateTime? From { get; set; }
+    public DateTime? To { get; set; }
+    public List<UserAccountRowDto> Users { get; set; } = [];
+    public decimal TotalIncome { get; set; }
+    public decimal TotalExpense { get; set; }
+}
+
+public sealed class UserAccountRowDto
+{
+    public int RegistrationID { get; set; }
+    /// <summary>Full name (Admin / Teacher / Authority_Info), else the username.</summary>
+    public string Name { get; set; } = "";
+    public string UserName { get; set; } = "";
+    /// <summary>admin, subAdmin, teacher, authority, subAuthority, user, deleted or none (same as Paid Details).</summary>
+    public string Role { get; set; } = "";
+    public string Designation { get; set; } = "";
+    /// <summary>A login of this school (Admin row); false = other user who took / spent money here.</summary>
+    public bool SchoolUser { get; set; }
+    public decimal StudentIncome { get; set; }
+    public decimal OtherIncome { get; set; }
+    public decimal CommitteeIncome { get; set; }
+    public decimal Expenditure { get; set; }
+    public decimal SalaryPaid { get; set; }
+    public decimal Income { get; set; }
+    public decimal Expense { get; set; }
+}
+
+public sealed class PaidCollectorDto
+{
+    /// <summary>Income_MoneyReceipt.RegistrationID (0 = no user, e.g. online payment).</summary>
+    public int RegistrationID { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>admin, subAdmin, teacher, authority, subAuthority, user, deleted or none.</summary>
+    public string Role { get; set; } = "";
+    public int Receipts { get; set; }
+    public decimal Total { get; set; }
 }
 
 public sealed class PaidReceiptDto
@@ -214,6 +261,11 @@ public sealed class PaidReceiptDto
     public decimal TotalAmount { get; set; }
     public DateTime PaidDate { get; set; }
     public List<string> Details { get; set; } = [];
+    /// <summary>User who created the receipt (Income_MoneyReceipt.RegistrationID).</summary>
+    public int ReceivedByID { get; set; }
+    public string ReceivedBy { get; set; } = "";
+    /// <summary>Kind of the collector (see <see cref="PaidCollectorDto.Role"/>).</summary>
+    public string ReceivedByRole { get; set; } = "";
 }
 
 public sealed class MyAccountsDto

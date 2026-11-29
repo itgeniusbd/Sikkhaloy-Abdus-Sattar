@@ -25,6 +25,13 @@ public sealed partial class SyncEngine
     private int _warmCacheRunning;
     private DateTime _nextAttemptUtc = DateTime.MinValue;
     private bool _online;
+    private bool _sawOffline;
+    private int _conflictCount;
+    private int _serverConflictCount;
+    private int _feeRefreshRunning;
+    // background agent pass: the cache refreshes below run awaited inside the pass instead of in the background
+    private bool _inlineCaches;
+    private bool _inlineWarmRequested;
 
     public SyncEngine(IDbContextFactory<LocalDbContext> dbFactory, ISyncApiClient api)
     {
@@ -47,7 +54,22 @@ public sealed partial class SyncEngine
 
     public bool IsOnline => _online;
     public int PendingCount => _pendingCount;
+    /// <summary>Writes queued on this computer that the server refused (conflicts, kept until resolved/dismissed).</summary>
+    public int ConflictCount => _conflictCount;
+    /// <summary>Open conflicts on the server for this school (only for users who may see the Sync Conflicts page).</summary>
+    public int ServerConflictCount => _serverConflictCount;
+    /// <summary>What the header badge shows: the larger of this computer's and the school's open conflicts.</summary>
+    public int ConflictBadgeCount => Math.Max(_conflictCount, _serverConflictCount);
     public string? LastError { get; private set; }
+
+    /// <summary>Re-read conflict counts (e.g. after a conflict was resolved on the Sync Conflicts page).</summary>
+    public async Task RefreshConflictsAsync(string? accessToken, CancellationToken cancellationToken = default)
+    {
+        await RefreshPendingAsync(cancellationToken);
+        if (_online && !string.IsNullOrWhiteSpace(accessToken))
+            _serverConflictCount = await _api.GetSyncConflictCountAsync(accessToken, cancellationToken);
+        StateChanged?.Invoke();
+    }
     public event Action? StateChanged;
 
     /// <summary>True while a sync run holds the sync lock.</summary>
@@ -106,6 +128,8 @@ public sealed partial class SyncEngine
         _online = await _api.PingAsync(cancellationToken);
         StateChanged?.Invoke();
         if (!_online)
+            _sawOffline = true;
+        if (!_online)
         {
             LastError = "sync.needOnline";
             RegisterFailure();
@@ -122,6 +146,8 @@ public sealed partial class SyncEngine
             await PullProfileAsync(session, accessToken, cancellationToken);
             await PullMenuAsync(session, accessToken, cancellationToken);
             await _api.FlushQueuedWritesAsync(accessToken, cancellationToken);
+            var reconnected = _sawOffline;
+            _sawOffline = false;
             if (force)
             {
                 QueueWarmOfflineCache(accessToken);
@@ -130,6 +156,18 @@ public sealed partial class SyncEngine
             else
             {
                 await PullAsync(session, accessToken, cancellationToken);
+                // back online after an offline period: full offline-cache refresh (dues, cash, rolls, exams ...)
+                if (reconnected)
+                    QueueWarmOfflineCache(accessToken);
+                else
+                    QueueFeeCacheRefresh(accessToken);
+            }
+            try
+            {
+                _serverConflictCount = await _api.GetSyncConflictCountAsync(accessToken, cancellationToken);
+            }
+            catch
+            {
             }
             _failureCount = 0;
             _nextAttemptUtc = DateTime.MinValue;
@@ -150,6 +188,66 @@ public sealed partial class SyncEngine
         if (string.IsNullOrWhiteSpace(LastError))
             LastError = await ReadOutboxErrorAsync(cancellationToken);
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Background agent (SikkhaloyHybrid.SyncAgent): one complete pass, the same steps as the app's sync (push local
+    /// changes, flush the offline queue with the conflict-aware flush, pull class structure / years / profile / menu /
+    /// students), then - awaited, so nothing is left running when this returns - the school's fee data (unpaid list,
+    /// cash accounts, roles; this is the "last full data pull" time the offline fee guard checks) when older than
+    /// <paramref name="feeMaxAge"/>, and the full offline cache when <paramref name="fullCache"/> or after an offline
+    /// period. <paramref name="stopToken"/> (the app wants the database) only stops between steps and inside the cache
+    /// downloads; a write that has started is always finished so nothing is sent twice.
+    /// </summary>
+    public async Task<BackgroundCycleResult> RunBackgroundCycleAsync(
+        SessionSnapshot session, string accessToken, TimeSpan feeMaxAge, bool fullCache, CancellationToken stopToken)
+    {
+        await _runLock.WaitAsync(stopToken);
+        var result = new BackgroundCycleResult();
+        try
+        {
+            _inlineCaches = true;
+            _inlineWarmRequested = false;
+            await RunOnceCoreAsync(session, accessToken, force: false, CancellationToken.None);
+            result.ReachedServer = _online;
+            result.Succeeded = _online && _failureCount == 0;
+            result.Error = LastError;
+            result.LoginExpired = string.Equals(LastError, "login.expired", StringComparison.Ordinal);
+
+            if (result.Succeeded && !stopToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await _api.RefreshFeeCacheAsync(accessToken, feeMaxAge, stopToken);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch
+                {
+                }
+
+                if ((fullCache || _inlineWarmRequested) && !stopToken.IsCancellationRequested)
+                {
+                    // swallows its own errors; a cancel just ends it early (each list is saved as it arrives)
+                    await _api.WarmOfflineCacheAsync(accessToken, stopToken);
+                    result.FullCacheDone = !stopToken.IsCancellationRequested;
+                }
+            }
+
+            result.Cancelled = stopToken.IsCancellationRequested;
+            result.FeeDataUtc = await _api.GetFeeCacheTimeAsync(CancellationToken.None);
+            await RefreshPendingAsync(CancellationToken.None);
+            result.PendingCount = _pendingCount;
+            result.ConflictCount = _conflictCount;
+            return result;
+        }
+        finally
+        {
+            _inlineCaches = false;
+            _inlineWarmRequested = false;
+            _runLock.Release();
+        }
     }
 
     private void QueueStudentPull(SessionSnapshot session, string accessToken)
@@ -193,8 +291,37 @@ public sealed partial class SyncEngine
         }
     }
 
+    /// <summary>While online keep the fee data used for offline collection fresh (unpaid list older than the limit).</summary>
+    private void QueueFeeCacheRefresh(string accessToken)
+    {
+        if (_inlineCaches)
+            return;
+        if (Interlocked.CompareExchange(ref _feeRefreshRunning, 1, 0) != 0)
+            return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _api.RefreshFeeCacheAsync(accessToken,
+                    TimeSpan.FromMinutes(Sikkhaloy.Shared.Accounts.OfflineFeeGuard.RefreshWhenOnlineMinutes), CancellationToken.None);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _feeRefreshRunning, 0);
+            }
+        });
+    }
+
     private void QueueWarmOfflineCache(string accessToken)
     {
+        if (_inlineCaches)
+        {
+            _inlineWarmRequested = true;
+            return;
+        }
         if (Interlocked.CompareExchange(ref _warmCacheRunning, 1, 0) != 0)
             return;
         _ = WarmOfflineCacheBackgroundAsync(accessToken);
@@ -964,7 +1091,7 @@ public sealed partial class SyncEngine
                 .Select(x => x.ClassID ?? 0)
                 .Distinct()
                 .Count(x => x > 0),
-            PendingSync = await db.Outbox.CountAsync(cancellationToken),
+            PendingSync = await db.Outbox.CountAsync(x => x.Status != OfflineApiStore.OutboxConflict, cancellationToken),
             Classes = students
                 .GroupBy(x => new { x.ClassID, Name = string.IsNullOrWhiteSpace(x.ClassName) ? "—" : x.ClassName.Trim() })
                 .OrderBy(g => g.Key.ClassID ?? int.MaxValue)
@@ -1232,14 +1359,15 @@ public sealed partial class SyncEngine
     private async Task RefreshPendingAsync(CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        _pendingCount = await db.Outbox.CountAsync(cancellationToken);
+        _pendingCount = await db.Outbox.CountAsync(x => x.Status != OfflineApiStore.OutboxConflict, cancellationToken);
+        _conflictCount = await db.Outbox.CountAsync(x => x.Status == OfflineApiStore.OutboxConflict, cancellationToken);
     }
 
     private async Task<string?> ReadOutboxErrorAsync(CancellationToken cancellationToken)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         return await db.Outbox
-            .Where(x => x.LastError != null && x.LastError != "")
+            .Where(x => x.Status != OfflineApiStore.OutboxConflict && x.LastError != null && x.LastError != "")
             .OrderByDescending(x => x.OutboxId)
             .Select(x => x.LastError)
             .FirstOrDefaultAsync(cancellationToken);
@@ -1369,4 +1497,18 @@ public sealed partial class SyncEngine
         var text = value?.Trim();
         return string.IsNullOrWhiteSpace(text) ? null : text;
     }
+}
+
+/// <summary>Outcome of one background agent pass (<see cref="SyncEngine.RunBackgroundCycleAsync"/>).</summary>
+public sealed class BackgroundCycleResult
+{
+    public bool ReachedServer { get; set; }
+    public bool Succeeded { get; set; }
+    public bool LoginExpired { get; set; }
+    public bool Cancelled { get; set; }
+    public bool FullCacheDone { get; set; }
+    public string? Error { get; set; }
+    public DateTime? FeeDataUtc { get; set; }
+    public int PendingCount { get; set; }
+    public int ConflictCount { get; set; }
 }

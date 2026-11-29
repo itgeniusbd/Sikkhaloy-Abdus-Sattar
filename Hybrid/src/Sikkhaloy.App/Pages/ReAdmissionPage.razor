@@ -85,7 +85,7 @@
     </div>
 
     <div class="records-wrap">
-        <table class="records-table">
+        <table class="records-table tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("readm.selectName")</th>
@@ -109,15 +109,15 @@
                 @foreach (var row in rows)
                 {
                     <tr>
-                        <td>
+                        <td data-label="@Locale.T("readm.selectName")">
                             <a class="name-link" href="@AssignHref(row)">@row.StudentsName</a>
                         </td>
-                        <td>@row.StudentCode</td>
-                        <td>@row.RollNo</td>
-                        <td>@row.SMSPhoneNo</td>
-                        <td>@row.FatherPhoneNumber</td>
-                        <td>@row.MotherPhoneNumber</td>
-                        <td>@row.GuardianPhoneNumber</td>
+                        <td data-label="@Locale.T("students.id")">@row.StudentCode</td>
+                        <td data-label="@Locale.T("students.roll")">@row.RollNo</td>
+                        <td data-label="@Locale.T("readm.sms")">@row.SMSPhoneNo</td>
+                        <td data-label="@Locale.T("readm.fMobile")">@row.FatherPhoneNumber</td>
+                        <td data-label="@Locale.T("readm.mMobile")">@row.MotherPhoneNumber</td>
+                        <td data-label="@Locale.T("readm.gMobile")">@row.GuardianPhoneNumber</td>
                     </tr>
                 }
             }

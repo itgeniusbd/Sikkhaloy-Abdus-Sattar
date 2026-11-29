@@ -1,0 +1,145 @@
+/* Teacher phone attendance ("Give attendance"): one big button, big text, no inner scrollbars. Mobile first. */
+.mp { max-width: 520px; margin: 0 auto; padding: 0.75rem 0.75rem 1.5rem; display: flex; flex-direction: column; gap: 0.85rem; font-size: 1rem; color: #0f172a; }
+.mp * { box-sizing: border-box; }
+/* kept in the page but not shown (the camera view before the person taps) */
+.mp-off { display: none !important; }
+.mp-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 1rem; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); }
+.mp-center { text-align: center; }
+
+/* today */
+.mp-today { display: flex; flex-direction: column; gap: 0.55rem; }
+.mp-hello { margin: 0; font-size: 1.15rem; font-weight: 800; }
+.mp-hello small { display: block; font-size: 0.85rem; font-weight: 600; color: #64748b; }
+.mp-times { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.mp-time { border-radius: 14px; padding: 0.6rem 0.5rem; text-align: center; background: #f1f5f9; }
+.mp-time span { display: block; font-size: 0.85rem; font-weight: 700; color: #475569; }
+.mp-time b { display: block; font-size: 1.7rem; line-height: 1.2; font-weight: 800; letter-spacing: 0.02em; color: #94a3b8; }
+.mp-time.is-set { background: #d1fae5; }
+.mp-time.is-set b { color: #065f46; }
+.mp-time.is-set.is-late { background: #fef3c7; }
+.mp-time.is-set.is-late b { color: #92400e; }
+.mp-time small { display: block; font-size: 0.8rem; font-weight: 700; color: #065f46; }
+.mp-time.is-late small { color: #92400e; }
+
+/* the one big button */
+.mp-btn { width: 100%; min-height: clamp(150px, 30dvh, 230px); border: 0; border-radius: 28px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff; font-size: clamp(1.8rem, 8vw, 2.4rem); font-weight: 800; line-height: 1.2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; cursor: pointer; box-shadow: 0 10px 26px rgba(15, 118, 110, 0.35); -webkit-tap-highlight-color: transparent; }
+.mp-btn:active { transform: scale(0.985); }
+.mp-btn svg { width: 3rem; height: 3rem; }
+.mp-btn small { font-size: 0.95rem; font-weight: 600; opacity: 0.92; }
+.mp-btn.is-quiet { background: linear-gradient(160deg, #64748b, #475569); box-shadow: 0 6px 16px rgba(71, 85, 105, 0.3); min-height: clamp(110px, 20dvh, 150px); }
+.mp-tip { margin: 0; text-align: center; font-size: 1rem; font-weight: 700; color: #334155; }
+
+/* second-level buttons */
+.mp-b2 { width: 100%; padding: 0.95rem 1rem; border-radius: 16px; border: 2px solid #0f766e; background: #fff; color: #0f766e; font-size: 1.15rem; font-weight: 800; cursor: pointer; }
+.mp-b1 { width: 100%; padding: 1rem; border-radius: 16px; border: 0; background: #0f766e; color: #fff; font-size: 1.25rem; font-weight: 800; cursor: pointer; }
+.mp-link { background: none; border: 0; color: #475569; font-size: 1rem; font-weight: 700; text-decoration: underline; padding: 0.6rem; cursor: pointer; }
+.mp-row { display: flex; gap: 0.6rem; }
+.mp-row > * { flex: 1; }
+
+/* working: camera + steps + big guidance */
+
+/* result */
+.mp-res { text-align: center; padding: 1.4rem 1rem; }
+.mp-res h2 { margin: 0 0 0.4rem; font-size: clamp(1.5rem, 7vw, 2rem); line-height: 1.3; font-weight: 800; }
+.mp-res p { margin: 0.3rem 0; font-size: 1.15rem; line-height: 1.5; font-weight: 600; color: #334155; }
+.mp-res .mp-big { font-size: 2.2rem; font-weight: 800; color: #065f46; margin: 0.4rem 0 0; }
+.mp-res .mp-kind { font-size: 1.1rem; font-weight: 800; color: #065f46; margin: 0; }
+.mp-res.is-ok { background: #ecfdf5; border-color: #10b981; }
+.mp-res.is-dup { background: #eff6ff; border-color: #60a5fa; }
+.mp-res.is-dup .mp-res-ico { background: #3b82f6; }
+.mp-res.is-dup .mp-big, .mp-res.is-dup .mp-kind { color: #1d4ed8; }
+.mp-res.is-bad { background: #fef2f2; border-color: #f87171; }
+.mp-res.is-bad .mp-res-ico { background: #ef4444; }
+.mp-count { margin: 0.7rem 0 0; font-size: 0.95rem; font-weight: 700; color: #64748b; }
+.mp-note { margin: 0.5rem 0 0; font-size: 1rem; font-weight: 700; color: #92400e; }
+
+/* help (permission denied etc.) */
+.mp-help h2 { margin: 0 0 0.4rem; font-size: 1.5rem; line-height: 1.3; font-weight: 800; }
+.mp-help > p { margin: 0 0 0.7rem; font-size: 1.1rem; line-height: 1.5; font-weight: 600; color: #334155; }
+.mp-steps-list { margin: 0 0 0.9rem; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 0.55rem; }
+.mp-steps-list li { counter-increment: s; position: relative; padding: 0.7rem 0.8rem 0.7rem 3.1rem; border-radius: 14px; background: #f1f5f9; font-size: 1.1rem; line-height: 1.4; font-weight: 700; }
+.mp-steps-list li::before { content: counter(s); position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #0f766e; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 800; }
+
+/* first-time explanation */
+.mp-why h2 { margin: 0 0 0.6rem; font-size: 1.4rem; font-weight: 800; }
+.mp-why ul { margin: 0 0 1rem; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
+.mp-why li { font-size: 1.15rem; line-height: 1.45; font-weight: 700; padding: 0.6rem 0.8rem; background: #f0fdfa; border-radius: 12px; }
+
+/* blocked (not enrolled, feature off) */
+.mp-blocked { text-align: center; background: #fffbeb; border-color: #fcd34d; }
+.mp-blocked p { margin: 0.3rem 0; font-size: 1.15rem; line-height: 1.5; font-weight: 700; color: #92400e; }
+
+/* install + sound */
+.mp-install { background: #f0f9ff; border-color: #7dd3fc; }
+.mp-install h3 { margin: 0 0 0.3rem; font-size: 1.1rem; font-weight: 800; }
+.mp-install p { margin: 0 0 0.6rem; font-size: 1rem; line-height: 1.45; font-weight: 600; color: #334155; }
+.mp-foot { display: flex; justify-content: center; }
+
+/* teacher home + sidebar shortcut */
+/* the "give attendance" banner on the teacher dashboard: compact, always inside the card (border-box + min-width 0; the dashboard is outside .mp, so box-sizing is set here) */
+a.mp-go { box-sizing: border-box; display: flex; align-items: center; gap: 0.6rem; width: 100%; max-width: 100%; min-width: 0; margin: 0 0 0.7rem; padding: 0.5rem 0.75rem; border-radius: 16px; background: linear-gradient(160deg, #14b8a6, #0f766e); color: #fff !important; text-decoration: none !important; box-shadow: 0 5px 14px rgba(15, 118, 110, 0.28); overflow: hidden; }
+a.mp-go *, a.mp-go *::before, a.mp-go *::after { box-sizing: border-box; }
+a.mp-go .mp-go-ico { flex: 0 0 2.3rem; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; }
+a.mp-go .mp-go-ico svg { width: 1.35rem; height: 1.35rem; }
+a.mp-go .mp-go-txt { flex: 1 1 auto; min-width: 0; }
+a.mp-go .mp-go-txt b { display: block; font-size: 1.05rem; line-height: 1.25; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.mp-go .mp-go-txt small { display: block; font-size: 0.8rem; line-height: 1.25; font-weight: 600; opacity: 0.95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.mp-go .mp-go-arrow { flex: none; font-size: 1.4rem; line-height: 1; font-weight: 800; }
+.sp-side a.sp-side-go, .sp-side .sp-side-go { background: #0f766e; color: #fff !important; font-weight: 800; border-radius: 12px; margin-bottom: 0.4rem; }
+.sp-side a.sp-side-go svg { stroke: currentColor; }
+
+@media (max-width: 380px) { .mp { padding: 0.6rem 0.55rem 1.2rem; } .mp-time b { font-size: 1.45rem; } }
+@media (prefers-reduced-motion: no-preference) { .mp-btn { transition: transform 0.08s; } }
+
+/* ---- camera: a round window with a thick ring, same look as the gate kiosk (halo, track, spinning arc, corner brackets) ---- */
+.mp-camcard { padding: 0.85rem 0.9rem 0.9rem; }
+.mp-cam { --c: #5eead4; --glow: #2dd4bf; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --info: #3b82f6; position: relative; width: min(100%, 300px); width: min(100%, 300px, 42dvh); aspect-ratio: 1; margin: 0 auto; container-type: inline-size; }
+.mp-disc { position: absolute; inset: 7.2%; border-radius: 50%; overflow: hidden; background: #04181a; box-shadow: 0 0 0 1.2cqw #04181a, 0 10px 30px #0006; transform: translateZ(0); }
+.mp-disc video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); background: #04181a; display: block; }
+.mp-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mp-ring .halo { fill: none; stroke: #5eead4; stroke-opacity: 0.28; stroke-width: 0.5; stroke-dasharray: 1.2 1.8; }
+.mp-ring .track { fill: none; stroke: #cbd5e1; stroke-width: 3.6; }
+.mp-ring .spin { transform-origin: 50% 50%; }
+.mp-ring .prog { fill: none; stroke: var(--c); stroke-width: 3.9; stroke-linecap: round; stroke-dasharray: 100 100; stroke-dashoffset: 100; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke .25s; filter: drop-shadow(0 0 1.6px var(--glow)) drop-shadow(0 0 3.6px var(--glow)); }
+.mp-cam.m-scan .prog { stroke-dasharray: 26 74; stroke-dashoffset: 0; }
+.mp-cam.m-scan .spin { animation: mp-rot 2.4s linear infinite; }
+.mp-cam.m-progress { --c: #38bdf8; --glow: #38bdf8; }
+.mp-cam.m-ok { --c: var(--ok); --glow: var(--ok); }
+.mp-cam.m-warn { --c: var(--warn); --glow: var(--warn); }
+.mp-cam.m-bad { --c: var(--bad); --glow: var(--bad); animation: mp-shake 0.5s; }
+.mp-cam.m-info { --c: var(--info); --glow: var(--info); }
+.mp-cam.m-progress .prog, .mp-cam.m-ok .prog, .mp-cam.m-warn .prog, .mp-cam.m-bad .prog, .mp-cam.m-info .prog { stroke-dashoffset: 0; }
+.mp-cam.m-progress .spin { animation: mp-breathe 1.2s ease-in-out infinite; }
+/* corner brackets in the middle of the picture while the face is being read */
+.mp-guide { position: absolute; inset: 22%; opacity: 0; transition: opacity 0.4s; animation: mp-breathe 2.6s ease-in-out infinite; pointer-events: none; }
+.mp-cam.is-face .mp-guide { opacity: 1; }
+.mp-guide b { position: absolute; width: 26%; height: 26%; border: 0 solid var(--c); filter: drop-shadow(0 0 3px var(--glow)); }
+.mp-guide b:nth-child(1) { left: 0; top: 0; border-width: 4px 0 0 4px; border-top-left-radius: 12px; }
+.mp-guide b:nth-child(2) { right: 0; top: 0; border-width: 4px 4px 0 0; border-top-right-radius: 12px; }
+.mp-guide b:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 12px; }
+.mp-guide b:nth-child(4) { right: 0; bottom: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 12px; }
+.mp-guide i { position: absolute; left: 4%; right: 4%; height: 3px; border-radius: 3px; background: linear-gradient(90deg, #0000, var(--c), #0000); animation: mp-sweep 2.4s ease-in-out infinite; }
+@keyframes mp-rot { to { transform: rotate(360deg); } }
+@keyframes mp-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes mp-sweep { 0% { top: 6%; } 50% { top: 92%; } 100% { top: 6%; } }
+@keyframes mp-shake { 0%, 100% { translate: 0 0; } 18% { translate: -8px 0; } 36% { translate: 8px 0; } 54% { translate: -6px 0; } 72% { translate: 6px 0; } }
+/* the result: the same ring around the tick / cross */
+.mp-cam-res { width: 7.4rem; margin: 0 auto 0.7rem; }
+.mp-cam-res .mp-disc { display: grid; place-items: center; background: var(--c); color: #fff; box-shadow: none; }
+.mp-cam-res .mp-disc svg { width: 52%; height: 52%; }
+/* step chips under the circle */
+.mp-steps { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.4rem; margin: 0.7rem 0 0; }
+.mp-step { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.26rem 0.7rem; border-radius: 999px; background: #e2e8f0; color: #64748b; font-size: 0.86rem; font-weight: 800; white-space: nowrap; }
+.mp-step::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; opacity: 0.5; }
+.mp-step.is-now { background: #0f766e; color: #fff; }
+.mp-step.is-now::before { opacity: 1; animation: mp-breathe 1s ease-in-out infinite; }
+.mp-step.is-done { background: #d1fae5; color: #065f46; }
+.mp-step.is-done::before { content: "\2713"; width: auto; height: auto; background: none; opacity: 1; font-size: 0.8rem; }
+.mp-say { margin: 0.55rem 0 0.7rem; text-align: center; font-size: clamp(1.2rem, 5.4vw, 1.55rem); line-height: 1.3; font-weight: 800; color: #0f172a; min-height: 2.6em; }
+@media (prefers-reduced-motion: reduce) { .mp-cam *, .mp-cam, .mp-step::before { animation: none !important; } }
+
+/* ---- several schedules in one day: one block each (phone page and teacher dashboard) ---- */
+.mp-sched + .mp-sched { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px dashed #cbd5e1; }
+.mp-sch-name { margin: 0 0 0.35rem; text-align: center; font-size: 1.05rem; font-weight: 800; color: #0f766e; overflow-wrap: anywhere; }
+.tch-att-sch-name { display: block; margin: 0 0 0.25rem; font-size: 0.8rem; font-weight: 800; color: #0f766e; line-height: 1.25; overflow-wrap: anywhere; }
+.tch-att-sch + .tch-att-sch { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed #e2e8f0; }

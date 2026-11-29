@@ -1,0 +1,313 @@
+@page "/attendance/qr-cards"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject IFaceApiClient FaceApi
+@inject IJSRuntime JS
+@using Sikkhaloy.Shared.Face
+
+@* QR ID cards (new format, the old ID card pages stay as they are): three CR80 designs drawn by face/qr-cards.js (classic landscape,
+   portrait, green landscape), Bangla or English, with or without photo, a theme colour; the QR is the signed card text (current per-person version). *@
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/qr-cards.css?v=15" />
+<div class="card sa-page qrc-page">
+    <header class="sa-head no-print">
+        <div>
+            <p class="sa-kicker">@Locale.T("menu.Face Attendance")</p>
+            <h1>@Locale.T("qr.card.title")</h1>
+        </div>
+        <button type="button" class="stu-btn is-print" disabled="@(busy || people.Count == 0)" @onclick="PrintAsync">@Locale.T("qr.card.print")</button>
+    </header>
+
+    <div class="qrc-bar no-print">
+        <label class="choice-inline"><input type="radio" name="qrkind" checked="@(kind == FaceKinds.Student)" @onchange="@(() => SetKind(FaceKinds.Student))" /><span>@Locale.T("qr.card.students")</span></label>
+        <label class="choice-inline"><input type="radio" name="qrkind" checked="@(kind == FaceKinds.Teacher)" @onchange="@(() => SetKind(FaceKinds.Teacher))" /><span>@Locale.T("qr.card.staff")</span></label>
+        @if (kind == FaceKinds.Student)
+        {
+            <select @bind="classId" disabled="@busy">
+                <option value="0">@Locale.T("qr.card.class"): @Locale.T("qr.card.all")</option>
+                @foreach (var c in classes)
+                {
+                    <option value="@c.ClassID">@c.Name</option>
+                }
+            </select>
+        }
+        <input type="search" placeholder="@Locale.T("qr.card.find")" @bind="query" @bind:event="oninput" @onkeydown="OnKey" />
+        <button type="button" class="btn-serial" disabled="@busy" @onclick="LoadAsync">@Locale.T("qr.card.load")</button>
+        @if (people.Count > 0) { <span class="muted">@string.Format(Locale.T("qr.card.count"), people.Count)</span> }
+    </div>
+    <div class="qrc-bar no-print">
+        <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.design")</small>
+            <select value="@design" @onchange="@(e => SetAsync(DesignKey, e, v => design = v is "portrait" or "green" ? v : "classic"))">
+                <option value="classic">@Locale.T("qr.card.classic")</option>
+                <option value="portrait">@Locale.T("qr.card.portrait")</option>
+                <option value="green">@Locale.T("qr.card.green")</option>
+            </select>
+        </label>
+        <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.lang")</small>
+            <select value="@lang" @onchange="@(e => SetAsync(LangKey, e, v => lang = v == "en" ? "en" : "bn"))">
+                <option value="bn">&#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;</option>
+                <option value="en">English</option>
+            </select>
+        </label>
+        <label class="choice-inline"><input type="checkbox" checked="@photos" @onchange="OnPhotos" /><span>@Locale.T("qr.card.photo")</span></label>
+        <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.color")</small><input type="color" value="@(color ?? DefaultColor())" @onchange="@(e => SetAsync(ColorKey + "." + design, e, v => color = IsHex(v) ? v : color))" /></label>
+        <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.slogan")</small><input type="text" value="@slogan" placeholder="@schoolSlogan" maxlength="80" @onchange="@(e => SetAsync(SloganKey, e, v => slogan = v.Trim()))" /></label>
+        @if (design == "green")
+        {
+            <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.signText")</small><input type="text" value="@signLabel" maxlength="40" @onchange="@(e => SetAsync(SignKey, e, v => signLabel = v.Trim()))" /></label>
+        }
+    </div>
+
+    <div class="qrc-bar no-print">
+        <label class="qrc-pick"><small class="qrc-lbl">@Locale.T("qr.card.ids")</small><input type="text" value="@ids" placeholder="101, 105, 110-120" @onchange="OnIds" /></label>
+        <label class="choice-inline"><input type="checkbox" checked="@allPicked" @onchange="SelectAllAsync" disabled="@(shown == 0)" /><span>@Locale.T("qr.card.selAll")</span></label>
+        <button type="button" class="stu-btn is-print" disabled="@(selected == 0)" @onclick="PrintSelectedAsync">@Locale.T("qr.card.printSel") (@selected)</button>
+        @if (!string.IsNullOrWhiteSpace(ids) && people.Count > 0) { <span class="muted">@string.Format(Locale.T("qr.card.count"), shown)</span> }
+    </div>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <NetBanner Text="@error" />
+    }
+    @if (loaded && !enabledQr)
+    {
+        <p class="qrc-warn no-print">@Locale.T("qr.card.off")</p>
+    }
+    @if (capped)
+    {
+        <p class="qrc-warn no-print">@string.Format(Locale.T("qr.card.capped"), people.Count)</p>
+    }
+
+    @if (busy)
+    {
+        <p class="muted">@Locale.T("qr.card.loading")</p>
+    }
+    else if (people.Count == 0)
+    {
+        <p class="muted no-print">@Locale.T("qr.card.empty")</p>
+    }
+    @* the cards are drawn into this box by qr-cards.js (Blazor never touches its children) *@
+    <div class="qk-sheet" @ref="sheet" hidden="@(busy || people.Count == 0)"></div>
+</div>
+
+@code {
+    private readonly List<QrPersonDto> people = [];
+    private readonly List<FaceClassOptionDto> classes = [];
+    private string kind = FaceKinds.Student;
+    private int classId;
+    private string query = "";
+    private bool photos = true;
+    private string design = "classic";
+    private string lang = "bn";
+    private string? color;
+    private string slogan = "";
+    /// <summary>The institution slogan from the institution info page (SchoolInfo.Institution_Dialog); the box above only overrides it.</summary>
+    private string schoolSlogan = "";
+    private string signLabel = "";
+    private string address = "";
+    private string phone = "";
+    private string? signature;
+    private const string DesignKey = "qr.cards.design2";
+    private const string ColorKey = "qr.cards.color";
+    private const string LangKey = "qr.cards.lang";
+    private const string SloganKey = "qr.cards.slogan";
+    private const string SignKey = "qr.cards.sign";
+    private const string PhotoKey = "qr.cards.photo";
+    private string ids = "";
+    private int selected;
+    private int shown;
+    private bool allPicked;
+    private DotNetObjectReference<QrCardsPage>? selfRef;
+
+    /// <summary>Called by qr-cards.js when a card's tick changes.</summary>
+    [JSInvokable]
+    public Task Selected(int count)
+    {
+        selected = count;
+        allPicked = count > 0 && count == shown;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private void OnIds(ChangeEventArgs e)
+    {
+        ids = e.Value?.ToString() ?? "";
+        dirty = true;
+    }
+
+    private async Task SelectAllAsync(ChangeEventArgs e)
+    {
+        if (module is null) return;
+        try { await module.InvokeVoidAsync("selectAll", sheet, e.Value is true); } catch (JSException) { }
+    }
+
+    private async Task PrintSelectedAsync()
+    {
+        if (module is null) return;
+        try { await module.InvokeAsync<bool>("printSelected", sheet); } catch (JSException) { }
+    }
+
+    public override void Dispose()
+    {
+        selfRef?.Dispose();
+        base.Dispose();
+    }
+
+    private bool busy;
+    private bool loaded;
+    private bool capped;
+    private bool enabledQr = true;
+    private bool dirty;
+    private string school = "";
+    private string? logo;
+    private string? error;
+    private ElementReference sheet;
+    private IJSObjectReference? module;
+    /// <summary>From QR settings "Print new card": ?kind=S|T&amp;q=ID opens with that person loaded.</summary>
+    [SupplyParameterFromQuery(Name = "kind")] public string? QueryKind { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? QueryText { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        lang = Locale.IsBengali ? "bn" : "en";
+        try
+        {
+            design = await Get(DesignKey) is "portrait" or "green" ? (await Get(DesignKey))! : "classic";
+            if (await Get(LangKey) is "bn" or "en") lang = (await Get(LangKey))!;
+            if (await Get(PhotoKey) == "0") photos = false;
+            slogan = await Get(SloganKey) ?? "";
+            signLabel = await Get(SignKey) ?? "";
+            var c = await Get(ColorKey + "." + design);
+            color = IsHex(c) ? c : null;
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+        // first call: the class list (and nothing else) so the page opens quickly
+        var data = await FaceApi.GetQrCardsAsync(Session.AccessToken, FaceKinds.Student, -1, null, false);
+        if (data.Error is null)
+        {
+            classes.Clear();
+            classes.AddRange(data.Classes);
+            TakeSchool(data);
+            loaded = true;
+            if (!string.IsNullOrWhiteSpace(QueryText))
+            {
+                kind = QueryKind == FaceKinds.Teacher ? FaceKinds.Teacher : FaceKinds.Student;
+                query = QueryText.Trim();
+                await LoadAsync();
+            }
+        }
+        else
+        {
+            error = FaceText.ErrorText(Locale, data.Error);
+        }
+    }
+
+    private Task<string?> Get(string key) => JS.InvokeAsync<string?>("localStorage.getItem", key).AsTask();
+
+    private void TakeSchool(QrCardsDto data)
+    {
+        school = data.SchoolName;
+        logo = data.LogoDataUrl;
+        address = data.Address; phone = data.Phone; signature = data.PrincipalSignDataUrl; schoolSlogan = data.Slogan ?? "";
+        enabledQr = data.Enabled;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!dirty || busy)
+            return;
+        dirty = false;
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-cards.js?v=11");
+            selfRef ??= DotNetObjectReference.Create(this);
+            shown = await module.InvokeAsync<int>("render", sheet, new
+            {
+                design, lang, photo = photos, color = color ?? DefaultColor(), slogan = string.IsNullOrWhiteSpace(slogan) ? schoolSlogan : slogan, signLabel, ids, onSelect = selfRef,
+                school = new { name = school, logo, address, phone, sign = signature },
+                people = people.Select(p => new
+                {
+                    userType = p.UserType, code = p.Code, name = p.Name, info = p.Info, className = ClassOf(p), roll = p.Roll,
+                    father = p.Father, mobile = p.Mobile, photo = photos ? p.PhotoDataUrl : null, token = p.Token
+                })
+            });
+            selected = 0; allPicked = false;
+            StateHasChanged();
+        }
+        catch (JSException) { }
+    }
+
+    /// <summary>Theme colour of each design when the user has not picked one (as in the sample cards).</summary>
+    private string DefaultColor() => design switch { "portrait" => "#2b3990", "green" => "#0e9447", _ => "#e8542f" };
+
+    private async Task SetAsync(string key, ChangeEventArgs e, Action<string> apply)
+    {
+        var v = e.Value?.ToString() ?? "";
+        apply(v);
+        if (key == DesignKey)
+        {
+            v = design;
+            try { var c = await Get(ColorKey + "." + design); color = IsHex(c) ? c : null; } catch (JSException) { }
+        }
+        try { await JS.InvokeVoidAsync("localStorage.setItem", key, v); } catch (JSException) { }
+        dirty = true;
+    }
+
+    private async Task OnPhotos(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", PhotoKey, on ? "1" : "0"); } catch (JSException) { }
+        // photos come with the list: turning them on for a list loaded without them loads it again
+        var reload = on && !photos && people.Count > 0;
+        photos = on;
+        if (reload) await LoadAsync(); else dirty = true;
+    }
+
+    private void SetKind(string value)
+    {
+        kind = value;
+        people.Clear();
+        dirty = true;
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            var data = await FaceApi.GetQrCardsAsync(Session.AccessToken, kind, classId, query, photos);
+            people.Clear();
+            if (data.Error is not null)
+            {
+                error = FaceText.ErrorText(Locale, data.Error);
+                return;
+            }
+            TakeSchool(data);
+            capped = data.Capped;
+            loaded = true;
+            people.AddRange(data.People);
+        }
+        finally
+        {
+            busy = false;
+            dirty = true;
+        }
+    }
+
+    private static bool IsHex(string? v) => v is { Length: 7 } && v[0] == '#' && v[1..].All(Uri.IsHexDigit);
+
+    private static string ClassOf(QrPersonDto p)
+    {
+        var i = p.Info.IndexOf('\u00b7');
+        return (i >= 0 ? p.Info[..i] : p.Info).Trim();
+    }
+
+    private async Task PrintAsync() =>
+        await JS.InvokeVoidAsync("sikkhaloyPrint", "", true);
+}

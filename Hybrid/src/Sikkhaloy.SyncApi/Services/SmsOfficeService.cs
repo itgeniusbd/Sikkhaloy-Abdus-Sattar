@@ -22,12 +22,14 @@ public sealed partial class SmsOfficeService
     private readonly EduConnectionFactory _connections;
     private readonly LocalOfficeMode _local;
     private readonly OfficeSmsGateway _gateway;
+    private readonly Push.PushNotifier? _push;
 
-    public SmsOfficeService(EduConnectionFactory connections, LocalOfficeMode local, OfficeSmsGateway gateway)
+    public SmsOfficeService(EduConnectionFactory connections, LocalOfficeMode local, OfficeSmsGateway gateway, Push.PushNotifier? push = null)
     {
         _connections = connections;
         _local = local;
         _gateway = gateway;
+        _push = push;
     }
 
     public bool IsLocal => _local.IsLocal;
@@ -1196,14 +1198,14 @@ WHERE SchoolID = @SchoolID AND StudentID IN ({string.Join(",", studentIds.Select
             .FirstOrDefault();
     }
 
-    private static int SmsCount(string text)
+    internal static int SmsCount(string text)
     {
         var unicode = text.Any(ch => ch > 127);
         var size = unicode ? 70 : 160;
         return Math.Max(1, (int)Math.Ceiling(text.Length / (double)size));
     }
 
-    private static bool IsValidBdMobile(string phone)
+    internal static bool IsValidBdMobile(string phone)
     {
         var digits = new string((phone ?? "").Where(char.IsDigit).ToArray());
         return digits.Length == 11 && digits.StartsWith("01", StringComparison.Ordinal)

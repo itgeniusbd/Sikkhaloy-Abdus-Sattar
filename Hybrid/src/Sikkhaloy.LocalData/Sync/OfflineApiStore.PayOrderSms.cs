@@ -252,7 +252,7 @@ internal sealed partial class OfflineApiStore
             }
         }
 
-        await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), cancellationToken);
+        await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), keepPulledUtc: true, cancellationToken);
         await SaveAsync(PayOrderMapKey, JsonSerializer.Serialize(map, JsonOptions), cancellationToken);
     }
 
@@ -323,7 +323,7 @@ internal sealed partial class OfflineApiStore
             StartDate = DateTime.Today,
             EndDate = DateTime.Today
         }, roleName, cancellationToken);
-        await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), cancellationToken);
+        await SaveAsync(UnpaidAllKey, JsonSerializer.Serialize(unpaid, JsonOptions), keepPulledUtc: true, cancellationToken);
         await SaveAsync(PayOrderMapKey, JsonSerializer.Serialize(map, JsonOptions), cancellationToken);
     }
 
@@ -383,7 +383,7 @@ internal sealed partial class OfflineApiStore
             CurrentYear = true
         });
         bundle.CurrentDue = bundle.CurrentDues.Sum(x => x.Due);
-        await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), cancellationToken);
+        await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), keepPulledUtc: true, cancellationToken);
     }
 
     private async Task RewriteLocalPayOrderIdsAsync(
@@ -422,7 +422,7 @@ internal sealed partial class OfflineApiStore
                         row.PayOrderID = hint.ServerId!.Value;
                 }
             }
-            await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), cancellationToken);
+            await SaveAsync(key, JsonSerializer.Serialize(bundle, JsonOptions), keepPulledUtc: true, cancellationToken);
         }
     }
 

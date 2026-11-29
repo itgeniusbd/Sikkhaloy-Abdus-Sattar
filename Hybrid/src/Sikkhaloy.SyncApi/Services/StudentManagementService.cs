@@ -8,10 +8,12 @@ namespace Sikkhaloy.SyncApi.Services;
 public sealed class StudentManagementService
 {
     private readonly EduConnectionFactory _connections;
+    private readonly Push.PushNotifier _push;
 
-    public StudentManagementService(EduConnectionFactory connections)
+    public StudentManagementService(EduConnectionFactory connections, Push.PushNotifier push)
     {
         _connections = connections;
+        _push = push;
     }
 
     public async Task<IReadOnlyList<SmStudentRowDto>> ListClassStudentsAsync(
@@ -1003,6 +1005,16 @@ ORDER BY n.InsertDate DESC
 
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
+        // Every class must belong to the signed-in school (the UI only offers the school's own classes).
+        await using (var chk = new SqlCommand(
+            $"SELECT COUNT(DISTINCT ClassID) FROM dbo.CreateClass WHERE SchoolID = @SchoolID AND ClassID IN ({string.Join(",", classIds.Select((_, i) => "@C" + i))})", con))
+        {
+            chk.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            for (var i = 0; i < classIds.Count; i++)
+                chk.Parameters.AddWithValue("@C" + i, classIds[i]);
+            if (ToInt(await chk.ExecuteScalarAsync(cancellationToken)) != classIds.Count)
+                return Fail("sm.badClass");
+        }
         await using var tx = (SqlTransaction)await con.BeginTransactionAsync(cancellationToken);
         try
         {
@@ -1033,6 +1045,8 @@ INSERT INTO dbo.StudentNoticeClass (StudentNoticeId, ClassId) VALUES (@StudentNo
             }
 
             await tx.CommitAsync(cancellationToken);
+            // free Web Push to the guardians of these classes (background; never affects the save)
+            _ = _push.NotifyNoticeAsync(session, id, title, request.Notice, request.IsHomeWork, classIds);
             return new StudentInfoResult { Succeeded = true, Count = 1 };
         }
         catch

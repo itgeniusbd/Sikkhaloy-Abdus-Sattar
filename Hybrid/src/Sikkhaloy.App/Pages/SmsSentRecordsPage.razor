@@ -111,7 +111,7 @@
     @Pager
 
     <div class="sms-rec-table-wrap @(busy ? "is-busy" : null)">
-        <table class="sms-rec-table">
+        <table class="sms-rec-table tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("sms.sl")</th>
@@ -143,8 +143,8 @@
                 {
                     sl++;
                     <tr>
-                        <td>@sl</td>
-                        <td>
+                        <td data-label="@Locale.T("sms.sl")">@sl</td>
+                        <td data-label="@Locale.T("sms.recipient")">
                             <div class="sms-rec-who">
                                 <span class="sms-rec-av">@Initial(row.RecipientName)</span>
                                 <div>
@@ -153,11 +153,11 @@
                                 </div>
                             </div>
                         </td>
-                        <td class="sms-rec-msg">@row.TextSMS</td>
-                        <td>@(row.TextCount > 0 ? row.TextCount : row.TextSMS.Length)</td>
-                        <td>@row.SMSCount</td>
-                        <td>@row.PurposeOfSMS</td>
-                        <td class="sms-rec-when">@row.Date.ToString("dd-MMM-yy (h:mm tt)")</td>
+                        <td data-label="@Locale.T("sms.msgDetails")" class="sms-rec-msg">@row.TextSMS</td>
+                        <td data-label="@Locale.T("sms.textCount")">@(row.TextCount > 0 ? row.TextCount : row.TextSMS.Length)</td>
+                        <td data-label="@Locale.T("sms.smsCount")">@row.SMSCount</td>
+                        <td data-label="@Locale.T("sms.purpose")">@row.PurposeOfSMS</td>
+                        <td data-label="@Locale.T("sms.sentTime")" class="sms-rec-when">@row.Date.ToString("dd-MMM-yy (h:mm tt)")</td>
                         <td class="no-print">
                             <button type="button" class="sms-rec-more" title="@Locale.T("sms.details")" @onclick="() => detail = row">⋯</button>
                         </td>

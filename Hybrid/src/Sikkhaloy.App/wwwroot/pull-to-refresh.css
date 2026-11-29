@@ -1,49 +1,83 @@
-/* Pull-to-refresh (mobile Hybrid) */
-.ptr-indicator {
-  position: fixed;
-  top: 0;
-  left: 50%;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.4rem 0.85rem;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
-  transform: translate(-50%, -48px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background 0.15s ease;
+/* Mobile shell: no pull-to-refresh + header reload button.
+   Pulling down at the top used to reload the page (browser/PWA pull-to-refresh, then a custom gesture), which threw
+   the user back to the start of their work. The browser gesture is switched off here (overscroll-behavior-y: contain
+   on the document and on every scroll container of the office/teacher/student shells); pull-to-refresh.js is the
+   fallback for old iOS. Reloading is an explicit action now: the .header-reload button in the top bar. */
+html,
+body,
+#app,
+.app-shell,
+.app-main,
+.app-content,
+.app-sidebar,
+.sidebar-scroll,
+.sp-app,
+.sp-main {
+  overscroll-behavior-y: contain;
 }
-.ptr-indicator.is-visible {
-  opacity: 1;
+
+/* Header reload button (MainLayout, web only): same look as the logout / colour buttons. */
+.header-reload {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.22);
+  color: #fff;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
 }
-.ptr-indicator.is-ready {
-  background: #0f766e;
+.header-reload:hover { background: rgba(0, 0, 0, 0.38); }
+.header-reload:active svg { transform: rotate(180deg); }
+.header-reload svg { width: 18px; height: 18px; transition: transform 0.25s ease; }
+@media (max-width: 720px) {
+  .header-reload { width: 32px; height: 32px; border-radius: 9px; }
 }
-.ptr-indicator.is-refreshing {
-  background: #1d4f91;
+/* ---- Mobile header (<= 768px, office layout: Admin and Sub-Admin) ----
+   Keep only: menu, school logo, institution ID, language, reload, logout. The school name/address block, colour picker,
+   notification bell, AI credit chip and the sync/queue/conflict badges are hidden here (desktop/tablet-wide unchanged;
+   the floating AI assistant button is not part of the header and stays). Also keeps the header on ONE line without
+   overflow at 320/360/412/768. */
+@media (max-width: 768px) {
+  .app-header {
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    padding: 0.4rem 0.5rem;
+    min-height: 56px;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .app-header > .menu-toggle { flex: 0 0 auto; }
+  .app-header .header-brand { flex: 1 1 0; min-width: 0; gap: 0.35rem; }
+  .app-header .header-logo-link { flex: 0 0 auto; display: inline-flex; }
+  .app-header .header-nameplate { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+  .app-header .header-nameplate img { max-width: 100%; max-height: 40px; object-fit: contain; }
+  .app-header .header-ins,
+  .app-header .header-color,
+  .app-header .header-bell,
+  .app-header .ai-chip,
+  .app-header .header-actions > :not(.header-id):not(.lang-switch):not(.header-reload):not(.header-logout) {
+    display: none !important;
+  }
+  .app-header .header-actions { flex: 0 0 auto; gap: 0.3rem; min-width: 0; }
+  .app-header .header-id { padding: 0.2rem 0.45rem !important; flex: 0 0 auto; }
+  .app-header .lang-switch { flex: 0 0 auto; }
+  .app-header .header-logout,
+  .app-header .header-reload { flex: 0 0 auto; width: 32px; height: 32px; }
 }
-.ptr-spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(248, 250, 252, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-}
-.ptr-indicator.is-refreshing .ptr-spinner {
-  animation: ptr-spin 0.7s linear infinite;
-}
-.ptr-indicator.is-ready .ptr-spinner {
-  border-color: rgba(255, 255, 255, 0.85);
-  border-top-color: transparent;
-  transform: rotate(180deg);
-}
-@keyframes ptr-spin {
-  to { transform: rotate(360deg); }
+@media (max-width: 420px) {
+  .app-header { gap: 0.25rem; padding: 0.4rem 0.4rem; }
+  .app-header .header-actions { gap: 0.25rem; }
+  .app-header .header-id { padding: 0.18rem 0.38rem !important; }
+  .app-header .lang-switch button { padding: 0.24rem 0.42rem; font-size: 0.72rem; }
+  .app-header .header-logout,
+  .app-header .header-reload { width: 30px; height: 30px; }
+  .app-header > .menu-toggle { width: 32px; height: 32px; }
+  .app-header .header-logo,
+  .app-header .header-logo-fallback { width: 36px; height: 36px; max-width: 36px; }
 }

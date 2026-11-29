@@ -1,0 +1,2329 @@
+@inherits LocaleAwareComponent
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@inject AiAssistantState Ai
+@inject AppSession Session
+@inject IAgentApiClient AgentApi
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject AgentPageDriver Driver
+@inject AgentPageCatalog Catalog
+@inject AgentUiDriver Ui
+
+@if (!Ai.Visible && Ai.ShowLauncher)
+{
+    @* Not usable yet (not installed / disabled / server unreachable): keep the button, explain inside. *@
+    @if (!Ai.IsOpen)
+    {
+        <button type="button" class="ai-fab is-off" title="@Locale.T(Ai.Offline ? "ai.offline" : "ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+            <span>@Locale.T(Ai.Offline ? "ai.fabOffline" : "ai.title")</span>
+        </button>
+    }
+    else
+    {
+        <div class="ai-backdrop" @onclick="Close"></div>
+        <aside class="ai-panel" role="dialog" aria-modal="true" aria-label="@Locale.T("ai.title")">
+            <header class="ai-head">
+                <span class="ai-head-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+                </span>
+                <div class="ai-head-copy">
+                    <strong>@Locale.T("ai.title")</strong>
+                </div>
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                </button>
+            </header>
+            <div class="ai-scroll">
+                <div class="ai-msgs">
+                    <div class="ai-msg is-error">
+                        <div class="ai-bubble">@(Ai.Offline ? Locale.T("ai.offline") : Ai.UnavailableReason ?? Locale.T("ai.unavailable"))</div>
+                    </div>
+                    <div class="ai-msg is-assistant">
+                        <div class="ai-bubble">@Locale.T(Ai.Offline ? "ai.offlineHint" : Ai.IsOfficeUser && Ai.Status?.Allowed == true ? "ai.offAdminHint" : "ai.offHint")</div>
+                    </div>
+                    <div class="ai-examples">
+                        <button type="button" disabled="@retrying" @onclick="RetryStatusAsync">@Locale.T("ai.retry")</button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    }
+}
+else if (Ai.Visible)
+{
+    @if (!Ai.IsOpen && !Driver.Active)
+    {
+        <button type="button" class="ai-fab" title="@Locale.T("ai.open")" aria-label="@Locale.T("ai.open")" @onclick="Open">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/></svg>
+            <span>@Locale.T("ai.title")</span>
+            @if (Ai.UnreadNotifications.Count > 0)
+            {
+                <i class="ai-fab-dot" aria-hidden="true"></i>
+            }
+        </button>
+    }
+    else
+    {
+        @if (!Driver.Active && !Ai.Docked)
+        {
+            <div class="ai-backdrop" @onclick="Close"></div>
+        }
+        <aside class="ai-panel @(Driver.Active ? "is-driving" : Ai.Docked ? "is-docked" : null) @(Driver.Active && stripOpen ? "is-strip-open" : null)" role="dialog" aria-modal="@(Driver.Active || Ai.Docked ? "false" : "true")" aria-label="@Locale.T("ai.title")">
+            <header class="ai-head">
+                <span class="ai-head-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg>
+                </span>
+                <div class="ai-head-copy">
+                    <strong>@Locale.T("ai.title")</strong>
+                    @if (Ai.Meter is { } m)
+                    {
+                        @if (Ai.CanOpenBilling)
+                        {
+                            <a href="ai/billing" class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)" @onclick="Close">
+                                @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
+                            </a>
+                        }
+                        else
+                        {
+                            <span class="ai-head-meter @(m.Zero ? "is-zero" : m.Low ? "is-low" : null)">
+                                @Locale.T("ai.wallet", m.FreeLeft, m.FreeQuota, m.PaidBalance) · @m.ModelName
+                            </span>
+                        }
+                    }
+                </div>
+                @if (Driver.Active)
+                {
+                    <button type="button" class="ai-head-btn ai-strip-toggle" title="@Locale.T("ai.title")" aria-expanded="@(stripOpen ? "true" : "false")" @onclick="() => stripOpen = !stripOpen">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="@(stripOpen ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6")"/></svg>
+                    </button>
+                }
+                @if (!Driver.Active)
+                {
+                    <button type="button" class="ai-head-btn ai-dock-btn @(Ai.Docked ? "is-on" : null)" title="@Locale.T(Ai.Docked ? "ai.ui.undock" : "ai.ui.dock")" aria-pressed="@(Ai.Docked ? "true" : "false")" @onclick="ToggleDockAsync">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></svg>
+                    </button>
+                }
+                <button type="button" class="ai-head-btn" title="@Locale.T("ai.new")" disabled="@(Ai.Busy || Driver.Active || UiBusy)" @onclick="NewChat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+                @if (!Driver.Running && Driver.State != AgentDriveState.Asking)
+                {
+                    <button type="button" class="ai-head-btn" title="@Locale.T("ai.close")" @onclick="Close">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+                    </button>
+                }
+            </header>
+
+            @if (Driver.Active)
+            {
+                <div class="ai-drive is-@Driver.State.ToString().ToLowerInvariant()" role="status" aria-live="polite">
+                    <div class="ai-drive-line">
+                        @if (Driver.Running)
+                        {
+                            <span class="ai-drive-spin" aria-hidden="true"></span>
+                        }
+                        <strong>@DriveStatus</strong>
+                    </div>
+                    @if (Driver.StepTotal > 0 && Driver.State is AgentDriveState.Filling or AgentDriveState.Asking or AgentDriveState.Saving)
+                    {
+                        <div class="ai-drive-bar"><span style="width:@(DrivePercent)%"></span></div>
+                    }
+                    @if (Driver.State == AgentDriveState.Asking)
+                    {
+                        <p class="ai-drive-hint">@Locale.T("ai.drive.askHint", Driver.Plan?.Credits ?? Driver.Card?.Credits ?? 1)</p>
+                        @if (!string.IsNullOrWhiteSpace(Driver.Plan?.AskNote))
+                        {
+                            <p class="ai-drive-hint">@Driver.Plan!.AskNote</p>
+                        }
+                    }
+                    @foreach (var w in Driver.Warnings)
+                    {
+                        <p class="ai-drive-warn">@w</p>
+                    }
+                    <div class="ai-drive-actions">
+                        @if (Driver.State == AgentDriveState.Asking)
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Driver.Answer(true)">@Locale.T("ai.yes")</button>
+                            <button type="button" class="ai-btn" @onclick="() => Driver.Answer(false)">@Locale.T("ai.no")</button>
+                        }
+                        else if (Driver.State is AgentDriveState.Loading or AgentDriveState.Opening or AgentDriveState.Filling)
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Driver.Stop">@Locale.T("ai.drive.stop")</button>
+                        }
+                        else if (!Driver.Running)
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Driver.DismissAsync">@Locale.T("ai.drive.close")</button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (UiBusy)
+            {
+                var ask = Ui.Ask;
+                <div class="ai-drive @(ask is null ? null : ask.Danger ? "is-danger" : "is-asking")" role="status" aria-live="polite">
+                    <div class="ai-drive-line">
+                        @if (ask is null)
+                        {
+                            <span class="ai-drive-spin" aria-hidden="true"></span>
+                        }
+                        <strong>@(ask?.Text ?? Ui.Status ?? Locale.T("ai.ui.working"))</strong>
+                    </div>
+                    @if (ask is null && Ui.StepTotal > 0)
+                    {
+                        <div class="ai-drive-bar"><span style="width:@(Math.Clamp(Ui.StepIndex * 100 / Math.Max(1, Ui.StepTotal), 0, 100))%"></span></div>
+                    }
+                    @if (ask is not null)
+                    {
+                        <p class="ai-drive-hint">@Locale.T("ai.ui.button", ask.Button)</p>
+                        @if (stepCharge > 0)
+                        {
+                            <p class="ai-drive-hint">@Locale.T("ai.ui.askCost", stepCharge, stepChargeTotal)</p>
+                        }
+                    }
+                    <div class="ai-drive-actions">
+                        @if (ask is { Danger: true })
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Ui.Answer(false)">@Locale.T("ai.no")</button>
+                            <button type="button" class="ai-btn is-danger" @onclick="() => Ui.Answer(true)">@Locale.T("ai.ui.yesDanger")</button>
+                        }
+                        else if (ask is not null)
+                        {
+                            <button type="button" class="ai-btn is-primary" @onclick="() => Ui.Answer(true)">@Locale.T("ai.yes")</button>
+                            <button type="button" class="ai-btn" @onclick="() => Ui.Answer(false)">@Locale.T("ai.no")</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="ai-btn is-ghost" @onclick="Ui.Stop">@Locale.T("ai.drive.stop")</button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (Ai.UnreadNotifications.Count > 0)
+            {
+                <div class="ai-notes">
+                    @foreach (var n in Ai.UnreadNotifications.Take(3))
+                    {
+                        <p>@n.Message</p>
+                    }
+                    <div class="ai-notes-actions">
+                        @if (Ai.CanOpenBilling)
+                        {
+                            <a href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                        }
+                        <button type="button" @onclick="MarkReadAsync">@Locale.T("ai.markRead")</button>
+                    </div>
+                </div>
+            }
+
+            <div class="ai-scroll">
+                <div class="ai-msgs">
+                    <div class="ai-msg is-assistant">
+                        <div class="ai-bubble">@Locale.T(Ai.IsTeacherUser ? "ai.tWelcome" : "ai.welcome")</div>
+                    </div>
+                    @if (Ai.Items.Count == 0)
+                    {
+                        <div class="ai-examples">
+                            @foreach (var key in ExampleKeys)
+                            {
+                                var sample = Locale.T(key);
+                                <button type="button" disabled="@Locked" @onclick="() => UseExample(sample)">@sample</button>
+                            }
+                        </div>
+                    }
+                    @foreach (var item in Ai.Items)
+                    {
+                        <div class="ai-msg is-@item.Role">
+                            @if (!string.IsNullOrWhiteSpace(item.Text))
+                            {
+                                <div class="ai-bubble">@item.Text</div>
+                            }
+                            @foreach (var card in item.Cards)
+                            {
+                                @CardView((item, card))
+                            }
+                            @if (item.Links.Count > 0)
+                            {
+                                <div class="ai-links">
+                                    @foreach (var link in item.Links)
+                                    {
+                                        @if (item.OpenLinks)
+                                        {
+                                            <a href="@link.Route.TrimStart('/')" class="ai-open-link" @onclick="() => OpenPickAsync(link)" @onclick:preventDefault="true">@link.Title</a>
+                                        }
+                                        else
+                                        {
+                                            <a href="@link.Route.TrimStart('/')" @onclick="Close">@link.Title</a>
+                                        }
+                                    }
+                                </div>
+                            }
+                            @foreach (var map in item.Roadmaps)
+                            {
+                                @RoadmapView(map)
+                            }
+                            @if (item.NeedsPack)
+                            {
+                                @if (Ai.CanOpenBilling)
+                                {
+                                    <a class="ai-pack-cta" href="ai/billing" @onclick="Close">@Locale.T("ai.buyPack")</a>
+                                }
+                                else
+                                {
+                                    <span class="ai-pack-cta">@Locale.T("ai.askOffice")</span>
+                                }
+                            }
+                            @if (item.CreditsCharged > 0)
+                            {
+                                <small class="ai-charged">@Locale.T("ai.charged", item.CreditsCharged)</small>
+                            }
+                        </div>
+                    }
+                    @if (Ai.Busy && !UiBusy)
+                    {
+                        <div class="ai-msg is-assistant">
+                            <div class="ai-bubble ai-typing"><i></i><i></i><i></i> @(ocrProgressText ?? Locale.T("ai.thinking"))</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <label class="ai-visual-pref">
+                <input type="checkbox" checked="@Driver.VisualOn" disabled="@Driver.Active" @onchange="OnVisualPref" />
+                <span>@Locale.T("ai.drive.pref")</span>
+            </label>
+            <div class="ai-conv @(convOn ? "is-on" : null)">
+                    <button type="button" class="ai-conv-toggle" aria-pressed="@(convOn ? "true" : "false")" title="@Locale.T("ai.conv.hint")" @onclick="ToggleConverseAsync">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1v-6h3M4 12v4a2 2 0 0 0 2 2h1v-6H4"/></svg>
+                        <span>@Locale.T("ai.conv.mode")</span>
+                        <span class="ai-conv-switch" aria-hidden="true"></span>
+                    </button>
+                    @if (convOn)
+                    {
+                        <span class="ai-conv-state is-@convState" role="status" aria-live="polite"><i aria-hidden="true"></i>@Locale.T("ai.conv.state." + convState, assistantName)</span>
+                        @if (convState == "speaking")
+                        {
+                            <button type="button" class="ai-conv-btn is-stop" @onclick="StopSpeakingAsync">
+                                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+                                <span>@Locale.T("ai.conv.stop")</span>
+                            </button>
+                        }
+                        else if (!wakeOn)
+                        {
+                            <button type="button" class="ai-conv-btn is-talk @(convState == "listening" ? "is-live" : null)" disabled="@(Ai.Busy && convState != "listening")" @onclick="TalkAsync">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+                                <span>@Locale.T(convState == "listening" ? "ai.conv.stopTalk" : "ai.conv.talk")</span>
+                            </button>
+                        }
+                        <div class="ai-conv-sets">
+                            <label class="ai-set">
+                                <span class="ai-set-copy">
+                                    <strong>@Locale.T("ai.conv.wake")</strong>
+                                    <small>@Locale.T("ai.conv.wakeHint")</small>
+                                </span>
+                                <input type="checkbox" class="ai-set-input" checked="@wakeOn" @onchange="OnWakeChangedAsync" />
+                                <span class="ai-set-switch" aria-hidden="true"></span>
+                            </label>
+                            @if (wakeOn)
+                            {
+                                <label class="ai-set-name">
+                                    <span>@Locale.T("ai.conv.name")</span>
+                                    <input type="text" maxlength="30" value="@assistantName" @onchange="OnNameChangedAsync" />
+                                </label>
+                            }
+                            <label class="ai-set">
+                                <span class="ai-set-copy">
+                                    <strong>@Locale.T("ai.conv.debug")</strong>
+                                    <small>@Locale.T("ai.conv.debugHint")</small>
+                                </span>
+                                <input type="checkbox" class="ai-set-input" checked="@showHeard" @onchange="OnDebugChangedAsync" />
+                                <span class="ai-set-switch" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        @if (convError is not null)
+                        {
+                            <span class="ai-conv-error" role="alert">@convError</span>
+                        }
+                        @if (showHeard && (!string.IsNullOrEmpty(convHeard) || !string.IsNullOrEmpty(lastHeard)))
+                        {
+                            <span class="ai-conv-heard">@(string.IsNullOrEmpty(convHeard) ? lastHeard : convHeard)</span>
+                        }
+                    }
+            </div>
+            <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
+                <div class="ai-compose @(Locked ? "is-disabled" : null) @(listening ? "is-listening" : null)">
+                    @if (pending.Count > 0 || attachBusy || attachError is not null)
+                    {
+                        <div class="ai-attach" aria-live="polite">
+                            @foreach (var f in pending)
+                            {
+                                <span class="ai-chip" title="@f.Name">
+                                    @if (!string.IsNullOrEmpty(f.Thumb))
+                                    {
+                                        <img src="@f.Thumb" alt="" />
+                                    }
+                                    else
+                                    {
+                                        <span class="ai-chip-doc">@(f.Mime == "application/pdf" ? "PDF" : "IMG")</span>
+                                    }
+                                    <button type="button" class="ai-chip-x" disabled="@Locked" title="@Locale.T("ai.attachRemove")" aria-label="@Locale.T("ai.attachRemove")" @onclick="() => RemoveAttachment(f)">&times;</button>
+                                </span>
+                            }
+                            @if (attachBusy)
+                            {
+                                <span class="ai-attach-note">@Locale.T("ai.attachReading")</span>
+                            }
+                            @if (pending.Count > 0)
+                            {
+                                <span class="ai-attach-count">@pending.Count/@MaxAttachments</span>
+                                <select class="ai-attach-kind" @bind="attachKind" disabled="@Locked" title="@Locale.T("ai.attachKind")" aria-label="@Locale.T("ai.attachKind")">
+                                    <option value="">@Locale.T("ai.kind.auto")</option>
+                                    <option value="marksheet">@Locale.T("ai.kind.marksheet")</option>
+                                    <option value="exam_routine">@Locale.T("ai.kind.exam_routine")</option>
+                                    <option value="class_routine">@Locale.T("ai.kind.class_routine")</option>
+                                    <option value="other">@Locale.T("ai.kind.other")</option>
+                                </select>
+                            }
+                            @if (attachError is not null)
+                            {
+                                <span class="ai-attach-error" role="alert">@attachError</span>
+                            }
+                        </div>
+                    }
+                    <textarea rows="2" maxlength="2000" placeholder="@Locale.T(listening ? "ai.listening" : "ai.placeholder")" @bind="input" @bind:event="oninput" disabled="@Locked" enterkeyhint="send"></textarea>
+                    <div class="ai-compose-bar">
+                        <label class="ai-tool @(PickLocked ? "is-disabled" : null)" title="@Locale.T("ai.camera")">
+                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPickAsync" accept="image/*" capture="environment" disabled="@PickLocked" class="ai-file" aria-label="@Locale.T("ai.camera")" title="@Locale.T("ai.camera")" />
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5h2.6l1.7-2.5h7.4l1.7 2.5H20v10H4z"/><circle cx="12" cy="13.3" r="3.2"/></svg>
+                        </label>
+                        <label class="ai-tool @(PickLocked ? "is-disabled" : null)" title="@Locale.T("ai.attach")">
+                            <Microsoft.AspNetCore.Components.Forms.InputFile OnChange="OnPickAsync" accept="image/*,application/pdf" multiple disabled="@PickLocked" class="ai-file" aria-label="@Locale.T("ai.attach")" title="@Locale.T("ai.attach")" />
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg>
+                        </label>
+                        @if (voiceSupported)
+                        {
+                            <button type="button" class="ai-tool @(listening ? "is-on" : null)" disabled="@Ai.Busy"
+                                    title="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-label="@Locale.T(listening ? "ai.voiceStop" : "ai.voice")" aria-pressed="@(listening ? "true" : "false")" @onclick="ToggleVoiceAsync">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+                            </button>
+                            @if (listening)
+                            {
+                                <span class="ai-rec-time" role="timer" aria-live="off">@VoiceClock / @VoiceMaxText</span>
+                            }
+                        }
+                        <span class="ai-compose-gap"></span>
+                        <button type="submit" class="ai-send" disabled="@(Locked || attachBusy || (string.IsNullOrWhiteSpace(input) && pending.Count == 0))" title="@Locale.T("ai.send")" aria-label="@Locale.T("ai.send")">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </form>
+            @if (showMicGate)
+            {
+                <div class="ai-mic-back">
+                    <div class="ai-mic-card" role="alertdialog" aria-labelledby="ai-mic-title">
+                        <h3 id="ai-mic-title">@Locale.T("ai.mic.title")</h3>
+                        <p>@MicGateText</p>
+                        <p class="ai-mic-steps">@Locale.T("ai.mic.steps")</p>
+                        <div class="ai-mic-acts">
+                            <button type="button" class="ai-mic-no" @onclick="CloseMicGate">@Locale.T("ai.mic.close")</button>
+                            <button type="button" class="ai-mic-yes" @onclick="RetryMicAsync">@Locale.T("ai.mic.allow")</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </aside>
+    }
+}
+
+@code {
+    private string input = "";
+    private long busyCardId;
+
+    private string[] ExampleKeys => Ai.IsTeacherUser
+        ? ["ai.tExample1", "ai.tExample2", "ai.tExample3", "ai.tExample4"]
+        : ["ai.example1", "ai.example2", "ai.example3", "ai.example4"];
+
+    /// <summary>The generic page driver is running steps or waiting for Yes / No.</summary>
+    private bool UiBusy => Ui.Running || Ui.Ask is not null;
+    /// <summary>Credits charged on "Yes" for the running page_steps save / print (rest of the tier) and the tier total.</summary>
+    private int stepCharge, stepChargeTotal;
+
+    private static string RoadmapIcon(string status) => status switch
+    {
+        "done" => "\u2714",
+        "partial" => "\u25D0",
+        "todo" => "\u25CB",
+        _ => "?"
+    };
+
+    private RenderFragment RoadmapView(AgentRoadmapDto map) => __builder =>
+    {
+        <div class="ai-roadmap">
+            <div class="ai-roadmap-head">
+                <strong>@map.Title</strong>
+                @if (!string.IsNullOrWhiteSpace(map.Subtitle))
+                {
+                    <small>@map.Subtitle</small>
+                }
+            </div>
+            <ol class="ai-rm-steps">
+                @foreach (var step in map.Steps)
+                {
+                    <li class="ai-rm-step is-@step.Status">
+                        <span class="ai-rm-icon" title="@Locale.T("ai.rm." + step.Status)" aria-hidden="true">@RoadmapIcon(step.Status)</span>
+                        <div class="ai-rm-body">
+                            <div class="ai-rm-title">
+                                <span>@step.No. @step.Title</span>
+                                <span class="ai-rm-status">@Locale.T("ai.rm." + step.Status)</span>
+                                @if (step.Optional)
+                                {
+                                    <em class="ai-rm-optional">@Locale.T("ai.rm.optional")</em>
+                                }
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(step.Detail))
+                            {
+                                <small class="ai-rm-detail">@step.Detail</small>
+                            }
+                            <div class="ai-rm-actions">
+                                @if (!string.IsNullOrWhiteSpace(step.Route))
+                                {
+                                    <button type="button" class="ai-btn is-small" disabled="@Locked" title="@step.RouteTitle" @onclick="() => RoadmapOpenAsync(step)">@Locale.T("ai.rm.open")</button>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(step.AgentPrompt))
+                                {
+                                    <button type="button" class="ai-btn is-primary is-small" disabled="@Locked" title="@step.AgentPrompt" @onclick="() => RoadmapDoAsync(step)">@Locale.T("ai.rm.do", step.Credits)</button>
+                                }
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ol>
+            @foreach (var note in map.Notes)
+            {
+                <small class="ai-rm-note">@note</small>
+            }
+        </div>
+    };
+    private bool Locked => Ai.Busy || UiBusy;
+    /// <summary>Student ID from a local "open X id 1161" that ended in quick-pick buttons.</summary>
+    private string? pickStudentId;
+    private readonly Dictionary<long, EditState> editing = [];
+
+    private sealed class EditState
+    {
+        public string Title { get; set; } = "";
+        public string Text { get; set; } = "";
+    }
+
+    private RenderFragment CardView((AiChatItem Item, AgentConfirmCard Card) x) => __builder =>
+    {
+        var card = x.Card;
+        var expired = card.Status == "Proposed" && card.ExpiresAt <= DateTimeOffset.UtcNow;
+        var status = expired ? "Expired" : card.Status;
+        var open = status == "Proposed";
+        var busy = busyCardId == card.ActionId;
+        var isEditing = open && editing.ContainsKey(card.ActionId);
+        var routineOpen = open && card.RoutineEdit is not null && routineEditing.Contains(card.ActionId);
+        var nothingToSave = NothingToSave(card);
+        <div class="ai-card is-@card.Kind @(open ? null : "is-closed")">
+            <div class="ai-card-head">
+                <span class="ai-card-kind">@Locale.T("ai.kind." + card.Kind)</span>
+                @if (card.Kind == "sms" && !string.IsNullOrWhiteSpace(card.Audience))
+                {
+                    <span class="ai-card-aud">@Locale.T("ai.audience." + card.Audience)</span>
+                }
+                @if (!open)
+                {
+                    <span class="ai-card-status is-@status.ToLowerInvariant()">@Locale.T("ai.status." + status)</span>
+                }
+            </div>
+            @if (isEditing)
+            {
+                var ed = editing[card.ActionId];
+                @if (card.Kind is not ("sms" or "marks"))
+                {
+                    <label class="ai-field">
+                        <span>@Locale.T("ai.fieldTitle")</span>
+                        <input type="text" maxlength="200" @bind="ed.Title" disabled="@busy" />
+                    </label>
+                }
+                <label class="ai-field">
+                    <span>@Locale.T(card.Kind == "marks" ? "ai.fieldMarks" : "ai.fieldText")</span>
+                    <textarea rows="@(card.Kind == "marks" ? 8 : 5)" maxlength="@(card.Kind == "sms" ? 700 : 6000)" @bind="ed.Text" disabled="@busy"></textarea>
+                </label>
+            }
+            else
+            {
+                @if (!string.IsNullOrWhiteSpace(card.Title))
+                {
+                    <h4 class="ai-card-title">@card.Title</h4>
+                }
+                @if (card.Marks is null && card.Fee is null && !string.IsNullOrWhiteSpace(card.Text))
+                {
+                    <p class="ai-card-text">@card.Text</p>
+                }
+            }
+            <dl class="ai-card-facts">
+                @if (card.ClassNames.Count > 0)
+                {
+                    <dt>@Locale.T("ai.classes")</dt>
+                    <dd>@string.Join(", ", card.ClassNames)</dd>
+                }
+                @if (card.Kind == "sms")
+                {
+                    <dt>@Locale.T("ai.kind.sms")</dt>
+                    <dd>
+                        @Locale.T("ai.recipients", card.RecipientCount)
+                        @if (card.SampleNames.Count > 0)
+                        {
+                            <small> (@Locale.T("ai.sampleNames", string.Join(", ", card.SampleNames)))</small>
+                        }
+                        <br />
+                        <span class="@(card.SmsLow ? "ai-bad" : null)">@Locale.T("ai.smsCost", card.RecipientCount, card.SmsParts, card.SmsTotal, card.SmsBalance, card.SmsBalanceAfter)</span>
+                    </dd>
+                }
+                @if (card.Kind == "studentreport")
+                {
+                    <dt>@Locale.T("ai.reportStudents")</dt>
+                    <dd>
+                        @Locale.T("ai.reportCount", card.RecipientCount)
+                        @if (card.SampleNames.Count > 0)
+                        {
+                            <small> (@Locale.T("ai.sampleNames", string.Join(", ", card.SampleNames)))</small>
+                        }
+                    </dd>
+                    @if (!string.IsNullOrWhiteSpace(card.ReportDate))
+                    {
+                        <dt>@Locale.T("ai.reportDate")</dt>
+                        <dd>@card.ReportDate</dd>
+                    }
+                }
+            </dl>
+            @if (card.Marks is { } mk && !isEditing)
+            {
+                <div class="ai-marks-sum">
+                    @if (mk.Columns.Count == 0)
+                    {
+                        <span>@Locale.T("ai.marksFull", MarksNum(mk.FullMark), MarksNum(mk.PassMark))</span>
+                    }
+                    else
+                    {
+                        @foreach (var col in mk.Columns)
+                        {
+                            <span>@Locale.T("ai.marksSubFull", col.Name, MarksNum(col.FullMark), MarksNum(col.PassMark))</span>
+                        }
+                    }
+                    <span>@Locale.T("ai.marksCount", mk.ToSave, mk.SheetStudents, mk.Absent)</span>
+                    @if (!string.IsNullOrWhiteSpace(mk.FilterName))
+                    {
+                        <span>@mk.FilterName</span>
+                    }
+                    @if (mk.Source == "ocr")
+                    {
+                        <span class="ai-marks-ocr">@Locale.T("ai.marksFromPhoto")</span>
+                    }
+                </div>
+                <div class="ai-marks-wrap">
+                    @if (mk.Columns.Count == 0)
+                    {
+                        <table class="ai-marks">
+                            <thead>
+                                <tr><th>@Locale.T("ai.mRoll")</th><th>@Locale.T("ai.mName")</th><th>@Locale.T("ai.mMarks")</th><th>@Locale.T("ai.mOld")</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in mk.Rows)
+                                {
+                                    <tr class="@MarksRowClass(r)" title="@r.Error">
+                                        <td>@r.Roll</td>
+                                        <td>@(r.Error ?? r.Name)</td>
+                                        <td>@(r.Absent ? Locale.T("ai.mAbsent") : MarksNum(r.Marks))</td>
+                                        <td>@(r.HasOld ? (r.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(r.OldMarks)) : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    else
+                    {
+                        <table class="ai-marks ai-marks-subs">
+                            <thead>
+                                <tr>
+                                    <th>@Locale.T("ai.mRoll")</th>
+                                    <th>@Locale.T("ai.mName")</th>
+                                    @foreach (var col in mk.Columns)
+                                    {
+                                        <th title="@(string.IsNullOrWhiteSpace(col.Header) ? null : col.Header)">@col.Name <span class="ai-mfull">/@MarksNum(col.FullMark)</span>@(col.Guessed ? " ?" : "")</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in mk.Rows)
+                                {
+                                    <tr class="@(r.Error is not null ? "is-err" : null)" title="@r.Error">
+                                        <td>@r.Roll</td>
+                                        <td>@(r.Error ?? r.Name)</td>
+                                        @for (var j = 0; j < mk.Columns.Count; j++)
+                                        {
+                                            var c = j < r.Cells.Count ? r.Cells[j] : null;
+                                            <td class="@MarksCellClass(c)" title="@c?.Error">
+                                                @MarksCellText(c)
+                                                @if (c is not null && c.HasOld && (c.Blank || c.OldAbsent != c.Absent || (!c.Absent && c.OldMarks != c.Marks)))
+                                                {
+                                                    <span class="ai-mold">@Locale.T("ai.mWas", c.OldAbsent ? Locale.T("ai.mAbsent") : MarksNum(c.OldMarks))</span>
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            }
+            @if (card.Fee is { } fee)
+            {
+                <div class="ai-marks-sum">
+                    <span>@Locale.T("ai.feeStudent", fee.StudentCode, fee.ClassName, fee.RollNo)</span>
+                </div>
+                <div class="ai-marks-wrap">
+                    <table class="ai-marks ai-fee">
+                        <thead>
+                            <tr><th>@Locale.T("ai.feeCol")</th><th>@Locale.T("ai.feeDue")</th><th>@Locale.T("ai.feeDisc")</th><th>@Locale.T("ai.feePay")</th><th>@Locale.T("ai.feeLeft")</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in fee.Rows)
+                            {
+                                <tr class="@(r.Remaining > 0 ? "is-over" : null)">
+                                    <td>@FeeRowLabel(r)</td>
+                                    <td>@Money(r.Due)</td>
+                                    <td>@Money(r.Discount)</td>
+                                    <td>@Money(r.Pay)</td>
+                                    <td>@Money(r.Remaining)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr><th>@Locale.T("ai.feeTotal")</th><th>@Money(fee.TotalDue)</th><th>@Money(fee.TotalDiscount)</th><th>@Money(fee.TotalPay)</th><th>@Money(fee.Remaining)</th></tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <dl class="ai-card-facts">
+                    <dt>@Locale.T("ai.feeAccount")</dt>
+                    <dd>@fee.AccountName</dd>
+                    <dt>@Locale.T("ai.feeSms")</dt>
+                    <dd>@Locale.T(fee.SendSms ? "ai.yes" : "ai.no")</dd>
+                    <dt>@Locale.T("ai.feeStudentDue")</dt>
+                    <dd>@Money(fee.StudentTotalDue)</dd>
+                </dl>
+            }
+            @if (routineOpen)
+            {
+                <AiRoutineEditor Source="card.RoutineEdit!" Busy="@(busy || DriveBusy)"
+                                 OnApply="args => ApplyRoutineEditAsync(x.Item, card, args)"
+                                 OnCancel="() => routineEditing.Remove(card.ActionId)" />
+            }
+            @foreach (var g in card.Grids.Where(_ => !routineOpen))
+            {
+                @if (!string.IsNullOrWhiteSpace(g.Title))
+                {
+                    <div class="ai-grid-title @(g.Danger ? "is-danger" : null)">@g.Title</div>
+                }
+                <div class="ai-marks-wrap ai-grid-wrap">
+                    <table class="ai-marks ai-grid @(g.Danger ? "is-danger" : null)">
+                        <thead>
+                            <tr>
+                                <th>@g.Corner</th>
+                                @foreach (var col in g.Columns)
+                                {
+                                    <th>@col</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in g.Rows)
+                            {
+                                <tr>
+                                    <th>@row.Label</th>
+                                    @for (var ci = 0; ci < row.Cells.Count; ci++)
+                                    {
+                                        var cell = row.Cells[ci];
+                                        var flagged = ci < row.Flags.Count && row.Flags[ci];
+                                        <td class="@(string.IsNullOrEmpty(cell) ? "is-empty" : flagged ? "is-lowconf" : null)" title="@(flagged ? Locale.T("ai.cellUnsure") : null)">@cell</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <div class="ai-card-cost @(card.CreditsLow ? "is-low" : null)">
+                @if (card.CreditsTotal > 0)
+                {
+                    <strong>@Locale.T("ai.costTiered", card.CreditsTotal, card.CreditsTurn, card.Credits)</strong>
+                    <span>@Locale.T("ai.costModel", card.ModelName, card.TaskWeight, card.Multiplier)</span>
+                }
+                else
+                {
+                    <strong>@Locale.T("ai.cost", card.Credits, card.ModelName, card.TaskWeight, card.Multiplier)</strong>
+                }
+                <span>@Locale.T("ai.wallet", card.FreeLeft, card.FreeQuota, card.PaidBalance)</span>
+                @if (open)
+                {
+                    <span>@Locale.T("ai.expires", Dhaka(card.ExpiresAt))</span>
+                }
+            </div>
+            @if (card.SmsLocalMode)
+            {
+                <p class="ai-card-warn">@Locale.T("ai.testMode")</p>
+            }
+            @foreach (var w in card.Warnings)
+            {
+                <p class="ai-card-warn">@w</p>
+            }
+            @if (open)
+            {
+                @if (card.RoutineEdit is not null)
+                {
+                    <small class="ai-card-hint">@Locale.T("ai.re.hint")</small>
+                }
+                else if (!EditableInPanel(card))
+                {
+                    <small class="ai-card-hint">@Locale.T("ai.editByChat")</small>
+                }
+                <div class="ai-card-actions">
+                    @if (isEditing)
+                    {
+                        <button type="button" class="ai-btn is-primary" disabled="@busy" @onclick="() => SaveEditAsync(x.Item, card)">@Locale.T("ai.saveDraft")</button>
+                        <button type="button" class="ai-btn" disabled="@busy" @onclick="() => { editing.Remove(card.ActionId); }">@Locale.T("ai.cancel")</button>
+                    }
+                    else
+                    {
+                        @if (Driver.PreferVisual(card))
+                        {
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                            <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.drive.direct")</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="ai-btn is-primary" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => ConfirmAsync(card)">@Locale.T("ai.confirm")</button>
+                            @if (AgentPageDriver.Supports(card) && Driver.VisualOn)
+                            {
+                                <button type="button" class="ai-btn" disabled="@(busy || card.SmsLow || DriveBusy || nothingToSave)" @onclick="() => DriveAsync(card)">@Locale.T("ai.drive.do")</button>
+                            }
+                        }
+                        @if (EditableInPanel(card))
+                        {
+                            <button type="button" class="ai-btn" disabled="@(busy || DriveBusy)" @onclick="() => StartEdit(card)">@Locale.T("ai.edit")</button>
+                        }
+                        else if (card.RoutineEdit is not null && !routineOpen)
+                        {
+                            <button type="button" class="ai-btn" disabled="@(busy || DriveBusy)" @onclick="() => routineEditing.Add(card.ActionId)">@Locale.T("ai.edit")</button>
+                        }
+                        <button type="button" class="ai-btn is-ghost" disabled="@(busy || DriveBusy)" @onclick="() => CancelAsync(card)">@Locale.T("ai.cancel")</button>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Ai.Changed += OnChanged;
+        Driver.Changed += OnChanged;
+        Ui.Changed += OnChanged;
+        Session.Changed += OnSessionChanged;
+        Nav.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Ai.RefreshAsync();
+            await InitVoiceAsync();
+            await Driver.LoadPrefAsync();
+            StateHasChanged();
+        }
+    }
+
+    // ------------------------------------------------------------------ voice input (Web Speech API)
+
+    private IJSObjectReference? voiceModule;
+    private DotNetObjectReference<AiAssistantPanel>? voiceRef;
+    private bool voiceSupported;
+    private bool listening;
+    /// <summary>The user tapped stop: the last final text from the engine is still accepted.</summary>
+    private bool voiceStopping;
+    private DateTime listenStart;
+    private string voiceBase = "";
+    /// <summary>One recording lasts until the mic is tapped again, at most this long.</summary>
+    private const int VoiceMaxSeconds = 180;
+
+    private string VoiceClock => Clock(DateTime.UtcNow - listenStart);
+    private static string VoiceMaxText => Clock(TimeSpan.FromSeconds(VoiceMaxSeconds));
+    private static string Clock(TimeSpan t)
+    {
+        var sec = Math.Clamp((int)t.TotalSeconds, 0, 5999);
+        return $"{sec / 60:00}:{sec % 60:00}";
+    }
+
+    private async Task VoiceTickAsync()
+    {
+        while (listening)
+        {
+            await Task.Delay(1000);
+            if (listening)
+                await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task InitVoiceAsync()
+    {
+        try
+        {
+            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js?v=5");
+            voiceSupported = await voiceModule.InvokeAsync<bool>("supported");
+            if (voiceSupported)
+                await LoadConversePrefsAsync();
+        }
+        catch (Exception)
+        {
+            voiceSupported = false; // prerendering, old WebView or module blocked: keep typing only
+        }
+        if (voiceSupported)
+            StateHasChanged();
+    }
+
+    private async Task ToggleVoiceAsync()
+    {
+        if (voiceModule is null || Ai.Busy)
+            return;
+        try
+        {
+            if (listening)
+            {
+                listening = false;
+                voiceStopping = true; // the engine still delivers the last final words
+                await voiceModule.InvokeVoidAsync("stop");
+                return;
+            }
+            voiceRef ??= DotNetObjectReference.Create(this);
+            voiceBase = (input ?? "").Trim();
+            voiceStopping = false;
+            listening = await voiceModule.InvokeAsync<bool>("start", voiceRef, Locale.IsBengali ? "bn-BD" : "en-US", VoiceMaxSeconds);
+            if (listening)
+            {
+                listenStart = DateTime.UtcNow;
+                _ = VoiceTickAsync();
+            }
+            else
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        }
+        catch (Exception)
+        {
+            listening = false;
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        }
+    }
+
+    [JSInvokable]
+    public Task OnVoiceText(string? text, bool final)
+    {
+        if (!listening && !voiceStopping)
+            return Task.CompletedTask; // sent / cancelled: ignore late results
+        var heard = (text ?? "").Trim();
+        if (heard.Length > 0)
+        {
+            var combined = voiceBase.Length > 0 ? voiceBase + " " + heard : heard;
+            input = combined.Length > 2000 ? combined[..2000] : combined;
+        }
+        if (final)
+        {
+            listening = false;
+            voiceStopping = false;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Recording ended: user (tap / send), max length, or the browser kept refusing to continue.</summary>
+    [JSInvokable]
+    public Task OnVoiceEnded(string? reason)
+    {
+        listening = false;
+        voiceStopping = false;
+        if (reason == "max")
+            Ai.Items.Add(new AiChatItem { Role = "info", Text = Locale.T("ai.voiceMax", VoiceMaxSeconds / 60) });
+        else if (reason == "browser")
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceBrowserStop") });
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnVoiceError(string? error)
+    {
+        listening = false;
+        voiceStopping = false;
+        var code = MicCode(error);
+        if (code is not null)
+            OpenMicGate(code);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    // ------------------------------------------------------------------ conversation mode (talk + spoken replies)
+
+    private bool convOn, wakeOn;
+    private string assistantName = AgentVoiceIntent.DefaultName;
+    /// <summary>idle / listening (push-to-talk) / waiting (wake name) / thinking / speaking</summary>
+    private string convState = "idle";
+    private string convHeard = "";
+    /// <summary>After the name was called (or a reply), follow-ups need no name for a short while.</summary>
+    private DateTime awakeUntil;
+    /// <summary>Confirm card that was read out and waits for a spoken yes / no.</summary>
+    private AgentConfirmCard? voiceCard;
+    private int voiceUnclear;
+    private const int AwakeSeconds = 25;
+    /// <summary>Why listening does not work (mic blocked, network...), shown under the bar instead of failing silently.</summary>
+    private string? convError;
+    private bool showHeard;
+    /// <summary>The last utterance and what happened with it (debug line).</summary>
+    private string lastHeard = "";
+
+    private async Task OnDebugChangedAsync(ChangeEventArgs e)
+    {
+        showHeard = e.Value is true || e.Value is string v && (v == "true" || v == "on");
+        if (voiceModule is not null)
+            await voiceModule.InvokeVoidAsync("setPref", "debug", showHeard ? "1" : "0");
+    }
+
+    [JSInvokable]
+    public Task OnConverseStatus(string? state, string? detail)
+    {
+        switch (state)
+        {
+            case "live":
+                convError = null;
+                break;
+            case "retry":
+                convError = Locale.T("ai.conv.retry", detail ?? "");
+                break;
+            case "error":
+                var code = MicCode(detail);
+                if (code is not null)
+                    OpenMicGate(code);
+                else
+                    convError = Locale.T("ai.conv.retry", detail ?? "");
+                break;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadConversePrefsAsync()
+    {
+        if (voiceModule is null)
+            return;
+        var name = await voiceModule.InvokeAsync<string?>("getPref", "name");
+        if (!string.IsNullOrWhiteSpace(name))
+            assistantName = name.Trim();
+        wakeOn = await voiceModule.InvokeAsync<string?>("getPref", "wake") == "1";
+        showHeard = await voiceModule.InvokeAsync<string?>("getPref", "debug") == "1";
+    }
+
+    private bool showMicGate;
+    private string? micGateCode;
+    private bool micWantConv;
+
+    private string MicGateText => Locale.T(micGateCode switch
+    {
+        "denied" => "ai.mic.denied",
+        "no-device" => "ai.mic.noDevice",
+        "busy" => "ai.mic.busy",
+        "insecure" => "ai.mic.insecure",
+        "no-speech" => "ai.mic.noSpeech",
+        "no-mic-api" => "ai.mic.noApi",
+        "no-module" => "ai.mic.noModule",
+        "network" => "ai.voiceNetwork",
+        "service" => "ai.mic.service",
+        _ => "ai.mic.unknown"
+    }, micGateCode ?? "");
+
+    private static string? MicCode(string? error) => error switch
+    {
+        "service-not-allowed" or "service" => "service",
+        "not-allowed" or "audio-capture" or "denied" => "denied",
+        "no-device" => "no-device",
+        "busy" => "busy",
+        "insecure" => "insecure",
+        "no-api" => "no-speech",
+        "no-mic-api" => "no-mic-api",
+        "network" => "network",
+        null or "" or "no-speech" or "aborted" => null,
+        _ => "unknown"
+    };
+
+    private void OpenMicGate(string code)
+    {
+        micGateCode = code;
+        showMicGate = true;
+        convError = MicGateText;
+    }
+
+    private void CloseMicGate() => showMicGate = false;
+
+    /// <summary>Shows the browser microphone popup. False opens the reason card instead of failing quietly.</summary>
+    private async Task<bool> EnsureMicAsync()
+    {
+        if (voiceModule is null)
+        {
+            OpenMicGate("no-module");
+            return false;
+        }
+        string code;
+        try
+        {
+            code = await voiceModule.InvokeAsync<string>("prepareMic");
+        }
+        catch (Exception)
+        {
+            code = "no-module";
+        }
+        if (code == "ok")
+        {
+            showMicGate = false;
+            micGateCode = null;
+            convError = null;
+            voiceSupported = true;
+            return true;
+        }
+        OpenMicGate(MicCode(code) ?? "unknown");
+        return false;
+    }
+
+    private async Task RetryMicAsync()
+    {
+        if (!await EnsureMicAsync())
+            return;
+        if (micWantConv && !convOn)
+            await BeginConverseAsync();
+        else if (convOn && wakeOn)
+            await StartWakeLoopAsync();
+    }
+
+    private async Task ToggleConverseAsync()
+    {
+        voiceCard = null;
+        convHeard = "";
+        if (convOn)
+        {
+            convOn = false;
+            micWantConv = false;
+            if (voiceModule is not null)
+            {
+                try
+                {
+                    await voiceModule.InvokeVoidAsync("stopListen");
+                    await voiceModule.InvokeVoidAsync("stopSpeaking");
+                }
+                catch (Exception) { }
+            }
+            convState = "idle";
+            return;
+        }
+        micWantConv = true;
+        if (!await EnsureMicAsync())
+            return;
+        await BeginConverseAsync();
+    }
+
+    private async Task BeginConverseAsync()
+    {
+        convOn = true;
+        if (voiceModule is not null && listening)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { }
+        }
+        if (wakeOn)
+            await StartWakeLoopAsync();
+        else
+            convState = "idle";
+    }
+
+    private async Task OnWakeChangedAsync(ChangeEventArgs e)
+    {
+        wakeOn = e.Value is true || e.Value is string v && (v == "true" || v == "on");
+        if (voiceModule is null)
+            return;
+        await voiceModule.InvokeVoidAsync("setPref", "wake", wakeOn ? "1" : "0");
+        if (wakeOn)
+            await StartWakeLoopAsync();
+        else
+        {
+            try { await voiceModule.InvokeVoidAsync("stopListen"); } catch (Exception) { }
+            convState = "idle";
+        }
+    }
+
+    private async Task OnNameChangedAsync(ChangeEventArgs e)
+    {
+        var name = (e.Value as string ?? "").Trim();
+        assistantName = name.Length == 0 ? AgentVoiceIntent.DefaultName : (name.Length > 30 ? name[..30] : name);
+        if (voiceModule is not null)
+            await voiceModule.InvokeVoidAsync("setPref", "name", assistantName);
+    }
+
+    private async Task StartWakeLoopAsync()
+    {
+        if (voiceModule is null || !await EnsureMicAsync())
+            return;
+        voiceRef ??= DotNetObjectReference.Create(this);
+        var ok = await voiceModule.InvokeAsync<bool>("listen", voiceRef, "bn-BD", "loop", 1400, 60);
+        convState = ok ? "waiting" : "idle";
+        if (!ok)
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+    }
+
+    /// <summary>Push-to-talk: one utterance, sent when the user pauses. Tapping while the assistant speaks interrupts it.</summary>
+    private async Task TalkAsync()
+    {
+        if (voiceModule is null)
+            return;
+        if (convState == "listening")
+        {
+            await voiceModule.InvokeVoidAsync("stopListen");
+            convState = "idle";
+            return;
+        }
+        await voiceModule.InvokeVoidAsync("stopSpeaking");
+        await ListenOnceAsync();
+    }
+
+    private async Task ListenOnceAsync()
+    {
+        if (voiceModule is null || !convOn || !await EnsureMicAsync())
+            return;
+        voiceRef ??= DotNetObjectReference.Create(this);
+        convHeard = "";
+        var ok = await voiceModule.InvokeAsync<bool>("listen", voiceRef, "bn-BD", "once", 1400, 20);
+        convState = ok ? "listening" : "idle";
+        if (!ok)
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StopSpeakingAsync()
+    {
+        if (voiceModule is null)
+            return;
+        convState = "idle";
+        await voiceModule.InvokeVoidAsync("stopSpeaking");
+    }
+
+    [JSInvokable]
+    public Task OnConverseHeard(string? text)
+    {
+        var t = text ?? "";
+        convHeard = t.Length > 120 ? "…" + t[^120..] : t;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnConverseEnded(string? reason)
+    {
+        if (reason is "utterance" or "replaced")
+            return Task.CompletedTask;
+        if (convState is "listening" or "waiting")
+            convState = "idle";
+        convHeard = "";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnUtterance(string? text) => InvokeAsync(() => HandleUtteranceAsync((text ?? "").Trim()));
+
+    private async Task HandleUtteranceAsync(string text)
+    {
+        if (!convOn || voiceModule is null || text.Length == 0)
+            return;
+        convHeard = "";
+        lastHeard = text;
+        await voiceModule.InvokeVoidAsync("pauseListen");
+
+        // 1) a read-out confirm card waits for yes / no
+        if (voiceCard is { } card && card.Status == "Proposed" && card.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            await AnswerCardAsync(card, text);
+            return;
+        }
+        voiceCard = null;
+        // a spoken yes / no while a card is still open on screen (e.g. read before, or the mic was reopened): the card's own confirm, never the AI
+        var answer = AgentVoiceIntent.Classify(text);
+        if (answer != AgentVoiceAnswer.Unclear && LatestOpenCard() is { } open)
+        {
+            await AnswerCardAsync(open, text);
+            return;
+        }
+
+        // 2) wake-name mode: only act on the name (or a follow-up right after a reply)
+        if (wakeOn && DateTime.UtcNow > awakeUntil)
+        {
+            var after = AgentVoiceIntent.AfterWakeName(text, assistantName);
+            if (after is null)
+            {
+                lastHeard = text + " — " + Locale.T("ai.conv.noName");
+                await AfterSpeechAsync();
+                return;
+            }
+            if (after.Length == 0)
+            {
+                awakeUntil = DateTime.UtcNow.AddSeconds(AwakeSeconds);
+                await SpeakAsync(AgentVoiceIntent.Greeting, addToChat: true);
+                return;
+            }
+            text = after;
+        }
+
+        // 3) a request: the same path as typing, then read the reply out
+        convState = "thinking";
+        StateHasChanged();
+        var before = Ai.Items.Count;
+        await SendTextAsync(text, auto: false);
+        var replies = Ai.Items.Skip(before).Where(x => x.Role is "assistant" or "error" or "info").ToList();
+        var say = string.Join(" ", replies.Select(x => x.Text).Where(x => !string.IsNullOrWhiteSpace(x)));
+        var pending = replies.SelectMany(x => x.Cards).LastOrDefault(c => c.Status == "Proposed");
+        if (pending is not null)
+        {
+            voiceCard = pending;
+            voiceUnclear = 0;
+            if (!string.IsNullOrWhiteSpace(pending.Summary) && !say.Contains(pending.Summary, StringComparison.Ordinal))
+                say += " " + pending.Summary;
+            say += " " + AgentVoiceIntent.SayAskConfirm;
+        }
+        awakeUntil = DateTime.UtcNow.AddSeconds(AwakeSeconds);
+        await SpeakAsync(string.IsNullOrWhiteSpace(say) ? Locale.T("ai.unavailable") : say, addToChat: false);
+    }
+
+    /// <summary>The newest confirm card still open in the last few chat items (null when none).</summary>
+    private AgentConfirmCard? LatestOpenCard() =>
+        Enumerable.Reverse(Ai.Items).Take(6).SelectMany(x => Enumerable.Reverse(x.Cards))
+            .FirstOrDefault(c => c.Status == "Proposed" && c.ExpiresAt > DateTimeOffset.UtcNow);
+
+    /// <summary>Spoken answer to the read-out card: yes = the SAME confirm as the button; no = cancel; unclear = ask once more, then cancel.</summary>
+    private async Task AnswerCardAsync(AgentConfirmCard card, string text)
+    {
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = text });
+        switch (AgentVoiceIntent.Classify(text))
+        {
+            case AgentVoiceAnswer.Yes:
+                voiceCard = null;
+                if (card.SmsLow)
+                {
+                    await SpeakAsync(AgentVoiceIntent.SayCannot, addToChat: true);
+                    return;
+                }
+                convState = "thinking";
+                StateHasChanged();
+                var before = Ai.Items.Count;
+                await ConfirmAsync(card);
+                var said = string.Join(" ", Ai.Items.Skip(before).Where(x => x.Role is "info" or "error").Select(x => x.Text));
+                await SpeakAsync(string.IsNullOrWhiteSpace(said) ? AgentVoiceIntent.SayDone : said, addToChat: false);
+                return;
+            case AgentVoiceAnswer.No:
+                voiceCard = null;
+                await CancelAsync(card);
+                await SpeakAsync(AgentVoiceIntent.SayCancelled, addToChat: true);
+                return;
+            default:
+                voiceUnclear++;
+                if (voiceUnclear >= 2)
+                {
+                    voiceCard = null;
+                    await CancelAsync(card);
+                    await SpeakAsync(AgentVoiceIntent.SayUnclearCancelled, addToChat: true);
+                }
+                else
+                    await SpeakAsync(AgentVoiceIntent.SayUnclear, addToChat: true);
+                return;
+        }
+    }
+
+    /// <summary>Reads text out in the school's voice (server; ElevenLabs billed like the kiosk) or with the browser's voice.</summary>
+    private async Task SpeakAsync(string text, bool addToChat)
+    {
+        if (voiceModule is null || !convOn)
+            return;
+        if (addToChat)
+            Ai.Items.Add(new AiChatItem { Role = "assistant", Text = text });
+        convState = "speaking";
+        Ai.Notify();
+        StateHasChanged();
+        try
+        {
+            var r = string.IsNullOrWhiteSpace(Session.AccessToken)
+                ? new AgentSpeakResult { UseBrowser = true, SpeechText = text }
+                : await AgentApi.SpeakAsync(Session.AccessToken, new AgentSpeakRequest { Text = text });
+            if (convOn && convState == "speaking")
+            {
+                if (r.Succeeded && r.Parts.Count > 0)
+                    await voiceModule.InvokeAsync<bool>("speakAudio", TimeSpan.FromMinutes(3), r.Parts, r.ContentType);
+                else
+                    await voiceModule.InvokeAsync<bool>("speakBrowser", TimeSpan.FromMinutes(3), string.IsNullOrWhiteSpace(r.SpeechText) ? text : r.SpeechText, "bn-BD");
+            }
+        }
+        catch (Exception)
+        {
+            // voice is a convenience: the text is already in the chat
+        }
+        await AfterSpeechAsync();
+    }
+
+    /// <summary>After a reply: keep listening (wake mode) or, when a card waits for yes / no, open the mic once for the answer.</summary>
+    private async Task AfterSpeechAsync()
+    {
+        if (voiceModule is null || !convOn)
+            return;
+        if (wakeOn)
+        {
+            var ok = await voiceModule.InvokeAsync<bool>("resumeListen");
+            if (!ok)
+            {
+                await StartWakeLoopAsync();
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+            convState = "waiting";
+        }
+        else if (voiceCard is not null)
+        {
+            await ListenOnceAsync();
+            return;
+        }
+        else
+            convState = "idle";
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnSessionChanged() => _ = InvokeAsync(() => Ai.RefreshAsync());
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
+        _ = InvokeAsync(() => Ai.RefreshAsync());
+
+    /// <summary>Fee and routine cards are changed by chat (the assistant re-drafts); the others have an inline editor.</summary>
+    private static bool EditableInPanel(AgentConfirmCard card) => card.Kind is "notice" or "homework" or "sms" or "marks";
+
+    /// <summary>Photo routine cards opened in the inline editor (<see cref="AiRoutineEditor"/>).</summary>
+    private readonly HashSet<long> routineEditing = [];
+
+    /// <summary>Every row of a photo routine is red: confirming would save nothing.</summary>
+    private static bool NothingToSave(AgentConfirmCard card) =>
+        card.RoutineEdit is { Items.Count: > 0 } e && e.Items.All(i => i.Error.Length > 0);
+
+    /// <summary>
+    /// A photo routine card corrected by chat comes back with the SAME action id (new token): the copy shown earlier is
+    /// marked "Edited" so only the newest one can be confirmed.
+    /// </summary>
+    private void SupersedeOlderCards(IEnumerable<AgentConfirmCard> fresh)
+    {
+        foreach (var card in fresh)
+        {
+            foreach (var item in Ai.Items)
+            {
+                foreach (var old in item.Cards)
+                {
+                    if (!ReferenceEquals(old, card) && old.ActionId == card.ActionId && old.Status == "Proposed")
+                    {
+                        old.Status = "Edited";
+                        routineEditing.Remove(old.ActionId);
+                    }
+                }
+            }
+        }
+    }
+
+    private static string Money(decimal v) => v.ToString("#,##0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FeeRowLabel(AgentFeeRow r)
+    {
+        var label = string.IsNullOrWhiteSpace(r.PayFor) ? r.Fee : r.Fee + " - " + r.PayFor;
+        return string.IsNullOrWhiteSpace(r.YearName) ? label : label + " (" + r.YearName + ")";
+    }
+
+    private static string MarksNum(double? v) => v?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+
+    private static string? MarksRowClass(AgentMarksRow r) =>
+        r.Error is not null ? "is-err"
+        : r.LowConfidence ? "is-lowconf"
+        : r.HasOld && (r.OldAbsent != r.Absent || (!r.Absent && r.OldMarks != r.Marks)) ? "is-over"
+        : r.Below ? "is-below"
+        : null;
+
+    private static string? MarksCellClass(AgentMarksCell? c) =>
+        c is null || c.Blank ? (c?.LowConfidence == true ? "is-lowconf" : "is-blank")
+        : c.Error is not null ? "is-err"
+        : c.LowConfidence ? "is-lowconf"
+        : c.HasOld && (c.OldAbsent != c.Absent || (!c.Absent && c.OldMarks != c.Marks)) ? "is-over"
+        : c.Below ? "is-below"
+        : null;
+
+    private string MarksCellText(AgentMarksCell? c) =>
+        c is null || c.Blank ? "—"
+        : c.Absent ? Locale.T("ai.mAbsent")
+        : c.Error is not null ? MarksNum(c.Marks) + " ✕"
+        : MarksNum(c.Marks);
+
+    private static string Dhaka(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(6)).ToString("hh:mm tt");
+
+    private bool retrying;
+
+    private async Task RetryStatusAsync()
+    {
+        retrying = true;
+        try { await Ai.RefreshAsync(force: true); }
+        finally { retrying = false; }
+    }
+
+    private void Open()
+    {
+        Ai.IsOpen = true;
+        Ai.Notify();
+    }
+
+    private async Task Close()
+    {
+        if (Driver.Running || Driver.State == AgentDriveState.Asking)
+            return;
+        if (UiBusy)
+            Ui.Stop();
+        if (Driver.Active)
+            await Driver.DismissAsync();
+        if (Ai.Docked)
+        {
+            Ai.Docked = false;
+            await Ui.DockAsync(false);
+        }
+        Ai.IsOpen = false;
+        Ai.Notify();
+    }
+
+    private async Task ToggleDockAsync()
+    {
+        Ai.Docked = !Ai.Docked;
+        Ai.Notify();
+        await Ui.DockAsync(Ai.Docked);
+    }
+
+    // ------------------------------------------------------------------ visual (on-page) mode
+
+    /// <summary>Mobile: the docked strip is collapsed to the status line unless opened.</summary>
+    private bool stripOpen;
+
+    private string DriveStatus => Driver.State switch
+    {
+        AgentDriveState.Loading => Locale.T("ai.drive.loading"),
+        AgentDriveState.Opening => Locale.T("ai.drive.opening"),
+        AgentDriveState.Filling => Locale.T("ai.drive.phase." + (string.IsNullOrWhiteSpace(Driver.Phase) ? "filter" : Driver.Phase), Driver.PhaseIndex, Driver.PhaseTotal),
+        AgentDriveState.Asking => Locale.T("ai.drive.ask"),
+        AgentDriveState.Saving => Locale.T("ai.drive.saving"),
+        _ => Driver.Message ?? ""
+    };
+
+    /// <summary>A run is in progress (cards locked); a finished strip does not block the cards.</summary>
+    private bool DriveBusy => Driver.Running || Driver.State == AgentDriveState.Asking;
+
+    private int DrivePercent => Driver.StepTotal <= 0 ? 0
+        : Driver.State is AgentDriveState.Asking or AgentDriveState.Saving ? 100
+        : Math.Clamp(Driver.StepIndex * 100 / Driver.StepTotal, 0, 100);
+
+    private Task DriveAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || DriveBusy)
+            return Task.CompletedTask;
+        editing.Remove(card.ActionId);
+        stripOpen = false;
+        // runs in the background of this circuit: the panel stays usable (Yes / No / Stop) while the page is filled
+        _ = InvokeAsync(() => Driver.RunAsync(card));
+        return Task.CompletedTask;
+    }
+
+    private Task OnVisualPref(ChangeEventArgs e) =>
+        Driver.SetVisualAsync(e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase));
+
+    private void NewChat()
+    {
+        editing.Clear();
+        Ai.NewConversation();
+    }
+
+    private void UseExample(string sample) => input = sample;
+
+    // Enter / Shift+Enter in the composer: handled in ai-voice.js (Enter submits the form, IME-safe).
+
+    private Task SendAsync() => pending.Count > 0 ? SendAttachmentsAsync() : SendTextAsync((input ?? "").Trim(), auto: false);
+
+    /// <summary>Roadmap "AI করে দিক": sends the step's prompt as a normal message.</summary>
+    private Task RoadmapDoAsync(AgentRoadmapStep step) =>
+        string.IsNullOrWhiteSpace(step.AgentPrompt) ? Task.CompletedTask : SendTextAsync(step.AgentPrompt.Trim(), auto: false);
+
+    /// <summary>Roadmap "খুলুন": open the step's page beside the panel (a click, not a message: free).</summary>
+    private Task RoadmapOpenAsync(AgentRoadmapStep step) =>
+        string.IsNullOrWhiteSpace(step.Route) ? Task.CompletedTask
+            : OpenPickAsync(new AgentLinkDto { Route = step.Route, Title = string.IsNullOrWhiteSpace(step.RouteTitle) ? step.Title : step.RouteTitle });
+
+    /// <summary>
+    /// One chat turn (1 message credit x model multiplier). A pure "open X page" command is resolved locally (no AI
+    /// call, still one message credit). Otherwise the open page's route, title and controls go with the message so the
+    /// assistant can act on it; its open_page / page_steps actions run here (auto = the "then" part of an open_page,
+    /// sent once the page is open with the continuation token, so it is not charged again).
+    /// </summary>
+    private async Task SendTextAsync(string text, bool auto, string? continueToken = null)
+    {
+        if (text.Length == 0 || Ai.Busy || UiBusy || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        if (text.Length > 2000)
+            text = text[..2000];
+        if (!auto && listening && voiceModule is not null)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { /* ignore */ }
+        }
+        if (!auto)
+        {
+            voiceBase = "";
+            input = "";
+        }
+        Ai.Items.Add(new AiChatItem { Role = auto ? "info" : "user", Text = auto ? Locale.T("ai.ui.then", text) : text });
+        Ai.Busy = true;
+        Ai.Notify();
+        string? then = null, thenToken = null;
+        try
+        {
+            if (!auto && AgentPageMatcher.ParseOpen(text) is { } cmd && await TryLocalOpenAsync(cmd))
+                return;
+            var page = await Ui.ScanAsync();
+            var r = await AgentApi.ChatAsync(Session.AccessToken, new AgentChatRequest
+            {
+                ConversationId = Ai.ConversationId,
+                Message = text,
+                Page = page,
+                ContinueToken = auto ? continueToken : null,
+                Voice = convOn
+            });
+            if (r.ConversationId != Guid.Empty)
+                Ai.ConversationId = r.ConversationId;
+            Ai.SetMeter(r.Meter);
+            SupersedeOlderCards(r.Cards ?? []);
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = r.Succeeded ? "assistant" : "error",
+                Text = string.IsNullOrWhiteSpace(r.Reply) ? (r.Error ?? Locale.T("ai.unavailable")) : r.Reply,
+                Cards = r.Cards ?? [],
+                Links = r.Links ?? [],
+                Roadmaps = r.Roadmaps ?? [],
+                NeedsPack = r.NeedsPack,
+                CreditsCharged = r.CreditsCharged
+            });
+            Ai.Notify();
+            foreach (var action in r.Actions ?? [])
+            {
+                if (action.Type == "open_page")
+                {
+                    var next = await RunOpenActionAsync(action);
+                    if (!auto && next is not null)
+                    {
+                        then = next;
+                        thenToken = action.ContinueToken;
+                    }
+                }
+                else if (action.Type == "page_steps")
+                {
+                    await RunStepsAsync(action);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+        if (then is not null)
+            await SendTextAsync(then, auto: true, thenToken);
+    }
+
+    /// <summary>
+    /// The local "open X" shortcut answered the message without the AI: still one message credit. False = not charged
+    /// (no balance / AI off): the error is shown and nothing is opened.
+    /// </summary>
+    private async Task<(bool Ok, int Charged)> ChargeLocalTurnAsync()
+    {
+        var r = await AgentApi.ChargeTurnAsync(Session.AccessToken!, new AgentChargeTurnRequest { ConversationId = Ai.ConversationId, Kind = "open_page" });
+        if (r.ConversationId != Guid.Empty)
+            Ai.ConversationId = r.ConversationId;
+        if (r.Meter is not null)
+            Ai.SetMeter(r.Meter);
+        if (!r.Succeeded)
+        {
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = "error",
+                Text = string.IsNullOrWhiteSpace(r.Reply) ? (r.Error ?? Locale.T("ai.unavailable")) : r.Reply,
+                NeedsPack = r.NeedsPack
+            });
+            return (false, 0);
+        }
+        return (true, r.CreditsCharged);
+    }
+
+    // ------------------------------------------------------------------ open any page / act on the open page
+
+    /// <summary>
+    /// Local "open X" (no AI call; one message credit once a page is found). False = let the assistant handle the text.
+    /// </summary>
+    private async Task<bool> TryLocalOpenAsync(AgentOpenCommand cmd)
+    {
+        if (cmd.ReceiptNo is { } receipt)
+        {
+            var route = await Catalog.ReceiptRouteAsync(receipt);
+            if (route is null)
+            {
+                if (!cmd.Strict)
+                    return false;
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.receiptDenied") });
+                return true;
+            }
+            var (paid, charged) = await ChargeLocalTurnAsync();
+            if (paid)
+                await OpenOnPageAsync(route, null, null, null, Locale.T("ai.ui.receipt", receipt), free: true, charged);
+            return true;
+        }
+        var res = await Catalog.ResolveAsync(cmd.Query);
+        if (res.Route is not null)
+        {
+            var (paid, charged) = await ChargeLocalTurnAsync();
+            if (paid)
+                await OpenOnPageAsync(res.Route, null, null, cmd.StudentId, res.Title, free: true, charged);
+            return true;
+        }
+        if (res.Picks.Count == 0 && !cmd.Strict)
+            return false;
+        pickStudentId = cmd.StudentId;
+        ShowNoMatch(string.Join(' ', cmd.Query), res);
+        return true;
+    }
+
+    /// <summary>open_page from the assistant: the route / name is checked against this user's own page catalog.</summary>
+    private async Task<string?> RunOpenActionAsync(AgentClientAction a)
+    {
+        string? route = null, title = null;
+        if (!string.IsNullOrWhiteSpace(a.ReceiptNo))
+        {
+            route = await Catalog.ReceiptRouteAsync(a.ReceiptNo);
+            if (route is null)
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.receiptDenied") });
+                return null;
+            }
+            title = Locale.T("ai.ui.receipt", a.ReceiptNo);
+        }
+        else if (!string.IsNullOrWhiteSpace(a.Route) && await Catalog.FindRouteAsync(a.Route) is { } hit)
+        {
+            route = hit.Route;
+            title = Catalog.TitleOf(hit);
+        }
+        else
+        {
+            var query = AgentPageMatcher.Clean(a.Query);
+            if (query.Count == 0)
+                query = AgentPageMatcher.Clean((a.Route ?? "").Replace('/', ' ').Replace('-', ' '));
+            var res = await Catalog.ResolveAsync(query);
+            if (res.Route is null)
+            {
+                pickStudentId = a.StudentId;
+                ShowNoMatch(a.Query ?? a.Route ?? "", res);
+                return null;
+            }
+            route = res.Route;
+            title = res.Title;
+        }
+        var ok = await OpenOnPageAsync(route, a.From, a.To, a.StudentId, title, free: false);
+        return ok ? a.Steps.FirstOrDefault(x => x.Op == "then")?.Value : null;
+    }
+
+    private void ShowNoMatch(string query, AgentPageResolve res)
+    {
+        if (res.Picks.Count > 0)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "assistant", Text = Locale.T("ai.ui.pick"), Links = res.Picks, OpenLinks = true });
+            return;
+        }
+        var text = res.Denied ? Locale.T("ai.ui.denied", res.Title ?? query) : Locale.T("ai.ui.notFound", query);
+        if (res.Suggestions.Count > 0)
+            text += " " + Locale.T("ai.ui.suggest");
+        Ai.Items.Add(new AiChatItem { Role = res.Denied ? "error" : "assistant", Text = text, Links = res.Suggestions, OpenLinks = true });
+    }
+
+    /// <summary>Opens the page beside the docked panel (client-side navigation), then searches the student ID if given.</summary>
+    private async Task<bool> OpenOnPageAsync(string route, string? from, string? to, string? studentId, string? title, bool free, int charged = 0)
+    {
+        if (!Ai.Docked)
+        {
+            Ai.Docked = true;
+            await Ui.DockAsync(true);
+        }
+        Ai.Notify();
+        var ok = await Ui.OpenAsync(route, from, to);
+        if (!ok)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ui.openFailed") });
+            return false;
+        }
+        var text = Locale.T(free ? "ai.ui.opened" : "ai.ui.openedAi", string.IsNullOrWhiteSpace(title) ? route : title);
+        if (!string.IsNullOrWhiteSpace(studentId))
+        {
+            var found = await Ui.SearchIdAsync(studentId);
+            text += " " + Locale.T(found ? "ai.ui.idSearched" : "ai.ui.idNoBox", studentId);
+        }
+        Ai.Items.Add(new AiChatItem { Role = "info", Text = text, CreditsCharged = charged });
+        return true;
+    }
+
+    /// <summary>Quick-pick / suggestion button: open that page (free) and keep the panel open beside it.</summary>
+    private async Task OpenPickAsync(AgentLinkDto link)
+    {
+        if (Ai.Busy || UiBusy || await Catalog.FindRouteAsync(link.Route) is null)
+            return;
+        Ai.Busy = true;
+        Ai.Notify();
+        try
+        {
+            await OpenOnPageAsync(link.Route, null, null, pickStudentId, link.Title, free: true);
+            pickStudentId = null;
+        }
+        finally
+        {
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+    }
+
+    /// <summary>
+    /// page_steps from the assistant: filters / search / tabs / print at once, save-type buttons only after Yes.
+    /// A save / print run carries a single-use charge: the rest of the action's credits are charged right before that
+    /// click (step commit) and refunded if the click fails (visual finish).
+    /// </summary>
+    private async Task RunStepsAsync(AgentClientAction action)
+    {
+        var steps = action.Steps;
+        if (steps.Count == 0)
+            return;
+        if (!Ai.Docked)
+        {
+            Ai.Docked = true;
+            await Ui.DockAsync(true);
+        }
+        Ai.Notify();
+        var charged = 0;
+        Func<Task<string?>>? charge = null;
+        if (action.ChargeActionId > 0 && !string.IsNullOrEmpty(action.ChargeToken))
+        {
+            charge = async () =>
+            {
+                var c = await AgentApi.StepCommitAsync(Session.AccessToken!, new AgentVisualRequest { ActionId = action.ChargeActionId, Token = action.ChargeToken });
+                if (c.Meter is not null)
+                    Ai.SetMeter(c.Meter);
+                if (!c.Succeeded)
+                    return Locale.T("ai.ui.chargeFailed", c.Message ?? c.Error ?? Locale.T("ai.unavailable"));
+                charged = c.CreditsCharged;
+                return null;
+            };
+        }
+        stepCharge = charge is null ? 0 : action.ChargeCredits;
+        stepChargeTotal = charge is null ? 0 : action.ChargeTotal;
+        AgentUiRunResult res;
+        try
+        {
+            res = await Ui.RunAsync(steps, charge);
+        }
+        finally
+        {
+            stepCharge = stepChargeTotal = 0;
+        }
+        if (res.Charged && res.ChargeError is null)
+        {
+            var fin = await AgentApi.VisualFinishAsync(Session.AccessToken!, new AgentVisualFinishRequest
+            {
+                ActionId = action.ChargeActionId,
+                Ok = res.ChargeOk,
+                Message = res.ChargeOk ? (res.Printed ? "print" : "saved") : "click failed"
+            });
+            if (fin.Meter is not null)
+                Ai.SetMeter(fin.Meter);
+            if (!res.ChargeOk)
+                charged = 0;
+        }
+        var parts = new List<string>();
+        if (res.Done > 0) parts.Add(Locale.T("ai.ui.done", res.Done));
+        if (res.Printed) parts.Add(Locale.T("ai.ui.printed"));
+        if (res.Declined) parts.Add(Locale.T("ai.ui.declined"));
+        if (res.Stopped) parts.Add(Locale.T("ai.ui.stopped"));
+        if (res.Skipped.Count > 0) parts.Add(Locale.T("ai.ui.skipped", string.Join("; ", res.Skipped.Take(5))));
+        if (res.Charged && res.ChargeError is null && !res.ChargeOk) parts.Add(Locale.T("ai.ui.refunded"));
+        if (parts.Count > 0)
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = res.Done == 0 && res.Skipped.Count > 0 ? "error" : "info",
+                Text = string.Join(" ", parts),
+                CreditsCharged = charged
+            });
+    }
+
+    private const long MaxPhotoBytes = 6_000_000;
+    private const int MaxAttachments = 10;
+    /// <summary>All files of one message (decoded); the server allows ~5.8 MB (8 MB request as base64).</summary>
+    private const long MaxAttachTotal = 5_600_000;
+    /// <summary>One file sent as-is (PDF, or a photo the browser cannot re-encode such as HEIC); the server allows 4 MB.</summary>
+    private const long MaxOriginalBytes = 4_000_000;
+
+    private sealed class PendingFile
+    {
+        public string Name { get; init; } = "";
+        public string Mime { get; init; } = "image/jpeg";
+        public byte[] Bytes { get; set; } = [];
+        public string? Thumb { get; init; }
+    }
+
+    private readonly List<PendingFile> pending = [];
+    private string attachKind = "";
+    private string? attachError;
+    private bool attachBusy;
+
+    private bool PickLocked => Locked || attachBusy || pending.Count >= MaxAttachments;
+    private long PendingBytes => pending.Sum(f => (long)f.Bytes.Length);
+
+    /// <summary>Camera / gallery / files: read and shrink each file right away (max 2000 px JPEG), show it as a chip; nothing is sent yet.</summary>
+    private async Task OnPickAsync(Microsoft.AspNetCore.Components.Forms.InputFileChangeEventArgs e)
+    {
+        if (Locked || attachBusy || e.FileCount == 0)
+            return;
+        attachError = null;
+        attachBusy = true;
+        StateHasChanged();
+        try
+        {
+            var room = MaxAttachments - pending.Count;
+            var files = e.GetMultipleFiles(Math.Max(1, e.FileCount)).Take(Math.Max(0, room)).ToList();
+            if (e.FileCount > room)
+                attachError = string.Format(Locale.T("ai.attachTooMany"), MaxAttachments);
+            foreach (var file in files)
+            {
+                var item = await ReadAttachmentAsync(file, 2000);
+                if (item is not null && PendingBytes + item.Bytes.Length > MaxAttachTotal && item.Thumb is not null)
+                {
+                    Array.Clear(item.Bytes);
+                    item = await ReadAttachmentAsync(file, 1280); // smaller copy so more pages fit in one message
+                }
+                if (item is null)
+                {
+                    attachError = Locale.T("ai.attachBad") + " " + file.Name;
+                    continue;
+                }
+                if (PendingBytes + item.Bytes.Length > MaxAttachTotal)
+                {
+                    Array.Clear(item.Bytes);
+                    attachError = Locale.T("ai.attachTotal");
+                    break;
+                }
+                pending.Add(item);
+            }
+        }
+        catch (Exception ex)
+        {
+            attachError = Locale.T("ai.ocrFailed") + " " + ex.Message;
+        }
+        finally
+        {
+            attachBusy = false;
+            StateHasChanged();
+        }
+    }
+
+    private static async Task<PendingFile?> ReadAttachmentAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file, int size)
+    {
+        var type = (file.ContentType ?? "").Trim().ToLowerInvariant();
+        var name = file.Name ?? "";
+        try
+        {
+            if (type == "application/pdf" || name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                return file.Size > MaxOriginalBytes ? null : new PendingFile { Name = name, Mime = "application/pdf", Bytes = await ReadAllAsync(file, MaxOriginalBytes) };
+            byte[] bytes;
+            try
+            {
+                var resized = await file.RequestImageFileAsync("image/jpeg", size, size);
+                bytes = await ReadAllAsync(resized, MaxPhotoBytes);
+            }
+            catch (Exception) when (file.Size <= MaxOriginalBytes)
+            {
+                // the browser could not re-encode it (e.g. HEIC on some platforms): send the original file
+                var mime = type.Length > 0 ? type
+                    : name.EndsWith(".heic", StringComparison.OrdinalIgnoreCase) ? "image/heic"
+                    : name.EndsWith(".heif", StringComparison.OrdinalIgnoreCase) ? "image/heif" : "image/jpeg";
+                return new PendingFile { Name = name, Mime = mime, Bytes = await ReadAllAsync(file, MaxOriginalBytes) };
+            }
+            if (bytes.Length > MaxOriginalBytes)
+                return null;
+            string? thumb = null;
+            try
+            {
+                var small = await file.RequestImageFileAsync("image/jpeg", 160, 160);
+                thumb = "data:image/jpeg;base64," + Convert.ToBase64String(await ReadAllAsync(small, 400_000));
+            }
+            catch (Exception)
+            {
+                thumb = "";
+            }
+            return new PendingFile { Name = name, Mime = "image/jpeg", Bytes = bytes, Thumb = thumb };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void RemoveAttachment(PendingFile f)
+    {
+        if (Locked)
+            return;
+        Array.Clear(f.Bytes);
+        pending.Remove(f);
+        attachError = null;
+    }
+
+    /// <summary>
+    /// Sends every pending photo / PDF with the typed note as ONE message (one message credit). The server classifies each
+    /// file (mark sheet / exam routine / class routine / other) unless a kind is picked; nothing is kept locally.
+    /// </summary>
+    private async Task SendAttachmentsAsync()
+    {
+        if (pending.Count == 0 || attachBusy || Ai.Busy || UiBusy || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        if (listening && voiceModule is not null)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { /* ignore */ }
+        }
+        var note = (input ?? "").Trim();
+        if (note.Length > 2000)
+            note = note[..2000];
+        var files = pending.ToList();
+        pending.Clear();
+        attachError = null;
+        var kind = attachKind;
+        var label = string.Format(Locale.T("ai.attachSent"), files.Count) + (kind.Length > 0 ? " · " + Locale.T("ai.kind." + kind) : "");
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = "\U0001F4F7 " + label + (note.Length > 0 ? " — " + note : "") });
+        input = "";
+        Ai.Busy = true;
+        Ai.Notify();
+        var progressId = Guid.NewGuid().ToString("N");
+        var request = new AgentOcrRequest
+        {
+            ProgressId = progressId,
+            ConversationId = Ai.ConversationId,
+            Note = note.Length > 0 ? note : null,
+            Kind = kind.Length > 0 ? kind : null,
+            Files = files.Select(f => new AgentOcrFile { Base64 = Convert.ToBase64String(f.Bytes), MimeType = f.Mime }).ToList()
+        };
+        foreach (var f in files)
+            Array.Clear(f.Bytes);
+        using var pollStop = new CancellationTokenSource();
+        var poll = PollOcrProgressAsync(Session.AccessToken, progressId, pollStop.Token);
+        try
+        {
+            var r = await AgentApi.OcrAsync(Session.AccessToken, request);
+            if (r.ConversationId != Guid.Empty)
+                Ai.ConversationId = r.ConversationId;
+            Ai.SetMeter(r.Meter);
+            Ai.Items.Add(new AiChatItem
+            {
+                Role = r.Succeeded ? "assistant" : "error",
+                Text = string.IsNullOrWhiteSpace(r.Reply) ? (r.Error ?? Locale.T("ai.unavailable")) : r.Reply,
+                Cards = r.Cards ?? [],
+                Links = r.Links ?? [],
+                NeedsPack = r.NeedsPack,
+                CreditsCharged = r.CreditsCharged
+            });
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.ocrFailed") + " " + ex.Message });
+        }
+        finally
+        {
+            pollStop.Cancel();
+            try { await poll; } catch (Exception) { /* progress is decoration only */ }
+            ocrProgressText = null;
+            foreach (var f in request.Files)
+                f.Base64 = "";
+            Ai.Busy = false;
+            Ai.Notify();
+        }
+    }
+
+    /// <summary>Shown in the typing bubble while a photo is read (big routines are read in parts).</summary>
+    private string? ocrProgressText;
+
+    private async Task PollOcrProgressAsync(string token, string progressId, CancellationToken ct)
+    {
+        ocrProgressText = Locale.T("ai.ocr.reading");
+        await InvokeAsync(StateHasChanged);
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(1500, ct); }
+            catch (OperationCanceledException) { return; }
+            try
+            {
+                var p = await AgentApi.OcrProgressAsync(token, progressId, ct);
+                if (ct.IsCancellationRequested)
+                    return;
+                if (!p.Found)
+                    continue;
+                ocrProgressText = p.Stage == "drafting" ? Locale.T("ai.ocr.drafting")
+                    : p.Total > 1 ? Locale.T("ai.ocr.parts", p.Done, p.Total)
+                    : Locale.T("ai.ocr.reading");
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception) { /* keep polling; the read itself is unaffected */ }
+        }
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Microsoft.AspNetCore.Components.Forms.IBrowserFile file, long maxBytes)
+    {
+        await using var stream = file.OpenReadStream(maxBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private void StartEdit(AgentConfirmCard card)
+    {
+        editing[card.ActionId] = new EditState { Title = card.Title, Text = card.Text };
+    }
+
+    private async Task SaveEditAsync(AiChatItem item, AgentConfirmCard card)
+    {
+        if (!editing.TryGetValue(card.ActionId, out var ed) || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        JsonObject args;
+        try { args = JsonNode.Parse(string.IsNullOrWhiteSpace(card.ArgsJson) ? "{}" : card.ArgsJson) as JsonObject ?? new JsonObject(); }
+        catch { args = new JsonObject(); }
+        if (card.Kind == "sms")
+        {
+            args["text"] = ed.Text ?? "";
+        }
+        else if (card.Kind == "marks")
+        {
+            args["entries"] = ed.Text ?? "";
+        }
+        else
+        {
+            args["title"] = ed.Title ?? "";
+            args["body"] = ed.Text ?? "";
+        }
+        busyCardId = card.ActionId;
+        try
+        {
+            var r = await AgentApi.ProposeAsync(Session.AccessToken, new AgentProposeRequest
+            {
+                ConversationId = Ai.ConversationId,
+                ReplacesActionId = card.ActionId,
+                ReplacesToken = card.Token,
+                ToolName = card.ToolName,
+                ArgsJson = args.ToJsonString()
+            });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded && r.Card is not null)
+            {
+                editing.Remove(card.ActionId);
+                var index = item.Cards.IndexOf(card);
+                if (index >= 0)
+                    item.Cards[index] = r.Card;
+                else
+                    item.Cards.Add(r.Card);
+            }
+            else
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    /// <summary>Inline routine editor "Apply": re-proposes the SAME card (no new draft, no credit) and shows the re-checked card.</summary>
+    private async Task ApplyRoutineEditAsync(AiChatItem item, AgentConfirmCard card, string argsJson)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        Ai.Notify();
+        try
+        {
+            var r = await AgentApi.ProposeAsync(Session.AccessToken, new AgentProposeRequest
+            {
+                ConversationId = Ai.ConversationId,
+                ReplacesActionId = card.ActionId,
+                ReplacesToken = card.Token,
+                ToolName = card.ToolName,
+                ArgsJson = argsJson
+            });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded && r.Card is not null)
+            {
+                routineEditing.Remove(card.ActionId);
+                var index = item.Cards.IndexOf(card);
+                if (index >= 0)
+                    item.Cards[index] = r.Card;
+                else
+                    item.Cards.Add(r.Card);
+                SupersedeOlderCards([r.Card]);
+                if (r.Card.RoutineEdit is { } e && e.Items.Any(i => i.Error.Length > 0))
+                    routineEditing.Add(r.Card.ActionId); // still red rows: keep the editor open on the fresh card
+            }
+            else
+            {
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task ConfirmAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        Ai.Notify();
+        try
+        {
+            var r = await AgentApi.ConfirmAsync(Session.AccessToken, new AgentConfirmRequest { ActionId = card.ActionId, Token = card.Token });
+            Ai.SetMeter(r.Meter);
+            if (r.Succeeded)
+            {
+                card.Status = "Executed";
+                Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged, Links = r.Links ?? [] });
+                // fee card with "print receipt": open the saved receipt's own page and its print (same as the visual mode)
+                if (card.Fee?.PrintReceipt == true && r.Links?.FirstOrDefault(l => l.Route.StartsWith("/accounts/receipt/", StringComparison.OrdinalIgnoreCase)) is { } receiptLink)
+                {
+                    Driver.QueuePrint(Uri.UnescapeDataString(receiptLink.Route["/accounts/receipt/".Length..]));
+                    await OpenPickAsync(receiptLink);
+                }
+                // visual mode: show the saved routine on its page beside the panel (routines have no on-page fill)
+                if (Driver.VisualOn && card.ToolName is "draft_class_routine" or "draft_exam_routine" && r.Links is { Count: > 0 } saved)
+                    await OpenPickAsync(saved[0]);
+            }
+            else
+            {
+                card.Status = r.Error switch
+                {
+                    "ai.actionExpired" => "Expired",
+                    "ai.failed" => "Failed",
+                    "ai.actionNotPending" or "ai.actionNotFound" or "ai.badToken" or "ai.tampered" or "ai.sessionChanged" => "Cancelled",
+                    _ => card.Status
+                };
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable"), NeedsPack = r.NeedsPack });
+            }
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task CancelAsync(AgentConfirmCard card)
+    {
+        if (busyCardId != 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busyCardId = card.ActionId;
+        try
+        {
+            var r = await AgentApi.CancelAsync(Session.AccessToken, new AgentCancelRequest { ActionId = card.ActionId, Token = card.Token });
+            if (r.Succeeded || r.Error is "ai.actionNotFound" or "ai.actionNotPending" or "ai.actionExpired")
+                card.Status = r.Error == "ai.actionExpired" ? "Expired" : "Cancelled";
+            else
+                Ai.Items.Add(new AiChatItem { Role = "error", Text = r.Message ?? r.Error ?? Locale.T("ai.unavailable") });
+        }
+        catch (Exception ex)
+        {
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = ex.Message });
+        }
+        finally
+        {
+            busyCardId = 0;
+            Ai.Notify();
+        }
+    }
+
+    private async Task MarkReadAsync()
+    {
+        Ai.MarkNotificationsReadLocal();
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try { await AgentApi.MarkNotificationsReadAsync(Session.AccessToken); }
+        catch { /* best effort */ }
+    }
+
+    public override void Dispose()
+    {
+        Ai.Changed -= OnChanged;
+        Driver.Changed -= OnChanged;
+        Ui.Changed -= OnChanged;
+        Session.Changed -= OnSessionChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+        if (voiceModule is not null)
+        {
+            var module = voiceModule;
+            voiceModule = null;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await module.InvokeVoidAsync("stop");
+                    await module.InvokeVoidAsync("stopListen");
+                    await module.InvokeVoidAsync("stopSpeaking");
+                    await module.DisposeAsync();
+                }
+                catch (Exception) { /* circuit gone */ }
+            });
+        }
+        voiceRef?.Dispose();
+        base.Dispose();
+    }
+}
