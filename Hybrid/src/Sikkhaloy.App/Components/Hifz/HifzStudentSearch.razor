@@ -1,13 +1,15 @@
 @inject ISyncApiClient Api
 @inject AppSession Session
 @inject AppLocale Locale
+@inject SyncEngine Sync
 @implements IDisposable
 
 <div class="hifz-search-wrap">
     <div class="hifz-search">
-        <label class="hifz-search-field">
+        <div class="hifz-search-field">
             <span class="hifz-search-ico">@SearchIco</span>
-            <input type="search"
+            <input type="text"
+                   inputmode="search"
                    autocomplete="off"
                    spellcheck="false"
                    value="@query"
@@ -22,7 +24,7 @@
             {
                 <button type="button" class="hifz-icon-btn" @onclick="ClearQuery" title="@Locale.T("hifz.changeStudent")">@CloseIco</button>
             }
-        </label>
+        </div>
         @if (open && !string.IsNullOrWhiteSpace(query))
         {
             <div class="hifz-suggest" role="listbox">
@@ -44,9 +46,10 @@
                                 class="hifz-suggest-item @(idx == active ? "is-on" : null)"
                                 role="option"
                                 @onclick="() => PickAsync(s)">
+                            @Avatar(s)
                             <strong>@s.ID</strong>
                             <span class="hifz-suggest-name">@s.Name</span>
-                            <span class="hifz-muted">@Meta(s)</span>
+                            <span class="hifz-suggest-meta">@Meta(s)</span>
                         </button>
                     }
                 }
@@ -57,7 +60,7 @@
     @if (Selected is { } picked)
     {
         <div class="hifz-who">
-            <span class="hifz-avatar">@Initial(picked.Name)</span>
+            @Avatar(picked)
             <div class="hifz-who-text">
                 <strong>@picked.Name</strong>
                 <span>@picked.ID · @Meta(picked)</span>
@@ -76,6 +79,7 @@
     private bool searching;
     private int active;
     private IReadOnlyList<HifzStudentPickDto> suggestions = [];
+    private readonly Dictionary<int, string> photos = [];
     private CancellationTokenSource? searchCts;
 
     private static readonly MarkupString SearchIco = Ico("""<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>""");
@@ -96,6 +100,47 @@
         if (!string.IsNullOrWhiteSpace(s.Section)) parts.Add(s.Section);
         if (!string.IsNullOrWhiteSpace(s.RollNo)) parts.Add(s.RollNo);
         return string.Join(" · ", parts);
+    }
+
+    private RenderFragment Avatar(HifzStudentPickDto s) => __builder =>
+    {
+        var url = PhotoOf(s);
+        if (!string.IsNullOrWhiteSpace(url))
+        {
+            <img class="hifz-avatar" src="@url" alt="" />
+        }
+        else
+        {
+            <span class="hifz-avatar">@Initial(s.Name)</span>
+        }
+    };
+
+    private string? PhotoOf(HifzStudentPickDto s)
+    {
+        if (photos.TryGetValue(s.StudentID, out var cached) && !string.IsNullOrWhiteSpace(cached))
+            return cached;
+        var schoolId = Session.Current?.SchoolID ?? 0;
+        return Sync.GetStudentPhotoDataUrl(schoolId, s.StudentID);
+    }
+
+    private async Task LoadPhotosAsync(IEnumerable<int> ids, CancellationToken ct = default)
+    {
+        var schoolId = Session.Current?.SchoolID ?? 0;
+        var need = ids.Where(id => id > 0).Distinct().ToList();
+        if (schoolId <= 0 || need.Count == 0)
+            return;
+        try
+        {
+            var map = await Sync.GetStudentPhotoUrlsAsync(schoolId, need, Session.AccessToken, ct);
+            foreach (var kv in map)
+                photos[kv.Key] = kv.Value;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
     }
 
     private async Task OnInput(ChangeEventArgs e)
@@ -152,6 +197,7 @@
                 return;
             }
             suggestions = await Api.SearchHifzStudentsAsync(Session.AccessToken, 0, q, 12, ct);
+            await LoadPhotosAsync(suggestions.Select(s => s.StudentID), ct);
         }
         catch (OperationCanceledException)
         {
@@ -174,6 +220,7 @@
         query = "";
         suggestions = [];
         Selected = s;
+        await LoadPhotosAsync([s.StudentID]);
         await SelectedChanged.InvokeAsync(s);
     }
 

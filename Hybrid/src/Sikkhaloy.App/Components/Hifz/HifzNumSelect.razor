@@ -1,18 +1,40 @@
 @inject AppLocale Locale
 
-<label class="hifz-field is-inline">
-    <span>@Label</span>
-    <select value="@Value" @onchange="OnChange" disabled="@Disabled">
-        @if (AllowEmpty)
-        {
-            <option value="0">—</option>
-        }
-        @for (var i = Min; i <= Max; i++)
-        {
-            <option value="@i">@(Locale.IsBengali ? HifzFormat.ToBn(i) : i.ToString())</option>
-        }
-    </select>
-</label>
+<div class="hifz-num @(open ? "is-open" : null) @(Disabled ? "is-disabled" : null)">
+    <span class="hifz-num-lbl">@Label</span>
+    <button type="button"
+            class="hifz-num-btn"
+            disabled="@Disabled"
+            aria-haspopup="listbox"
+            aria-expanded="@open"
+            aria-label="@Label"
+            @onclick="Toggle"
+            @onkeydown="OnKey">
+        <span class="hifz-num-val">@Display</span>
+        @Chevron
+    </button>
+    @if (open)
+    {
+        <div class="hifz-num-back" @onclick="Close" @onkeydown="OnKey"></div>
+        <div class="hifz-num-pop @GridClass" role="listbox" aria-label="@Label" @onclick:stopPropagation="true">
+            @if (AllowEmpty)
+            {
+                <button type="button" class="hifz-num-cell @(Value == 0 ? "is-on" : null)" role="option" aria-selected="@(Value == 0)" @onclick="() => PickAsync(0)">—</button>
+            }
+            @for (var i = Min; i <= Max; i++)
+            {
+                var n = i;
+                <button type="button"
+                        class="hifz-num-cell @(Value == n ? "is-on" : null)"
+                        role="option"
+                        aria-selected="@(Value == n)"
+                        @onclick="() => PickAsync(n)">
+                    @(Locale.IsBengali ? HifzFormat.ToBn(n) : n.ToString())
+                </button>
+            }
+        </div>
+    }
+</div>
 
 @code {
     [Parameter] public string Label { get; set; } = "";
@@ -24,10 +46,35 @@
     [Parameter] public bool AllowEmpty { get; set; }
     [Parameter] public bool Disabled { get; set; }
 
-    private async Task OnChange(ChangeEventArgs e)
+    private bool open;
+
+    private string Display =>
+        Value <= 0 && AllowEmpty
+            ? "—"
+            : (Locale.IsBengali ? HifzFormat.ToBn(Value) : Value.ToString());
+
+    private string GridClass => Max <= 20 ? "cols-20" : "cols-30";
+
+    private static readonly MarkupString Chevron = (MarkupString)"""<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>""";
+
+    private void Toggle()
     {
-        _ = int.TryParse(e.Value?.ToString(), out var n);
+        if (Disabled) return;
+        open = !open;
+    }
+
+    private void Close() => open = false;
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            open = false;
+    }
+
+    private async Task PickAsync(int n)
+    {
         Value = n;
+        open = false;
         await ValueChanged.InvokeAsync(n);
         await Changed.InvokeAsync();
     }
