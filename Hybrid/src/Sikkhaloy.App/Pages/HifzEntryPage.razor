@@ -306,7 +306,7 @@
                 <button type="button" class="hifz-icon-btn" @onclick="CloseOpeningPages" title="@Locale.T("hifz.close")">@CloseIco</button>
             </div>
             <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
-            <HifzSabakPageGrid Pages="OpenPagesView" PageClick="OnOpenPageClick" />
+            <HifzSabakPageGrid Pages="openPages" PageClick="OnOpenPageClick" />
             <div class="hifz-modal-summary">
                 <p class="hifz-total">@OpenSelectionText</p>
             </div>
@@ -411,8 +411,8 @@
     private HashSet<int> sabina = [];
     private string notes = "";
     private HashSet<int> openingParas = [];
-    private int? openPara, openPage, openLine;
-    private string? openPortion;
+    private int? openPara;
+    private Dictionary<int, string> openPages = new();
     private bool showOpenPages;
     private int? openPickPage;
     private bool sabakGiven = true;
@@ -516,9 +516,7 @@
         if (openPara != para)
         {
             openPara = para;
-            openPage = null;
-            openLine = null;
-            openPortion = null;
+            openPages = new Dictionary<int, string>();
         }
         OpenOpeningPages();
     }
@@ -526,9 +524,7 @@
     private void ClearOpenCurrent()
     {
         openPara = null;
-        openPage = null;
-        openLine = null;
-        openPortion = null;
+        openPages = new Dictionary<int, string>();
         CloseOpeningPages();
     }
 
@@ -552,20 +548,9 @@
     private void SetOpenPortion(int page, string? portion)
     {
         if (portion is null)
-        {
-            if (openPage == page)
-            {
-                openPage = null;
-                openLine = null;
-                openPortion = null;
-            }
-        }
+            openPages.Remove(page);
         else
-        {
-            openPage = page;
-            openPortion = portion;
-            openLine = PortionToLine(portion);
-        }
+            openPages[page] = portion;
         CloseOpenPortion();
     }
 
@@ -576,19 +561,10 @@
         else CloseOpeningPages();
     }
 
-    private Dictionary<int, string> OpenPagesView
-    {
-        get
-        {
-            var pages = new Dictionary<int, string>();
-            if (openPage is >= 1 and <= 20 && HifzFormat.IsPagePortion(openPortion))
-                pages[openPage.Value] = openPortion!;
-            return pages;
-        }
-    }
+    private IEnumerable<HifzSabakPageDto> OpenPageList =>
+        openPages.Select(kv => new HifzSabakPageDto { PageNo = kv.Key, Portion = kv.Value });
 
-    private string? OpenPortionOf(int page) =>
-        openPage == page && HifzFormat.IsPagePortion(openPortion) ? openPortion : null;
+    private string? OpenPortionOf(int page) => openPages.TryGetValue(page, out var p) ? p : null;
 
     private string OpenParaText =>
         openPara is >= 1 and <= 30
@@ -597,13 +573,28 @@
 
     private string OpenSelectionText =>
         openPara is >= 1 and <= 30
-            ? HifzFormat.FormatSabakPages(
-                openPara.Value,
-                openPage is >= 1 and <= 20 && HifzFormat.IsPagePortion(openPortion)
-                    ? [new HifzSabakPageDto { PageNo = openPage.Value, Portion = openPortion! }]
-                    : [],
-                Locale.IsBengali)
+            ? HifzFormat.FormatSabakPages(openPara.Value, OpenPageList, Locale.IsBengali)
             : (Locale.IsBengali ? "চলমান পারা বাছা হয়নি" : "No current para");
+
+    private int? OpenCursorPage => openPages.Count > 0 ? openPages.Keys.Max() : null;
+
+    private int? OpenCursorLine =>
+        OpenCursorPage is int page && openPages.TryGetValue(page, out var portion)
+            ? PortionToLine(portion)
+            : null;
+
+    private static Dictionary<int, string> OpeningPagesFromCursor(int? page, int? line)
+    {
+        var pages = new Dictionary<int, string>();
+        var portion = LineToPortion(line);
+        if (page is >= 1 and <= 20 && portion is not null)
+        {
+            for (var i = 1; i < page.Value; i++)
+                pages[i] = "Full";
+            pages[page.Value] = portion;
+        }
+        return pages;
+    }
 
     private static string? LineToPortion(int? line) => line switch
     {
@@ -707,9 +698,7 @@
             var opening = await Api.GetHifzOpeningAsync(Session.AccessToken, studentId);
             openingParas = opening.CompletedParas.ToHashSet();
             openPara = opening.CurrentPara;
-            openPage = opening.CurrentPage;
-            openLine = opening.CurrentLine;
-            openPortion = LineToPortion(opening.CurrentLine);
+            openPages = OpeningPagesFromCursor(opening.CurrentPage, opening.CurrentLine);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -1021,8 +1010,8 @@
                 StudentID = studentId,
                 CompletedParas = openingParas.OrderBy(x => x).ToList(),
                 CurrentPara = openPara is > 0 and <= 30 ? openPara : null,
-                CurrentPage = openPage is > 0 and <= 20 ? openPage : null,
-                CurrentLine = openLine is > 0 and <= 20 ? openLine : null
+                CurrentPage = OpenCursorPage,
+                CurrentLine = OpenCursorLine
             });
             if (r.Succeeded)
             {
