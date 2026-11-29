@@ -619,7 +619,6 @@ public sealed class HifzService
             })
             .ToList();
 
-        var weak = await WeakParasAsync(session, studentId, con, ct);
         dto.Paras = Enumerable.Range(1, 30).Select(p =>
         {
             var covered = pos.CoveredByPara.GetValueOrDefault(p);
@@ -637,8 +636,6 @@ public sealed class HifzService
                 status = "InProgress";
                 source = openingParas.Contains(p) ? "Opening" : "Sabak";
             }
-            if (weak.Contains(p) && status != "Remaining")
-                status = "Weak";
             return new HifzParaStatusDto
             {
                 ParaNo = p,

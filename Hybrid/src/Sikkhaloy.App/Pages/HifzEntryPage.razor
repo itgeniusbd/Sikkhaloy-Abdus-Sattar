@@ -255,20 +255,81 @@
                 @for (var p = 1; p <= 30; p++)
                 {
                     var para = p;
-                    <button type="button" class="hifz-cell @(openingParas.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(openingParas, para)">
+                    <button type="button" class="hifz-cell @(openingParas.Contains(para) ? "is-on" : null)" @onclick="() => ToggleOpeningDone(para)">
                         @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
                     </button>
                 }
             </div>
             <p class="hifz-range-lbl" style="margin-top:14px">@Locale.T("hifz.openingCurrent")</p>
-            <div class="hifz-grid3">
-                <HifzNumSelect Label="@Locale.T("hifz.para")" Value="openPara ?? 0" ValueChanged="v => openPara = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="30" />
-                <HifzNumSelect Label="@Locale.T("hifz.page")" Value="openPage ?? 0" ValueChanged="v => openPage = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="20" />
-                <HifzNumSelect Label="@Locale.T("hifz.line")" Value="openLine ?? 0" ValueChanged="v => openLine = v > 0 ? v : null" AllowEmpty="true" Min="1" Max="20" />
+            <div class="hifz-para-grid" role="listbox" aria-label="@Locale.T("hifz.openingCurrent")">
+                @for (var p = 1; p <= 30; p++)
+                {
+                    var para = p;
+                    var done = openingParas.Contains(para);
+                    var on = openPara == para;
+                    <button type="button"
+                            class="hifz-cell @(on ? "is-on" : null) @(done ? "is-locked" : null)"
+                            disabled="@done"
+                            role="option"
+                            aria-selected="@on"
+                            @onclick="() => SetOpenPara(para)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                    </button>
+                }
             </div>
+            @if (openPara is >= 1 and <= 30)
+            {
+                <div class="hifz-lesson-bar">
+                    <div class="hifz-total-block">
+                        <p class="hifz-total">@OpenSelectionText</p>
+                    </div>
+                    <div class="hifz-lesson-actions">
+                        <button type="button" class="hifz-btn" @onclick="OpenOpeningPages">@PagesIco <span>@Locale.T("hifz.choosePages")</span></button>
+                        <button type="button" class="hifz-btn" @onclick="ClearOpenCurrent">@CloseIco <span>@Locale.T("hifz.pageClear")</span></button>
+                    </div>
+                </div>
+            }
             <div class="hifz-modal-foot">
                 <button type="button" class="hifz-btn" @onclick="CloseSetup">@Locale.T("hifz.close")</button>
                 <button type="button" class="hifz-btn is-primary" disabled="@busy" @onclick="SaveOpeningAsync">@SaveIco <span>@Locale.T("hifz.openingSave")</span></button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showOpenPages)
+{
+    <div class="hifz-modal-back is-stack" role="presentation" tabindex="-1" @onkeydown="OnOpenModalKey" @onclick="CloseOpeningPages">
+        <div class="hifz-modal is-wide" role="dialog" aria-modal="true" aria-labelledby="hifz-open-pages-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="hifz-open-pages-title">@PagesIco @Locale.T("hifz.pickPagesTitle", OpenParaText)</h2>
+                <button type="button" class="hifz-icon-btn" @onclick="CloseOpeningPages" title="@Locale.T("hifz.close")">@CloseIco</button>
+            </div>
+            <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
+            <HifzSabakPageGrid Pages="OpenPagesView" PageClick="OnOpenPageClick" />
+            <div class="hifz-modal-summary">
+                <p class="hifz-total">@OpenSelectionText</p>
+            </div>
+            <div class="hifz-modal-foot">
+                <button type="button" class="hifz-btn is-primary" @onclick="CloseOpeningPages">@PagesDoneIco <span>@Locale.T("hifz.pagesDone")</span></button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (openPickPage is int openPicked)
+{
+    <div class="hifz-modal-back is-stack-2" role="presentation" tabindex="-1" @onkeydown="OnOpenModalKey" @onclick="CloseOpenPortion">
+        <div class="hifz-modal hifz-portion-modal" role="dialog" aria-modal="true" aria-labelledby="hifz-open-portion-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="hifz-open-portion-title">@PagesIco @Locale.T("hifz.pickPortionTitle", Locale.IsBengali ? HifzFormat.ToBn(openPicked) : openPicked.ToString())</h2>
+                <button type="button" class="hifz-icon-btn" @onclick="CloseOpenPortion" title="@Locale.T("hifz.close")">@CloseIco</button>
+            </div>
+            <div class="hifz-portion-list">
+                <button type="button" class="@(OpenPortionOf(openPicked) == "Full" ? "is-on" : null)" @onclick='() => SetOpenPortion(openPicked, "Full")'>@FullPageIco <span>@Locale.T("hifz.pageFull")</span></button>
+                <button type="button" class="@(OpenPortionOf(openPicked) == "FirstHalf" ? "is-on" : null)" @onclick='() => SetOpenPortion(openPicked, "FirstHalf")'>@FirstPageIco <span>@Locale.T("hifz.pageFirst")</span></button>
+                <button type="button" class="@(OpenPortionOf(openPicked) == "SecondHalf" ? "is-on" : null)" @onclick='() => SetOpenPortion(openPicked, "SecondHalf")'>@SecondPageIco <span>@Locale.T("hifz.pageSecond")</span></button>
+                <button type="button" class="is-clear" @onclick="() => SetOpenPortion(openPicked, null)">@CloseIco <span>@Locale.T("hifz.pageClear")</span></button>
             </div>
         </div>
     </div>
@@ -351,6 +412,9 @@
     private string notes = "";
     private HashSet<int> openingParas = [];
     private int? openPara, openPage, openLine;
+    private string? openPortion;
+    private bool showOpenPages;
+    private int? openPickPage;
     private bool sabakGiven = true;
     private string? noSabakReason;
     private int cursorPara, cursorPage;
@@ -431,7 +495,131 @@
         showOpening = true;
     }
 
-    private void CloseSetup() => showOpening = false;
+    private void CloseSetup()
+    {
+        CloseOpeningPages();
+        showOpening = false;
+    }
+
+    private void ToggleOpeningDone(int para)
+    {
+        if (!openingParas.Add(para))
+            openingParas.Remove(para);
+        else if (openPara == para)
+            ClearOpenCurrent();
+    }
+
+    private void SetOpenPara(int para)
+    {
+        if (openingParas.Contains(para))
+            return;
+        if (openPara != para)
+        {
+            openPara = para;
+            openPage = null;
+            openLine = null;
+            openPortion = null;
+        }
+        OpenOpeningPages();
+    }
+
+    private void ClearOpenCurrent()
+    {
+        openPara = null;
+        openPage = null;
+        openLine = null;
+        openPortion = null;
+        CloseOpeningPages();
+    }
+
+    private void OpenOpeningPages()
+    {
+        if (openPara is < 1 or > 30) return;
+        showOpenPages = true;
+        openPickPage = null;
+    }
+
+    private void CloseOpeningPages()
+    {
+        showOpenPages = false;
+        openPickPage = null;
+    }
+
+    private void OnOpenPageClick(int page) => openPickPage = page;
+
+    private void CloseOpenPortion() => openPickPage = null;
+
+    private void SetOpenPortion(int page, string? portion)
+    {
+        if (portion is null)
+        {
+            if (openPage == page)
+            {
+                openPage = null;
+                openLine = null;
+                openPortion = null;
+            }
+        }
+        else
+        {
+            openPage = page;
+            openPortion = portion;
+            openLine = PortionToLine(portion);
+        }
+        CloseOpenPortion();
+    }
+
+    private void OnOpenModalKey(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape") return;
+        if (openPickPage is not null) CloseOpenPortion();
+        else CloseOpeningPages();
+    }
+
+    private Dictionary<int, string> OpenPagesView
+    {
+        get
+        {
+            var pages = new Dictionary<int, string>();
+            if (openPage is >= 1 and <= 20 && HifzFormat.IsPagePortion(openPortion))
+                pages[openPage.Value] = openPortion!;
+            return pages;
+        }
+    }
+
+    private string? OpenPortionOf(int page) =>
+        openPage == page && HifzFormat.IsPagePortion(openPortion) ? openPortion : null;
+
+    private string OpenParaText =>
+        openPara is >= 1 and <= 30
+            ? (Locale.IsBengali ? HifzFormat.ToBn(openPara.Value) : openPara.Value.ToString())
+            : "—";
+
+    private string OpenSelectionText =>
+        openPara is >= 1 and <= 30
+            ? HifzFormat.FormatSabakPages(
+                openPara.Value,
+                openPage is >= 1 and <= 20 && HifzFormat.IsPagePortion(openPortion)
+                    ? [new HifzSabakPageDto { PageNo = openPage.Value, Portion = openPortion! }]
+                    : [],
+                Locale.IsBengali)
+            : (Locale.IsBengali ? "চলমান পারা বাছা হয়নি" : "No current para");
+
+    private static string? LineToPortion(int? line) => line switch
+    {
+        >= 1 and <= 10 => "FirstHalf",
+        >= 11 and <= 19 => "SecondHalf",
+        20 => "Full",
+        _ => null
+    };
+
+    private static int? PortionToLine(string? portion) => portion switch
+    {
+        "Full" => 20,
+        "FirstHalf" => 10,
+        "SecondHalf" => 20,
+        _ => null
+    };
 
     private void ShowPopup(string? text, bool error)
     {
@@ -521,6 +709,7 @@
             openPara = opening.CurrentPara;
             openPage = opening.CurrentPage;
             openLine = opening.CurrentLine;
+            openPortion = LineToPortion(opening.CurrentLine);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -837,7 +1026,7 @@
             });
             if (r.Succeeded)
             {
-                showOpening = false;
+                CloseSetup();
                 ShowPopup(r.Message ?? Locale.T("hifz.savedOpening"), false);
             }
             else ShowPopup(r.Error ?? r.Message ?? Locale.T("hifz.saveFailed"), true);

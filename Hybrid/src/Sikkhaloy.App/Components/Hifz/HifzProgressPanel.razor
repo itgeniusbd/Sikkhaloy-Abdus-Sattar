@@ -148,7 +148,6 @@
                         "Complete" when p.Source == "Opening" => "is-open",
                         "Complete" => "is-sabak",
                         "InProgress" => "is-now",
-                        "Weak" => "is-weak",
                         _ => ""
                     };
                     <span class="hifz-cell @cls" title="@p.Status">@(Locale.IsBengali ? HifzFormat.ToBn(p.ParaNo) : p.ParaNo.ToString())</span>
@@ -158,7 +157,6 @@
                 <span><i class="open"></i>@Locale.T("hifz.done") (@(Locale.IsBengali ? "সেটআপ" : "setup"))</span>
                 <span><i class="sabak"></i>@Locale.T("hifz.done") (@(Locale.IsBengali ? "সবক" : "sabak"))</span>
                 <span><i class="now"></i>@Locale.T("hifz.current")</span>
-                <span><i class="weak"></i>@Locale.T("hifz.weak")</span>
                 <span><i class="left"></i>@Locale.T("hifz.left")</span>
             </p>
         </section>
@@ -241,7 +239,7 @@
                                 }
                                 @if (!ShowAnyDayMetric)
                                 {
-                                    <td class="hifz-empty">—</td>
+                                    <td class="hifz-dash">—</td>
                                 }
                             </tr>
                         }
@@ -391,7 +389,7 @@
         if (!string.IsNullOrWhiteSpace(reason))
             return "hifz-miss";
         if (string.IsNullOrWhiteSpace(text) || text.Trim() == "—")
-            return "hifz-empty";
+            return "hifz-dash";
         return null;
     }
 
