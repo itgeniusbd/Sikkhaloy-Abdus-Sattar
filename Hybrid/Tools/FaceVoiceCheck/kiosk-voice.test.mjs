@@ -206,5 +206,17 @@ const ok200 = async () => ({ status: 200, blob: mp3() });
     await wait(30);
     check('a new voice tag removes the saved lines of the old voice from the tablet', [...caches.stores.get(CACHE_NAME).keys()].every(k => k.includes('/newtag111/')) && caches.stores.get(CACHE_NAME).size === 0);
 }
+// ---- ElevenLabs credits finished: the server answers with the normal voice (X-Voice-Fallback) - played, but never kept under the ElevenLabs voice
+{
+    const caches = fakeCaches();
+    const a = setup({ fetchLine: async () => ({ status: 200, blob: mp3(), fallback: true }), caches, provider: 'elevenlabs' });
+    a.voice.announce('ok', person); await wait(40);
+    check('credit fallback: the normal voice line is played', a.log.played.length === 1 && a.log.fetches.length === 1);
+    check('credit fallback: it is NOT saved on the tablet (no ElevenLabs cache entry, so a recharge brings the ElevenLabs voice back at once)', !caches.stores.has(CACHE_NAME) || caches.stores.get(CACHE_NAME).size === 0);
+    a.voice.announce('dup', null); await wait(40);
+    const again = setup({ fetchLine: async () => ({ status: 200, blob: mp3() }), caches, provider: 'elevenlabs' });
+    again.voice.announce('ok', person); await wait(40);
+    check('credit fallback: after a recharge the same line is fetched again (not served from an old fallback copy) and then kept', again.log.fetches.length === 1 && caches.stores.get(CACHE_NAME).size === 1);
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
