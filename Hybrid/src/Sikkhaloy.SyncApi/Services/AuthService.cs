@@ -58,7 +58,7 @@ public sealed class AuthService
             return Fail("login.badPassword");
 
         var role = await ReadRoleAsync(con, userName, cancellationToken);
-        if (role is null || (!OfficeRoles.Contains(role) && !AuthorityRoles.Contains(role) && !IsStudentRole(role) && !IsTeacherRole(role)))
+        if (role is null || (!OfficeRoles.Contains(role) && !AuthorityRoles.Contains(role) && !IsStudentRole(role) && !IsTeacherRole(role) && !IsDonorRole(role)))
             return Fail("login.role");
 
         var deviceId = string.IsNullOrWhiteSpace(request.DeviceId)
@@ -117,6 +117,31 @@ public sealed class AuthService
                     StudentCode = student.Value.StudentCode,
                     ClassName = student.Value.ClassName,
                     SectionName = student.Value.SectionName
+                }
+            };
+        }
+
+        if (IsDonorRole(role))
+        {
+            var donor = await ReadDonorProfileAsync(con, userName, cancellationToken);
+            if (donor is null)
+                return Fail("login.noYear");
+
+            return new LoginResponse
+            {
+                Succeeded = true,
+                Session = new SessionSnapshot
+                {
+                    UserName = userName,
+                    Role = role,
+                    SchoolID = donor.Value.SchoolID,
+                    SchoolName = donor.Value.SchoolName,
+                    RegistrationID = donor.Value.RegistrationID,
+                    EducationYearID = donor.Value.EducationYearID,
+                    DeviceId = deviceId,
+                    DisplayName = string.IsNullOrWhiteSpace(donor.Value.DisplayName)
+                        ? userName
+                        : donor.Value.DisplayName
                 }
             };
         }
@@ -247,6 +272,39 @@ WHERE u.LoweredUserName = LOWER(@UserName)";
 
     private static bool IsTeacherRole(string role) =>
         string.Equals(role, "Teacher", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDonorRole(string role) =>
+        string.Equals(role, "Donor", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<(int SchoolID, string SchoolName, int RegistrationID, int EducationYearID, string DisplayName)?> ReadDonorProfileAsync(
+        SqlConnection con, string userName, CancellationToken cancellationToken)
+    {
+        const string sql = """
+SELECT TOP 1
+    r.SchoolID,
+    s.SchoolName,
+    r.RegistrationID,
+    ISNULL(y.EducationYearID, 0) AS EducationYearID,
+    ISNULL(NULLIF(LTRIM(RTRIM(m.MemberName)), N''), r.UserName) AS DisplayName
+FROM dbo.Registration AS r
+INNER JOIN dbo.SchoolInfo AS s ON s.SchoolID = r.SchoolID
+LEFT JOIN dbo.CommitteeMember AS m ON m.CommitteeMemberId = r.CommitteeMemberId
+LEFT JOIN dbo.Education_Year_User AS y ON y.RegistrationID = r.RegistrationID
+WHERE r.UserName = @UserName AND r.Category = N'Donor' AND r.Validation = N'Valid'
+ORDER BY y.EducationYearID DESC
+""";
+        await using var cmd = new SqlCommand(sql, con);
+        cmd.Parameters.AddWithValue("@UserName", userName);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+        return (
+            reader.GetInt32(0),
+            reader.GetString(1),
+            reader.GetInt32(2),
+            reader.GetInt32(3),
+            reader.GetString(4));
+    }
 
     private static async Task<(int SchoolID, string SchoolName, int RegistrationID, int EducationYearID, string DisplayName, int StudentID, int StudentClassID, int ClassID, string StudentCode, string ClassName, string SectionName)?> ReadStudentProfileAsync(
         SqlConnection con, string userName, CancellationToken cancellationToken)

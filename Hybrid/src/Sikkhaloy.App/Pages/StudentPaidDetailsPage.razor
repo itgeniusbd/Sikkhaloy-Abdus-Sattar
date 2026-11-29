@@ -87,7 +87,7 @@
             }
         </div>
         <div class="paid-table-wrap">
-        <table class="mgrid paid-grid">
+        <table class="mgrid paid-grid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("rpt.receipt")</th>
@@ -110,21 +110,21 @@
             @foreach (var rec in data.Receipts)
             {
                 <tr>
-                    <td>@rec.ReceiptNo</td>
-                    <td>@rec.ID</td>
-                    <td>@rec.Name</td>
-                    <td>@rec.RollNo</td>
-                    <td>@rec.ClassName</td>
-                    <td>@rec.Section</td>
-                    <td class="paid-lines">
+                    <td data-label="@Locale.T("rpt.receipt")">@rec.ReceiptNo</td>
+                    <td data-label="ID">@rec.ID</td>
+                    <td data-label="@Locale.T("rpt.name")">@rec.Name</td>
+                    <td data-label="@Locale.T("rpt.rollNo")">@rec.RollNo</td>
+                    <td data-label="@Locale.T("rpt.class")">@rec.ClassName</td>
+                    <td data-label="@Locale.T("students.section")">@rec.Section</td>
+                    <td data-label="@Locale.T("rpt.paidDetails")" class="paid-lines">
                         @foreach (var line in rec.Details)
                         {
                             <p>@line</p>
                         }
                     </td>
-                    <td class="num">@Tk(rec.TotalAmount)</td>
-                    <td class="paid-when">@PaidWhen(rec.PaidDate)</td>
-                    <td class="paid-who">@Who(rec.ReceivedByID, rec.ReceivedBy, rec.ReceivedByRole)<small class="paid-role">@RoleText(rec.ReceivedByRole)</small></td>
+                    <td data-label="@Locale.T("rpt.total")" class="num">@Tk(rec.TotalAmount)</td>
+                    <td data-label="@Locale.T("rpt.pDate")" class="paid-when">@PaidWhen(rec.PaidDate)</td>
+                    <td data-label="@Locale.T("rpt.receivedBy")" class="paid-who">@Who(rec.ReceivedByID, rec.ReceivedBy, rec.ReceivedByRole)<small class="paid-role">@RoleText(rec.ReceivedByRole)</small></td>
                 </tr>
             }
             </tbody>

@@ -16,11 +16,24 @@ namespace Sikkhaloy.SyncApi.Controllers;
 public sealed class AgentController : ControllerBase
 {
     private readonly AgentService _agent;
+    private readonly AgentVoiceService _voice;
 
-    public AgentController(AgentService agent)
+    public AgentController(AgentService agent, AgentVoiceService voice)
     {
         _agent = agent;
+        _voice = voice;
     }
+
+    /// <summary>Conversation mode: the reply spoken in the school's voice (ElevenLabs billed in AI credits like the kiosk), else UseBrowser.</summary>
+    [HttpPost("speak")]
+    public async Task<ActionResult<AgentSpeakResult>> Speak([FromBody] AgentSpeakRequest? request, CancellationToken ct) =>
+        Ok(await _voice.SpeakAsync(JwtTokenService.FromPrincipal(User), request, ct));
+
+    /// <summary>Server speech-to-text fallback (off unless AgentVoice:Stt:Enabled; credit-billed). The audio is not stored.</summary>
+    [HttpPost("transcribe")]
+    [RequestSizeLimit(6_000_000)]
+    public async Task<ActionResult<AgentTranscribeResult>> Transcribe([FromBody] AgentTranscribeRequest? request, CancellationToken ct) =>
+        Ok(await _voice.TranscribeAsync(JwtTokenService.FromPrincipal(User), request, ct));
 
     [HttpGet("status")]
     public async Task<ActionResult<AgentStatusDto>> Status(CancellationToken ct) =>

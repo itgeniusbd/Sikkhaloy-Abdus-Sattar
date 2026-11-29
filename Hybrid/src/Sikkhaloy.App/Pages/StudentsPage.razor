@@ -135,7 +135,7 @@
     </div>
 
     <div class="records-wrap">
-        <table class="records-table">
+        <table class="records-table tbl-cards">
             <thead>
                 <tr>
                     <th class="@ColClass("photo")">@Locale.T("students.photo")</th>
@@ -171,7 +171,7 @@
                 @foreach (var student in visibleRows)
                 {
                     <tr>
-                        <td class="@ColClass("photo")">
+                        <td data-label="@Locale.T("students.photo")" class="@ColClass("photo")">
                             @if (!string.IsNullOrWhiteSpace(student.PhotoDataUrl))
                             {
                                 <img class="list-photo" src="@student.PhotoDataUrl" alt="" />
@@ -181,23 +181,23 @@
                                 <span class="list-photo empty"></span>
                             }
                         </td>
-                        <td class="@ColClass("id")"><a class="name-link" href="@DetailsHref(student)">@student.StudentCode</a></td>
-                        <td class="@ColClass("name")"><a class="name-link" href="@DetailsHref(student)">@student.StudentsName</a></td>
-                        <td class="@ColClass("father")">@student.FathersName</td>
-                        <td class="@ColClass("mother")">@student.MothersName</td>
-                        <td class="@ColClass("blood")">@student.BloodGroup</td>
-                        <td class="@ColClass("roll")">@student.RollNo</td>
-                        <td class="@ColClass("gender")">@GenderLabel(student.Gender)</td>
-                        <td class="@ColClass("phone")">@student.SMSPhoneNo</td>
-                        <td class="@($"{ColClass("address")} stu-addr")">@AddressOf(student)</td>
-                        <td class="@ColClass("religion")">@student.Religion</td>
-                        <td class="@ColClass("class")">@ClassOf(student)</td>
-                        <td class="@ColClass("group")">@student.GroupName</td>
-                        <td class="@ColClass("section")">@student.SectionName</td>
-                        <td class="@ColClass("shift")">@student.ShiftName</td>
-                        <td class="@ColClass("dob")">@(student.DateofBirth?.ToString("dd MMM yyyy"))</td>
-                        <td class="@ColClass("admission")">@(student.AdmissionDate?.ToString("d MMM yyyy"))</td>
-                        <td class="@ColClass("sync")">@student.SyncStatus</td>
+                        <td data-label="@Locale.T("students.id")" class="@ColClass("id")"><a class="name-link" href="@DetailsHref(student)">@student.StudentCode</a></td>
+                        <td data-label="@Locale.T("students.name")" class="@ColClass("name")"><a class="name-link" href="@DetailsHref(student)">@student.StudentsName</a></td>
+                        <td data-label="@Locale.T("students.father")" class="@ColClass("father")">@student.FathersName</td>
+                        <td data-label="@Locale.T("students.mother")" class="@ColClass("mother")">@student.MothersName</td>
+                        <td data-label="@Locale.T("students.blood")" class="@ColClass("blood")">@student.BloodGroup</td>
+                        <td data-label="@Locale.T("students.roll")" class="@ColClass("roll")">@student.RollNo</td>
+                        <td data-label="@Locale.T("students.gender")" class="@ColClass("gender")">@GenderLabel(student.Gender)</td>
+                        <td data-label="@Locale.T("students.phone")" class="@ColClass("phone")">@student.SMSPhoneNo</td>
+                        <td data-label="@Locale.T("students.address")" class="@($"{ColClass("address")} stu-addr")">@AddressOf(student)</td>
+                        <td data-label="@Locale.T("students.religion")" class="@ColClass("religion")">@student.Religion</td>
+                        <td data-label="@Locale.T("students.class")" class="@ColClass("class")">@ClassOf(student)</td>
+                        <td data-label="@Locale.T("students.group")" class="@ColClass("group")">@student.GroupName</td>
+                        <td data-label="@Locale.T("students.section")" class="@ColClass("section")">@student.SectionName</td>
+                        <td data-label="@Locale.T("students.shift")" class="@ColClass("shift")">@student.ShiftName</td>
+                        <td data-label="@Locale.T("students.dob")" class="@ColClass("dob")">@(student.DateofBirth?.ToString("dd MMM yyyy"))</td>
+                        <td data-label="@Locale.T("students.admissionDate")" class="@ColClass("admission")">@(student.AdmissionDate?.ToString("d MMM yyyy"))</td>
+                        <td data-label="@Locale.T("students.syncCol")" class="@ColClass("sync")">@student.SyncStatus</td>
                         <td class="no-print"><a class="cls-act cls-act-edit" href="@($"students/{student.LocalId}")">@Locale.T("students.edit")</a></td>
                     </tr>
                 }

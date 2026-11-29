@@ -36,6 +36,7 @@ public sealed partial class FaceAttendanceService
     // the worker's config (FaceAutoAbsent:*), also used by the catch-up that runs when the settings page is saved
     private readonly AutoAbsentPolicy _autoAbsentPolicy;
     private readonly IConfiguration? _config;
+    private readonly Voice.IFaceVoiceCredits? _credits;
     private readonly TimeSpan _autoAbsentGrace;
     private readonly bool _autoAbsentEnabled;
 
@@ -47,8 +48,10 @@ public sealed partial class FaceAttendanceService
         IWebHostEnvironment env,
         Push.PushNotifier push,
         ILogger<FaceAttendanceService> log,
-        IConfiguration? config = null)
+        IConfiguration? config = null,
+        Voice.IFaceVoiceCredits? credits = null)
     {
+        _credits = credits;
         _config = config;
         ProofPolicy = FaceProofPolicy.FromConfig(config);
         _autoAbsentPolicy = config is null ? new AutoAbsentPolicy() : AutoAbsentPolicy.FromConfig(config);

@@ -58,14 +58,14 @@
     }
 
     <NetBanner Text="@error" />
-    @if (!string.IsNullOrWhiteSpace(ok)) { <div class="ok">@ok</div> }
+    @if (!string.IsNullOrWhiteSpace(ok)) { <div class="ok" style="white-space:pre-line">@ok</div> }
 
     @if (!byId && searched)
     {
         @if (data?.Students.Count > 0)
         {
             <div class="due-class-line">@ClassDueLine</div>
-            <table class="mgrid">
+            <table class="mgrid tbl-cards">
                 <thead>
                     <tr>
                         <th class="no-print due-check">
@@ -89,11 +89,11 @@
                         <td class="no-print due-check">
                             <input type="checkbox" checked="@on" @onchange="e => Toggle(row.ID, (bool)e.Value!)" />
                         </td>
-                        <td>@row.ID</td>
-                        <td>@row.RollNo</td>
-                        <td>@row.Name</td>
-                        <td class="num due-amt">@Tk(row.Due)</td>
-                        <td>@row.Phone</td>
+                        <td data-label="@Locale.T("students.id")">@row.ID</td>
+                        <td data-label="@Locale.T("rpt.roll")">@row.RollNo</td>
+                        <td data-label="@Locale.T("rpt.name")">@row.Name</td>
+                        <td data-label="@Locale.T("rpt.due")" class="num due-amt">@Tk(row.Due)</td>
+                        <td data-label="@Locale.T("rpt.phone")">@row.Phone</td>
                     </tr>
                 }
                 </tbody>
@@ -101,6 +101,7 @@
             <div class="due-actions no-print">
                 <div class="due-sms-box">@Locale.T("rpt.smsTemplate")</div>
                 <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SendSmsAsync">@Locale.T("rpt.sendSms")</button>
+                <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SendPushAsync">@Locale.T("rpt.sendPush")</button>
                 <button type="button" class="acc-btn acc-btn-ghost" disabled="@busy" @onclick="ViewAsync">@Locale.T("rpt.viewBtn")</button>
                 <button type="button" class="acc-btn acc-btn-ghost" disabled="@busy" @onclick="PrintAsync">@Locale.T("rpt.print")</button>
             </div>
@@ -127,7 +128,7 @@
                 <li class="due-total"><b>@Locale.T("rpt.due"):</b> @Tk(idStudent.Due) @Locale.T("acc.tk")</li>
             </ul>
         </div>
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("acc.role")</th>
@@ -149,13 +150,13 @@
                 @foreach (var line in idDetail.Lines)
                 {
                     <tr>
-                        <td>@line.Role</td>
-                        <td>@line.PayFor</td>
-                        <td class="num">@Tk(line.Amount)</td>
-                        <td class="num">@Tk(line.LateFee)</td>
-                        <td class="num">@Tk(line.Paid)</td>
-                        <td class="num due-amt">@Tk(line.Due)</td>
-                        <td>@line.EndDate.ToString("d MMM yyyy")</td>
+                        <td data-label="@Locale.T("acc.role")">@line.Role</td>
+                        <td data-label="@Locale.T("rpt.payFor")">@line.PayFor</td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num">@Tk(line.Amount)</td>
+                        <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(line.LateFee)</td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(line.Paid)</td>
+                        <td data-label="@Locale.T("rpt.due")" class="num due-amt">@Tk(line.Due)</td>
+                        <td data-label="@Locale.T("rpt.endDate")">@line.EndDate.ToString("d MMM yyyy")</td>
                     </tr>
                 }
             }
@@ -164,6 +165,7 @@
         <div class="due-actions no-print">
             <div class="due-sms-box">@Locale.T("rpt.smsTemplate")</div>
             <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SendSmsAsync">@Locale.T("rpt.sendSms")</button>
+                <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="SendPushAsync">@Locale.T("rpt.sendPush")</button>
             <button type="button" class="acc-btn acc-btn-ghost" disabled="@busy" @onclick="PrintAsync">@Locale.T("rpt.print")</button>
         </div>
     }
@@ -182,7 +184,7 @@
                 {
                     <div class="due-print-block">
                     <div class="due-head">@Locale.T("rpt.dueHead", item.Name, item.ClassName ?? "", item.RollNo ?? "", item.ID, item.Phone ?? "")</div>
-                    <table class="mgrid">
+                    <table class="mgrid tbl-cards">
                         <thead>
                             <tr>
                                 <th>@Locale.T("acc.role")</th>
@@ -198,13 +200,13 @@
                         @foreach (var line in item.Lines)
                         {
                             <tr>
-                                <td>@line.Role</td>
-                                <td>@line.PayFor</td>
-                                <td class="num">@Tk(line.Amount)</td>
-                                <td class="num">@Tk(line.LateFee)</td>
-                                <td class="num">@Tk(line.Discount)</td>
-                                <td class="num">@Tk(line.Paid)</td>
-                                <td class="num due-amt">@Tk(line.Due)</td>
+                                <td data-label="@Locale.T("acc.role")">@line.Role</td>
+                                <td data-label="@Locale.T("rpt.payFor")">@line.PayFor</td>
+                                <td data-label="@Locale.T("rpt.fee")" class="num">@Tk(line.Amount)</td>
+                                <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(line.LateFee)</td>
+                                <td data-label="@Locale.T("rpt.concession")" class="num">@Tk(line.Discount)</td>
+                                <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(line.Paid)</td>
+                                <td data-label="@Locale.T("rpt.due")" class="num due-amt">@Tk(line.Due)</td>
                             </tr>
                         }
                         </tbody>
@@ -398,7 +400,11 @@
         finally { busy = false; }
     }
 
-    private async Task SendSmsAsync()
+    private Task SendSmsAsync() => SendDueAsync("sms");
+
+    private Task SendPushAsync() => SendDueAsync("push");
+
+    private async Task SendDueAsync(string channel)
     {
         var ids = PickedIds();
         if (ids.Count == 0) { error = Locale.T("rpt.needSelect"); return; }
@@ -411,15 +417,57 @@
             var result = await Api.SendDueSmsAsync(Session.AccessToken, new DueSmsRequest
             {
                 Ids = ids,
-                RoleId = byId ? "%" : roleId
+                RoleId = byId ? "%" : roleId,
+                Channel = channel
             });
-            if (!string.IsNullOrWhiteSpace(result.Error))
+            var lines = DueSummaryLines(result);
+            if (!string.IsNullOrWhiteSpace(result.Error) && result.Summary is null)
                 error = Locale.T(result.Error);
-            else
+            else if (result.Summary is null)
                 ok = Locale.T("rpt.smsSent", result.Saved, result.Failed);
+            else
+            {
+                // one clear result: how many SMS and pushes went out, and why the rest did not
+                if (result.Summary.SmsSent > 0 || result.Summary.PushQueued > 0)
+                    ok = string.Join("\n", lines);
+                else
+                    error = string.Join(" ", lines);
+            }
         }
         catch (Exception ex) { error = ex.Message; }
         finally { busy = false; }
+    }
+
+    private List<string> DueSummaryLines(AccountsResult result)
+    {
+        var lines = new List<string>();
+        if (result.Summary is not { } s)
+            return lines;
+        // each button reports only its own channel
+        if (!s.PushOnly)
+        {
+            if (s.SmsLowBalance)
+                lines.Add(Locale.T("rpt.dueSmsLow", s.SmsBalance, s.SmsNeeded));
+            else if (s.SmsNeeded == 0 && s.SmsSent == 0)
+                lines.Add(Locale.T("rpt.dueSmsNone"));
+            else
+                lines.Add(Locale.T("rpt.dueSmsLine", s.SmsSent, s.SmsFailed, s.NoPhone, s.NoDue));
+            return lines;
+        }
+        if (s.PushOff == "off")
+            lines.Add(Locale.T("rpt.duePushOff"));
+        else if (s.PushOff == "payment")
+            lines.Add(Locale.T("rpt.duePushPay"));
+        else
+        {
+            lines.Add(Locale.T("rpt.duePushLine", Locale.T("rpt.dueMode." + (s.PushMode == "voice" ? "voice" : "text")),
+                s.PushQueued, s.PushNoDevice));
+            if (s.PushDuplicate > 0)
+                lines.Add(Locale.T("rpt.duePushDup", s.PushDuplicate));
+            if (s.NoDue > 0)
+                lines.Add(Locale.T("rpt.duePushNoDue", s.NoDue));
+        }
+        return lines;
     }
 
     private void CloseDetails() => details.Clear();

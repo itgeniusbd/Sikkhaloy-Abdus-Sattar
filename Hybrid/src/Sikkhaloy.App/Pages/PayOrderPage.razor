@@ -2,6 +2,7 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject NavigationManager Nav
 
 <div class="card sa-page si-info-page acc-page acc-mod-page po-page">
     <header class="sa-head no-print">
@@ -24,6 +25,45 @@
                 }
             </select>
         </section>
+        @if (groups.Count > 0)
+        {
+            <section class="sal-box is-group">
+                <span class="sal-box-h">@Locale.T("si.group")</span>
+                <select @bind="groupInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allGroup")</option>
+                    @foreach (var item in groups)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
+        @if (sections.Count > 0)
+        {
+            <section class="sal-box is-section">
+                <span class="sal-box-h">@Locale.T("si.section")</span>
+                <select @bind="sectionInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allSection")</option>
+                    @foreach (var item in sections)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
+        @if (shifts.Count > 0)
+        {
+            <section class="sal-box is-shift">
+                <span class="sal-box-h">@Locale.T("si.shift")</span>
+                <select @bind="shiftInput" @bind:after="OnPartChanged" disabled="@busy">
+                    <option value="0">@Locale.T("si.allShift")</option>
+                    @foreach (var item in shifts)
+                    {
+                        <option value="@item.ServerId">@item.Name</option>
+                    }
+                </select>
+            </section>
+        }
         <section class="sal-box is-group">
             <span class="sal-box-h">@Locale.T("acc.allStudentKind")</span>
             <select @bind="studentKind" disabled="@busy">
@@ -32,9 +72,25 @@
                 <option value="0">@Locale.T("acc.oldStudent")</option>
             </select>
         </section>
-        <section class="sal-box is-sid acc-grow">
+        <section class="sal-box is-sid acc-grow po-id-box">
             <span class="sal-box-h">@Locale.T("acc.idsHint")</span>
-            <input class="si-find-input" type="text" placeholder="@Locale.T("acc.idsHint")" @bind="idText" disabled="@busy" />
+            <input class="si-find-input" type="text" autocomplete="off" spellcheck="false" placeholder="@Locale.T("acc.idsHint")" value="@idText" @oninput="OnIdInput" @onkeydown="OnIdKey" disabled="@busy" />
+            @if (showSuggest)
+            {
+                <div class="id-suggest">
+                    @foreach (var item in suggestions)
+                    {
+                        <button type="button" class="@(item.ID == highlightId ? "active" : null)" @onmousedown:preventDefault @onclick="() => PickSuggestAsync(item.ID)">
+                            <strong>@item.ID</strong>
+                            <span>@item.Name</span>
+                            @if (!string.IsNullOrWhiteSpace(item.ClassName))
+                            {
+                                <em>@item.ClassName</em>
+                            }
+                        </button>
+                    }
+                </div>
+            }
         </section>
         <button type="button" class="sal-gen" disabled="@busy" @onclick="FindIdsAsync">@Locale.T("acc.findStudent")</button>
     </div>
@@ -99,18 +155,14 @@
         </section>
     }
 
-    @if (HasSelection)
-    {
-        <div class="sal-bar no-print po-action">
-            <button type="button" class="sal-gen" disabled="@busy" @onclick="SaveAsync">@Locale.T("acc.payOrder")</button>
-        </div>
-    }
-
     @if (unassignedOne.Count > 0)
     {
         <section class="po-section is-open">
-            <div class="po-section-head">@Locale.T("acc.unassignedOne")</div>
-            @FeeTable(unassignedOne)
+            <div class="po-section-head">
+                <span>@Locale.T("acc.unassignedOne")</span>
+                <button type="button" class="acc-btn acc-btn-ghost acc-mini acc-head-fill" disabled="@busy" @onclick="FillUnassignedOne">@Locale.T("acc.fillSession")</button>
+            </div>
+            @FeeTable(unassignedOne, true)
         </section>
     }
 
@@ -120,29 +172,47 @@
             <div class="po-section-head">@Locale.T("acc.unassignedMulti")</div>
             @foreach (var group in unassignedMulti)
             {
-                @MultiBlock(group)
+                @MultiBlock(group, true)
             }
-        </section>
+            </section>
+    }
+
+    @if (HasSelection)
+    {
+        <div class="po-dock no-print">
+            <button type="button" class="po-order-btn" disabled="@busy" @onclick="SaveAsync">@Locale.T("acc.payOrder")</button>
+        </div>
     }
 </div>
 
 <ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@Locale.T("emp.wait")" />
 @if (!string.IsNullOrWhiteSpace(popupText) && !busy)
 {
-    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="acc.failed" OnClose="ClosePopup" />
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="acc.failed" OnClose="ClosePopup" ActionText="@CollectLabel" OnAction="GoCollect" />
 }
 
 @code {
     private readonly List<SchoolClassDto> classes = [];
+    private readonly List<ClassPartDto> groups = [];
+    private readonly List<ClassPartDto> sections = [];
+    private readonly List<ClassPartDto> shifts = [];
+    private ClassStructureDto? structure;
     private readonly List<PayOrderStudentDto> students = [];
     private readonly List<FeeRow> assignedOne = [];
     private readonly List<MultiGroup> assignedMulti = [];
     private readonly List<FeeRow> unassignedOne = [];
     private readonly List<MultiGroup> unassignedMulti = [];
+    private readonly List<EducationYearDto> years = [];
+    private readonly List<FeeMonth> months = [];
     private readonly HashSet<string> idFilter = new(StringComparer.OrdinalIgnoreCase);
     private string classInput = "0";
+    private string groupInput = "0", sectionInput = "0", shiftInput = "0";
     private string studentKind = "%";
     private string idText = "";
+    private readonly List<FeeSuggestDto> suggestions = [];
+    private CancellationTokenSource? suggestCts;
+    private bool showSuggest;
+    private string? highlightId;
     [SupplyParameterFromQuery(Name = "class")] public int QClass { get; set; }
     [SupplyParameterFromQuery(Name = "id")] public string? QId { get; set; }
     private bool busy;
@@ -150,8 +220,13 @@
     private string busyTitle = "";
     private string? popupText;
     private bool popupError;
-    private bool HasSelection => classInput is not "0";
+    private bool idSearch;
+    private int detectedClassId;
+    private bool HasSelection => classInput is not "0" || idSearch;
     private int ClassId => int.TryParse(classInput, out var n) ? n : 0;
+    private int GroupId => int.TryParse(groupInput, out var n) ? n : 0;
+    private int SectionId => int.TryParse(sectionInput, out var n) ? n : 0;
+    private int ShiftId => int.TryParse(shiftInput, out var n) ? n : 0;
     private IEnumerable<PayOrderStudentDto> VisibleStudents
     {
         get
@@ -159,8 +234,11 @@
             IEnumerable<PayOrderStudentDto> rows = students;
             if (studentKind == "1") rows = rows.Where(x => x.IsNew);
             else if (studentKind == "0") rows = rows.Where(x => !x.IsNew);
-            if (idFilter.Count > 0)
-                rows = rows.Where(x => idFilter.Contains(x.ID));
+            if (!idSearch && idFilter.Count > 0)
+                rows = rows.Where(x => IdMatch(x.ID));
+            if (GroupId > 0) rows = rows.Where(x => x.SubjectGroupID == GroupId);
+            if (SectionId > 0) rows = rows.Where(x => x.SectionID == SectionId);
+            if (ShiftId > 0) rows = rows.Where(x => x.ShiftID == ShiftId);
             return rows;
         }
     }
@@ -194,8 +272,14 @@
     protected override async Task OnInitializedAsync()
     {
         if (!await OnlineAsync()) return;
-        var structure = await Api.GetClassStructureAsync(Session.AccessToken!);
+        structure = await Api.GetClassStructureAsync(Session.AccessToken!);
         classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+        years.AddRange(await Api.GetYearsAsync(Session.AccessToken!));
+        var year = CurrentYear();
+        if (year?.StartDate is DateTime start && year.EndDate is DateTime end)
+            months.AddRange(FeeMonthHelper.FromSession(start, end));
+        if (months.Count == 0)
+            months.AddRange(FeeMonthHelper.FromSession(new DateTime(DateTime.Today.Year, 1, 1), new DateTime(DateTime.Today.Year, 12, 31)));
         if (QClass != 0)
         {
             classInput = QClass.ToString();
@@ -204,7 +288,7 @@
             await LoadAsync();
             if (!string.IsNullOrWhiteSpace(QId))
             {
-                FindIdsAsync();
+                await FindIdsAsync();
                 foreach (var row in VisibleStudents)
                     row.Selected = true;
                 var list = VisibleStudents.ToList();
@@ -213,7 +297,7 @@
         }
     }
 
-    private RenderFragment FeeTable(List<FeeRow> rows) => @<table class="mgrid">
+    private RenderFragment FeeTable(List<FeeRow> rows, bool allowFill = false) => @<table class="mgrid po-grid po-grid-fee">
         <thead>
             <tr>
                 <th class="act"></th>
@@ -235,23 +319,35 @@
                         <input type="checkbox" @bind="row.Selected" disabled="@busy" />
                     </label>
                 </td>
-                <td>@row.Role</td>
-                <td><input type="text" @bind="row.PayFor" disabled="@busy" /></td>
-                <td><input type="number" min="0" step="0.01" @bind="row.Amount" disabled="@busy" /></td>
-                <td><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
-                <td><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
-                <td><input type="number" min="0" step="0.01" @bind="row.LateFee" disabled="@busy" /></td>
-                <td><input type="number" min="0" step="0.01" @bind="row.Discount" disabled="@busy" /></td>
+                <td class="po-role-cell">
+                    <span>@row.Role</span>
+                    @if (allowFill)
+                    {
+                        <button type="button" class="acc-btn acc-btn-ghost acc-mini po-fill-row" disabled="@busy" @onclick="() => FillOne(row)">@(Locale.IsBengali ? "ফিল" : "Fill")</button>
+                    }
+                </td>
+                <td data-label="@Locale.T("acc.payFor")"><input type="text" @bind="row.PayFor" disabled="@busy" /></td>
+                <td data-label="@Locale.T("acc.amount")"><input type="number" min="0" step="0.01" @bind="row.Amount" disabled="@busy" /></td>
+                <td data-label="@Locale.T("acc.start")"><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
+                <td data-label="@Locale.T("acc.end")"><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
+                <td data-label="@Locale.T("acc.lateFee")"><input type="number" min="0" step="0.01" @bind="row.LateFee" disabled="@busy" /></td>
+                <td data-label="@Locale.T("acc.discount")"><input type="number" min="0" step="0.01" @bind="row.Discount" disabled="@busy" /></td>
             </tr>
         }
         </tbody>
     </table>;
 
-    private RenderFragment MultiBlock(MultiGroup group) => @<div class="po-multi @(group.Selected ? "is-open" : null)">
-        <label class="acc-check po-multi-head">
-            <input type="checkbox" checked="@group.Selected" disabled="@busy" @onchange="e => SetGroup(group, e)" />
-            <span>@Locale.T("acc.addRole", group.Role) (@Locale.T("acc.installmentCount", group.NumberOfPay))</span>
-        </label>
+    private RenderFragment MultiBlock(MultiGroup group, bool allowFill = false) => @<div class="po-multi @(group.Selected ? "is-open" : null)">
+        <div class="po-multi-bar">
+            <label class="acc-check po-multi-head">
+                <input type="checkbox" checked="@group.Selected" disabled="@busy" @onchange="e => SetGroup(group, e)" />
+                <span>@Locale.T("acc.addRole", group.Role) (@Locale.T("acc.installmentCount", group.NumberOfPay))</span>
+            </label>
+            @if (allowFill)
+            {
+                <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="() => AutoFillGroup(group)">@Locale.T("acc.autoFill")</button>
+            }
+        </div>
         @if (group.Selected)
         {
             <div class="po-multi-body">
@@ -260,7 +356,7 @@
                     <input type="number" min="0" step="0.01" placeholder="@Locale.T("acc.lateAll")" @bind="group.LateAll" @bind:event="oninput" @bind:after="() => CopyLate(group)" disabled="@busy" />
                     <input type="number" min="0" step="0.01" placeholder="@Locale.T("acc.discAll")" @bind="group.DiscAll" @bind:event="oninput" @bind:after="() => CopyDisc(group)" disabled="@busy" />
                 </div>
-                <table class="mgrid">
+                <table class="mgrid po-grid po-grid-multi">
                     <thead>
                         <tr>
                             <th class="act"></th>
@@ -281,12 +377,12 @@
                                     <input type="checkbox" @bind="row.Selected" disabled="@busy" />
                                 </label>
                             </td>
-                            <td><input type="text" @bind="row.PayFor" disabled="@busy" /></td>
-                            <td><input type="number" min="0" step="0.01" @bind="row.Amount" disabled="@busy" /></td>
-                            <td><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
-                            <td><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
-                            <td><input type="number" min="0" step="0.01" @bind="row.LateFee" disabled="@busy" /></td>
-                            <td><input type="number" min="0" step="0.01" @bind="row.Discount" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.payFor")"><input type="text" @bind="row.PayFor" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.amount")"><input type="number" min="0" step="0.01" @bind="row.Amount" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.start")"><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.end")"><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.lateFee")"><input type="number" min="0" step="0.01" @bind="row.LateFee" disabled="@busy" /></td>
+                            <td data-label="@Locale.T("acc.discount")"><input type="number" min="0" step="0.01" @bind="row.Discount" disabled="@busy" /></td>
                         </tr>
                     }
                     </tbody>
@@ -295,12 +391,38 @@
         }
     </div>;
 
-    private void ClosePopup() => popupText = null;
+    private bool offerCollect;
+    private string? collectId;
+    private string? CollectLabel =>
+        popupError || !offerCollect ? null : (Locale.IsBengali ? "আয়ে যান" : "Go to income");
+
+    private void ClosePopup()
+    {
+        popupText = null;
+        offerCollect = false;
+        collectId = null;
+    }
+
+    private void GoCollect()
+    {
+        var id = collectId;
+        popupText = null;
+        offerCollect = false;
+        collectId = null;
+        Nav.NavigateTo(string.IsNullOrWhiteSpace(id)
+            ? "/accounts/collect"
+            : $"/accounts/collect?id={Uri.EscapeDataString(id)}");
+    }
 
     private void ShowPopup(string text, bool isError)
     {
         popupText = text;
         popupError = isError;
+        if (isError)
+        {
+            offerCollect = false;
+            collectId = null;
+        }
     }
 
     private void ToggleStudents(ChangeEventArgs e)
@@ -348,18 +470,141 @@
             row.Discount = n;
     }
 
-    private void FindIdsAsync()
+    private async Task OnIdInput(ChangeEventArgs e)
     {
+        idText = e.Value?.ToString() ?? "";
+        var fragment = LastFragment(idText);
+        suggestCts?.Cancel();
+        suggestCts = new CancellationTokenSource();
+        var token = suggestCts.Token;
+        if (fragment.Length < 1 || string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            showSuggest = false;
+            return;
+        }
+        try
+        {
+            await Task.Delay(160, token);
+            suggestions.Clear();
+            suggestions.AddRange(await Api.SuggestFeeStudentsAsync(Session.AccessToken!, fragment, token));
+            highlightId = suggestions.FirstOrDefault()?.ID;
+            showSuggest = suggestions.Count > 0;
+        }
+        catch (OperationCanceledException) { }
+        catch { showSuggest = false; }
+    }
+
+    private async Task OnIdKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            showSuggest = false;
+            return;
+        }
+        if (showSuggest && e.Key is "ArrowDown" or "ArrowUp")
+        {
+            var index = suggestions.FindIndex(x => x.ID == highlightId);
+            if (e.Key == "ArrowDown")
+                index = index < 0 ? 0 : Math.Min(suggestions.Count - 1, index + 1);
+            else
+                index = index <= 0 ? 0 : index - 1;
+            if (index >= 0 && index < suggestions.Count)
+                highlightId = suggestions[index].ID;
+            return;
+        }
+        if (e.Key != "Enter") return;
+        if (showSuggest && !string.IsNullOrWhiteSpace(highlightId))
+            await PickSuggestAsync(highlightId);
+        else
+            await FindIdsAsync();
+    }
+
+    private async Task PickSuggestAsync(string id)
+    {
+        idText = ReplaceLast(idText, id);
+        showSuggest = false;
+        suggestions.Clear();
+        await FindIdsAsync();
+    }
+
+    private static string LastFragment(string text)
+    {
+        var cut = LastSeparator(text);
+        return (cut < 0 ? text : text[(cut + 1)..]).Trim();
+    }
+
+    private static string ReplaceLast(string text, string id)
+    {
+        var cut = LastSeparator(text);
+        if (cut < 0) return id;
+        var sep = text[cut] is ',' or ';' ? text[cut] + " " : " ";
+        return text[..cut].TrimEnd() + sep + id;
+    }
+
+    private static int LastSeparator(string text)
+    {
+        var cut = -1;
+        foreach (var ch in new[] { ',', ';', ' ', '\n', '\r', '\t' })
+            cut = Math.Max(cut, text.LastIndexOf(ch));
+        return cut;
+    }
+
+    private async Task FindIdsAsync()
+    {
+        var ids = idText.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        showSuggest = false;
         idFilter.Clear();
-        foreach (var part in idText.Split([',', ' ', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var part in ids)
             idFilter.Add(part);
-        allStudents = false;
+        if (ids.Count == 0)
+        {
+            idSearch = false;
+            if (classInput is not "0")
+                return;
+            ClearLists();
+            ShowPopup(Locale.T("acc.needId"), true);
+            return;
+        }
+        if (!await OnlineAsync()) return;
+        await SetBusyAsync("si.loading");
+        try
+        {
+            await LoadByIdsAsync(string.Join(",", ids));
+        }
+        catch (Exception ex) { ShowPopup(ex.Message, true); }
+        finally { busy = false; }
+    }
+
+    private void RefreshParts(bool reset)
+    {
+        if (reset)
+            groupInput = sectionInput = shiftInput = "0";
+        groups.Clear();
+        sections.Clear();
+        shifts.Clear();
+        var classId = ClassId > 0 ? ClassId : detectedClassId;
+        if (structure is null || classId <= 0) return;
+        var parts = structure.AssignedParts(classId);
+        groups.AddRange(parts.Groups);
+        sections.AddRange(parts.Sections);
+        shifts.AddRange(parts.Shifts);
+    }
+
+    private void OnPartChanged()
+    {
+        var list = VisibleStudents.ToList();
+        allStudents = list.Count > 0 && list.All(x => x.Selected);
     }
 
     private async Task LoadAsync()
     {
+        idSearch = false;
+        detectedClassId = 0;
+        RefreshParts(true);
         ClearLists();
-        if (!HasSelection) return;
+        if (classInput is "0") return;
         if (!await OnlineAsync()) return;
         await SetBusyAsync("si.loading");
         try
@@ -370,14 +615,42 @@
         finally { busy = false; }
     }
 
+    private async Task LoadByIdsAsync(string ids)
+    {
+        ClearLists();
+        idSearch = true;
+        students.AddRange(await Api.GetPayOrderStudentsAsync(Session.AccessToken!, 0, ids));
+        var foundClasses = students.Select(x => x.ClassID).Where(x => x > 0).Distinct().ToList();
+        detectedClassId = foundClasses.Count == 1 ? foundClasses[0] : 0;
+        RefreshParts(true);
+        await LoadFeesAsync();
+        foreach (var row in students)
+            row.Selected = true;
+        allStudents = students.Count > 0;
+        if (students.Count == 0)
+            ShowPopup(Locale.T("acc.idMiss"), true);
+    }
+
     private async Task FillAsync()
     {
         ClearLists();
         var studentClassId = ClassId < 0 ? 0 : ClassId;
         students.AddRange(await Api.GetPayOrderStudentsAsync(Session.AccessToken!, studentClassId));
+        RefreshParts(false);
+        await LoadFeesAsync();
+        allStudents = false;
+    }
+
+    private async Task LoadFeesAsync()
+    {
+        assignedOne.Clear();
+        assignedMulti.Clear();
+        unassignedOne.Clear();
+        unassignedMulti.Clear();
+        var feeClass = ClassId > 0 ? ClassId : detectedClassId;
         var roles = await Api.GetPaymentRolesAsync(Session.AccessToken!);
-        var assigned = ClassId > 0
-            ? await Api.GetAssignedRolesAsync(Session.AccessToken!, ClassId, 0)
+        var assigned = feeClass > 0
+            ? await Api.GetAssignedRolesAsync(Session.AccessToken!, feeClass, 0)
             : [];
         var assignedIds = assigned.Select(x => x.RoleID).ToHashSet();
         assignedOne.AddRange(assigned.Where(x => x.NumberOfPay <= 1).Select(ToFee));
@@ -409,7 +682,6 @@
                 group.Rows.Add(new FeeRow { RoleID = role.RoleID, Role = role.Role });
             unassignedMulti.Add(group);
         }
-        allStudents = false;
     }
 
     private void ClearLists()
@@ -472,14 +744,22 @@
             });
             if (result.Queued)
             {
+                var queuedIds = selected.Select(x => x.ID.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                offerCollect = true;
+                collectId = queuedIds.Count == 1 ? queuedIds[0] : null;
                 ShowPopup(Locale.T("sync.savedOffline"), false);
                 return;
             }
             if (!result.Succeeded)
             {
+                offerCollect = false;
+                collectId = null;
                 ShowPopup(Locale.T(result.Error ?? "acc.failed"), true);
                 return;
             }
+            var ids = selected.Select(x => x.ID.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            offerCollect = true;
+            collectId = ids.Count == 1 ? ids[0] : null;
             ShowPopup(result.Failed > 0
                 ? Locale.T("acc.payOrderPartial", result.Saved, result.Failed)
                 : Locale.T("acc.payOrderOk", result.Saved), false);
@@ -513,6 +793,62 @@
 
     private static bool Ready(FeeRow row) =>
         row.Selected && !string.IsNullOrWhiteSpace(row.PayFor);
+
+    private EducationYearDto? CurrentYear()
+    {
+        var id = Session.Current?.EducationYearID ?? 0;
+        return years.FirstOrDefault(x => x.EducationYearID == id)
+            ?? years.FirstOrDefault(x => x.IsCurrent)
+            ?? years.FirstOrDefault();
+    }
+
+    private void FillUnassignedOne()
+    {
+        if (!SessionFill(out var name, out var start, out var end)) return;
+        foreach (var row in unassignedOne)
+            ApplySessionFill(row, name, start, end);
+    }
+
+    private void FillOne(FeeRow row)
+    {
+        if (!SessionFill(out var name, out var start, out var end)) return;
+        ApplySessionFill(row, name, start, end);
+    }
+
+    private bool SessionFill(out string name, out DateTime start, out DateTime end)
+    {
+        name = CurrentYear()?.Name?.Trim() ?? "";
+        var first = CurrentYear()?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
+        start = new DateTime(first.Year, first.Month, 1);
+        end = start.AddDays(9);
+        return name.Length > 0;
+    }
+
+    private static void ApplySessionFill(FeeRow row, string name, DateTime start, DateTime end)
+    {
+        row.Selected = true;
+        row.PayFor = name;
+        row.StartDate = start;
+        row.EndDate = end;
+    }
+
+    private void AutoFillGroup(MultiGroup group)
+    {
+        group.Selected = true;
+        var picked = FeeMonthHelper.Pick(months, group.Rows.Count);
+        for (var i = 0; i < group.Rows.Count && i < picked.Count; i++)
+        {
+            group.Rows[i].Selected = true;
+            group.Rows[i].PayFor = picked[i].Name;
+            group.Rows[i].StartDate = picked[i].Start;
+            group.Rows[i].EndDate = picked[i].End;
+            if (group.AmountAll is decimal amount) group.Rows[i].Amount = amount;
+            if (group.LateAll is decimal late) group.Rows[i].LateFee = late;
+            if (group.DiscAll is decimal disc) group.Rows[i].Discount = disc;
+        }
+    }
+
+    private bool IdMatch(string studentId) => idFilter.Contains(studentId);
 
     private Task<bool> OnlineAsync()
     {

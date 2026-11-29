@@ -36,11 +36,21 @@ public sealed record FaceVoiceOptions
     public string ElevenModel { get; init; } = "eleven_v3";
     /// <summary>Voice id used when a school has none of its own (empty = the school must set one).</summary>
     public string ElevenDefaultVoice { get; init; } = "";
+    /// <summary>
+    /// AI credits a school pays for 1000 characters of NEW ElevenLabs text (a line that is already cached costs nothing). 0 = ElevenLabs is free for the school.
+    /// Default 75 = about twice the cost: 1 AI credit = 1 BDT (AI_Billing_Settings.PricePerCredit), Eleven v3 bills 1 character = 1 ElevenLabs credit and the overage of a
+    /// paid plan is up to about 0.30 USD per 1000 characters = about 37 BDT (at 123.2 BDT per USD); 2 x 37 = 75 (the owner's decision).
+    /// </summary>
+    public decimal ElevenCreditsPer1000 { get; init; } = 75m;
+    /// <summary>The settings pages call the balance "low" below this many credits (100 credits = about 1,300 characters at the default rate).</summary>
+    public int ElevenLowCredits { get; init; } = 100;
 
     /// <summary>VoiceStudio (open source, self hosted) or any OpenAI compatible /v1/audio/speech server, e.g. http://127.0.0.1:3900/v1.</summary>
     public string StudioBaseUrl { get; init; } = "";
     public string StudioKey { get; init; } = "";
     public string StudioModel { get; init; } = "omnivoice";
+    /// <summary>Voice profile / speaker used when a school has none of its own, and for the ElevenLabs fallback when the school's credits are finished.</summary>
+    public string StudioDefaultVoice { get; init; } = "default";
 
     private static readonly Regex PlaceholderPattern = new(@"^\s*(YOUR[_\- ]|REPLACE|CHANGE[_\- ]ME|<|xxx|TODO)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -56,6 +66,8 @@ public sealed record FaceVoiceOptions
         string Clean(string key, string fallback = "") { var v = S(key); return IsSet(v) ? v : fallback; }
         int N(string key, int fallback, int min, int max) =>
             int.TryParse(config[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, min, max) : fallback;
+        decimal Dec(string key, decimal fallback, decimal min, decimal max) =>
+            decimal.TryParse(config[key], NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, min, max) : fallback;
         var cache = S("FaceVoice:CacheDir");
         return d with
         {
@@ -74,9 +86,12 @@ public sealed record FaceVoiceOptions
             ElevenBaseUrl = Clean("FaceVoice:ElevenLabs:BaseUrl", d.ElevenBaseUrl).TrimEnd('/'),
             ElevenModel = Clean("FaceVoice:ElevenLabs:ModelId", d.ElevenModel),
             ElevenDefaultVoice = Clean("FaceVoice:ElevenLabs:DefaultVoiceId"),
+            ElevenCreditsPer1000 = Dec("FaceVoice:ElevenLabs:CreditsPer1000Chars", d.ElevenCreditsPer1000, 0m, 1_000_000m),
+            ElevenLowCredits = N("FaceVoice:ElevenLabs:LowCredits", d.ElevenLowCredits, 0, 1_000_000),
             StudioBaseUrl = Clean("FaceVoice:VoiceStudio:BaseUrl").TrimEnd('/'),
             StudioKey = Clean("FaceVoice:VoiceStudio:ApiKey", "local"),
-            StudioModel = Clean("FaceVoice:VoiceStudio:Model", d.StudioModel)
+            StudioModel = Clean("FaceVoice:VoiceStudio:Model", d.StudioModel),
+            StudioDefaultVoice = Clean("FaceVoice:VoiceStudio:DefaultVoiceId", d.StudioDefaultVoice)
         };
     }
 
@@ -88,6 +103,9 @@ public sealed record FaceVoiceOptions
         FaceVoiceProviders.VoiceStudio => IsSet(StudioBaseUrl),
         _ => false
     };
+
+    /// <summary>The provider is paid for with the school's AI credits (ElevenLabs, when a rate is set).</summary>
+    public bool IsMetered(string? provider) => provider == FaceVoiceProviders.ElevenLabs && ElevenCreditsPer1000 > 0;
 
     public List<string> ReadyProviders() => FaceVoiceProviders.All.Where(IsReady).ToList();
 
@@ -129,7 +147,7 @@ public sealed record FaceVoiceOptions
         {
             FaceVoiceProviders.Azure => lang == "en" ? AzureEnglishVoice : id.Length > 0 ? id : AzureBanglaVoice,
             FaceVoiceProviders.ElevenLabs => id.Length > 0 ? id : ElevenDefaultVoice,
-            FaceVoiceProviders.VoiceStudio => id.Length > 0 ? id : "default",
+            FaceVoiceProviders.VoiceStudio => id.Length > 0 ? id : StudioDefaultVoice,
             _ => id
         };
     }

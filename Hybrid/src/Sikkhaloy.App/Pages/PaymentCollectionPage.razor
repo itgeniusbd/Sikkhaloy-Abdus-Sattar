@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject SyncEngine Sync
 @inject AgentPageDriver Driver
+@inject Microsoft.JSInterop.IJSRuntime JS
 @implements IAgentPageTarget
 
 <div class="card sa-page acc-page acc-mod-page pc-page @(ByDate ? "is-bydate" : "is-fast")" @key="_routeKey">
@@ -188,6 +189,10 @@
                 <div class="pc-dock-v pc-sms-pills">
                     <label class="acc-check"><input type="radio" name="pc-sms" checked="@smsOn" @onchange="() => SetSmsAsync(true)" /><span>@Locale.T("acc.smsActive")</span></label>
                     <label class="acc-check"><input type="radio" name="pc-sms" checked="@(!smsOn)" @onchange="() => SetSmsAsync(false)" /><span>@Locale.T("acc.smsInactive")</span></label>
+                </div>
+                <div class="pc-dock-v pc-sms-pills pc-push-pills" data-agent="pc-push" title="@(Locale.IsBengali ? "\u09B8\u09CD\u099F\u09C1\u09A1\u09C7\u09A8\u09CD\u099F\u09C7\u09B0 \u09A1\u09BF\u09AD\u09BE\u0987\u09B8\u09C7 \u09AB\u09CD\u09B0\u09BF \u09AA\u09C1\u09B6 \u09A8\u09CB\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u09B6\u09A8 (SMS \u09A5\u09C7\u0995\u09C7 \u0986\u09B2\u09BE\u09A6\u09BE)" : "Free push notification to the student's devices (separate from SMS)")">
+                    <label class="acc-check"><input type="radio" name="pc-push" checked="@pushOn" @onchange="() => SetPushAsync(true)" /><span>@(Locale.IsBengali ? "\u09AA\u09C1\u09B6 \u099A\u09BE\u09B2\u09C1" : "Push on")</span></label>
+                    <label class="acc-check"><input type="radio" name="pc-push" checked="@(!pushOn)" @onchange="() => SetPushAsync(false)" /><span>@(Locale.IsBengali ? "\u09AA\u09C1\u09B6 \u09AC\u09A8\u09CD\u09A7" : "Push off")</span></label>
                 </div>
             </div>
             <label class="pc-dock-item is-account" data-agent="pc-account">
@@ -381,6 +386,7 @@
     private decimal moreDiscount;
     private DateTime paidDate = DateTime.Today;
     private bool busy, finding, showSuggest, showAdd, showAll, showPrev, smsOn, popupError;
+    private bool pushOn = true;
     private int smsBalance;
     private string? popupText, photoUrl;
     private CancellationTokenSource? suggestCts;
@@ -428,6 +434,7 @@
             roles.AddRange(await roleTask);
             var sms = await smsTask;
             smsOn = sms.Active;
+            await LoadPushPrefAsync();
             smsBalance = sms.Balance;
             var def = accounts.FirstOrDefault(x => x.IsDefault) ?? accounts.FirstOrDefault();
             if (def is not null) accountInput = def.AccountID.ToString();
@@ -657,6 +664,33 @@
             paidDate = DateTime.Today;
     }
 
+    private const string PushPrefKey = "sk.collect.push";
+
+    /// <summary>Push switch: separate from SMS, remembered on this browser / desktop (default on).</summary>
+    private async Task SetPushAsync(bool on)
+    {
+        pushOn = on;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", PushPrefKey, on ? "1" : "0");
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task LoadPushPrefAsync()
+    {
+        try
+        {
+            pushOn = await JS.InvokeAsync<string?>("localStorage.getItem", PushPrefKey) != "0";
+        }
+        catch
+        {
+            pushOn = true;
+        }
+    }
+
     private async Task SetSmsAsync(bool on)
     {
         smsOn = on;
@@ -834,6 +868,7 @@
                 AccountID = AccountId,
                 PaidDate = ByDate ? paidDate : null,
                 SendSms = smsOn,
+                SendPush = pushOn,
                 StudentCode = bundle.Student.ID,
                 Items = items
             });

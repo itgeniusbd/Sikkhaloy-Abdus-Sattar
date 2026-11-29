@@ -168,6 +168,7 @@ public sealed class AuthCommissionRowDto
 public sealed class AuthCommissionSchoolDto
 {
     public int ReferenceSchoolID { get; set; }
+    public int SchoolID { get; set; }
     public string SchoolName { get; set; } = "";
     public decimal Percentage { get; set; }
     public DateTime? SignupDate { get; set; }

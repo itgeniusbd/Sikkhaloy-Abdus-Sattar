@@ -12,6 +12,8 @@ public sealed class AgentChatRequest
     /// open belongs to the same user message and is not charged again.
     /// </summary>
     public string? ContinueToken { get; set; }
+    /// <summary>Conversation mode: the reply will be spoken, so the model answers in short spoken Bangla sentences (no tables / markdown).</summary>
+    public bool Voice { get; set; }
 }
 
 public sealed class AgentChatResponse
@@ -274,6 +276,8 @@ public sealed class AgentFeePreview
     public bool SendSms { get; set; }
     /// <summary>The school's saved payment-SMS setting (the default for SendSms).</summary>
     public bool SmsSetting { get; set; }
+    /// <summary>The user asked for the receipt to be printed: the app opens the receipt page's own print after a confirmed save.</summary>
+    public bool PrintReceipt { get; set; }
 }
 
 /// <summary>A simple preview table: column headers and labelled rows (cell text may contain line breaks).</summary>
@@ -627,4 +631,38 @@ public sealed class AgentUiStep
     /// <summary>Label of that control when the step was planned (used if the id changed after a re-render).</summary>
     public string? Label { get; set; }
     public string? Value { get; set; }
+}
+
+// ------------------------------------------------------------------ conversation mode (voice)
+
+public sealed class AgentSpeakRequest
+{
+    public string Text { get; set; } = "";
+}
+
+/// <summary>The reply as audio parts (played in order) in the school's voice, or UseBrowser = let the browser speak <see cref="SpeechText"/>.</summary>
+public sealed class AgentSpeakResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public bool UseBrowser { get; set; }
+    public string SpeechText { get; set; } = "";
+    public List<string> Parts { get; set; } = [];
+    public string ContentType { get; set; } = "audio/mpeg";
+    public string? Provider { get; set; }
+    public bool Fallback { get; set; }
+}
+
+public sealed class AgentTranscribeRequest
+{
+    public string AudioBase64 { get; set; } = "";
+    public string? Mime { get; set; }
+    public int DurationMs { get; set; }
+}
+
+public sealed class AgentTranscribeResult
+{
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+    public string Text { get; set; } = "";
 }

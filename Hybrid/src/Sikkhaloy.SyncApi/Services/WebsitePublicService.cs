@@ -26,15 +26,18 @@ public sealed partial class WebsitePublicService
         if (school is null)
             return null;
 
-        var year = await ReadActiveYearAsync(con, schoolId, cancellationToken);
+        // Aggregate every Payment Active (Education_Year.IsActive) year so multi-session
+        // schools (e.g. নূরানী + কওমি) show combined students/classes/birthdays.
+        // Single-active-year schools keep the previous shape (one session, same totals).
+        var years = await ReadActiveYearsAsync(con, schoolId, cancellationToken);
         return new WebsiteHomeDto
         {
             School = school,
-            Stats = await ReadStatsAsync(con, schoolId, year.Id, year.Name, cancellationToken),
+            Stats = await ReadStatsAsync(con, schoolId, years, cancellationToken),
             Teachers = await ReadTeachersAsync(con, schoolId, cancellationToken),
             Staff = await ReadStaffAsync(con, schoolId, cancellationToken),
-            Students = await ReadStudentsAsync(con, schoolId, year.Id, cancellationToken),
-            Birthdays = await ReadBirthdaysAsync(con, schoolId, year.Id, cancellationToken),
+            Students = await ReadStudentsAsync(con, schoolId, years, cancellationToken),
+            Birthdays = await ReadBirthdaysAsync(con, schoolId, years, cancellationToken),
             Notices = await ReadGeneralNoticesAsync(con, schoolId, cancellationToken)
         };
     }
@@ -135,63 +138,98 @@ WHERE SchoolID = @SchoolID
     private static async Task<YearInfo> ReadActiveYearAsync(
         SqlConnection con, int schoolId, CancellationToken cancellationToken)
     {
+        var years = await ReadActiveYearsAsync(con, schoolId, cancellationToken);
+        return years.Count > 0 ? years[0] : new YearInfo(0, null);
+    }
+
+    /// <summary>
+    /// All Payment Active education years (Education_Year.IsActive = 1), SN DESC.
+    /// Falls back to the latest SN year when none are marked active (legacy behaviour).
+    /// </summary>
+    private static async Task<List<YearInfo>> ReadActiveYearsAsync(
+        SqlConnection con, int schoolId, CancellationToken cancellationToken)
+    {
         try
         {
-            var year = await ReadYearAsync(con, """
-SELECT TOP 1 EducationYearID, EducationYear
+            var years = await ReadYearsAsync(con, """
+SELECT EducationYearID, EducationYear
 FROM dbo.Education_Year
 WHERE SchoolID = @SchoolID AND IsActive = 1
 ORDER BY SN DESC
 """, schoolId, cancellationToken);
-            if (year.Id > 0)
-                return year;
+            if (years.Count > 0)
+                return years;
         }
         catch (SqlException)
         {
         }
 
-        return await ReadYearAsync(con, """
+        var fallback = await ReadYearAsync(con, """
 SELECT TOP 1 EducationYearID, EducationYear
 FROM dbo.Education_Year
 WHERE SchoolID = @SchoolID
 ORDER BY SN DESC
 """, schoolId, cancellationToken);
+        return fallback.Id > 0 ? [fallback] : [];
     }
 
     private static async Task<YearInfo> ReadYearAsync(
         SqlConnection con, string sql, int schoolId, CancellationToken cancellationToken)
     {
+        var years = await ReadYearsAsync(con, sql, schoolId, cancellationToken);
+        return years.Count > 0 ? years[0] : new YearInfo(0, null);
+    }
+
+    private static async Task<List<YearInfo>> ReadYearsAsync(
+        SqlConnection con, string sql, int schoolId, CancellationToken cancellationToken)
+    {
         await using var cmd = new SqlCommand(sql, con);
         cmd.Parameters.AddWithValue("@SchoolID", schoolId);
+        var list = new List<YearInfo>();
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return new YearInfo(0, null);
-        return new YearInfo(Convert.ToInt32(reader["EducationYearID"]), ReadString(reader, "EducationYear"));
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(new YearInfo(
+                Convert.ToInt32(reader["EducationYearID"]),
+                ReadString(reader, "EducationYear")));
+        }
+        return list;
     }
 
     private static async Task<WebsiteStatsDto> ReadStatsAsync(
-        SqlConnection con, int schoolId, int yearId, string? yearName, CancellationToken cancellationToken)
+        SqlConnection con, int schoolId, IReadOnlyList<YearInfo> years, CancellationToken cancellationToken)
     {
-        var stats = new WebsiteStatsDto { EducationYear = yearName };
-        stats.Students = await CountAsync(con, yearId > 0
-            ? """
+        var stats = new WebsiteStatsDto();
+        stats.Teachers = await CountEmployeesAsync(con, schoolId, "Teacher", cancellationToken);
+        stats.Staff = await CountEmployeesAsync(con, schoolId, "Staff", cancellationToken);
+
+        if (years.Count == 0)
+        {
+            stats.Students = await CountAsync(con, """
+SELECT COUNT(*)
+FROM dbo.Student
+WHERE SchoolID = @SchoolID AND Status = N'Active'
+""", schoolId, 0, cancellationToken);
+            return stats;
+        }
+
+        var classTotals = new Dictionary<int, WebsiteClassCountDto>();
+        foreach (var year in years)
+        {
+            var session = new WebsiteSessionStatsDto
+            {
+                EducationYearId = year.Id,
+                EducationYear = year.Name
+            };
+            session.Students = await CountAsync(con, """
 SELECT COUNT(*)
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS s ON s.StudentID = sc.StudentID
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @YearID AND s.Status = N'Active'
-"""
-            : """
-SELECT COUNT(*)
-FROM dbo.Student
-WHERE SchoolID = @SchoolID AND Status = N'Active'
-""", schoolId, yearId, cancellationToken);
+""", schoolId, year.Id, cancellationToken);
+            stats.Students += session.Students;
 
-        stats.Teachers = await CountEmployeesAsync(con, schoolId, "Teacher", cancellationToken);
-        stats.Staff = await CountEmployeesAsync(con, schoolId, "Staff", cancellationToken);
-
-        if (yearId > 0)
-        {
-            await using var cmd = new SqlCommand("""
+            await using (var cmd = new SqlCommand("""
 SELECT ISNULL(sc.ClassID, 0) AS ClassID, ISNULL(cc.Class, N'') AS ClassName, COUNT(*) AS Total
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS s ON s.StudentID = sc.StudentID
@@ -201,24 +239,43 @@ WHERE sc.SchoolID = @SchoolID
   AND s.Status = N'Active'
 GROUP BY sc.ClassID, cc.Class
 ORDER BY sc.ClassID
-""", con);
-            cmd.Parameters.AddWithValue("@SchoolID", schoolId);
-            cmd.Parameters.AddWithValue("@YearID", yearId);
-            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+""", con))
             {
-                var name = ReadString(reader, "ClassName") ?? "";
-                if (name.Length == 0)
-                    name = "Class " + Convert.ToInt32(reader["ClassID"]);
-                stats.Classes.Add(new WebsiteClassCountDto
+                cmd.Parameters.AddWithValue("@SchoolID", schoolId);
+                cmd.Parameters.AddWithValue("@YearID", year.Id);
+                await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
                 {
-                    ClassID = Convert.ToInt32(reader["ClassID"]),
-                    Name = name,
-                    Count = Convert.ToInt32(reader["Total"])
-                });
+                    var classId = Convert.ToInt32(reader["ClassID"]);
+                    var name = ReadString(reader, "ClassName") ?? "";
+                    if (name.Length == 0)
+                        name = "Class " + classId;
+                    var count = Convert.ToInt32(reader["Total"]);
+                    session.Classes.Add(new WebsiteClassCountDto
+                    {
+                        ClassID = classId,
+                        Name = name,
+                        Count = count
+                    });
+                    if (classTotals.TryGetValue(classId, out var existing))
+                        existing.Count += count;
+                    else
+                        classTotals[classId] = new WebsiteClassCountDto
+                        {
+                            ClassID = classId,
+                            Name = name,
+                            Count = count
+                        };
+                }
             }
+
+            stats.Sessions.Add(session);
         }
 
+        stats.Classes = classTotals.Values.OrderBy(c => c.ClassID).ToList();
+        stats.EducationYear = years.Count == 1
+            ? years[0].Name
+            : string.Join(" · ", years.Select(y => y.Name).Where(n => !string.IsNullOrWhiteSpace(n)));
         return stats;
     }
 
@@ -328,12 +385,20 @@ ORDER BY e.ID
     }
 
     private static async Task<List<WebsitePersonDto>> ReadStudentsAsync(
-        SqlConnection con, int schoolId, int yearId, CancellationToken cancellationToken)
+        SqlConnection con, int schoolId, IReadOnlyList<YearInfo> years, CancellationToken cancellationToken)
     {
-        if (yearId <= 0)
+        var yearIds = years.Where(y => y.Id > 0).Select(y => y.Id).Distinct().ToList();
+        if (yearIds.Count == 0)
             return [];
 
-        return await ReadPeopleAsync(con, $"""
+        // One student may appear in multiple active years; keep first (photo-preferred) row.
+        var merged = new List<WebsitePersonDto>();
+        var seen = new HashSet<int>();
+        foreach (var yearId in yearIds)
+        {
+            if (merged.Count >= StudentLimit)
+                break;
+            var batch = await ReadPeopleAsync(con, $"""
 SELECT TOP ({StudentLimit}) s.StudentID AS PersonID,
        ISNULL(s.StudentsName, N'') AS Name,
        ISNULL(cc.Class, N'') AS Title,
@@ -351,17 +416,28 @@ ORDER BY CASE WHEN si.Image IS NULL OR DATALENGTH(si.Image) = 0 THEN 1 ELSE 0 EN
          CASE WHEN ISNUMERIC(REPLACE(REPLACE(ISNULL(sc.RollNo, N''), '$', ''), ',', '')) = 1
               THEN CAST(REPLACE(REPLACE(sc.RollNo, '$', ''), ',', '') AS FLOAT) ELSE 0 END
 """, schoolId, yearId, "student", cancellationToken);
+            foreach (var person in batch)
+            {
+                if (!seen.Add(person.Id))
+                    continue;
+                merged.Add(person);
+                if (merged.Count >= StudentLimit)
+                    break;
+            }
+        }
+        return merged;
     }
 
     private static async Task<List<WebsitePersonDto>> ReadBirthdaysAsync(
-        SqlConnection con, int schoolId, int yearId, CancellationToken cancellationToken)
+        SqlConnection con, int schoolId, IReadOnlyList<YearInfo> years, CancellationToken cancellationToken)
     {
         var list = new List<WebsitePersonDto>();
-        if (yearId > 0)
+        var seenStudents = new HashSet<int>();
+        foreach (var year in years.Where(y => y.Id > 0))
         {
             try
             {
-                list.AddRange(await ReadPeopleAsync(con, """
+                var batch = await ReadPeopleAsync(con, """
 SELECT s.StudentID AS PersonID,
        ISNULL(s.StudentsName, N'') AS Name,
        ISNULL(cc.Class, N'') AS Title,
@@ -378,7 +454,12 @@ WHERE sc.SchoolID = @SchoolID
   AND MONTH(s.DateofBirth) = MONTH(GETDATE())
   AND DAY(s.DateofBirth) = DAY(GETDATE())
 ORDER BY sc.ClassID, s.StudentsName
-""", schoolId, yearId, "student", cancellationToken));
+""", schoolId, year.Id, "student", cancellationToken);
+                foreach (var person in batch)
+                {
+                    if (seenStudents.Add(person.Id))
+                        list.Add(person);
+                }
             }
             catch (SqlException)
             {

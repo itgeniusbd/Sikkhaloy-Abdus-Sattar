@@ -38,6 +38,7 @@
             <div class="acc-section-head">
                 <h2>@Locale.T("acc.oneInstallment")</h2>
                 <span class="muted">@oneTime.Count</span>
+                <button type="button" class="acc-btn acc-btn-ghost acc-mini acc-head-fill" disabled="@busy" @onclick="FillSingleRoles">@Locale.T("acc.fillSession")</button>
             </div>
             <table class="acc-role-table">
                 <tbody>
@@ -185,6 +186,7 @@
     private readonly List<RoleCard> oneTime = [];
     private readonly List<RoleCard> multi = [];
     private readonly List<FeeMonth> months = [];
+    private readonly List<EducationYearDto> years = [];
     private bool allClasses;
     private bool busy;
     private string busyTitle = "";
@@ -232,8 +234,8 @@
         var structure = await Api.GetClassStructureAsync(Session.AccessToken!);
         classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
             .Select(x => new ClassPick { ClassID = x.ClassID, Name = x.Name }));
-        var years = await Api.GetYearsAsync(Session.AccessToken!);
-        var year = years.FirstOrDefault(x => x.IsCurrent) ?? years.FirstOrDefault();
+        years.AddRange(await Api.GetYearsAsync(Session.AccessToken!));
+        var year = CurrentYear();
         if (year?.StartDate is DateTime start && year.EndDate is DateTime end)
             months.AddRange(FeeMonthHelper.FromSession(start, end));
         if (months.Count == 0)
@@ -289,6 +291,33 @@
         if (card.LateAll is not decimal n) return;
         foreach (var row in card.Rows)
             row.LateFee = n;
+    }
+
+    private EducationYearDto? CurrentYear()
+    {
+        var id = Session.Current?.EducationYearID ?? 0;
+        return years.FirstOrDefault(x => x.EducationYearID == id)
+            ?? years.FirstOrDefault(x => x.IsCurrent)
+            ?? years.FirstOrDefault();
+    }
+
+    private void FillSingleRoles()
+    {
+        var year = CurrentYear();
+        var name = year?.Name?.Trim() ?? "";
+        if (name.Length == 0) return;
+        var first = year?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
+        var start = new DateTime(first.Year, first.Month, 1);
+        var end = start.AddDays(9);
+        foreach (var card in oneTime)
+        {
+            if (!card.CanAssign || card.Rows.Count == 0) continue;
+            card.Selected = true;
+            card.Primary.Selected = true;
+            card.Primary.PayFor = name;
+            card.Primary.StartDate = start;
+            card.Primary.EndDate = end;
+        }
     }
 
     private void AutoFill(RoleCard card)

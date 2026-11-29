@@ -40,7 +40,7 @@
 */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
-DECLARE @Apply BIT = 0;                                          -- 0 = check only (default), 1 = register the missing pages
+DECLARE @Apply BIT = 1;                                          -- 0 = check only (default), 1 = register the missing pages
 DECLARE @HybridBaseUrl NVARCHAR(64) = N'https://hybrid.sikkhaloy.com';  -- PageURL prefix (N'' = route only)
 DECLARE @KeepCurrentAccess BIT = 0;                              -- 1 = (with @Apply = 1) grant new pages to today's implicit users
 DECLARE @KeepAccessSchoolID INT = 0;                             -- @KeepCurrentAccess for this SchoolID only (0 = all)

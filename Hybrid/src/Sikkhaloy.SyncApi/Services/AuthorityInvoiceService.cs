@@ -635,14 +635,37 @@ public sealed partial class AuthorityInvoiceService
             Schools = await LoadAllSchoolsAsync(ct)
         };
 
-        const string union = """
-            SELECT SchoolID, SchoolName, Amount, PayMethod, CollectionType, CollectedBy, Reference, PaymentDate
+        const string split = """
+            OUTER APPLY (
+                SELECT
+                    ISNULL(SUM(CASE WHEN c.InvoiceCategory IN (N'Service Charge', N'Due Service Charge', N'Service Charge 2nd school') THEN pr.Amount ELSE 0 END), 0) AS ServiceAmount,
+                    ISNULL(SUM(CASE WHEN c.InvoiceCategory = N'SMS' THEN pr.Amount ELSE 0 END), 0) AS MessageAmount,
+                    ISNULL(SUM(CASE WHEN c.InvoiceCategory NOT IN (N'Service Charge', N'Due Service Charge', N'Service Charge 2nd school', N'SMS') THEN pr.Amount ELSE 0 END), 0) AS OtherAmount,
+                    COUNT(pr.InvoiceID) AS LineCount
+                FROM AAP_Invoice_Payment_Record pr
+                INNER JOIN AAP_Invoice i ON i.InvoiceID = pr.InvoiceID
+                INNER JOIN AAP_Invoice_Category c ON c.InvoiceCategoryID = i.InvoiceCategoryID
+                WHERE pr.InvoiceReceiptID = src.ReceiptID
+            ) AS split
+            """;
+        var union = $"""
+            SELECT SchoolID, SchoolName, Amount, PayMethod, CollectionType, CollectedBy, Reference, PaymentDate,
+                   ServiceAmount, MessageAmount, OtherAmount
             FROM (
                 SELECT p.SchoolID, ISNULL(s.SchoolName, 'Unknown') AS SchoolName, p.Amount,
                        ISNULL(p.SP_Method, 'ShurjoPay') AS PayMethod, 'Online' AS CollectionType,
-                       'ShurjoPay' AS CollectedBy, ISNULL(p.SP_TrxID, p.SP_OrderID) AS Reference, p.PaymentDate
+                       'ShurjoPay' AS CollectedBy, ISNULL(p.SP_TrxID, p.SP_OrderID) AS Reference, p.PaymentDate,
+                       ISNULL(split.ServiceAmount, 0) AS ServiceAmount,
+                       ISNULL(split.MessageAmount, 0) AS MessageAmount,
+                       CASE WHEN ISNULL(split.LineCount, 0) = 0 THEN p.Amount ELSE ISNULL(split.OtherAmount, 0) END AS OtherAmount
                 FROM AAP_Invoice_OnlinePayment p
                 LEFT JOIN SchoolInfo s ON p.SchoolID = s.SchoolID
+                OUTER APPLY (
+                    SELECT CASE WHEN p.SP_Message LIKE N'ReceiptID:%'
+                                THEN TRY_CAST(LTRIM(SUBSTRING(p.SP_Message, 11, NULLIF(CHARINDEX(N' ', p.SP_Message + N' ', 11), 0) - 11)) AS int)
+                           END AS ReceiptID
+                ) AS src
+                {split}
                 WHERE p.PaymentDate BETWEEN @From AND @To
                   AND (@SchoolID = 0 OR p.SchoolID = @SchoolID)
                   AND (@Method = '' OR p.SP_Method LIKE '%' + @Method + '%')
@@ -651,9 +674,14 @@ public sealed partial class AuthorityInvoiceService
                 SELECT r.SchoolID, ISNULL(s.SchoolName, 'Unknown'), r.TotalAmount,
                        ISNULL(r.Payment_Method, 'Cash'), 'Offline',
                        ISNULL(r.Collected_By, r.PaymentBy),
-                       CAST(r.InvoiceReceipt_SN AS nvarchar(50)), r.PaidDate
+                       CAST(r.InvoiceReceipt_SN AS nvarchar(50)), r.PaidDate,
+                       ISNULL(split.ServiceAmount, 0),
+                       ISNULL(split.MessageAmount, 0),
+                       CASE WHEN ISNULL(split.LineCount, 0) = 0 THEN r.TotalAmount ELSE ISNULL(split.OtherAmount, 0) END
                 FROM AAP_Invoice_Receipt r
                 LEFT JOIN SchoolInfo s ON r.SchoolID = s.SchoolID
+                OUTER APPLY (SELECT r.InvoiceReceiptID AS ReceiptID) AS src
+                {split}
                 WHERE r.PaidDate BETWEEN @From AND @To
                   AND (@SchoolID = 0 OR r.SchoolID = @SchoolID)
                   AND (@Method = '' OR ISNULL(r.Payment_Method, '') LIKE '%' + @Method + '%')
@@ -681,7 +709,10 @@ public sealed partial class AuthorityInvoiceService
                         Type = S(reader["CollectionType"]),
                         CollectedBy = S(reader["CollectedBy"]),
                         Reference = S(reader["Reference"]),
-                        PaymentDate = Dt(reader["PaymentDate"])
+                        PaymentDate = Dt(reader["PaymentDate"]),
+                        ServiceAmount = M(reader["ServiceAmount"]),
+                        MessageAmount = M(reader["MessageAmount"]),
+                        OtherAmount = M(reader["OtherAmount"])
                     });
                 }
             }
@@ -693,7 +724,10 @@ public sealed partial class AuthorityInvoiceService
                        ISNULL(SUM(CASE WHEN CollectionType = 'Online' THEN Amount ELSE 0 END), 0) AS OnlineAmount,
                        ISNULL(SUM(CASE WHEN CollectionType = 'Offline' THEN Amount ELSE 0 END), 0) AS OfflineAmount,
                        ISNULL(SUM(CASE WHEN CollectionType = 'Online' THEN 1 ELSE 0 END), 0) AS OnlineCount,
-                       ISNULL(SUM(CASE WHEN CollectionType = 'Offline' THEN 1 ELSE 0 END), 0) AS OfflineCount
+                       ISNULL(SUM(CASE WHEN CollectionType = 'Offline' THEN 1 ELSE 0 END), 0) AS OfflineCount,
+                       ISNULL(SUM(ServiceAmount), 0) AS ServiceAmount,
+                       ISNULL(SUM(MessageAmount), 0) AS MessageAmount,
+                       ISNULL(SUM(OtherAmount), 0) AS OtherAmount
                 FROM ({union}) AS T
                 """, con);
             AddOnlineParams(sum, start, end, schoolId, payMethod, kind);
@@ -707,6 +741,9 @@ public sealed partial class AuthorityInvoiceService
                 dto.OfflineAmount = M(r2["OfflineAmount"]);
                 dto.OnlineCount = I(r2["OnlineCount"]);
                 dto.OfflineCount = I(r2["OfflineCount"]);
+                dto.ServiceAmount = M(r2["ServiceAmount"]);
+                dto.MessageAmount = M(r2["MessageAmount"]);
+                dto.OtherAmount = M(r2["OtherAmount"]);
             }
         }
         catch

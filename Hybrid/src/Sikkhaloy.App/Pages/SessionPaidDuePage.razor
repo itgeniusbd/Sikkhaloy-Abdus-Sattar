@@ -85,7 +85,7 @@
                     <span>[@row.ID] @row.Name. <b>@Locale.T("rpt.rollNo")</b> @row.RollNo. <b>@Locale.T("rpt.class"): </b>@row.ClassName</span>
                     <span><b>@Locale.T("rpt.paid"):</b> @Tk(row.Paid) @Locale.T("acc.tk"). <b>@Locale.T("rpt.due"):</b> @Tk(row.Unpaid) @Locale.T("acc.tk")</span>
                 </div>
-                <table class="mgrid sess-table">
+                <table class="mgrid sess-table tbl-cards">
                     <thead>
                         <tr>
                             <th>@Locale.T("acc.role")</th>
@@ -102,14 +102,14 @@
                     @foreach (var line in row.Lines)
                     {
                         <tr>
-                            <td>@line.Role</td>
-                            <td>@line.PayFor</td>
-                            <td class="num">@Tk(line.Amount)</td>
-                            <td class="num">@Tk(line.Concession)</td>
-                            <td class="num">@Tk(line.LateFee)</td>
-                            <td class="num">@Tk(line.Paid)</td>
-                            <td class="num">@Tk(line.Due)</td>
-                            <td>@line.Status</td>
+                            <td data-label="@Locale.T("acc.role")">@line.Role</td>
+                            <td data-label="@Locale.T("rpt.payFor")">@line.PayFor</td>
+                            <td data-label="@Locale.T("rpt.amount")" class="num">@Tk(line.Amount)</td>
+                            <td data-label="@Locale.T("rpt.concShort")" class="num">@Tk(line.Concession)</td>
+                            <td data-label="@Locale.T("rpt.lf")" class="num">@Tk(line.LateFee)</td>
+                            <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(line.Paid)</td>
+                            <td data-label="@Locale.T("rpt.due")" class="num">@Tk(line.Due)</td>
+                            <td data-label="@Locale.T("rpt.status")">@line.Status</td>
                         </tr>
                     }
                     </tbody>

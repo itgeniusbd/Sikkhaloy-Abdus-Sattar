@@ -40,7 +40,7 @@
     </div>
 
     <div class="sj-grid">
-        <table class="mgrid">
+        <table class="mgrid po-stack">
             <thead>
             <tr>
                 <th class="act">
@@ -71,11 +71,11 @@
                             <input type="checkbox" checked="@row.Selected" disabled="@busy" @onchange="e => Set(row, e)" />
                         </label>
                     </td>
-                    <td>@row.PayFor</td>
-                    <td>@row.Amount.ToString("0.##")</td>
-                    <td>@row.LateFee.ToString("0.##")</td>
-                    <td><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
-                    <td><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
+                    <td data-label="@Locale.T("acc.payFor")">@row.PayFor</td>
+                    <td data-label="@Locale.T("acc.amount")">@row.Amount.ToString("0.##")</td>
+                    <td data-label="@Locale.T("acc.lateFee")">@row.LateFee.ToString("0.##")</td>
+                    <td data-label="@Locale.T("acc.start")"><input type="date" @bind="row.StartDate" disabled="@busy" /></td>
+                    <td data-label="@Locale.T("acc.end")"><input type="date" @bind="row.EndDate" disabled="@busy" /></td>
                 </tr>
             }
         }

@@ -16,7 +16,7 @@ public sealed partial class FaceAttendanceService
 
     private sealed record PunchContext(
         int SchoolID, string SchoolName, string Source, int? DeviceID, string DeviceName, string Actor,
-        string? ForcedKind, int ForcedPersonID);
+        string? ForcedKind, int ForcedPersonID, bool Qr = false);
 
     /// <summary>One punch from a registered gate tablet (device token already checked by the controller).</summary>
     public async Task<FacePunchResult> PunchFromDeviceAsync(FaceDeviceInfo device, FacePunchRequest? request, CancellationToken ct) =>
@@ -54,13 +54,28 @@ public sealed partial class FaceAttendanceService
                     return prior;
             }
 
+            QrState? qr = null;
+            if (ctx.Qr)
+            {
+                // QR card: the person comes ONLY from the verified card (a PersonID sent next to it is ignored)
+                qr = await LoadQrAsync(con, ctx.SchoolID, ct);
+                if (qr is null)
+                    return Failed("QrNoSchema");
+                if (!qr.Enabled)
+                    return Failed("QrDisabled");
+                if (!TryReadQr(req.QrToken, out var readKind, out var readPerson)
+                    || !TryVerifyQr(qr, ctx.SchoolID, req.QrToken, await QrRevisionAsync(con, ctx.SchoolID, readKind, readPerson, ct), out var qrKind, out var qrPerson))
+                    return Failed("QrInvalid");
+                req.UserType = qrKind;
+                req.PersonID = qrPerson;
+            }
             var kind = ctx.ForcedKind ?? req.UserType;
             var personId = ctx.ForcedKind is not null ? ctx.ForcedPersonID : req.PersonID;
             if (!FaceKinds.IsValid(kind) || personId <= 0)
                 return Failed("BadRequest");
 
             var settings = await LoadSettingsAsync(con, null, ctx.SchoolID, ct);
-            var enabled = ctx.Source == FaceSources.Kiosk ? settings.KioskEnabled : settings.TeacherPhoneEnabled;
+            var enabled = ctx.Qr || (ctx.Source == FaceSources.Kiosk ? settings.KioskEnabled : settings.TeacherPhoneEnabled);
             if (!enabled)
                 return Failed("Disabled");
             if (!settings.GeofenceSet)
@@ -103,9 +118,10 @@ public sealed partial class FaceAttendanceService
                 await TouchDeviceLocationAsync(con, ctx.DeviceID.Value, req.Latitude.Value, req.Longitude.Value, inside, ct);
             if (!inside)
             {
-                var reason = ctx.Source == FaceSources.Kiosk ? "DeviceOutside" : "Outside";
+                var tablet = ctx.Source is FaceSources.Kiosk or FaceSources.QrKiosk;
+                var reason = tablet ? "DeviceOutside" : "Outside";
                 // a kiosk outside the area is just switched off; a teacher outside is logged for the office to see
-                return await RejectAsync(con, ctx, req, p, reason, review: ctx.Source == FaceSources.Phone, ct);
+                return await RejectAsync(con, ctx, req, p, reason, review: !tablet, ct);
             }
 
             // 2) mock location
@@ -119,6 +135,24 @@ public sealed partial class FaceAttendanceService
             if (req.ConstantFix == true)
                 p.Flags.Add("ConstantFix");
 
+            byte[]? image = null;
+            byte[]? imageSha = null;
+            var liveRequired = false;
+            if (ctx.Qr)
+            {
+                // QR card: no face check; the small camera picture is kept as proof (Face Attendance Review)
+                p.Flags.Add("Qr");
+                if (TryDecode(req.Image, MaxProofBytes, out var qrImage))
+                {
+                    image = qrImage;
+                    imageSha = SHA256.HashData(qrImage);
+                    p.ImageSha256 = imageSha;
+                }
+                if (await QrRecentAsync(con, ctx.SchoolID, kind, personId, effective, qr!.CooldownMinutes, ct))
+                    return new FacePunchResult { Succeeded = true, Outcome = OutcomeDuplicate, Reason = "Cooldown", Message = MessageFor("Cooldown"), DistanceM = p.DistanceM };
+            }
+            else
+            {
             // 3) face: the server recomputes the distance between the live descriptor and the enrolled ones
             var live = FaceMath.ParseDescriptor(req.Descriptor);
             if (live is null)
@@ -134,20 +168,21 @@ public sealed partial class FaceAttendanceService
                 p.Flags.Add("LowScore");
 
             // 4) liveness (blink / head turn is checked on the device; the server only insists that it was done)
-            var liveRequired = kind == FaceKinds.Student ? settings.StudentLiveness : settings.TeacherLiveness;
+            liveRequired = kind == FaceKinds.Student ? settings.StudentLiveness : settings.TeacherLiveness;
             if (liveRequired && req.LivenessPassed != true)
                 return await RejectAsync(con, ctx, req, p, "Liveness", review: true, ct);
 
             // 5) the same picture again on another day (a photo held in front of the camera, a replayed frame)
-            byte[]? image = null;
             if (TryDecode(req.Image, MaxProofBytes, out var decoded))
                 image = decoded;
             var faceHash = FaceMath.ParseHash(req.FaceHash);
-            var imageSha = image is null ? null : SHA256.HashData(image);
+            imageSha = image is null ? null : SHA256.HashData(image);
             if (await IsRepeatImageAsync(con, ctx.SchoolID, kind, personId, effective.Date, faceHash, imageSha, ct))
                 p.Flags.Add("RepeatImage");
             p.FaceHash = faceHash is null ? null : FaceMath.Hex(faceHash);
             p.ImageSha256 = imageSha;
+
+            }
 
             // 6) the attendance row (first punch of the day counts)
             AttendanceOutcome outcome;
@@ -168,7 +203,7 @@ public sealed partial class FaceAttendanceService
                         p.Attendance = outcome.Status;
                         p.RecordID = outcome.RecordId;
                         p.ReviewState = NeedsReview(p.Flags) ? FaceReviewStates.Pending : FaceReviewStates.None;
-                        p.ImagePath = StoreProof(ctx.SchoolID, effective, image, new FaceProofFacts(
+                        p.ImagePath = ctx.Qr ? (image is null ? null : TrySaveProof(ctx.SchoolID, image, effective)) : StoreProof(ctx.SchoolID, effective, image, new FaceProofFacts(
                             Rejected: false, ReviewPending: p.ReviewState == FaceReviewStates.Pending, p.Flags, p.Score, settings.MaxDistance, settings.LowScoreMargin,
                             Phone: ctx.Source == FaceSources.Phone, p.DistanceM, settings.RadiusMeters, p.AccuracyM, liveRequired, req.LivenessPassed,
                             req.ClientPunchId, imageSha)).Path;
@@ -492,6 +527,10 @@ WHERE SchoolID = @SchoolID AND ClientPunchId = @Id
 
     internal static string MessageFor(string? reason) => reason switch
     {
+        "QrInvalid" => "\u098f\u0987 QR \u0995\u09be\u09b0\u09cd\u09a1 \u09b8\u09a0\u09bf\u0995 \u09a8\u09af\u09bc (\u09aa\u09c1\u09b0\u09a8\u09cb \u09ac\u09be \u09a8\u0995\u09b2 \u0995\u09be\u09b0\u09cd\u09a1)",
+        "QrDisabled" => "QR \u09b9\u09be\u099c\u09bf\u09b0\u09be \u09ac\u09a8\u09cd\u09a7 \u0986\u099b\u09c7",
+        "QrNoSchema" => "\u09a1\u09be\u099f\u09be\u09ac\u09c7\u09b8 \u09aa\u09cd\u09b0\u09b8\u09cd\u09a4\u09c1\u09a4 \u09a8\u09af\u09bc, Qr_Attendance_Migration.sql \u099a\u09be\u09b2\u09be\u09a4\u09c7 \u09b9\u09ac\u09c7",
+        "Cooldown" => "\u098f\u0987\u09ae\u09be\u09a4\u09cd\u09b0 \u09b8\u09cd\u0995\u09cd\u09af\u09be\u09a8 \u09b9\u09af\u09bc\u09c7\u099b\u09c7",
         "NoMatch" => "মুখ মেলেনি, আবার চেষ্টা করুন",
         "NotEnrolled" => "এই ব্যক্তির ফেস নথিভুক্ত নেই",
         "Outside" => "আপনি প্রতিষ্ঠানের এলাকার বাইরে আছেন",

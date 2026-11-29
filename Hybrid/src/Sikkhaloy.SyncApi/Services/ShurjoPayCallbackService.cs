@@ -754,6 +754,9 @@ await using (var conn = _connections.Create())
                                     await prCmd.ExecuteNonQueryAsync(ct);
                                 }
                             }
+
+                            // Service Charge only. SMS and other invoices in the same payment add no commission.
+                            await AuthorityInvoiceService.RecordCommissionAsync(conn, tran, invoiceId, ct);
                         }
                     }
 

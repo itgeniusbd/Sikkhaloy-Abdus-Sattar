@@ -44,7 +44,7 @@ public sealed partial class FaceAttendanceService
             var year = await CurrentYearAsync(con, tx, schoolId, ct);
             today = today.Date;
             await using var cmd = new SqlCommand("""
-SELECT u.UserType, u.PersonID, u.Sch, u.Cat, u.St, u.Ev, u.Exited, u.RowId
+SELECT u.UserType, u.PersonID, u.Sch, u.Cat, u.St, u.Ev, u.Exited, u.RowId, u.InT, u.OutT
 INTO #r
 FROM (
     SELECT N'S' AS UserType, r.StudentID AS PersonID, ISNULL(r.Attendance_ScheduleID, 0) AS Sch, r.AttendanceRecordID AS RowId,
@@ -59,7 +59,7 @@ FROM (
     FROM dbo.Employee_Attendance_Record AS e
     WHERE e.SchoolID = @SchoolID AND e.AttendanceDate = @Date AND e.AttendanceStatus IN (N'Pre', N'Late', N'Late Abs', N'Abs')
 ) AS x
-CROSS APPLY (SELECT x.UserType, x.PersonID, x.Sch, x.Cat, x.St, x.RowId, x.Exited,
+CROSS APPLY (SELECT x.UserType, x.PersonID, x.Sch, x.Cat, x.St, x.RowId, x.Exited, x.EntryTime AS InT, x.ExitTime AS OutT,
                     CASE WHEN x.Cat = N'A' THEN ISNULL((SELECT TOP (1) CASE WHEN d.LateEntryTime IS NULL OR d.LateEntryTime < ISNULL(d.StartTime, '00:00') THEN ISNULL(d.StartTime, '00:00') ELSE d.LateEntryTime END
                                                         FROM dbo.Attendance_Schedule_Day AS d
                                                         WHERE d.ScheduleID = x.Sch AND d.SchoolID = @SchoolID AND d.Day = @Day
@@ -68,7 +68,7 @@ CROSS APPLY (SELECT x.UserType, x.PersonID, x.Sch, x.Cat, x.St, x.RowId, x.Exite
 WHERE u.Ev IS NOT NULL;
 
 -- latest state per person (selected schedule, or over all schedules)
-SELECT UserType, PersonID, Sch, Cat, St, Ev, Exited, RowId
+SELECT UserType, PersonID, Sch, Cat, St, Ev, Exited, RowId, InT, OutT
 INTO #l
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY UserType, PersonID ORDER BY Ev DESC, RowId DESC) AS Rn
       FROM #r WHERE @Sch = 0 OR Sch = @Sch) AS q
@@ -88,7 +88,7 @@ GROUP BY s.ScheduleID, s.ScheduleName
 ORDER BY MIN(CASE WHEN d.StartTime IS NULL THEN CAST('00:00' AS time) ELSE d.StartTime END), s.ScheduleID;
 -- 4: the list
 WITH t AS (
-    SELECT TOP (@Take) UserType, PersonID, Sch, Cat, St, Ev, Exited, RowId
+    SELECT TOP (@Take) UserType, PersonID, Sch, Cat, St, Ev, Exited, RowId, InT, OutT
     FROM #l
     WHERE CHARINDEX(N',' + Cat + N',', @Wanted) > 0
     ORDER BY Ev DESC, RowId DESC
@@ -96,8 +96,10 @@ WITH t AS (
 SELECT t.UserType, t.PersonID, t.Sch, t.Cat, t.St, t.Ev, t.Exited,
        CASE t.UserType WHEN N'S' THEN s.StudentsName ELSE LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) END,
        CASE t.UserType WHEN N'S' THEN ISNULL(c.Class, N'') + CASE WHEN ISNULL(sc.RollNo, N'') = N'' THEN N'' ELSE N' #' + sc.RollNo END
-                       ELSE ISNULL(v.Designation, N'') END
+                       ELSE ISNULL(v.Designation, N'') END,
+       t.InT, t.OutT, ISNULL(sn.ScheduleName, N'')
 FROM t
+LEFT JOIN dbo.Attendance_Schedule AS sn ON sn.ScheduleID = t.Sch AND sn.SchoolID = @SchoolID
 LEFT JOIN dbo.Student AS s ON t.UserType = N'S' AND s.StudentID = t.PersonID AND s.SchoolID = @SchoolID
 LEFT JOIN dbo.StudentsClass AS sc ON t.UserType = N'S' AND sc.StudentID = t.PersonID AND sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
 LEFT JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
@@ -158,12 +160,23 @@ ORDER BY t.Ev DESC, t.RowId DESC;
                     Name = name,
                     Info = reader.IsDBNull(8) ? "" : reader.GetString(8).Trim(),
                     Time = today.Add((TimeSpan)reader.GetValue(5)).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
-                    State = reader.GetBoolean(6) ? "Exit" : state
+                    State = reader.GetBoolean(6) ? "Exit" : state,
+                    In = ClockOf(reader.GetValue(9)),
+                    Out = ClockOf(reader.GetValue(10)),
+                    SchName = reader.IsDBNull(11) ? "" : reader.GetString(11).Trim()
                 });
             }
             return dto;
         }
     }
+
+    /// <summary>HH:mm of an entry / exit column (time or datetime), "" when empty.</summary>
+    private static string ClockOf(object value) => value switch
+    {
+        TimeSpan t => t.ToString(@"hh\:mm", CultureInfo.InvariantCulture),
+        DateTime d => d.ToString("HH:mm", CultureInfo.InvariantCulture),
+        _ => ""
+    };
 
     private static void AddCount(FaceRecentCounts counts, string cat, int n)
     {

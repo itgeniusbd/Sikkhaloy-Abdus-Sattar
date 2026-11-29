@@ -14,6 +14,10 @@ public static class FaceSources
 {
     public const string Kiosk = "Kiosk";
     public const string Phone = "Phone";
+    /// <summary>QR card scanned on a gate tablet (device token).</summary>
+    public const string QrKiosk = "QrKiosk";
+    /// <summary>QR card scanned on the signed-in scan page (/attendance/qr-scan).</summary>
+    public const string QrScan = "QrScan";
 }
 
 /// <summary>Punch outcomes written to Hybrid_Face_Punch.Outcome.</summary>
@@ -146,8 +150,62 @@ public sealed class FaceVoiceTestResult
     public string? Error { get; set; }
     /// <summary>MP3 of the sample, base64.</summary>
     public string? AudioBase64 { get; set; }
+    /// <summary>The provider's short answer when it refused ("HTTP 404 voice_not_found"); no key, no body.</summary>
+    public string? Detail { get; set; }
     /// <summary>True when the sample came from the cache (no characters were charged).</summary>
     public bool Cached { get; set; }
+    /// <summary>True when the school's ElevenLabs credits are finished and the sample was made with the normal voice instead.</summary>
+    public bool Fallback { get; set; }
+}
+
+/// <summary>
+/// What the school's AI credits mean for ElevenLabs voice (Face settings page and Push page). Credits are the same prepaid AI credits as the AI assistant
+/// (dbo.AI_School_Wallet.PaidBalance); only bought credits are used for voice, the free monthly AI quota is not.
+/// </summary>
+/// <summary>One voice of the server's ElevenLabs account (no key, nothing private).</summary>
+public sealed class FaceVoiceItemDto
+{
+    public string VoiceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>Language label of the voice when ElevenLabs gives one (labels.language / first verified language), else empty.</summary>
+    public string Language { get; set; } = "";
+    public string Gender { get; set; } = "";
+    /// <summary>premade | cloned | generated | professional ... as ElevenLabs says.</summary>
+    public string Category { get; set; } = "";
+    /// <summary>https sample of the voice (ElevenLabs hosted), or empty.</summary>
+    public string PreviewUrl { get; set; } = "";
+}
+
+/// <summary>Face settings page: the voices of the server's ElevenLabs account for the Voice ID drop-down.</summary>
+public sealed class FaceVoiceListDto
+{
+    public string? LoadError { get; set; }
+    /// <summary>The server has an ElevenLabs key (and FaceVoice is on).</summary>
+    public bool Configured { get; set; }
+    /// <summary>The list could not be fetched now (the page falls back to typing the Voice ID).</summary>
+    public bool Failed { get; set; }
+    /// <summary>Why, in a few safe words: "HTTP 401 missing_permissions", "unreachable", "badReply". No key.</summary>
+    public string? Reason { get; set; }
+    public List<FaceVoiceItemDto> Voices { get; set; } = [];
+}
+
+public sealed class FaceVoiceCreditsDto
+{
+    public string? LoadError { get; set; }
+    /// <summary>The credit tables and the voice columns exist (AI_Agent_Tables.sql + AI_Voice_Credits_Migration.sql were run). False = ElevenLabs cannot be paid for yet and the normal voice is used.</summary>
+    public bool Ready { get; set; }
+    /// <summary>The server has an ElevenLabs key.</summary>
+    public bool ElevenReady { get; set; }
+    /// <summary>The school's stored voice service is ElevenLabs.</summary>
+    public bool Applies { get; set; }
+    /// <summary>Bought AI credits left.</summary>
+    public int Balance { get; set; }
+    /// <summary>Credits per 1000 characters of new ElevenLabs text. 0 = free for the school (no credits needed).</summary>
+    public decimal PerThousand { get; set; }
+    public bool Low { get; set; }
+    public bool Zero { get; set; }
+    /// <summary>About how many more characters the balance pays for.</summary>
+    public int ApproxChars { get; set; }
 }
 
 public sealed class FacePersonDto
@@ -271,6 +329,8 @@ public sealed class FacePunchRequest
     public bool? MockLocation { get; set; }
     /// <summary>Web heuristic: identical coordinates on every sample with an unrealistic accuracy.</summary>
     public bool? ConstantFix { get; set; }
+    /// <summary>Signed QR card text (SKQ1....). Set = a QR punch: the person comes from the verified token, no face check.</summary>
+    public string? QrToken { get; set; }
 }
 
 public sealed class FacePunchResult
@@ -300,6 +360,9 @@ public sealed class FacePunchResult
 /// <summary>What the gate tablet needs to start (X-Face-Device token).</summary>
 public sealed class FaceKioskConfigDto
 {
+    /// <summary>QR card attendance switched on for this school (the tablet may open /attendance/gate-kiosk-qr).</summary>
+    public bool QrEnabled { get; set; }
+    public int QrCooldownMinutes { get; set; } = 2;
     public string? Error { get; set; }
     public string DeviceName { get; set; } = "";
     public string SchoolName { get; set; } = "";
@@ -439,4 +502,114 @@ public sealed class FaceSheetDto
     public string FileName { get; set; } = "";
     public string Csv { get; set; } = "";
     public int Rows { get; set; }
+}
+
+/// <summary>QR card attendance settings of one school (Hybrid_Qr_Setting, Qr_Attendance_Migration.sql).</summary>
+public sealed class QrSettingsDto
+{
+    public bool SchemaReady { get; set; } = true;
+    public string? LoadError { get; set; }
+    public bool Enabled { get; set; }
+    /// <summary>The same card is not taken again within this many minutes (device and server).</summary>
+    public int CooldownMinutes { get; set; } = 2;
+    /// <summary>Raised by "rotate": every card printed before stops working.</summary>
+    public int CardVersion { get; set; } = 1;
+    public bool GeofenceSet { get; set; }
+    public DateTime? RotatedAt { get; set; }
+}
+
+public sealed class QrSettingsSaveRequest
+{
+    public bool Enabled { get; set; }
+    public int CooldownMinutes { get; set; } = 2;
+    /// <summary>True = new secret + CardVersion + 1 (old printed cards are refused).</summary>
+    public bool Rotate { get; set; }
+    /// <summary>Rotate is applied only when this is exactly "CONFIRM" (typed by the user).</summary>
+    public string? ConfirmText { get; set; }
+}
+
+/// <summary>One person's card state on the QR settings page (Hybrid_Qr_Card, Qr_Card_Cancel_Migration.sql).</summary>
+public sealed class QrCardStateDto
+{
+    public string UserType { get; set; } = FaceKinds.Student;
+    public int PersonID { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Info { get; set; } = "";
+    /// <summary>How many times this person's card was cancelled (0 = the first card).</summary>
+    public int Revision { get; set; }
+    /// <summary>Version printed on the current card, e.g. "1" or "1R2".</summary>
+    public string Version { get; set; } = "1";
+    public DateTime? CancelledAt { get; set; }
+    public string? CancelledBy { get; set; }
+}
+
+public sealed class QrCardSearchDto
+{
+    public string? Error { get; set; }
+    /// <summary>False until Qr_Card_Cancel_Migration.sql has been run (single cancel is then off).</summary>
+    public bool SchemaReady { get; set; } = true;
+    public List<QrCardStateDto> People { get; set; } = [];
+    /// <summary>Latest cancelled cards of the school.</summary>
+    public List<QrCardStateDto> Cancelled { get; set; } = [];
+}
+
+public sealed class QrCardCancelRequest
+{
+    public string UserType { get; set; } = FaceKinds.Student;
+    public int PersonID { get; set; }
+}
+
+/// <summary>One person for the QR card page / scan roster.</summary>
+public sealed class QrPersonDto
+{
+    public string UserType { get; set; } = FaceKinds.Student;
+    public int PersonID { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>Class / roll (student), designation (teacher / staff).</summary>
+    public string Info { get; set; } = "";
+    /// <summary>The signed card text (cards page only; empty in the scan roster).</summary>
+    public string Token { get; set; } = "";
+    public string? PhotoDataUrl { get; set; }
+    /// <summary>Cards page only (empty in the scan roster): father, mobile, birth date dd/MM/yyyy, address, roll.</summary>
+    public string Father { get; set; } = "";
+    public string Mobile { get; set; } = "";
+    public string BirthDate { get; set; } = "";
+    public string Address { get; set; } = "";
+    public string Roll { get; set; } = "";
+}
+
+public sealed class QrCardsDto
+{
+    public string? Error { get; set; }
+    public bool Enabled { get; set; }
+    public string SchoolName { get; set; } = "";
+    public string? LogoDataUrl { get; set; }
+    public string Address { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Website { get; set; } = "";
+    public string? PrincipalSignDataUrl { get; set; }
+    /// <summary>Institution slogan (SchoolInfo.Institution_Dialog), shown under the name on QR cards.</summary>
+    public string Slogan { get; set; } = "";
+    public int CardVersion { get; set; }
+    public List<QrPersonDto> People { get; set; } = [];
+    public List<FaceClassOptionDto> Classes { get; set; } = [];
+    public bool Capped { get; set; }
+}
+
+/// <summary>What the scan page / QR tablet needs: switches, the school area and the names (so a scan can be named offline).</summary>
+public sealed class QrRosterDto
+{
+    public string? Error { get; set; }
+    public bool Enabled { get; set; }
+    public int CooldownMinutes { get; set; } = 2;
+    public string SchoolName { get; set; } = "";
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public int RadiusMeters { get; set; } = 50;
+    /// <summary>The school's natural voice (same choice as the face kiosk); empty = the browser voice.</summary>
+    public string VoiceProvider { get; set; } = "";
+    public string VoiceTag { get; set; } = "";
+    public List<QrPersonDto> People { get; set; } = [];
 }

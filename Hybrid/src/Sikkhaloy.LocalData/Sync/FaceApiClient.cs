@@ -12,6 +12,10 @@ public interface IFaceApiClient
     Task<FaceResult> SaveSettingsAsync(string accessToken, FaceSettingsDto request, CancellationToken ct = default);
     /// <summary>Speaks one sample with the kiosk voice on the settings form (MP3 as base64); the provider key stays on the server.</summary>
     Task<FaceVoiceTestResult> TestVoiceAsync(string accessToken, FaceVoiceTestRequest request, CancellationToken ct = default);
+    /// <summary>The school's bought AI credits and the ElevenLabs rate (Face settings page, Push page).</summary>
+    Task<FaceVoiceCreditsDto> GetVoiceCreditsAsync(string accessToken, CancellationToken ct = default);
+    /// <summary>The voices of the server's ElevenLabs account for the Voice ID drop-down (Failed = type the Voice ID).</summary>
+    Task<FaceVoiceListDto> GetElevenVoicesAsync(string accessToken, CancellationToken ct = default);
     Task<FacePeopleDto> GetPeopleAsync(string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default);
     Task<FaceProfilePhotoDto> GetProfilePhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default);
     Task<FaceResult> EnrollAsync(string accessToken, FaceEnrollRequest request, CancellationToken ct = default);
@@ -29,6 +33,21 @@ public interface IFaceApiClient
     Task<FaceSheetDto> GetStaffSheetAsync(string accessToken, int year, int month, CancellationToken ct = default);
     Task<FaceMyStatusDto> GetMyStatusAsync(string accessToken, CancellationToken ct = default);
     Task<FacePunchResult> MyPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default);
+    Task<QrSettingsDto> GetQrSettingsAsync(string accessToken, CancellationToken ct = default);
+    Task<FaceResult> SaveQrSettingsAsync(string accessToken, QrSettingsSaveRequest request, CancellationToken ct = default);
+    Task<QrCardsDto> GetQrCardsAsync(string accessToken, string kind, int classId, string? query, bool photos, CancellationToken ct = default);
+    Task<QrRosterDto> GetQrRosterAsync(string accessToken, CancellationToken ct = default);
+    /// <summary>One QR card punch of the scan page; Reason "NetworkError" = keep it in the queue and try again.</summary>
+    Task<FacePunchResult> QrPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default);
+    /// <summary>Today's "attendance done" list of the scan page with small photos.</summary>
+    Task<FaceRecentDto> GetQrRecentAsync(string accessToken, int take, CancellationToken ct = default);
+    /// <summary>One spoken line with the school's face-kiosk voice (MP3 base64).</summary>
+    Task<FaceVoiceTestResult> QrSpeakAsync(string accessToken, FaceVoiceSpeakRequest request, CancellationToken ct = default);
+    /// <summary>Small photo (data URL in Message) of a scanned person.</summary>
+    Task<FaceResult> GetQrPhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default);
+    Task<QrCardSearchDto> SearchQrCardsAsync(string accessToken, string? query, CancellationToken ct = default);
+    /// <summary>Cancels one person's QR card; Id = the new revision.</summary>
+    Task<FaceResult> CancelQrCardAsync(string accessToken, QrCardCancelRequest request, CancellationToken ct = default);
 }
 
 public sealed class FaceApiClient : IFaceApiClient
@@ -91,6 +110,12 @@ public sealed class FaceApiClient : IFaceApiClient
     public Task<FaceVoiceTestResult> TestVoiceAsync(string accessToken, FaceVoiceTestRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/face/admin/voice/test", accessToken, request, e => new FaceVoiceTestResult { Error = e }, ct);
 
+    public Task<FaceVoiceCreditsDto> GetVoiceCreditsAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/admin/voice/credits", accessToken, null, e => new FaceVoiceCreditsDto { LoadError = e }, ct);
+
+    public Task<FaceVoiceListDto> GetElevenVoicesAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/admin/voice/voices", accessToken, null, e => new FaceVoiceListDto { LoadError = e, Failed = true }, ct);
+
     public Task<FacePeopleDto> GetPeopleAsync(
         string accessToken, string kind, int classId, string? query, bool onlyMissing, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get,
@@ -139,4 +164,35 @@ public sealed class FaceApiClient : IFaceApiClient
 
     public Task<FacePunchResult> MyPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/face/me/punch", accessToken, request, e => new FacePunchResult { Reason = "NetworkError", Message = e }, ct);
+    public Task<QrSettingsDto> GetQrSettingsAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/admin/qr/settings", accessToken, null, e => new QrSettingsDto { LoadError = e }, ct);
+
+    public Task<FaceResult> SaveQrSettingsAsync(string accessToken, QrSettingsSaveRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/qr/settings", accessToken, request, ResultError, ct);
+
+    public Task<QrCardsDto> GetQrCardsAsync(string accessToken, string kind, int classId, string? query, bool photos, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get,
+            $"api/face/admin/qr/cards?kind={Uri.EscapeDataString(kind)}&classId={classId}&q={Uri.EscapeDataString(query ?? "")}&photos={(photos ? "true" : "false")}",
+            accessToken, null, e => new QrCardsDto { Error = e }, ct);
+
+    public Task<QrRosterDto> GetQrRosterAsync(string accessToken, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/face/qr/roster", accessToken, null, e => new QrRosterDto { Error = e }, ct);
+
+    public Task<FacePunchResult> QrPunchAsync(string accessToken, FacePunchRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/qr/punch", accessToken, request, e => new FacePunchResult { Reason = "NetworkError", Message = e }, ct);
+
+    public Task<FaceRecentDto> GetQrRecentAsync(string accessToken, int take, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/qr/recent?take={take}", accessToken, null, e => new FaceRecentDto { Error = e }, ct);
+
+    public Task<QrCardSearchDto> SearchQrCardsAsync(string accessToken, string? query, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/admin/qr/card-search?q={Uri.EscapeDataString(query ?? "")}", accessToken, null, e => new QrCardSearchDto { Error = e }, ct);
+
+    public Task<FaceResult> CancelQrCardAsync(string accessToken, QrCardCancelRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/admin/qr/card-cancel", accessToken, request, ResultError, ct);
+
+    public Task<FaceResult> GetQrPhotoAsync(string accessToken, string kind, int id, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, $"api/face/qr/photo?t={Uri.EscapeDataString(kind)}&id={id}", accessToken, null, ResultError, ct);
+
+    public Task<FaceVoiceTestResult> QrSpeakAsync(string accessToken, FaceVoiceSpeakRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/face/qr/tts", accessToken, request, e => new FaceVoiceTestResult { Error = e }, ct);
 }

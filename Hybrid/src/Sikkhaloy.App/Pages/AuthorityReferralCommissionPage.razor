@@ -87,7 +87,7 @@
                     @foreach (var row in data.Schools)
                     {
                         <tr>
-                            <td>@row.SchoolName</td>
+                            <td><a class="ab-link" href="@($"/authority/institutions/{row.SchoolID}")">@row.SchoolName</a></td>
                             <td>@row.Percentage.ToString("N2")</td>
                             <td>@Fmt(row.SignupDate)</td>
                             <td>@Fmt(row.ExpireDate)</td>

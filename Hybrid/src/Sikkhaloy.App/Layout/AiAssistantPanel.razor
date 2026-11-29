@@ -295,6 +295,64 @@ else if (Ai.Visible)
                 <input type="checkbox" checked="@Driver.VisualOn" disabled="@Driver.Active" @onchange="OnVisualPref" />
                 <span>@Locale.T("ai.drive.pref")</span>
             </label>
+            <div class="ai-conv @(convOn ? "is-on" : null)">
+                    <button type="button" class="ai-conv-toggle" aria-pressed="@(convOn ? "true" : "false")" title="@Locale.T("ai.conv.hint")" @onclick="ToggleConverseAsync">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1v-6h3M4 12v4a2 2 0 0 0 2 2h1v-6H4"/></svg>
+                        <span>@Locale.T("ai.conv.mode")</span>
+                        <span class="ai-conv-switch" aria-hidden="true"></span>
+                    </button>
+                    @if (convOn)
+                    {
+                        <span class="ai-conv-state is-@convState" role="status" aria-live="polite"><i aria-hidden="true"></i>@Locale.T("ai.conv.state." + convState, assistantName)</span>
+                        @if (convState == "speaking")
+                        {
+                            <button type="button" class="ai-conv-btn is-stop" @onclick="StopSpeakingAsync">
+                                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+                                <span>@Locale.T("ai.conv.stop")</span>
+                            </button>
+                        }
+                        else if (!wakeOn)
+                        {
+                            <button type="button" class="ai-conv-btn is-talk @(convState == "listening" ? "is-live" : null)" disabled="@(Ai.Busy && convState != "listening")" @onclick="TalkAsync">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+                                <span>@Locale.T(convState == "listening" ? "ai.conv.stopTalk" : "ai.conv.talk")</span>
+                            </button>
+                        }
+                        <div class="ai-conv-sets">
+                            <label class="ai-set">
+                                <span class="ai-set-copy">
+                                    <strong>@Locale.T("ai.conv.wake")</strong>
+                                    <small>@Locale.T("ai.conv.wakeHint")</small>
+                                </span>
+                                <input type="checkbox" class="ai-set-input" checked="@wakeOn" @onchange="OnWakeChangedAsync" />
+                                <span class="ai-set-switch" aria-hidden="true"></span>
+                            </label>
+                            @if (wakeOn)
+                            {
+                                <label class="ai-set-name">
+                                    <span>@Locale.T("ai.conv.name")</span>
+                                    <input type="text" maxlength="30" value="@assistantName" @onchange="OnNameChangedAsync" />
+                                </label>
+                            }
+                            <label class="ai-set">
+                                <span class="ai-set-copy">
+                                    <strong>@Locale.T("ai.conv.debug")</strong>
+                                    <small>@Locale.T("ai.conv.debugHint")</small>
+                                </span>
+                                <input type="checkbox" class="ai-set-input" checked="@showHeard" @onchange="OnDebugChangedAsync" />
+                                <span class="ai-set-switch" aria-hidden="true"></span>
+                            </label>
+                        </div>
+                        @if (convError is not null)
+                        {
+                            <span class="ai-conv-error" role="alert">@convError</span>
+                        }
+                        @if (showHeard && (!string.IsNullOrEmpty(convHeard) || !string.IsNullOrEmpty(lastHeard)))
+                        {
+                            <span class="ai-conv-heard">@(string.IsNullOrEmpty(convHeard) ? lastHeard : convHeard)</span>
+                        }
+                    }
+            </div>
             <form class="ai-input" @onsubmit="SendAsync" @onsubmit:preventDefault="true">
                 <div class="ai-compose @(Locked ? "is-disabled" : null) @(listening ? "is-listening" : null)">
                     @if (pending.Count > 0 || attachBusy || attachError is not null)
@@ -363,6 +421,20 @@ else if (Ai.Visible)
                     </div>
                 </div>
             </form>
+            @if (showMicGate)
+            {
+                <div class="ai-mic-back">
+                    <div class="ai-mic-card" role="alertdialog" aria-labelledby="ai-mic-title">
+                        <h3 id="ai-mic-title">@Locale.T("ai.mic.title")</h3>
+                        <p>@MicGateText</p>
+                        <p class="ai-mic-steps">@Locale.T("ai.mic.steps")</p>
+                        <div class="ai-mic-acts">
+                            <button type="button" class="ai-mic-no" @onclick="CloseMicGate">@Locale.T("ai.mic.close")</button>
+                            <button type="button" class="ai-mic-yes" @onclick="RetryMicAsync">@Locale.T("ai.mic.allow")</button>
+                        </div>
+                    </div>
+                </div>
+            }
         </aside>
     }
 }
@@ -814,8 +886,10 @@ else if (Ai.Visible)
     {
         try
         {
-            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js?v=2");
+            voiceModule = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/ai-voice.js?v=5");
             voiceSupported = await voiceModule.InvokeAsync<bool>("supported");
+            if (voiceSupported)
+                await LoadConversePrefsAsync();
         }
         catch (Exception)
         {
@@ -894,19 +968,447 @@ else if (Ai.Visible)
     {
         listening = false;
         voiceStopping = false;
-        var key = error switch
-        {
-            "not-allowed" or "service-not-allowed" or "audio-capture" => "ai.voiceDenied",
-            "no-speech" or "aborted" => null,
-            "network" => "ai.voiceNetwork",
-            _ => "ai.voiceUnavailable"
-        };
-        if (key is not null)
-            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T(key) });
+        var code = MicCode(error);
+        if (code is not null)
+            OpenMicGate(code);
         return InvokeAsync(StateHasChanged);
     }
 
+    // ------------------------------------------------------------------ conversation mode (talk + spoken replies)
+
+    private bool convOn, wakeOn;
+    private string assistantName = AgentVoiceIntent.DefaultName;
+    /// <summary>idle / listening (push-to-talk) / waiting (wake name) / thinking / speaking</summary>
+    private string convState = "idle";
+    private string convHeard = "";
+    /// <summary>After the name was called (or a reply), follow-ups need no name for a short while.</summary>
+    private DateTime awakeUntil;
+    /// <summary>Confirm card that was read out and waits for a spoken yes / no.</summary>
+    private AgentConfirmCard? voiceCard;
+    private int voiceUnclear;
+    private const int AwakeSeconds = 25;
+    /// <summary>Why listening does not work (mic blocked, network...), shown under the bar instead of failing silently.</summary>
+    private string? convError;
+    private bool showHeard;
+    /// <summary>The last utterance and what happened with it (debug line).</summary>
+    private string lastHeard = "";
+
+    private async Task OnDebugChangedAsync(ChangeEventArgs e)
+    {
+        showHeard = e.Value is true || e.Value is string v && (v == "true" || v == "on");
+        if (voiceModule is not null)
+            await voiceModule.InvokeVoidAsync("setPref", "debug", showHeard ? "1" : "0");
+    }
+
+    [JSInvokable]
+    public Task OnConverseStatus(string? state, string? detail)
+    {
+        switch (state)
+        {
+            case "live":
+                convError = null;
+                break;
+            case "retry":
+                convError = Locale.T("ai.conv.retry", detail ?? "");
+                break;
+            case "error":
+                var code = MicCode(detail);
+                if (code is not null)
+                    OpenMicGate(code);
+                else
+                    convError = Locale.T("ai.conv.retry", detail ?? "");
+                break;
+        }
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadConversePrefsAsync()
+    {
+        if (voiceModule is null)
+            return;
+        var name = await voiceModule.InvokeAsync<string?>("getPref", "name");
+        if (!string.IsNullOrWhiteSpace(name))
+            assistantName = name.Trim();
+        wakeOn = await voiceModule.InvokeAsync<string?>("getPref", "wake") == "1";
+        showHeard = await voiceModule.InvokeAsync<string?>("getPref", "debug") == "1";
+    }
+
+    private bool showMicGate;
+    private string? micGateCode;
+    private bool micWantConv;
+
+    private string MicGateText => Locale.T(micGateCode switch
+    {
+        "denied" => "ai.mic.denied",
+        "no-device" => "ai.mic.noDevice",
+        "busy" => "ai.mic.busy",
+        "insecure" => "ai.mic.insecure",
+        "no-speech" => "ai.mic.noSpeech",
+        "no-mic-api" => "ai.mic.noApi",
+        "no-module" => "ai.mic.noModule",
+        "network" => "ai.voiceNetwork",
+        "service" => "ai.mic.service",
+        _ => "ai.mic.unknown"
+    }, micGateCode ?? "");
+
+    private static string? MicCode(string? error) => error switch
+    {
+        "service-not-allowed" or "service" => "service",
+        "not-allowed" or "audio-capture" or "denied" => "denied",
+        "no-device" => "no-device",
+        "busy" => "busy",
+        "insecure" => "insecure",
+        "no-api" => "no-speech",
+        "no-mic-api" => "no-mic-api",
+        "network" => "network",
+        null or "" or "no-speech" or "aborted" => null,
+        _ => "unknown"
+    };
+
+    private void OpenMicGate(string code)
+    {
+        micGateCode = code;
+        showMicGate = true;
+        convError = MicGateText;
+    }
+
+    private void CloseMicGate() => showMicGate = false;
+
+    /// <summary>Shows the browser microphone popup. False opens the reason card instead of failing quietly.</summary>
+    private async Task<bool> EnsureMicAsync()
+    {
+        if (voiceModule is null)
+        {
+            OpenMicGate("no-module");
+            return false;
+        }
+        string code;
+        try
+        {
+            code = await voiceModule.InvokeAsync<string>("prepareMic");
+        }
+        catch (Exception)
+        {
+            code = "no-module";
+        }
+        if (code == "ok")
+        {
+            showMicGate = false;
+            micGateCode = null;
+            convError = null;
+            voiceSupported = true;
+            return true;
+        }
+        OpenMicGate(MicCode(code) ?? "unknown");
+        return false;
+    }
+
+    private async Task RetryMicAsync()
+    {
+        if (!await EnsureMicAsync())
+            return;
+        if (micWantConv && !convOn)
+            await BeginConverseAsync();
+        else if (convOn && wakeOn)
+            await StartWakeLoopAsync();
+    }
+
+    private async Task ToggleConverseAsync()
+    {
+        voiceCard = null;
+        convHeard = "";
+        if (convOn)
+        {
+            convOn = false;
+            micWantConv = false;
+            if (voiceModule is not null)
+            {
+                try
+                {
+                    await voiceModule.InvokeVoidAsync("stopListen");
+                    await voiceModule.InvokeVoidAsync("stopSpeaking");
+                }
+                catch (Exception) { }
+            }
+            convState = "idle";
+            return;
+        }
+        micWantConv = true;
+        if (!await EnsureMicAsync())
+            return;
+        await BeginConverseAsync();
+    }
+
+    private async Task BeginConverseAsync()
+    {
+        convOn = true;
+        if (voiceModule is not null && listening)
+        {
+            listening = false;
+            try { await voiceModule.InvokeVoidAsync("stop"); } catch (Exception) { }
+        }
+        if (wakeOn)
+            await StartWakeLoopAsync();
+        else
+            convState = "idle";
+    }
+
+    private async Task OnWakeChangedAsync(ChangeEventArgs e)
+    {
+        wakeOn = e.Value is true || e.Value is string v && (v == "true" || v == "on");
+        if (voiceModule is null)
+            return;
+        await voiceModule.InvokeVoidAsync("setPref", "wake", wakeOn ? "1" : "0");
+        if (wakeOn)
+            await StartWakeLoopAsync();
+        else
+        {
+            try { await voiceModule.InvokeVoidAsync("stopListen"); } catch (Exception) { }
+            convState = "idle";
+        }
+    }
+
+    private async Task OnNameChangedAsync(ChangeEventArgs e)
+    {
+        var name = (e.Value as string ?? "").Trim();
+        assistantName = name.Length == 0 ? AgentVoiceIntent.DefaultName : (name.Length > 30 ? name[..30] : name);
+        if (voiceModule is not null)
+            await voiceModule.InvokeVoidAsync("setPref", "name", assistantName);
+    }
+
+    private async Task StartWakeLoopAsync()
+    {
+        if (voiceModule is null || !await EnsureMicAsync())
+            return;
+        voiceRef ??= DotNetObjectReference.Create(this);
+        var ok = await voiceModule.InvokeAsync<bool>("listen", voiceRef, "bn-BD", "loop", 1400, 60);
+        convState = ok ? "waiting" : "idle";
+        if (!ok)
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+    }
+
+    /// <summary>Push-to-talk: one utterance, sent when the user pauses. Tapping while the assistant speaks interrupts it.</summary>
+    private async Task TalkAsync()
+    {
+        if (voiceModule is null)
+            return;
+        if (convState == "listening")
+        {
+            await voiceModule.InvokeVoidAsync("stopListen");
+            convState = "idle";
+            return;
+        }
+        await voiceModule.InvokeVoidAsync("stopSpeaking");
+        await ListenOnceAsync();
+    }
+
+    private async Task ListenOnceAsync()
+    {
+        if (voiceModule is null || !convOn || !await EnsureMicAsync())
+            return;
+        voiceRef ??= DotNetObjectReference.Create(this);
+        convHeard = "";
+        var ok = await voiceModule.InvokeAsync<bool>("listen", voiceRef, "bn-BD", "once", 1400, 20);
+        convState = ok ? "listening" : "idle";
+        if (!ok)
+            Ai.Items.Add(new AiChatItem { Role = "error", Text = Locale.T("ai.voiceUnavailable") });
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task StopSpeakingAsync()
+    {
+        if (voiceModule is null)
+            return;
+        convState = "idle";
+        await voiceModule.InvokeVoidAsync("stopSpeaking");
+    }
+
+    [JSInvokable]
+    public Task OnConverseHeard(string? text)
+    {
+        var t = text ?? "";
+        convHeard = t.Length > 120 ? "…" + t[^120..] : t;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnConverseEnded(string? reason)
+    {
+        if (reason is "utterance" or "replaced")
+            return Task.CompletedTask;
+        if (convState is "listening" or "waiting")
+            convState = "idle";
+        convHeard = "";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnUtterance(string? text) => InvokeAsync(() => HandleUtteranceAsync((text ?? "").Trim()));
+
+    private async Task HandleUtteranceAsync(string text)
+    {
+        if (!convOn || voiceModule is null || text.Length == 0)
+            return;
+        convHeard = "";
+        lastHeard = text;
+        await voiceModule.InvokeVoidAsync("pauseListen");
+
+        // 1) a read-out confirm card waits for yes / no
+        if (voiceCard is { } card && card.Status == "Proposed" && card.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            await AnswerCardAsync(card, text);
+            return;
+        }
+        voiceCard = null;
+        // a spoken yes / no while a card is still open on screen (e.g. read before, or the mic was reopened): the card's own confirm, never the AI
+        var answer = AgentVoiceIntent.Classify(text);
+        if (answer != AgentVoiceAnswer.Unclear && LatestOpenCard() is { } open)
+        {
+            await AnswerCardAsync(open, text);
+            return;
+        }
+
+        // 2) wake-name mode: only act on the name (or a follow-up right after a reply)
+        if (wakeOn && DateTime.UtcNow > awakeUntil)
+        {
+            var after = AgentVoiceIntent.AfterWakeName(text, assistantName);
+            if (after is null)
+            {
+                lastHeard = text + " — " + Locale.T("ai.conv.noName");
+                await AfterSpeechAsync();
+                return;
+            }
+            if (after.Length == 0)
+            {
+                awakeUntil = DateTime.UtcNow.AddSeconds(AwakeSeconds);
+                await SpeakAsync(AgentVoiceIntent.Greeting, addToChat: true);
+                return;
+            }
+            text = after;
+        }
+
+        // 3) a request: the same path as typing, then read the reply out
+        convState = "thinking";
+        StateHasChanged();
+        var before = Ai.Items.Count;
+        await SendTextAsync(text, auto: false);
+        var replies = Ai.Items.Skip(before).Where(x => x.Role is "assistant" or "error" or "info").ToList();
+        var say = string.Join(" ", replies.Select(x => x.Text).Where(x => !string.IsNullOrWhiteSpace(x)));
+        var pending = replies.SelectMany(x => x.Cards).LastOrDefault(c => c.Status == "Proposed");
+        if (pending is not null)
+        {
+            voiceCard = pending;
+            voiceUnclear = 0;
+            if (!string.IsNullOrWhiteSpace(pending.Summary) && !say.Contains(pending.Summary, StringComparison.Ordinal))
+                say += " " + pending.Summary;
+            say += " " + AgentVoiceIntent.SayAskConfirm;
+        }
+        awakeUntil = DateTime.UtcNow.AddSeconds(AwakeSeconds);
+        await SpeakAsync(string.IsNullOrWhiteSpace(say) ? Locale.T("ai.unavailable") : say, addToChat: false);
+    }
+
+    /// <summary>The newest confirm card still open in the last few chat items (null when none).</summary>
+    private AgentConfirmCard? LatestOpenCard() =>
+        Enumerable.Reverse(Ai.Items).Take(6).SelectMany(x => Enumerable.Reverse(x.Cards))
+            .FirstOrDefault(c => c.Status == "Proposed" && c.ExpiresAt > DateTimeOffset.UtcNow);
+
+    /// <summary>Spoken answer to the read-out card: yes = the SAME confirm as the button; no = cancel; unclear = ask once more, then cancel.</summary>
+    private async Task AnswerCardAsync(AgentConfirmCard card, string text)
+    {
+        Ai.Items.Add(new AiChatItem { Role = "user", Text = text });
+        switch (AgentVoiceIntent.Classify(text))
+        {
+            case AgentVoiceAnswer.Yes:
+                voiceCard = null;
+                if (card.SmsLow)
+                {
+                    await SpeakAsync(AgentVoiceIntent.SayCannot, addToChat: true);
+                    return;
+                }
+                convState = "thinking";
+                StateHasChanged();
+                var before = Ai.Items.Count;
+                await ConfirmAsync(card);
+                var said = string.Join(" ", Ai.Items.Skip(before).Where(x => x.Role is "info" or "error").Select(x => x.Text));
+                await SpeakAsync(string.IsNullOrWhiteSpace(said) ? AgentVoiceIntent.SayDone : said, addToChat: false);
+                return;
+            case AgentVoiceAnswer.No:
+                voiceCard = null;
+                await CancelAsync(card);
+                await SpeakAsync(AgentVoiceIntent.SayCancelled, addToChat: true);
+                return;
+            default:
+                voiceUnclear++;
+                if (voiceUnclear >= 2)
+                {
+                    voiceCard = null;
+                    await CancelAsync(card);
+                    await SpeakAsync(AgentVoiceIntent.SayUnclearCancelled, addToChat: true);
+                }
+                else
+                    await SpeakAsync(AgentVoiceIntent.SayUnclear, addToChat: true);
+                return;
+        }
+    }
+
+    /// <summary>Reads text out in the school's voice (server; ElevenLabs billed like the kiosk) or with the browser's voice.</summary>
+    private async Task SpeakAsync(string text, bool addToChat)
+    {
+        if (voiceModule is null || !convOn)
+            return;
+        if (addToChat)
+            Ai.Items.Add(new AiChatItem { Role = "assistant", Text = text });
+        convState = "speaking";
+        Ai.Notify();
+        StateHasChanged();
+        try
+        {
+            var r = string.IsNullOrWhiteSpace(Session.AccessToken)
+                ? new AgentSpeakResult { UseBrowser = true, SpeechText = text }
+                : await AgentApi.SpeakAsync(Session.AccessToken, new AgentSpeakRequest { Text = text });
+            if (convOn && convState == "speaking")
+            {
+                if (r.Succeeded && r.Parts.Count > 0)
+                    await voiceModule.InvokeAsync<bool>("speakAudio", TimeSpan.FromMinutes(3), r.Parts, r.ContentType);
+                else
+                    await voiceModule.InvokeAsync<bool>("speakBrowser", TimeSpan.FromMinutes(3), string.IsNullOrWhiteSpace(r.SpeechText) ? text : r.SpeechText, "bn-BD");
+            }
+        }
+        catch (Exception)
+        {
+            // voice is a convenience: the text is already in the chat
+        }
+        await AfterSpeechAsync();
+    }
+
+    /// <summary>After a reply: keep listening (wake mode) or, when a card waits for yes / no, open the mic once for the answer.</summary>
+    private async Task AfterSpeechAsync()
+    {
+        if (voiceModule is null || !convOn)
+            return;
+        if (wakeOn)
+        {
+            var ok = await voiceModule.InvokeAsync<bool>("resumeListen");
+            if (!ok)
+            {
+                await StartWakeLoopAsync();
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+            convState = "waiting";
+        }
+        else if (voiceCard is not null)
+        {
+            await ListenOnceAsync();
+            return;
+        }
+        else
+            convState = "idle";
+        await InvokeAsync(StateHasChanged);
+    }
+
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
     private void OnSessionChanged() => _ = InvokeAsync(() => Ai.RefreshAsync());
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         _ = InvokeAsync(() => Ai.RefreshAsync());
@@ -1108,7 +1610,8 @@ else if (Ai.Visible)
                 ConversationId = Ai.ConversationId,
                 Message = text,
                 Page = page,
-                ContinueToken = auto ? continueToken : null
+                ContinueToken = auto ? continueToken : null,
+                Voice = convOn
             });
             if (r.ConversationId != Guid.Empty)
                 Ai.ConversationId = r.ConversationId;
@@ -1731,6 +2234,12 @@ else if (Ai.Visible)
             {
                 card.Status = "Executed";
                 Ai.Items.Add(new AiChatItem { Role = "info", Text = r.Message ?? Locale.T("ai.status.Executed"), CreditsCharged = r.CreditsCharged, Links = r.Links ?? [] });
+                // fee card with "print receipt": open the saved receipt's own page and its print (same as the visual mode)
+                if (card.Fee?.PrintReceipt == true && r.Links?.FirstOrDefault(l => l.Route.StartsWith("/accounts/receipt/", StringComparison.OrdinalIgnoreCase)) is { } receiptLink)
+                {
+                    Driver.QueuePrint(Uri.UnescapeDataString(receiptLink.Route["/accounts/receipt/".Length..]));
+                    await OpenPickAsync(receiptLink);
+                }
                 // visual mode: show the saved routine on its page beside the panel (routines have no on-page fill)
                 if (Driver.VisualOn && card.ToolName is "draft_class_routine" or "draft_exam_routine" && r.Links is { Count: > 0 } saved)
                     await OpenPickAsync(saved[0]);
@@ -1807,6 +2316,8 @@ else if (Ai.Visible)
                 try
                 {
                     await module.InvokeVoidAsync("stop");
+                    await module.InvokeVoidAsync("stopListen");
+                    await module.InvokeVoidAsync("stopSpeaking");
                     await module.DisposeAsync();
                 }
                 catch (Exception) { /* circuit gone */ }

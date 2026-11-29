@@ -45,7 +45,7 @@ SET ARITHABORT ON;
 SET CONCAT_NULL_YIELDS_NULL ON;
 SET NUMERIC_ROUNDABORT OFF;
 
-DECLARE @Apply bit = 0;   -- 0 = preview only, 1 = apply
+DECLARE @Apply bit = 1;   -- 0 = preview only, 1 = apply
 
 DECLARE @steps TABLE (N int IDENTITY(1,1), Step nvarchar(200), Needed bit, Sql nvarchar(max));
 

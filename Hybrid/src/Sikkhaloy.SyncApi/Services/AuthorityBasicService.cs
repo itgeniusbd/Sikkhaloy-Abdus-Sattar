@@ -15,7 +15,7 @@ public sealed partial class AuthorityBasicService
         @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private static readonly string[] SmsProviders = ["BanglaPhone", "GreenWeb", "Novocom"];
+    private static readonly string[] SmsProviders = ["BanglaPhone", "GreenWeb", "Novocom", "Automas"];
     private const int MaxLogoBytes = 1_500_000;
     private const string SmsPurpose = "Authority Client SMS";
 

@@ -559,8 +559,8 @@ window.sikkhaloyPrintReceipt = function (opts) {
         ".mr-sheet { width: " + width + " !important; max-width: " + width + " !important;" +
         " margin: 0 auto !important; padding: 0 !important; border: 0 !important; height: auto !important;" +
         " background: #fff !important; box-shadow: none !important; }" +
-        ".mr-page .mgrid th { background: #000 !important; color: #fff !important; font-weight: 700 !important;" +
-        " border-color: #000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }" +
+        ".mr-page .mgrid th, .mr-page .mr-grid th { background: #e6e6e6 !important; color: #000 !important; font-weight: 800 !important;" +
+        " border-color: #000 !important; }" + /* no print-color-adjust: Background graphics decides gray/white; text stays black */
         ".no-print, .app-sidebar, .app-header { display: none !important; }" +
         ".print-receipt .print-header, .print-receipt .print-date, .print-receipt .print-only," +
         ".print-receipt .app-header, .print-receipt .app-sidebar { display: none !important; }" +
@@ -577,8 +577,8 @@ window.sikkhaloyPrintReceipt = function (opts) {
         ".mr-info .mr-dates { font-size: " + (narrow ? "7.5px" : (infoPx - 1) + "px") + " !important; line-height: 1.35 !important; letter-spacing: -0.02em !important; }" +
         ".mr-info strong { font-weight: 800 !important; }" +
         ".mr-money { white-space: nowrap !important; font-weight: 800 !important; }" +
-        ".mr-page .mr-grid th, .mr-page .mgrid th { font-size: " + tablePx + "px !important; padding: " + (narrow ? "3px 1px" : "5px 3px") + " !important;" +
-        " text-align: center !important; font-weight: 700 !important; }" +
+        ".mr-page .mr-grid th, .mr-page .mgrid th { font-size: " + Math.max(tablePx, narrow ? 12 : 14) + "px !important; padding: " + (narrow ? "3px 1px" : "5px 3px") + " !important;" +
+        " text-align: center !important; font-weight: 800 !important; color: #000 !important; line-height: 1.3 !important; }" +
         ".mr-page .mr-grid td, .mr-page .mgrid td { font-size: " + tablePx + "px !important; padding: " + (narrow ? "3px 1px" : "4px 3px") + " !important;" +
         " white-space: normal !important; vertical-align: middle !important; }" +
         ".mr-page .mr-grid td.mr-payfor, .mr-page .mgrid td.mr-payfor { text-align: center !important; font-weight: 600 !important; }" +

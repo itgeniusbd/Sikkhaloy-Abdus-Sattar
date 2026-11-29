@@ -14,6 +14,9 @@ public sealed class AiSettings
     public string ToolWeightsJson { get; set; } = AgentActionTiers.DefaultJson();
     /// <summary>BDT per purchased credit (custom purchase; also the revenue basis for margin checks).</summary>
     public decimal PricePerCredit { get; set; } = 1m;
+    /// <summary>ElevenLabs voice: AI credits per 1000 characters of new text (AI_Voice_Rate_Setting.sql; the Face voice service reads it itself, this copy is for the Authority page).</summary>
+    public decimal VoiceCreditsPer1000 { get; set; } = 75m;
+    public int VoiceLowCredits { get; set; } = 100;
     public int MinPurchaseCredits { get; set; } = 10;
     public int MaxPurchaseCredits { get; set; } = 100000;
     public bool IsEnabled { get; set; } = true;

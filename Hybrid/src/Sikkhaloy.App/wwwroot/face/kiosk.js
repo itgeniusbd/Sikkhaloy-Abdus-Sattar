@@ -4,7 +4,7 @@
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
 import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=15';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=4';
-import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=1';
+import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
 
 const API = '/face-api/kiosk';
 const TOKEN_KEY = 'face.kiosk.token';
@@ -171,7 +171,7 @@ async function fetchLine(text, lang, warm) {
             cache: 'no-store',
             signal: controller.signal
         });
-        if (response.status === 200 && !warm) return { status: 200, blob: await response.blob() };
+        if (response.status === 200 && !warm) return { status: 200, blob: await response.blob(), fallback: response.headers.get('X-Voice-Fallback') === '1' };
         return { status: response.status };
     } catch {
         return { status: 0 };                  // offline / timeout

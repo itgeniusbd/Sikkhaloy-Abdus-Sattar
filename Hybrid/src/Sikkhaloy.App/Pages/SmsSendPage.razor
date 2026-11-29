@@ -99,7 +99,7 @@
                 <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="FindIdsAsync">@Locale.T("si.find")</button>
             </div>
             <div class="sms-ui-table-wrap @(busy ? "is-busy" : null)">
-                <table class="sms-ui-table">
+                <table class="sms-ui-table tbl-cards">
                     <thead>
                         <tr>
                             <th><input type="checkbox" checked="@AllStudentsOn" @onchange="ToggleStudents" disabled="@busy" /></th>
@@ -121,13 +121,13 @@
                     {
                         <tr data-agent="@($"sms-s-{row.StudentID}")">
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
-                            <td>@row.ID</td>
-                            <td>@row.RollNo</td>
-                            <td>@row.ClassName</td>
-                            <td>@row.Name</td>
-                            <td>@row.Gender</td>
-                            <td>@row.Religion</td>
-                            <td>@row.Phone</td>
+                            <td data-label="@Locale.T("exam.id")">@row.ID</td>
+                            <td data-label="@Locale.T("exam.roll")">@row.RollNo</td>
+                            <td data-label="@Locale.T("exam.class")">@row.ClassName</td>
+                            <td data-label="@Locale.T("exam.name")">@row.Name</td>
+                            <td data-label="@Locale.T("sms.gender")">@row.Gender</td>
+                            <td data-label="@Locale.T("sms.religion")">@row.Religion</td>
+                            <td data-label="@Locale.T("sms.phone")">@row.Phone</td>
                         </tr>
                     }
                     </tbody>
@@ -143,7 +143,7 @@
         else if (mode == "teachers")
         {
             <div class="sms-ui-table-wrap @(busy ? "is-busy" : null)">
-                <table class="sms-ui-table">
+                <table class="sms-ui-table tbl-cards">
                     <thead>
                         <tr>
                             <th><input type="checkbox" checked="@AllTeachersOn" @onchange="ToggleTeachers" disabled="@busy" /></th>
@@ -162,10 +162,10 @@
                     {
                         <tr data-agent="@($"sms-t-{row.EmployeeID}")">
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
-                            <td>@row.ID</td>
-                            <td>@row.Name</td>
-                            <td>@row.Designation</td>
-                            <td>@row.Phone</td>
+                            <td data-label="@Locale.T("exam.id")">@row.ID</td>
+                            <td data-label="@Locale.T("exam.name")">@row.Name</td>
+                            <td data-label="@Locale.T("sms.designation")">@row.Designation</td>
+                            <td data-label="@Locale.T("sms.phone")">@row.Phone</td>
                         </tr>
                     }
                     </tbody>
@@ -185,7 +185,7 @@
                 <button type="button" class="sms-ui-btn" disabled="@busy" @onclick="LoadCommitteeAsync">@Locale.T("si.find")</button>
             </div>
             <div class="sms-ui-table-wrap @(busy ? "is-busy" : null)">
-                <table class="sms-ui-table">
+                <table class="sms-ui-table tbl-cards">
                     <thead>
                         <tr>
                             <th><input type="checkbox" checked="@AllCommitteeOn" @onchange="ToggleCommittee" disabled="@busy" /></th>
@@ -204,10 +204,10 @@
                     {
                         <tr>
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
-                            <td>@row.MemberName</td>
-                            <td>@row.MemberType</td>
-                            <td>@row.SmsNumber</td>
-                            <td>@row.Status</td>
+                            <td data-label="@Locale.T("cm.name")">@row.MemberName</td>
+                            <td data-label="@Locale.T("cm.memberType")">@row.MemberType</td>
+                            <td data-label="@Locale.T("cm.phone")">@row.SmsNumber</td>
+                            <td data-label="@Locale.T("cm.status")">@row.Status</td>
                         </tr>
                     }
                     </tbody>

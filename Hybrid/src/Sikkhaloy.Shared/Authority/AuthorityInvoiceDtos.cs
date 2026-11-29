@@ -349,6 +349,9 @@ public sealed class AuthOnlinePayPageDto
     public int OnlineCount { get; set; }
     public int OfflineCount { get; set; }
     public int InstitutionCount { get; set; }
+    public decimal ServiceAmount { get; set; }
+    public decimal MessageAmount { get; set; }
+    public decimal OtherAmount { get; set; }
     public List<AuthOnlinePayRowDto> Rows { get; set; } = [];
 }
 
@@ -362,6 +365,9 @@ public sealed class AuthOnlinePayRowDto
     public string CollectedBy { get; set; } = "";
     public string Reference { get; set; } = "";
     public DateTime? PaymentDate { get; set; }
+    public decimal ServiceAmount { get; set; }
+    public decimal MessageAmount { get; set; }
+    public decimal OtherAmount { get; set; }
 }
 
 public sealed class AuthUnpaidSchoolsPageDto

@@ -20,6 +20,8 @@ public interface IAgentApiClient
     Task<AgentChatResponse> ChargeTurnAsync(string accessToken, AgentChargeTurnRequest request, CancellationToken ct = default);
     Task<AgentActionResult> StepCommitAsync(string accessToken, AgentVisualRequest request, CancellationToken ct = default);
     Task<AiMeterDto> GetMeterAsync(string accessToken, CancellationToken ct = default);
+    Task<AgentSpeakResult> SpeakAsync(string accessToken, AgentSpeakRequest request, CancellationToken ct = default);
+    Task<AgentTranscribeResult> TranscribeAsync(string accessToken, AgentTranscribeRequest request, CancellationToken ct = default);
     Task<AiBillingPageDto> GetBillingAsync(string accessToken, CancellationToken ct = default);
     Task<AiBuyResult> BuyPackAsync(string accessToken, AiBuyRequest request, CancellationToken ct = default);
     Task<AiResult> SelectModelAsync(string accessToken, AiSelectModelRequest request, CancellationToken ct = default);
@@ -94,6 +96,12 @@ public sealed class AgentApiClient : IAgentApiClient
 
     public Task<AgentStatusDto> GetStatusAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/agent/status", accessToken, null, e => new AgentStatusDto { Reason = e }, ct);
+
+    public Task<AgentSpeakResult> SpeakAsync(string accessToken, AgentSpeakRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/speak", accessToken, request, e => new AgentSpeakResult { UseBrowser = true, Error = "net", SpeechText = request.Text }, ct, TimeSpan.FromSeconds(60));
+
+    public Task<AgentTranscribeResult> TranscribeAsync(string accessToken, AgentTranscribeRequest request, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/agent/transcribe", accessToken, request, e => new AgentTranscribeResult { Error = "net" }, ct, TimeSpan.FromSeconds(60));
 
     public Task<AgentChatResponse> ChatAsync(string accessToken, AgentChatRequest request, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "api/agent/chat", accessToken, request, e => new AgentChatResponse { Error = "net", Reply = e }, ct);

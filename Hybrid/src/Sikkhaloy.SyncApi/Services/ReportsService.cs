@@ -839,17 +839,17 @@ WHERE po.SchoolID = @SchoolID AND po.EducationYearID = @YearID AND po.Status = N
         if (!string.IsNullOrWhiteSpace(studentId))
         {
             await using var byId = new SqlCommand($"""
-SELECT po.StudentID, s.ID, s.StudentsName, sc.RollNo, s.SMSPhoneNo, CreateClass.Class,
+SELECT po.StudentID, s.ID, s.StudentsName, MAX(sc.RollNo) AS RollNo, s.SMSPhoneNo, MAX(CreateClass.Class) AS Class,
        SUM(CASE WHEN po.EndDate < DATEADD(day, -1, CAST(GETDATE() AS date))
            THEN ISNULL(po.Amount, 0) + ISNULL(po.LateFee, 0) - ISNULL(po.Discount, 0) - ISNULL(po.PaidAmount, 0) - ISNULL(po.LateFee_Discount, 0)
            ELSE ISNULL(po.Amount, 0) - ISNULL(po.Discount, 0) - ISNULL(po.PaidAmount, 0) END) AS Due
 FROM Income_PayOrder po
 INNER JOIN Student s ON po.StudentID = s.StudentID
-INNER JOIN StudentsClass sc ON s.StudentID = sc.StudentID AND sc.EducationYearID = @YearID AND sc.Class_Status IS NULL
+INNER JOIN StudentsClass sc ON sc.StudentClassID = po.StudentClassID
 INNER JOIN CreateClass ON sc.ClassID = CreateClass.ClassID
 WHERE po.SchoolID = @SchoolID AND po.EducationYearID = @YearID AND po.Status = N'Due' AND po.Is_Active = 1
   AND {CurrentDueWhen} AND s.Status = N'Active' AND s.ID = @ID
-GROUP BY po.StudentID, s.ID, s.StudentsName, sc.RollNo, s.SMSPhoneNo, CreateClass.Class
+GROUP BY po.StudentID, s.ID, s.StudentsName, s.SMSPhoneNo
 """, con);
             AddSchool(byId, session);
             byId.Parameters.AddWithValue("@YearID", session.EducationYearID);
@@ -862,18 +862,18 @@ GROUP BY po.StudentID, s.ID, s.StudentsName, sc.RollNo, s.SMSPhoneNo, CreateClas
             return dto;
 
         await using var cmd = new SqlCommand($"""
-SELECT po.StudentID, s.ID, s.StudentsName, sc.RollNo, s.SMSPhoneNo,
+SELECT po.StudentID, s.ID, s.StudentsName, MAX(sc.RollNo) AS RollNo, s.SMSPhoneNo,
        SUM(CASE WHEN po.EndDate < DATEADD(day, -1, CAST(GETDATE() AS date))
            THEN ISNULL(po.Amount, 0) + ISNULL(po.LateFee, 0) - ISNULL(po.Discount, 0) - ISNULL(po.PaidAmount, 0) - ISNULL(po.LateFee_Discount, 0)
            ELSE ISNULL(po.Amount, 0) - ISNULL(po.Discount, 0) - ISNULL(po.PaidAmount, 0) END) AS Due
 FROM Income_PayOrder po
 INNER JOIN Student s ON po.StudentID = s.StudentID
-INNER JOIN StudentsClass sc ON s.StudentID = sc.StudentID AND sc.EducationYearID = @YearID AND sc.ClassID = @ClassID AND sc.Class_Status IS NULL
+INNER JOIN StudentsClass sc ON sc.StudentClassID = po.StudentClassID AND sc.ClassID = @ClassID
 WHERE po.SchoolID = @SchoolID AND po.EducationYearID = @YearID AND po.Status = N'Due' AND po.Is_Active = 1
   AND {CurrentDueWhen} AND s.Status = N'Active'
   AND (@SectionID = N'%' OR sc.SectionID LIKE @SectionID) AND CAST(po.RoleID AS NVARCHAR(50)) LIKE @RoleID
-GROUP BY s.StudentsName, s.ID, po.StudentID, s.SMSPhoneNo, sc.RollNo
-ORDER BY CASE WHEN ISNUMERIC(sc.RollNo) = 1 THEN CAST(REPLACE(REPLACE(sc.RollNo, '$', ''), ',', '') AS INT) ELSE 0 END
+GROUP BY s.StudentsName, s.ID, po.StudentID, s.SMSPhoneNo
+ORDER BY CASE WHEN ISNUMERIC(MAX(sc.RollNo)) = 1 THEN CAST(REPLACE(REPLACE(MAX(sc.RollNo), '$', ''), ',', '') AS INT) ELSE 0 END
 """, con);
         AddSchool(cmd, session);
         cmd.Parameters.AddWithValue("@YearID", session.EducationYearID);
@@ -953,7 +953,7 @@ ORDER BY po.EndDate
 SELECT DISTINCT ir.RoleID AS Id, ir.Role AS Name, 0 AS Amount, 0 AS Amount2
 FROM Income_PayOrder po
 INNER JOIN Income_Roles ir ON po.RoleID = ir.RoleID
-INNER JOIN StudentsClass sc ON po.StudentID = sc.StudentID AND sc.EducationYearID = @YearID AND sc.ClassID = @ClassID AND sc.Class_Status IS NULL
+INNER JOIN StudentsClass sc ON sc.StudentClassID = po.StudentClassID AND sc.ClassID = @ClassID
 WHERE po.SchoolID = @SchoolID AND po.EducationYearID = @YearID AND po.Status = N'Due' AND po.Is_Active = 1
   AND {CurrentDueWhen}
 ORDER BY ir.Role

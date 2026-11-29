@@ -5,10 +5,20 @@
 @inject AppSession Session
 @inject NavigationManager Nav
 @inject TeacherFeedbackInbox FeedbackInbox
+@inject PushInbox PushInbox
 
 <div class="sp-page">
     <h1>@Locale.T("stu.more")</h1>
     <article class="sp-card sp-more">
+        <a href="teacher/notifications">
+            <i class="is-orange">@BellIco</i>
+            <span>@Locale.T("ntf.title")</span>
+            @if (PushInbox.UnreadCount > 0)
+            {
+                <b class="sp-nbadge sp-more-badge">@PushInbox.BadgeText</b>
+            }
+            <em>→</em>
+        </a>
         <a href="teacher/report">
             <i class="is-purple">@ReportIco</i>
             <span>@Locale.T("tch.report")</span>
@@ -48,6 +58,7 @@
 </div>
 
 @code {
+    private static readonly MarkupString BellIco = Ico("""<path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6Z"/><path d="M10.2 19.2a2 2 0 0 0 3.6 0"/>""");
     private static readonly MarkupString BookIco = Ico("""<path d="M5 5.2A2.2 2.2 0 0 1 7.2 3H12v16.5H7.4A2.4 2.4 0 0 0 5 21.9V5.2Z"/><path d="M19 5.2A2.2 2.2 0 0 0 16.8 3H12v16.5h4.6A2.4 2.4 0 0 1 19 21.9V5.2Z"/>""");
     private static readonly MarkupString ReportIco = Ico("""<path d="M4 19.2A2.4 2.4 0 0 1 6.4 16.8H20"/><path d="M6.4 3h13.6v18H6.4A2.4 2.4 0 0 1 4 18.6V5.4A2.4 2.4 0 0 1 6.4 3Z"/>""");
     private static readonly MarkupString FbIco = Ico("""<path d="M4.5 6.2h15A1.5 1.5 0 0 1 21 7.7v8.6a1.5 1.5 0 0 1-1.5 1.5H9.2L4 21v-3.2H4.5A1.5 1.5 0 0 1 3 16.3V7.7A1.5 1.5 0 0 1 4.5 6.2Z"/>""");
@@ -60,6 +71,7 @@
         if (!Session.IsTeacher)
             Nav.NavigateTo(Session.HomePath, replace: true);
         FeedbackInbox.Changed += OnInbox;
+        PushInbox.Changed += OnInbox;
         _ = FeedbackInbox.RefreshAsync();
     }
 
@@ -74,6 +86,7 @@
     public override void Dispose()
     {
         FeedbackInbox.Changed -= OnInbox;
+        PushInbox.Changed -= OnInbox;
         base.Dispose();
     }
 

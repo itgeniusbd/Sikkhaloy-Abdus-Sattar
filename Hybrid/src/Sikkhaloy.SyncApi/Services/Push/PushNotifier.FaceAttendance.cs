@@ -35,7 +35,8 @@ public sealed partial class PushNotifier
                 Url = "/student/attendance",
                 Tag = $"att-{studentId}-{date:yyyyMMdd}-{kind}-{scheduleId}",
                 TtlSeconds = 24 * 3600,
-                Urgent = true
+                Urgent = true,
+                VoiceMode = settings.AttendanceMode
             };
             var audience = new PushAudienceSpec { SchoolID = schoolId, StudentIds = [studentId] };
             var result = await DeliverNowAsync(audience, PushKinds.Attendance, payload, refKey, ct);

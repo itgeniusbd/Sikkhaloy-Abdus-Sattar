@@ -302,7 +302,20 @@
         guide: showGuide
     };
 
+    function nativeToken() {
+        try {
+            var native = window.sikkhaloyNativePush;
+            if (!native) return '';
+            var token = typeof native.token === 'function' ? native.token() : native.token;
+            return token ? String(token) : '';
+        } catch (e) {
+            return '';
+        }
+    }
+
     window.sikkhaloyPush = {
+        /** Firebase token from a school Android app (empty in a normal browser). */
+        nativeToken: nativeToken,
         /** Called after login: remembers the .NET banner and returns this device's state. */
         attach: async function (ref, key) {
             dotnet = ref;
@@ -325,6 +338,10 @@
                 dismissed: dismissed(),
                 subscription: null
             };
+            window.addEventListener('sikkhaloy-native-push', function () {
+                var token = nativeToken();
+                if (token && dotnet) dotnet.invokeMethodAsync('OnNativeToken', token).catch(function () { });
+            });
             if (state.supported && state.permission === 'granted') {
                 try { state.subscription = describe(await current()); } catch (e) { /* ignore */ }
             }

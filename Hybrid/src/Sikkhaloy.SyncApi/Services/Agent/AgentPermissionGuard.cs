@@ -58,9 +58,10 @@ public sealed class AgentPermissionGuard
     {
         if (!IsOfficeUser(s))
             return false;
+        var menu = await MenuAsync(s, ct);
         if (IsAdmin(s))
-            return true;
-        return (await MenuAsync(s, ct)).ContainsRoute(route);
+            return !menu.IsHiddenRoute(route);   // Admin: all but the pages the Authority hid for the school
+        return menu.ContainsRoute(route);
     }
 
     /// <summary>The office user's own menu (Admin: every page). Empty for anyone else. Cached per request scope.</summary>

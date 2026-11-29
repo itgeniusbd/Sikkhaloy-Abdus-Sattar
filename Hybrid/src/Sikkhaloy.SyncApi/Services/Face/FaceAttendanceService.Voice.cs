@@ -110,9 +110,47 @@ public sealed partial class FaceAttendanceService
             return new() { Error = error };
         if (provider == FaceVoiceProviders.Browser)
             return new() { Error = "face.voice.off" };
-        var result = await voice.SpeakAsync(session.SchoolID, provider, request.VoiceId, request.Text, request.Lang, wantAudio: true, ct);
+        var result = await voice.SpeakAsync(session.SchoolID, provider, request.VoiceId, request.Text, request.Lang, wantAudio: true, ct, "test");
         return result.Ok
-            ? new FaceVoiceTestResult { Succeeded = true, AudioBase64 = Convert.ToBase64String(result.Audio!), Cached = result.Cached }
-            : new FaceVoiceTestResult { Error = result.Error };
+            ? new FaceVoiceTestResult { Succeeded = true, AudioBase64 = Convert.ToBase64String(result.Audio!), Cached = result.Cached, Fallback = result.Fallback }
+            : new FaceVoiceTestResult { Error = result.Error, Detail = result.Detail };
+    }
+
+    /// <summary>
+    /// Face settings page and Push page: the school's bought AI credits, what ElevenLabs costs per 1000 characters and whether the balance is low. Reads only (no wallet is created).
+    /// </summary>
+    public async Task<FaceVoiceCreditsDto> VoiceCreditsAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        var o = VoiceOptions;
+        // the rate of the Authority page (database), else the server file, else 75 / 100: the same one the voice service charges with
+        var rate = _credits is null ? new FaceVoiceRate(o.ElevenCreditsPer1000, o.ElevenLowCredits) : await _credits.RateAsync(o.ElevenCreditsPer1000, o.ElevenLowCredits, ct);
+        var dto = new FaceVoiceCreditsDto { ElevenReady = o.IsReady(FaceVoiceProviders.ElevenLabs), PerThousand = rate.PerThousand };
+        if (session.SchoolID <= 0)
+            return dto;
+        try
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            var choice = await FaceVoiceStore.LoadAsync(con, null, session.SchoolID, ct);
+            dto.Applies = choice.Columns && choice.Provider == FaceVoiceProviders.ElevenLabs;
+        }
+        catch (SqlException ex)
+        {
+            _log.LogWarning(ex, "Face voice credits: the voice choice of the school could not be read.");
+        }
+        if (rate.PerThousand <= 0)
+        {
+            dto.Ready = true;
+            return dto;
+        }
+        if (_credits is null)
+            return dto;
+        var state = await _credits.StateAsync(session.SchoolID, ct);
+        dto.Ready = state.Ready;
+        dto.Balance = state.Balance;
+        dto.Zero = state.Ready && state.Balance <= 0;
+        dto.Low = state.Ready && state.Balance > 0 && state.Balance < rate.LowCredits;
+        dto.ApproxChars = state.Ready ? FaceVoiceCreditMath.CharsLeft(state.Balance, state.CarryMilli, rate.PerThousand) : 0;
+        return dto;
     }
 }

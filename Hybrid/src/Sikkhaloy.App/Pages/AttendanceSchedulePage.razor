@@ -2,6 +2,7 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@using System.Globalization
 
 <div class="card sa-page si-info-page students-card att-schedule-page">
     <header class="sa-head no-print">
@@ -22,21 +23,18 @@
                 <span>@Locale.T("att.scheduleName")</span>
                 <input type="text" placeholder="@Locale.T("att.scheduleName")" @bind="newName" disabled="@busy" />
             </label>
-            <label class="asch-field is-time">
+            <div class="asch-field is-time">
                 <span>@Locale.T("att.start")</span>
-                <input type="time" value="@newStart" disabled="@busy"
-                       @onchange="e => newStart = e.Value?.ToString() ?? newStart" />
-            </label>
-            <label class="asch-field is-time">
+                <ClockTimePicker Value="@newStart" ValueChanged="v => newStart = v" Disabled="busy" />
+            </div>
+            <div class="asch-field is-time">
                 <span>@Locale.T("att.late")</span>
-                <input type="time" value="@newLate" disabled="@busy"
-                       @onchange="e => newLate = e.Value?.ToString() ?? newLate" />
-            </label>
-            <label class="asch-field is-time">
+                <ClockTimePicker Value="@newLate" ValueChanged="v => newLate = v" Disabled="busy" />
+            </div>
+            <div class="asch-field is-time">
                 <span>@Locale.T("att.end")</span>
-                <input type="time" value="@newEnd" disabled="@busy"
-                       @onchange="e => newEnd = e.Value?.ToString() ?? newEnd" />
-            </label>
+                <ClockTimePicker Value="@newEnd" ValueChanged="v => newEnd = v" Disabled="busy" />
+            </div>
         </div>
         <button type="button" class="asch-btn asch-btn-primary" disabled="@busy" @onclick="AddAsync">
             @Locale.T("att.addSchedule")
@@ -51,7 +49,38 @@
     <div class="asch-list">
     @foreach (var item in schedules)
     {
-        <article class="asch-card" @key="item.ScheduleID">
+        var editing = openIds.Contains(item.ScheduleID);
+        <article class="asch-card @(editing ? "is-open" : "is-closed")" @key="item.ScheduleID">
+            @if (!editing)
+            {
+                var sum = Summary(item);
+                <div class="asch-row no-print">
+                    <div class="asch-row-main">
+                        <strong class="asch-row-name">@item.ScheduleName</strong>
+                        <div class="asch-row-sum">
+                            <span class="asch-chip">@sum.Days</span>
+                            @if (sum.Mixed)
+                            {
+                                <span class="asch-chip is-mixed">@Locale.T("att.mixedTimes")</span>
+                            }
+                            else if (sum.Start is not null)
+                            {
+                                <span class="asch-chip is-time">@Locale.T("att.start"): <b>@sum.Start</b></span>
+                                <span class="asch-chip is-late">@Locale.T("att.late"): <b>@sum.Late</b></span>
+                                <span class="asch-chip is-time">@Locale.T("att.end"): <b>@sum.End</b></span>
+                            }
+                        </div>
+                    </div>
+                    <div class="asch-card-actions">
+                        <button type="button" class="asch-btn asch-btn-primary" disabled="@busy"
+                                @onclick="() => { openIds.Add(item.ScheduleID); }">@Locale.T("cls.edit")</button>
+                        <button type="button" class="asch-btn asch-btn-danger" disabled="@busy"
+                                @onclick="() => AskDelete(item)">@Locale.T("si.delete")</button>
+                    </div>
+                </div>
+            }
+            else
+            {
             <header class="asch-card-head no-print">
                 <label class="asch-field is-name">
                     <span>@Locale.T("att.scheduleName")</span>
@@ -62,6 +91,8 @@
                             @onclick="() => SaveDaysAsync(item)">@Locale.T("att.saveDays")</button>
                     <button type="button" class="asch-btn asch-btn-ghost" disabled="@busy"
                             @onclick="() => RenameAsync(item)">@Locale.T("att.rename")</button>
+                    <button type="button" class="asch-btn asch-btn-ghost" disabled="@busy"
+                            @onclick="() => { openIds.Remove(item.ScheduleID); }">@Locale.T("att.doneEdit")</button>
                     <button type="button" class="asch-btn asch-btn-danger" disabled="@busy"
                             @onclick="() => AskDelete(item)">@Locale.T("si.delete")</button>
                 </div>
@@ -80,7 +111,7 @@
                     <tbody>
                     @foreach (var day in item.Days)
                     {
-                        <tr class="@(day.IsOnDay ? "is-on" : "is-off")">
+                        <tr @key="day.Day" class="@(day.IsOnDay ? "is-on" : "is-off")">
                             <td class="col-day">@Locale.T($"cal.day.{day.Day}")</td>
                             <td class="col-on">
                                 <label class="asch-check">
@@ -89,22 +120,26 @@
                                 </label>
                             </td>
                             <td data-label="@Locale.T("att.start")">
-                                <input type="time" value="@day.StartTime" disabled="@busy || !day.IsOnDay"
-                                       @onchange="e => day.StartTime = e.Value?.ToString() ?? day.StartTime" />
+                                <ClockTimePicker Value="@day.StartTime"
+                                                 ValueChanged="v => day.StartTime = v"
+                                                 Disabled="@(busy || !day.IsOnDay)" />
                             </td>
                             <td data-label="@Locale.T("att.late")">
-                                <input type="time" value="@day.LateEntryTime" disabled="@busy || !day.IsOnDay"
-                                       @onchange="e => day.LateEntryTime = e.Value?.ToString() ?? day.LateEntryTime" />
+                                <ClockTimePicker Value="@day.LateEntryTime"
+                                                 ValueChanged="v => day.LateEntryTime = v"
+                                                 Disabled="@(busy || !day.IsOnDay)" />
                             </td>
                             <td data-label="@Locale.T("att.end")">
-                                <input type="time" value="@day.EndTime" disabled="@busy || !day.IsOnDay"
-                                       @onchange="e => day.EndTime = e.Value?.ToString() ?? day.EndTime" />
+                                <ClockTimePicker Value="@day.EndTime"
+                                                 ValueChanged="v => day.EndTime = v"
+                                                 Disabled="@(busy || !day.IsOnDay)" />
                             </td>
                         </tr>
                     }
                     </tbody>
                 </table>
             </div>
+            }
         </article>
     }
     </div>
@@ -139,6 +174,28 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     private bool busy;
     private bool popupError;
     private int? confirmDeleteId;
+    private readonly HashSet<int> openIds = [];
+
+    private (string Days, bool Mixed, string? Start, string? Late, string? End) Summary(AttendanceScheduleDto item)
+    {
+        var all = item.Days.ToList();
+        var on = all.Where(d => d.IsOnDay).ToList();
+        if (on.Count == 0)
+            return (Locale.T("att.noDays"), false, null, null, null);
+        var days = on.Count == all.Count && on.Count >= 7
+            ? Locale.T("att.allDays")
+            : string.Join(", ", on.Select(d => Locale.T($"cal.day.{d.Day}")));
+        var first = on[0];
+        var mixed = on.Any(d => d.StartTime != first.StartTime || d.LateEntryTime != first.LateEntryTime || d.EndTime != first.EndTime);
+        return mixed
+            ? (days, true, null, null, null)
+            : (days, false, Disp(first.StartTime), Disp(first.LateEntryTime), Disp(first.EndTime));
+    }
+
+    private static string Disp(string? v) =>
+        TimeOnly.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var t)
+            ? t.ToString("h:mm tt", CultureInfo.GetCultureInfo("en-US"))
+            : (v ?? "");
     private string? error;
 
     protected override Task OnInitializedAsync() => LoadAsync();
@@ -283,10 +340,17 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         return true;
     }
 
+    private static readonly CultureInfo TimeCulture = CultureInfo.GetCultureInfo("en-US");
+
     private static string Time(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return "";
+        if (TimeOnly.TryParse(value, TimeCulture, DateTimeStyles.AllowWhiteSpaces, out var time)
+            || TimeOnly.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out time))
+        {
+            return time.ToString("HH:mm", CultureInfo.InvariantCulture);
+        }
         return value.Length >= 5 ? value[..5] : value;
     }
 }

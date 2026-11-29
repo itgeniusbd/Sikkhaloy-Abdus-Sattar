@@ -161,7 +161,7 @@
     @* add form = a large modal like the user's mockup: header (logo + title), left card = student picker + selected
        student cards, right card = numbered report rows; the cards scroll inside, the footer stays *@
     <div class="acc-result-back srp-modal-back no-print" @onclick="RequestCloseAdd" @onkeydown="OnAddKey">
-        <div class="fault-modal srp-modal" role="dialog" aria-modal="true" aria-labelledby="srp-add-title" tabindex="-1"
+        <div class="fault-modal srp-modal @(dailyMode ? null : "is-single")" role="dialog" aria-modal="true" aria-labelledby="srp-add-title" tabindex="-1"
              data-agent="sr-form" @ref="addModalRef" @onclick:stopPropagation="true">
             <header class="srp-modal-head">
                 @if (!string.IsNullOrWhiteSpace(logoUrl))
@@ -173,12 +173,104 @@
                     <span class="srp-modal-logo is-empty" aria-hidden="true">@IcoDoc</span>
                 }
                 <div class="srp-modal-title">
-                    <h3 id="srp-add-title">@Locale.T("srp.addTitle")</h3>
+                    <h3 id="srp-add-title">@(dailyMode ? Locale.T("srp.addTitle") : Locale.T("report.addReport"))</h3>
                     <p>@Locale.T("srp.addLead")</p>
                 </div>
                 <button type="button" class="srp-modal-x" title="@Locale.T("srp.close")" aria-label="@Locale.T("srp.close")" disabled="@saving" @onclick="RequestCloseAdd">@IcoX</button>
             </header>
 
+            @if (!dailyMode)
+            {
+                <div class="srp-single srp-modal-body">
+                    <div class="srp-single-stu">
+                        <div class="srp-pick-grid">
+                            <select data-agent="sr-p-class" @bind="pClassInput" @bind:after="OnPickClassAsync" disabled="@(pickBusy || saving)" aria-label="@Locale.T("srp.colClass")">
+                                <option value="0">@Locale.T("asgn.selectClass")</option>
+                                @foreach (var item in classes)
+                                {
+                                    <option value="@item.ClassID">@item.Name</option>
+                                }
+                            </select>
+                            @if (pGroups.Count > 0)
+                            {
+                                <select @bind="pGroupInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)" aria-label="@Locale.T("srp.group")">
+                                    <option value="0">@Locale.T("sms.allGroup")</option>
+                                    @foreach (var item in pGroups)
+                                    {
+                                        <option value="@item.ServerId">@item.Name</option>
+                                    }
+                                </select>
+                            }
+                            @if (pSections.Count > 0)
+                            {
+                                <select @bind="pSectionInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)" aria-label="@Locale.T("srp.section")">
+                                    <option value="0">@Locale.T("sms.allSection")</option>
+                                    @foreach (var item in pSections)
+                                    {
+                                        <option value="@item.ServerId">@item.Name</option>
+                                    }
+                                </select>
+                            }
+                            @if (pShifts.Count > 0)
+                            {
+                                <select @bind="pShiftInput" @bind:after="LoadPickAsync" disabled="@(pickBusy || saving)" aria-label="@Locale.T("srp.shift")">
+                                    <option value="0">@Locale.T("sms.allShift")</option>
+                                    @foreach (var item in pShifts)
+                                    {
+                                        <option value="@item.ServerId">@item.Name</option>
+                                    }
+                                </select>
+                            }
+                        </div>
+                        <div class="srp-find-row">
+                            <input type="search" placeholder="@Locale.T("srp.searchHint")" @bind="pSearch" @bind:event="oninput"
+                                   @onkeydown="OnPickKeyAsync" disabled="@saving" aria-label="@Locale.T("srp.searchHint")" />
+                            <button type="button" class="srp-find-btn" disabled="@(pickBusy || saving)" @onclick="LoadPickAsync">@IcoSearch <span>@Locale.T("srp.find")</span></button>
+                        </div>
+                        @if (pickBusy)
+                        {
+                            <p class="muted srp-pick-msg">@Locale.T("report.loading")</p>
+                        }
+                        else if (pickLoaded && pickRows.Count == 0)
+                        {
+                            <p class="muted srp-pick-msg">@Locale.T("srp.noStudents")</p>
+                        }
+                        else if (pickRows.Count > 0)
+                        {
+                            <div class="srp-pick-list">
+                                @foreach (var st in pickRows)
+                                {
+                                    var on = picked.ContainsKey(st.StudentCode);
+                                    <label class="srp-pick-row @(on ? "is-on" : null)" data-agent="@($"sr-s-{st.StudentCode}")" @key="st.StudentCode">
+                                        <input type="checkbox" checked="@on" disabled="@saving" @onchange="e => TogglePick(st, e)" />
+                                        <span class="srp-pick-id">@st.StudentCode</span>
+                                        <span class="srp-pick-name">@st.Name</span>
+                                    </label>
+                                }
+                            </div>
+                        }
+                        @if (picked.Count > 0)
+                        {
+                            var one = picked.Values.First();
+                            <p class="srp-single-picked">@(string.IsNullOrWhiteSpace(one.Name) ? one.StudentCode : $"{one.Name} ({one.StudentCode})")</p>
+                        }
+                    </div>
+                    <label class="srp-single-field">
+                        <span>@Locale.T("report.date")</span>
+                        <input type="date" data-agent="sr-date" @bind="addDate" disabled="@saving" />
+                    </label>
+                    <label class="srp-single-field">
+                        <span>@Locale.T("stu.reportTitle")</span>
+                        <input type="text" maxlength="200" data-agent="sr-row-0" @bind="SingleRow.Title" @bind:event="oninput" disabled="@saving" />
+                    </label>
+                    <label class="srp-single-field">
+                        <span>@Locale.T("stu.reportBody")</span>
+                        <textarea rows="5" maxlength="6000" @bind="SingleRow.Body" @bind:event="oninput" disabled="@saving"></textarea>
+                    </label>
+                </div>
+            }
+            else
+            {
             <div class="srp-add-grid srp-modal-body">
                 <section class="srp-add-col srp-pick-col">
                     <h4 class="srp-card-head">@IcoUser <span>@Locale.T("srp.step1")</span></h4>
@@ -344,12 +436,13 @@
                                 <textarea rows="2" maxlength="6000" placeholder="@BodyHint(addRows[index].Title)" @bind="addRows[index].Body" @bind:event="oninput"
                                           disabled="@saving" aria-label="@Locale.T("stu.reportBody")"></textarea>
                                 <button type="button" class="srp-row-del" disabled="@(saving || addRows.Count <= 1)" @onclick="() => RemoveRow(index)"
-                                        title="@Locale.T("cls.delete")" aria-label="@Locale.T("cls.delete")">@IcoTrash</button>
+                                        title="@Locale.T("cls.delete")" aria-label="@Locale.T("cls.delete")">×</button>
                             </div>
                         }
                     </div>
                 </section>
             </div>
+            }
 
             <footer class="srp-modal-foot">
                 <span class="srp-foot-count @(picked.Count > 0 && FilledRowCount > 0 ? "is-on" : null)">
@@ -496,6 +589,16 @@
     private bool AllPickRowsChecked => pickRows.Count > 0 && pickRows.All(x => picked.ContainsKey(x.StudentCode));
     /// <summary>Rows with a written comment = the report lines that will be saved (footer count).</summary>
     private int FilledRowCount => addRows.Count(x => x.Body.Trim().Length > 0);
+
+    private ReportRow SingleRow
+    {
+        get
+        {
+            if (addRows.Count == 0)
+                addRows.Add(new ReportRow());
+            return addRows[0];
+        }
+    }
 
     private string FilterSummary
     {
@@ -658,7 +761,6 @@
         // keyboard focus goes into the modal (Esc closes it) - not while the AI assistant drives the page
         focusAdd = !Driver.Active;
         addError = null;
-        addDate = DateTime.Today;
         SetMode(daily);
         _ = InvokeAsync(LoadPickedPhotosAsync);
         // start the picker from the page's own filter
@@ -699,7 +801,8 @@
     {
         confirmClose = false;
         picked.Clear();
-        SetRows(dailyMode ? DailyRows() : DefaultRows());
+        addDate = DateTime.Today;
+        SetRows(dailyMode ? DailyRows() : [new ReportRow()]);
         CloseAdd();
     }
 
@@ -726,6 +829,8 @@
         {
             if (picked.Count > 0)
                 return true;
+            if (addDate is DateTime d && d.Date != DateTime.Today)
+                return true;
             return addRows.Any(x => x.Body.Trim().Length > 0 || (x.Title.Trim().Length > 0 && !IsPresetTitle(x.Title)));
         }
     }
@@ -750,17 +855,14 @@
         }
     }
 
-    /// <summary>
-    /// "+ Add report" opens with the school's titles (this device's last saved titles, else the titles the school
-    /// used most this session, else the general defaults); "Daily reports" opens with the daily presets.
-    /// Rows that already hold the user's text are kept.
-    /// </summary>
+    /// <summary>Daily reports keep the preset rows. Add report is one empty title and body, with today's date.</summary>
     private void SetMode(bool daily)
     {
-        var hasText = addRows.Any(x => x.Body.Trim().Length > 0 || (x.Title.Trim().Length > 0 && !IsPresetTitle(x.Title)));
         dailyMode = daily;
-        if (!hasText)
-            SetRows(daily ? DailyRows() : DefaultRows());
+        addDate = DateTime.Today;
+        SetRows(daily ? DailyRows() : [new ReportRow()]);
+        if (!daily)
+            picked.Clear();
     }
 
     private void SetRows(List<ReportRow> list)
@@ -842,7 +944,8 @@
         new() { Title = Locale.T("report.faultPreset2") },
         new() { Title = Locale.T("report.faultPreset3") },
         new() { Title = Locale.T("report.faultPreset4") },
-        new() { Title = Locale.T("report.faultPreset5") }
+        new() { Title = Locale.T("report.faultPreset5") },
+        new() { Title = Locale.T("report.faultPreset6") }
     ];
 
     private void AddRow()
@@ -970,6 +1073,8 @@
     {
         if (e.Value is true || string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
         {
+            if (!dailyMode)
+                picked.Clear();
             picked[st.StudentCode] = st;
             _ = InvokeAsync(LoadPickedPhotosAsync);
         }
@@ -1010,6 +1115,11 @@
     {
         addError = null;
         lastSaveOk = false;
+        if (addDate is null)
+        {
+            addError = Locale.T("att.needDate");
+            return;
+        }
         if (picked.Count == 0)
         {
             addError = Locale.T("report.pickStudent");
@@ -1070,7 +1180,8 @@
             showAdd = false;
             confirmClose = false;
             picked.Clear();
-            SetRows(dailyMode ? DailyRows() : DefaultRows());
+            addDate = DateTime.Today;
+            SetRows(dailyMode ? DailyRows() : [new ReportRow()]);
             // show the saved day in the list
             if (addDate is DateTime d && (fromDate is null || toDate is null || d < fromDate || d > toDate))
                 fromDate = toDate = d;

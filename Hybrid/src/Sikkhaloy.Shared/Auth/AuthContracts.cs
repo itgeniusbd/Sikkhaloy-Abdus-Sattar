@@ -46,6 +46,9 @@ public sealed class SessionSnapshot
     public bool IsTeacher =>
         string.Equals(Role, "Teacher", StringComparison.OrdinalIgnoreCase);
 
+    public bool IsDonor =>
+        string.Equals(Role, "Donor", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Student and Teacher keep a long-lived login; office roles do not.</summary>
     public bool IsPersistentLogin => AuthSessionPolicy.IsPersistentRole(Role);
 }

@@ -272,6 +272,7 @@ FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
                 ProofSamplePercent = ProofPolicy.SamplePercent
             };
             await FillKioskVoiceAsync(con, config, device.SchoolID, ct);
+            await FillKioskQrAsync(con, config, device.SchoolID, ct);
             return config;
         }
         catch (SqlException ex)

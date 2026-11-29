@@ -23,6 +23,9 @@ public sealed class FaceController : ControllerBase
     public const string DevicesPage = "/attendance/face-devices";
     public const string ReviewPage = "/attendance/face-review";
     public const string DeviceHeader = "X-Face-Device";
+    public const string QrScanPage = "/attendance/qr-scan";
+    public const string QrSettingsPage = "/attendance/qr-settings";
+    public const string QrCardsPage = "/attendance/qr-cards";
 
     private static readonly ConcurrentDictionary<int, (DateTime Start, int Count)> PunchWindow = new();
     private const int PunchesPerMinute = 90;
@@ -32,16 +35,18 @@ public sealed class FaceController : ControllerBase
 
     private readonly FaceAttendanceService _face;
     private readonly Services.Face.Voice.FaceVoiceService _voice;
+    private readonly Services.Face.Voice.ElevenVoiceCatalog _voices;
     private readonly MasterDataService _masters;
     private readonly ILogger<FaceController> _log;
 
     private readonly AutoAbsentPolicy _autoAbsent;
 
-    public FaceController(FaceAttendanceService face, Services.Face.Voice.FaceVoiceService voice, MasterDataService masters, ILogger<FaceController> log, IConfiguration config)
+    public FaceController(FaceAttendanceService face, Services.Face.Voice.FaceVoiceService voice, Services.Face.Voice.ElevenVoiceCatalog voices, MasterDataService masters, ILogger<FaceController> log, IConfiguration config)
     {
         _autoAbsent = AutoAbsentPolicy.FromConfig(config);
         _face = face;
         _voice = voice;
+        _voices = voices;
         _masters = masters;
         _log = log;
     }
@@ -98,6 +103,28 @@ public sealed class FaceController : ControllerBase
         if (!await HoldsPageAsync(session, SettingsPage, ct))
             return Forbidden(new FaceVoiceTestResult { Error = "auth.forbidden" });
         return Ok(await _face.TestVoiceAsync(_voice, session, request, ct));
+    }
+
+    /// <summary>Face settings page: the voices of the server's ElevenLabs account for the Voice ID drop-down (cached 10 minutes; no key in the answer; Failed = type the Voice ID instead).</summary>
+    [Authorize]
+    [HttpGet("admin/voice/voices")]
+    public async Task<IActionResult> ElevenVoices(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, SettingsPage, ct))
+            return Forbidden(new FaceVoiceListDto { LoadError = "auth.forbidden" });
+        return Ok(await _voices.ListAsync(ct));
+    }
+
+    /// <summary>Face settings page and Push page: the school's bought AI credits and the ElevenLabs rate. Any signed-in user of a school may read it (no secret in it).</summary>
+    [Authorize]
+    [HttpGet("admin/voice/credits")]
+    public async Task<IActionResult> VoiceCredits(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.SchoolID <= 0)
+            return Forbidden(new FaceVoiceCreditsDto { LoadError = "auth.forbidden" });
+        return Ok(await _face.VoiceCreditsAsync(session, ct));
     }
 
     // ------------------------------------------------------------------ admin: enrolment
@@ -317,11 +344,14 @@ public sealed class FaceController : ControllerBase
                 "face.voice.off" or "face.voice.consent" or "face.voice.needId" => StatusCodes.Status409Conflict,
                 "face.voice.badText" => StatusCodes.Status400BadRequest,
                 "face.voice.quota" or "face.voice.rate" => StatusCodes.Status429TooManyRequests,
+                "face.voice.nocredit" => StatusCodes.Status402PaymentRequired,
                 _ => StatusCodes.Status502BadGateway
             };
             return StatusCode(status, new FaceResult { Error = result.Error });
         }
         Response.Headers["X-Voice-Cache"] = result.Cached ? "hit" : "miss";
+        if (result.Fallback)
+            Response.Headers["X-Voice-Fallback"] = "1";          // the school's ElevenLabs credits are finished: this is the normal voice, the tablet must not keep it under the ElevenLabs voice
         if (request.Warm || result.Audio is null)
             return NoContent();
         return File(result.Audio, result.ContentType);
@@ -338,7 +368,9 @@ public sealed class FaceController : ControllerBase
         if (TooMany(device.DeviceID))
             return StatusCode(StatusCodes.Status429TooManyRequests,
                 new FacePunchResult { Reason = "Busy", Message = "অনেক দ্রুত পাঞ্চ আসছে, একটু অপেক্ষা করুন" });
-        var result = await _face.PunchFromDeviceAsync(device, request, ct);
+        var result = string.IsNullOrWhiteSpace(request?.QrToken)
+            ? await _face.PunchFromDeviceAsync(device, request, ct)
+            : await _face.PunchFromQrDeviceAsync(device, request, ct);
         // a server-side failure is not an answer about the person: 503 keeps the punch in the kiosk queue (it retries) instead of dropping it
         if (result.Reason is "DbError" or "NoSchema" or "Busy")
             return StatusCode(StatusCodes.Status503ServiceUnavailable, result);
@@ -370,5 +402,140 @@ public sealed class FaceController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         return Ok(await _face.PunchFromTeacherAsync(session, request, ct));
+    }
+    // ------------------------------------------------------------------ QR card attendance
+
+    [Authorize]
+    [HttpGet("admin/qr/settings")]
+    public async Task<IActionResult> QrSettings(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrSettingsPage, ct))
+            return Forbidden(new QrSettingsDto { LoadError = "auth.forbidden" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrSettingsAsync(session, ct));
+    }
+
+    [Authorize]
+    [HttpPost("admin/qr/settings")]
+    public async Task<IActionResult> SaveQrSettings([FromBody] QrSettingsSaveRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrSettingsPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.SaveQrSettingsAsync(session, request, ct));
+    }
+
+    /// <summary>QR settings page: people by ID / name with their card version, and the cancelled cards.</summary>
+    [Authorize]
+    [HttpGet("admin/qr/card-search")]
+    public async Task<IActionResult> QrCardSearch([FromQuery] string? q, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrSettingsPage, ct))
+            return Forbidden(new QrCardSearchDto { Error = "auth.forbidden" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.SearchQrCardsAsync(session, q, ct));
+    }
+
+    /// <summary>Cancels one person's card (only that printed card stops working).</summary>
+    [Authorize]
+    [HttpPost("admin/qr/card-cancel")]
+    public async Task<IActionResult> QrCardCancel([FromBody] QrCardCancelRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrSettingsPage, ct))
+            return Forbidden(FaceAttendanceService.Fail("auth.forbidden"));
+        return Ok(await _face.CancelQrCardAsync(session, request, ct));
+    }
+
+    /// <summary>People with their signed card text for the QR ID cards page.</summary>
+    [Authorize]
+    [HttpGet("admin/qr/cards")]
+    public async Task<IActionResult> QrCards([FromQuery] string? kind, [FromQuery] int classId, [FromQuery] string? q, [FromQuery] bool photos, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrCardsPage, ct))
+            return Forbidden(new QrCardsDto { Error = "auth.forbidden" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrCardsAsync(session, kind, classId, q, photos, ct));
+    }
+
+    [Authorize]
+    [HttpGet("qr/roster")]
+    public async Task<IActionResult> QrRoster(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrScanPage, ct))
+            return Forbidden(new QrRosterDto { Error = "auth.forbidden" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrRosterAsync(session.SchoolID, session.EducationYearID, ct));
+    }
+
+    /// <summary>One card scanned on /attendance/qr-scan (only users holding that page).</summary>
+    [Authorize]
+    [HttpPost("qr/punch")]
+    public async Task<IActionResult> QrPunch([FromBody] FacePunchRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrScanPage, ct))
+            return Forbidden(new FacePunchResult { Reason = "Forbidden", Message = "auth.forbidden" });
+        if (TooMany(-session.RegistrationID))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new FacePunchResult { Reason = "Busy" });
+        var result = await _face.PunchFromQrScanAsync(session, request, ct);
+        if (result.Reason is "DbError" or "NoSchema" or "Busy")
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, result);
+        return Ok(result);
+    }
+
+    /// <summary>Today's "attendance done" slider of the scan page, with small photos.</summary>
+    [Authorize]
+    [HttpGet("qr/recent")]
+    public async Task<IActionResult> QrRecent([FromQuery] int take = 30, CancellationToken ct = default)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrScanPage, ct))
+            return Forbidden(new FaceRecentDto { Error = "auth.forbidden" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrScanRecentAsync(session.SchoolID, take, ct));
+    }
+
+    /// <summary>Small photo of a scanned person for the scan page card (data URL in FaceResult.Message; empty = none).</summary>
+    [Authorize]
+    [HttpGet("qr/photo")]
+    public async Task<IActionResult> QrPhoto([FromQuery] string? t, [FromQuery] int id, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrScanPage, ct))
+            return Forbidden(new FaceResult { Error = "auth.forbidden" });
+        Response.Headers.CacheControl = "private, max-age=600";
+        var url = await _face.GetQrPhotoAsync(session.SchoolID, t ?? "S", id, ct);
+        return Ok(new FaceResult { Succeeded = url is not null, Message = url });
+    }
+
+    /// <summary>One spoken line of the scan page with the school's face-kiosk voice (MP3 as base64). face.voice.off = use the browser voice.</summary>
+    [Authorize]
+    [HttpPost("qr/tts")]
+    public async Task<IActionResult> QrSpeak([FromBody] FaceVoiceSpeakRequest? request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!await HoldsPageAsync(session, QrScanPage, ct))
+            return Forbidden(new FaceVoiceTestResult { Error = "auth.forbidden" });
+        var now = DateTime.UtcNow;
+        var count = VoiceWindow.AddOrUpdate(-session.RegistrationID, _ => (now, 1),
+            (_, old) => now - old.Start > TimeSpan.FromMinutes(1) ? (now, 1) : (old.Start, old.Count + 1)).Count;
+        if (count > VoiceLinesPerMinute)
+            return Ok(new FaceVoiceTestResult { Error = "face.voice.rate" });
+        return Ok(await _face.SpeakForQrScanAsync(_voice, session.SchoolID, request, ct));
+    }
+
+    [HttpGet("kiosk/qr-roster")]
+    public async Task<IActionResult> KioskQrRoster(CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new QrRosterDto { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrRosterAsync(device.SchoolID, 0, ct));
     }
 }

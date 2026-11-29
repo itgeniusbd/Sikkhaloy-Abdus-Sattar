@@ -43,7 +43,7 @@
         <div class="sms-ui-range">@Locale.T("sms.totalContact", contacts.Count) @Locale.T("sms.selectedCount", contacts.Count(x => x.Selected))</div>
 
         <div class="sms-ui-table-wrap @(busy ? "is-busy" : null)">
-            <table class="sms-ui-table">
+            <table class="sms-ui-table tbl-cards">
                 <thead>
                     <tr>
                         <th><input type="checkbox" checked="@AllOn" @onchange="ToggleAll" disabled="@busy" /></th>
@@ -66,11 +66,11 @@
                     {
                         <tr>
                             <td><input type="checkbox" @bind="row.Selected" disabled="@busy" /></td>
-                            <td>@row.GroupName</td>
-                            <td>@row.Name</td>
-                            <td>@row.MobileNo</td>
-                            <td>@row.Address</td>
-                            <td>@(row.Add_Date?.ToString("d MMM yyyy"))</td>
+                            <td data-label="@Locale.T("sms.group")">@row.GroupName</td>
+                            <td data-label="@Locale.T("exam.name")">@row.Name</td>
+                            <td data-label="@Locale.T("sms.mobile")">@row.MobileNo</td>
+                            <td data-label="@Locale.T("sms.address")">@row.Address</td>
+                            <td data-label="@Locale.T("sms.addDate")">@(row.Add_Date?.ToString("d MMM yyyy"))</td>
                             <td class="sms-ui-acts no-print">
                                 <button type="button" class="sms-ui-link" disabled="@busy" @onclick="() => EditContact(row)">@Locale.T("sms.edit")</button>
                                 <button type="button" class="sms-ui-link is-del" disabled="@busy" @onclick="() => DeleteContactAsync(row)">@Locale.T("sms.delete")</button>

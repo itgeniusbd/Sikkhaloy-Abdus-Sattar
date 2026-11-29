@@ -14,6 +14,7 @@ internal static class FaceKioskEndpoints
     private const string DeviceHeader = "X-Face-Device";
     private const string KioskAsset = "_content/Sikkhaloy.App/face/kiosk.html";
     private const string KioskWorkerAsset = "_content/Sikkhaloy.App/face/kiosk-sw.js";
+    private const string QrKioskAsset = "_content/Sikkhaloy.App/face/qr-kiosk.html";
 
     public static void MapFaceKiosk(this WebApplication app)
     {
@@ -25,6 +26,18 @@ internal static class FaceKioskEndpoints
             context.Response.Headers.CacheControl = "no-cache";
             return Results.File(file.CreateReadStream(), "text/html; charset=utf-8");
         }).AllowAnonymous();
+
+        // QR mode of the gate tablet: same device token (localStorage of this origin), cards instead of faces
+        app.MapGet("/attendance/gate-kiosk-qr", (IWebHostEnvironment env, HttpContext context) =>
+        {
+            var file = env.WebRootFileProvider.GetFileInfo(QrKioskAsset);
+            if (!file.Exists)
+                return Results.NotFound();
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.File(file.CreateReadStream(), "text/html; charset=utf-8");
+        }).AllowAnonymous();
+        app.MapGet("/face-api/kiosk/qr-roster", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/qr-roster")).AllowAnonymous();
 
         // the kiosk service worker (offline start): scope /attendance/ only, never cached by the browser itself
         app.MapGet("/attendance/gate-kiosk-sw.js", (IWebHostEnvironment env, HttpContext context) =>

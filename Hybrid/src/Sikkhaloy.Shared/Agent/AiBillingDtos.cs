@@ -202,6 +202,10 @@ public sealed class AiBillingSettingsDto
     public decimal PricePerCredit { get; set; } = 1m;
     public int MinPurchaseCredits { get; set; } = 10;
     public int MaxPurchaseCredits { get; set; } = 100000;
+    /// <summary>ElevenLabs voice: AI credits a school pays for 1000 characters of new text (1..10000). 0 = not sent by an older client: the stored value is kept.</summary>
+    public decimal VoiceCreditsPer1000 { get; set; }
+    /// <summary>ElevenLabs voice: the Face / Push pages warn "credits low" below this balance (1..1,000,000). 0 = not sent by an older client: the stored value is kept.</summary>
+    public int VoiceLowCredits { get; set; }
     public bool IsEnabled { get; set; } = true;
     public int? DefaultModelID { get; set; }
     public decimal UsdToBdt { get; set; } = 123.20m;

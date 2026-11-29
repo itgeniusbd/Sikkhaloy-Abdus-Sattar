@@ -65,7 +65,7 @@
     </div>
 
     <div class="sj-grid att-table-wrap">
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th class="act">
@@ -93,10 +93,10 @@
                 {
                     <tr @key="row.EmployeeID" class="@RowClass(row)">
                         <td class="act"><input type="checkbox" checked="@row.Selected" disabled="@busy" @onchange="e => SetSelected(row, e)" /></td>
-                        <td>@row.ID</td>
-                        <td class="col-name">@row.Name</td>
-                        <td>@row.Designation</td>
-                        <td class="col-status">
+                        <td data-label="@Locale.T("emp.id")">@row.ID</td>
+                        <td data-label="@Locale.T("si.name")" class="col-name">@row.Name</td>
+                        <td data-label="@Locale.T("emp.designation")">@row.Designation</td>
+                        <td data-label="@Locale.T("att.status")" class="col-status">
                             <span class="readm-type att-status-row">
                                 @foreach (var status in Statuses)
                                 {
@@ -111,10 +111,10 @@
                                 }
                             </span>
                         </td>
-                        <td class="col-time">
+                        <td data-label="@Locale.T("att.entry")" class="col-time">
                             <RoutineTimePicker Value="@ParseTime(row.EntryTime)" ValueChanged="value => SetEntryTime(row, value)" Disabled="busy" Placeholder="@Locale.T("att.entry")" />
                         </td>
-                        <td class="col-time">
+                        <td data-label="@Locale.T("att.exit")" class="col-time">
                             <RoutineTimePicker Value="@ParseTime(row.ExitTime)" ValueChanged="value => SetExitTime(row, value)" Disabled="busy" Placeholder="@Locale.T("att.exit")" />
                         </td>
                     </tr>

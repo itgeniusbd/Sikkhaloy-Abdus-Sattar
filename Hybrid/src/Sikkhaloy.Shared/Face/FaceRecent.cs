@@ -18,6 +18,10 @@ public sealed class FaceRecentItem
     public string Cat { get; set; } = "P";
     /// <summary>Attendance schedule of the row (0 = manual attendance without a schedule).</summary>
     public int Sch { get; set; }
+    /// <summary>Entry / exit time of that row, HH:mm ("" = none). Schedule name of the row.</summary>
+    public string In { get; set; } = "";
+    public string Out { get; set; } = "";
+    public string SchName { get; set; } = "";
 }
 
 /// <summary>Unique people by their latest state of today.</summary>
@@ -51,4 +55,6 @@ public sealed class FaceRecentDto
     public List<FaceRecentSchedule> Schedules { get; set; } = [];
     /// <summary>The latest people (newest first) of the selected states, limited to the requested size.</summary>
     public List<FaceRecentItem> Items { get; set; } = [];
+    /// <summary>QR scan page only: small photo data URLs by "T:Id" (null for the gate tablet, it has the roster thumbnails).</summary>
+    public Dictionary<string, string>? Photos { get; set; }
 }

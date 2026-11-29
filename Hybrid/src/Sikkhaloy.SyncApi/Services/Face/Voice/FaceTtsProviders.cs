@@ -7,19 +7,89 @@ using System.Text.Json;
 namespace Sikkhaloy.SyncApi.Services.Face.Voice;
 
 /// <summary>A provider call failed. <see cref="Error"/> is a face.voice.* key the pages can show; the message never carries a key or a response body.</summary>
-public sealed class FaceVoiceException(string error, int status = 0) : Exception(error)
+public sealed class FaceVoiceException(string error, int status = 0, string reason = "", string detail = "") : Exception(error)
 {
     public string Error { get; } = error;
     public int Status { get; } = status;
+    /// <summary>The provider's own short error code (ElevenLabs detail.status, for example voice_not_found, missing_permissions, quota_exceeded); empty when it sent none.</summary>
+    public string Reason { get; } = reason;
+    /// <summary>The provider's short message (key removed, 160 characters at most): for the server log only.</summary>
+    public string Detail { get; } = detail;
 
-    internal static FaceVoiceException FromStatus(HttpStatusCode code) => (int)code switch
+    /// <summary>"HTTP 401 missing_permissions": safe for the log and for the admin's screen.</summary>
+    public string Short => Status > 0 ? ("HTTP " + Status + (Reason.Length > 0 ? " " + Reason : "")) : Reason;
+
+    /// <summary>Maps the provider's answer to a face.voice.* error. The HTTP status decides first; the provider's own code tells an unknown voice from a missing permission, a quota or a model problem.</summary>
+    internal static FaceVoiceException FromStatus(HttpStatusCode code, string reason = "", string detail = "")
     {
-        401 or 403 => new("face.voice.keyBad", (int)code),
-        402 => new("face.voice.billing", (int)code),
-        429 => new("face.voice.rate", (int)code),
-        400 or 404 or 422 => new("face.voice.badVoice", (int)code),
-        _ => new("face.voice.upstream", (int)code)
-    };
+        var status = (int)code;
+        var r = reason.ToLowerInvariant();
+        var error = status switch
+        {
+            401 or 403 when r.Contains("quota") || r.Contains("unusual_activity") || r.Contains("paid_plan") || r.Contains("limit") => "face.voice.billing",
+            401 or 403 when r.Contains("permission") => "face.voice.noPerm",
+            401 or 403 => "face.voice.keyBad",
+            402 => "face.voice.billing",
+            429 => "face.voice.rate",
+            400 or 404 or 422 when r.Length == 0 || r.Contains("voice") => "face.voice.badVoice",
+            400 or 404 or 422 when r.Contains("model") => "face.voice.badModel",
+            400 or 404 or 422 => "face.voice.badRequest",
+            _ => "face.voice.upstream"
+        };
+        return new(error, status, reason, detail);
+    }
+
+    /// <summary>Reads an error answer: ElevenLabs sends { "detail": { "status": "...", "message": "..." } }, { "detail": "text" } or a validation list { "detail": [ { "type", "msg" } ] }.
+    /// <paramref name="secret"/> (the API key) is cut out of anything returned.</summary>
+    internal static async Task<(string Reason, string Detail)> ReadReasonAsync(HttpResponseMessage response, string? secret, CancellationToken ct)
+    {
+        try
+        {
+            var text = await response.Content.ReadAsStringAsync(ct);
+            if (text.Length > 8192)
+                text = text[..8192];
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("detail", out var d))
+                return ("", "");
+            string reason = "", message = "";
+            switch (d.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    reason = Field(d, "status") is { Length: > 0 } s ? s : Field(d, "code");
+                    message = Field(d, "message");
+                    break;
+                case JsonValueKind.String:
+                    message = d.GetString() ?? "";
+                    break;
+                case JsonValueKind.Array when d.GetArrayLength() > 0 && d[0].ValueKind == JsonValueKind.Object:
+                    reason = Field(d[0], "type");
+                    message = Field(d[0], "msg");
+                    break;
+            }
+            // free text is kept only next to a structured provider code (the key is cut out of it); a bare text answer is not logged at all
+            return (Slug(reason), reason.Length > 0 ? Clean(message, secret) : "");
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException or IOException or InvalidOperationException)
+        {
+            return ("", "");
+        }
+    }
+
+    private static string Field(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
+
+    private static string Slug(string s)
+    {
+        var t = new string(s.Where(c => c < 128 && (char.IsLetterOrDigit(c) || c is '_' or '-' or '.')).ToArray());
+        return t.Length > 60 ? t[..60] : t;
+    }
+
+    private static string Clean(string s, string? secret)
+    {
+        if (!string.IsNullOrEmpty(secret))
+            s = s.Replace(secret, "***", StringComparison.Ordinal);
+        s = new string(s.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return s.Length > 160 ? s[..160] : s;
+    }
 }
 
 /// <summary>One text-to-speech service. Returns MP3 bytes.</summary>
@@ -30,11 +100,14 @@ internal interface IFaceTtsProvider
 
 internal static class FaceTtsHttp
 {
-    public static async Task<byte[]> SendForAudioAsync(HttpClient http, HttpRequestMessage request, CancellationToken ct)
+    public static async Task<byte[]> SendForAudioAsync(HttpClient http, HttpRequestMessage request, CancellationToken ct, string? secret = null)
     {
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode)
-            throw FaceVoiceException.FromStatus(response.StatusCode);
+        {
+            var (reason, detail) = await FaceVoiceException.ReadReasonAsync(response, secret, ct);
+            throw FaceVoiceException.FromStatus(response.StatusCode, reason, detail);
+        }
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         // a real MP3 is more than a few hundred bytes; a JSON error answered with 200 must not be cached as audio
         if (bytes.Length < 200 || bytes[0] == (byte)'{' || bytes[0] == (byte)'<')
@@ -59,7 +132,7 @@ internal sealed class AzureTtsProvider : IFaceTtsProvider
         request.Headers.TryAddWithoutValidation("Ocp-Apim-Subscription-Key", o.AzureKey);
         request.Headers.TryAddWithoutValidation("X-Microsoft-OutputFormat", "audio-24khz-48kbitrate-mono-mp3");
         request.Headers.UserAgent.ParseAdd("SikkhaloyFaceKiosk");
-        return FaceTtsHttp.SendForAudioAsync(http, request, ct);
+        return FaceTtsHttp.SendForAudioAsync(http, request, ct, o.AzureKey);
     }
 }
 
@@ -76,7 +149,7 @@ internal sealed class ElevenLabsTtsProvider : IFaceTtsProvider
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.TryAddWithoutValidation("xi-api-key", o.ElevenKey);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/mpeg"));
-        return FaceTtsHttp.SendForAudioAsync(http, request, ct);
+        return FaceTtsHttp.SendForAudioAsync(http, request, ct, o.ElevenKey);
     }
 }
 

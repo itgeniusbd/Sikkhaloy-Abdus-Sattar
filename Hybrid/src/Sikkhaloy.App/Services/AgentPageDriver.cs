@@ -133,6 +133,13 @@ public sealed class AgentPageDriver : IAsyncDisposable
     /// <summary>True while this page is being filled by the assistant (pages may show a hint).</summary>
     public bool IsDriving(IAgentPageTarget page) => ReferenceEquals(_target, page) && State is AgentDriveState.Filling or AgentDriveState.Asking or AgentDriveState.Saving;
 
+    /// <summary>A fee card confirmed in the background (or by voice) asked for its receipt: print it once its page has loaded.</summary>
+    public void QueuePrint(string? receiptNo)
+    {
+        if (!string.IsNullOrWhiteSpace(receiptNo))
+            PendingPrintReceipt = receiptNo.Trim();
+    }
+
     public bool TakePrint(string? receiptNo)
     {
         if (string.IsNullOrWhiteSpace(receiptNo) || PendingPrintReceipt is null

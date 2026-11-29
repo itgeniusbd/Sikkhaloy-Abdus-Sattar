@@ -45,7 +45,7 @@
     </div>
 
     <div class="sal-scroll">
-        <table class="mgrid">
+        <table class="mgrid tbl-cards">
             <thead>
                 <tr>
                     <th>@Locale.T("emp.id")</th>
@@ -73,29 +73,29 @@
                 @foreach (var row in rows)
                 {
                     <tr>
-                        <td>@row.ID</td>
-                        <td>@row.Name</td>
-                        <td class="num">@Money(row.PayorderAmount)</td>
-                        <td>@(row.BankAccNo ?? "—")</td>
-                        <td>@row.WorkingDays</td>
-                        <td>@row.FineCountDays</td>
-                        <td class="sal-lines">
+                        <td data-label="@Locale.T("emp.id")">@row.ID</td>
+                        <td data-label="@Locale.T("emp.name")">@row.Name</td>
+                        <td data-label="@Locale.T("sal.basic")" class="num">@Money(row.PayorderAmount)</td>
+                        <td data-label="@Locale.T("emp.bank")">@(row.BankAccNo ?? "—")</td>
+                        <td data-label="@Locale.T("sal.wd")">@row.WorkingDays</td>
+                        <td data-label="@Locale.T("sal.fineCount")">@row.FineCountDays</td>
+                        <td data-label="@Locale.T("sal.allowance")" class="sal-lines">
                             @foreach (var line in VisibleAllowances(row))
                             {
                                 <div>@line.Name: @Money(line.Amount)</div>
                             }
                         </td>
-                        <td class="sal-lines">
+                        <td data-label="@Locale.T("sal.addBonus")" class="sal-lines">
                             @foreach (var line in VisibleBonuses(row))
                             {
                                 <div>@line.Name: @Money(line.Amount)</div>
                             }
                         </td>
-                        <td class="num">@Money(row.GrossSalary)</td>
-                        <td class="num">@Money(row.Deduction)</td>
-                        <td class="num">@Money(row.Fine)</td>
-                        <td class="num">@Money(row.NetSalary)</td>
-                        <td class="sal-sign"></td>
+                        <td data-label="@Locale.T("sal.gross")" class="num">@Money(row.GrossSalary)</td>
+                        <td data-label="@Locale.T("sal.deduction")" class="num">@Money(row.Deduction)</td>
+                        <td data-label="@Locale.T("sal.addFine")" class="num">@Money(row.Fine)</td>
+                        <td data-label="@Locale.T("sal.net")" class="num">@Money(row.NetSalary)</td>
+                        <td data-label="@Locale.T("sal.sign")" class="sal-sign"></td>
                     </tr>
                 }
             }

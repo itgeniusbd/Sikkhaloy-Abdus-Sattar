@@ -61,7 +61,11 @@ export function createNeural(env) {
             if (saved) { remember(k, saved); return saved; }
             if (isDown() || offByServer) return null;
             const r = await env.fetchLine(text, lang, false);
-            if (r.status === 200 && r.blob && r.blob.size > 200) { remember(k, r.blob); cachePut(k, r.blob); lastError = ''; return r.blob; }
+            if (r.status === 200 && r.blob && r.blob.size > 200) {
+                // the school's ElevenLabs credits are finished: this is the normal voice. It is played now but NOT kept on the tablet under the ElevenLabs voice (it would stay there after a recharge)
+                if (r.fallback) { lastError = 'credit'; return r.blob; }
+                remember(k, r.blob); cachePut(k, r.blob); lastError = ''; return r.blob;
+            }
             if (r.status === 409 || r.status === 401) { offByServer = true; lastError = 'server-off'; }       // the school does not use it (any more) / the device is not valid
             else if (r.status === 429) trip(QUOTA_DOWN_MS, 'quota');
             else trip(DOWN_MS, r.status ? 'http-' + r.status : 'offline');

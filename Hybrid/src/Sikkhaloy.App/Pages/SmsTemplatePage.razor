@@ -61,7 +61,7 @@
             }
 
             <div class="sms-tpl-table-wrap">
-                <table class="mgrid">
+                <table class="mgrid tbl-cards">
                     <thead>
                         <tr>
                             <th>@Locale.T("sms.tplName")</th>
@@ -81,11 +81,11 @@
                         @foreach (var row in rows)
                         {
                             <tr>
-                                <td><strong>@row.TemplateName</strong></td>
-                                <td><span class="sms-tpl-type">@TypeLabel(row.TemplateType)</span></td>
-                                <td class="sms-tpl-preview">@Preview(row.MessageTemplate)</td>
-                                <td><span class="sms-status @(row.IsActive ? "is-on" : "is-off")">@(row.IsActive ? Locale.T("emp.active") : Locale.T("acc.inactive"))</span></td>
-                                <td class="act">
+                                <td data-label="@Locale.T("sms.tplName")"><strong>@row.TemplateName</strong></td>
+                                <td data-label="@Locale.T("sms.tplType")"><span class="sms-tpl-type">@TypeLabel(row.TemplateType)</span></td>
+                                <td data-label="@Locale.T("sms.tplPreview")" class="sms-tpl-preview">@Preview(row.MessageTemplate)</td>
+                                <td data-label="@Locale.T("sms.tplActive")"><span class="sms-status @(row.IsActive ? "is-on" : "is-off")">@(row.IsActive ? Locale.T("emp.active") : Locale.T("acc.inactive"))</span></td>
+                                <td data-label="@Locale.T("sms.tplActions")" class="act">
                                     <button type="button" class="sms-tpl-act" disabled="@busy" @onclick="() => StartEdit(row)">@Locale.T("sal.edit")</button>
                                     <button type="button" class="sms-tpl-act is-danger" disabled="@busy" @onclick="() => confirmDeleteId = row.TemplateID">@Locale.T("sal.delete")</button>
                                 </td>

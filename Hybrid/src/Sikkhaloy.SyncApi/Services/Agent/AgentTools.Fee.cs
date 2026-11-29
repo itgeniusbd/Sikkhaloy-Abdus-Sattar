@@ -249,6 +249,16 @@ public sealed partial class AgentTools
             },
             total_due = dues.Sum(x => x.Due),
             due_rows = dues.Count,
+            // per head (খাত): months of the same fee together, for a short spoken answer
+            by_head = dues.GroupBy(r => r.Role).Select(g => new
+            {
+                fee = g.Key,
+                due = g.Sum(x => x.Due),
+                count = g.Count(),
+                months = g.Select(x => x.PayFor).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Take(24)
+            }),
+            // the monthly fee as charged on the latest monthly pay order (heuristic: the head with the most rows (2+), else none)
+            monthly_fee = dues.GroupBy(r => r.Role).Where(g => g.Count() >= 2).OrderByDescending(g => g.Count()).Select(g => (decimal?)g.OrderByDescending(x => x.EndDate).First().Amount).FirstOrDefault(),
             dues = dues.Take(60).Select(r => new
             {
                 payorder_id = r.PayOrderID,
@@ -392,6 +402,7 @@ public sealed partial class AgentTools
             AccountName = account.AccountName,
             SendSms = sendSms,
             SmsSetting = smsSetting.Active,
+            PrintReceipt = printReceipt,
             Rows = rows.Select(x => new AgentFeeRow
             {
                 Fee = x.Row.Role,

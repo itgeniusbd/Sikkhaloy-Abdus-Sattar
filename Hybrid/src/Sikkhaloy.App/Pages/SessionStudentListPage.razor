@@ -103,7 +103,7 @@
         <div class="sess-section is-stu">
             <div class="sess-section-head">@Locale.T("rpt.result")</div>
             <div class="rpt-table-wrap">
-            <table class="mgrid sess-table">
+            <table class="mgrid sess-table tbl-cards">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -144,33 +144,33 @@
             @foreach (var row in VisibleRows)
             {
                 <tr>
-                    <td>@row.ID</td>
-                    <td>@row.Name</td>
-                    <td>@row.ClassName</td>
-                    <td>@row.RollNo</td>
+                    <td data-label="ID">@row.ID</td>
+                    <td data-label="@Locale.T("rpt.name")">@row.Name</td>
+                    <td data-label="@Locale.T("rpt.class")">@row.ClassName</td>
+                    <td data-label="@Locale.T("rpt.roll")">@row.RollNo</td>
                     @if (Kind == "students")
                     {
-                        <td class="num">@Tk(row.Fee)</td>
-                        <td class="num">@Tk(row.LateFee)</td>
-                        <td class="num">@Tk(row.Concession)</td>
-                        <td class="num">@Tk(row.Paid)</td>
-                        <td class="num">@Tk(row.Unpaid)</td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num">@Tk(row.Fee)</td>
+                        <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(row.LateFee)</td>
+                        <td data-label="@Locale.T("rpt.concession")" class="num">@Tk(row.Concession)</td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(row.Paid)</td>
+                        <td data-label="@Locale.T("rpt.unpaid")" class="num">@Tk(row.Unpaid)</td>
                     }
                     else if (Kind == "paid")
                     {
-                        <td class="num">@Tk(row.Paid)</td>
-                        <td class="num">@row.Percentage.ToString("0.##")%</td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(row.Paid)</td>
+                        <td data-label="@Locale.T("rpt.percentage")" class="num">@row.Percentage.ToString("0.##")%</td>
                     }
                     else if (Kind == "due")
                     {
-                        <td class="num">@row.PayorderCount</td>
-                        <td class="num">@Tk(row.Unpaid)</td>
+                        <td data-label="@Locale.T("rpt.duePayorder")" class="num">@row.PayorderCount</td>
+                        <td data-label="@Locale.T("rpt.due")" class="num">@Tk(row.Unpaid)</td>
                     }
                     else
                     {
-                        <td class="num">@Tk(row.Fee)</td>
-                        <td class="num">@Tk(row.Concession)</td>
-                        <td class="num">@row.Percentage.ToString("0.##")%</td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num">@Tk(row.Fee)</td>
+                        <td data-label="@Locale.T("rpt.concession")" class="num">@Tk(row.Concession)</td>
+                        <td data-label="@Locale.T("rpt.percentage")" class="num">@row.Percentage.ToString("0.##")%</td>
                     }
                 </tr>
             }

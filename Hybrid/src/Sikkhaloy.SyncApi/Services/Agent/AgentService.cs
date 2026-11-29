@@ -237,7 +237,7 @@ public sealed partial class AgentService
         var allowed = toolDefs.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         var llmRequest = new LlmRequest
         {
-            SystemPrompt = SystemPrompt(s, settings, allowed) + PagePrompt(request?.Page, allowed),
+            SystemPrompt = SystemPrompt(s, settings, allowed) + PagePrompt(request?.Page, allowed) + (request?.Voice == true ? VoicePrompt : ""),
             Tools = toolDefs,
             MaxOutputTokens = Math.Clamp(settings.MaxOutputTokens, 256, 8192)
         };
@@ -1025,6 +1025,15 @@ WHERE ActionID = @ID AND SchoolID = @SchoolID AND RegistrationID = @RegID
             sb.Append("(এই পেজে ধাপে ধাপে কাজ করা যাবে না।)\n");
         return sb.ToString();
     }
+
+    /// <summary>Conversation mode: the reply is read aloud.</summary>
+    private const string VoicePrompt = """
+
+কথোপকথন মোড: তোমার উত্তর ভয়েসে পড়ে শোনানো হবে। ছোট ছোট সহজ বাংলা বাক্যে বলো, টেবিল/মার্কডাউন/তালিকা চিহ্ন দেবে না, সর্বোচ্চ ৪-৬ বাক্য। ব্যবহারকারীকে "স্যার" বলে সম্বোধন করতে পারো।
+বকেয়া জানতে চাইলে fee_dues দেখে বলবে: নাম, শ্রেণি, মাসিক বেতন, কোন কোন খাতে কত বকেয়া (একই খাতের মাসগুলো একসাথে, যেমন "মাসিক বেতন সেপ্টেম্বর ও অক্টোবর মিলিয়ে ...") এবং মোট বকেয়া।
+টাকা আদায়ের কথা বললে draft_fee_collect দিয়ে প্রিভিউ কার্ড বানাবে (রসিদ প্রিন্ট চাইলে print_receipt=true), তারপর এক বাক্যে মোট টাকা বলে জিজ্ঞেস করবে "নিশ্চিত করবো?"। নিজে থেকে কখনো জমা হয়েছে বলবে না।
+ব্যবহারকারী মুখে "হ্যাঁ/কনফার্ম/ঠিক আছে" বললে অ্যাপ নিজেই কার্ডটি নিশ্চিত করে; তাই "নিশ্চিত করুন বোতাম চাপুন" বলবে না। কার্ড খোলা থাকা অবস্থায় হ্যাঁ/কনফার্ম এলে নতুন কার্ড বানাবে না, শুধু বলবে "নিশ্চিত করা হচ্ছে"।
+""";
 
     private static string SystemPrompt(SessionSnapshot s, AiSettings settings, IReadOnlySet<string> tools)
     {

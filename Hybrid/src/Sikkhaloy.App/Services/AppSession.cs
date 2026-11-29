@@ -13,10 +13,11 @@ public sealed class AppSession
     public bool IsAuthority => Current?.IsAuthority == true;
     public bool IsStudent => Current?.IsStudent == true;
     public bool IsTeacher => Current?.IsTeacher == true;
+    public bool IsDonor => Current?.IsDonor == true;
     public bool IsImpersonating => AuthorityReturn is not null;
     public LoginResponse? AuthorityReturn { get; private set; }
-    public string HomePath => IsAuthority ? "/authority" : IsStudent ? "/student" : IsTeacher ? "/teacher" : "/dashboard";
-    public string HomeHref => IsAuthority ? "authority" : IsStudent ? "student" : IsTeacher ? "teacher" : "dashboard";
+    public string HomePath => IsAuthority ? "/authority" : IsStudent ? "/student" : IsTeacher ? "/teacher" : IsDonor ? "/donor/notifications" : "/dashboard";
+    public string HomeHref => IsAuthority ? "authority" : IsStudent ? "student" : IsTeacher ? "teacher" : IsDonor ? "donor/notifications" : "dashboard";
 
     public event Action? Changed;
     public event Action? Mutated;
@@ -30,7 +31,7 @@ public sealed class AppSession
         AccessToken = response.AccessToken ?? "";
         RefreshToken = response.RefreshToken ?? "";
         TokenExpiresAt = response.ExpiresAt;
-        AwaitInitialSync = Current is not null && !IsAuthority && !IsStudent && !IsTeacher;
+        AwaitInitialSync = Current is not null && !IsAuthority && !IsStudent && !IsTeacher && !IsDonor;
         _initialSyncFinished = false;
         _syncOverlaySeen = false;
         Mutated?.Invoke();

@@ -172,6 +172,8 @@ public sealed class DueSmsRequest
 {
     public List<string> Ids { get; set; } = [];
     public string? RoleId { get; set; }
+    /// <summary>"sms" (default) = SMS only, "push" = free app push only (text or voice by the school's payment mode).</summary>
+    public string? Channel { get; set; }
 }
 
 public sealed class PayorderReportDto

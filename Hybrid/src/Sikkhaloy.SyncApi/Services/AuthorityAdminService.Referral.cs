@@ -345,6 +345,7 @@ ORDER BY r.Reference_Name
             await using (var cmd = new SqlCommand("""
 SELECT
     rs.Reference_School_ID,
+    s.SchoolID,
     s.SchoolName,
     rs.Percentage,
     rs.School_SignUp_Date,
@@ -369,6 +370,7 @@ ORDER BY s.SchoolName
                     dto.Schools.Add(new AuthCommissionSchoolDto
                     {
                         ReferenceSchoolID = I(reader["Reference_School_ID"]),
+                        SchoolID = I(reader["SchoolID"]),
                         SchoolName = S(reader["SchoolName"]),
                         Percentage = M(reader["Percentage"]),
                         SignupDate = Dt(reader["School_SignUp_Date"]),

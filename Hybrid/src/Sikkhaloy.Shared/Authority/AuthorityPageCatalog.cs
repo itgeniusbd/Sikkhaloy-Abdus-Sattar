@@ -13,6 +13,8 @@ public static class AuthorityPageCatalog
     public const string Messages = "messages";
     public const string ResetData = "reset-data";
     public const string SignupInstitution = "signup-institution";
+    public const string SchoolLinks = "school-links";
+    public const string SchoolLinksUrl = "/authority/school-links";
 
     public const string AiBillingUrl = "/authority/ai-billing";
     public const string MessagesUrl = "/authority/messages";
@@ -41,6 +43,7 @@ public static class AuthorityPageCatalog
         ["print-invoice"] = "~/Authority/Invoice/Print_Invoice.aspx",
         ["online-payment-report"] = "~/Authority/Invoice/Online_Payment_Report.aspx",
         [AiBilling] = AiBillingUrl,
+        [SchoolLinks] = SchoolLinksUrl,
     };
 
     private static readonly Dictionary<string, string> SlugByUrl =

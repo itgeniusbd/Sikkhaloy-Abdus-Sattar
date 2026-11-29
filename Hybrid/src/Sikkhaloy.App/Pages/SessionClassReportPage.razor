@@ -71,7 +71,7 @@
         {
             <div class="sess-section is-class">
                 <div class="sess-section-head">@Locale.T("rpt.classSummary")</div>
-                <table class="mgrid sess-table">
+                <table class="mgrid sess-table tbl-cards">
                 <thead>
                     <tr>
                         <th>@Locale.T("rpt.class")</th>
@@ -87,13 +87,13 @@
                 @foreach (var row in data.Classes)
                 {
                     <tr class="@(row.Id == classId ? "is-sel" : null)">
-                        <td><button type="button" class="link-btn" @onclick="() => LoadAsync(row.Id, 0)">@row.Name</button></td>
-                        <td class="num"><a href="@Go("students", row.Id)">@row.Students</a></td>
-                        <td class="num"><a href="@Go("students", row.Id)">@Tk(row.Fee)</a></td>
-                        <td class="num">@Tk(row.LateFee)</td>
-                        <td class="num"><a href="@Go("concession", row.Id)">@Tk(row.Concession)</a></td>
-                        <td class="num"><a href="@Go("paid", row.Id)">@Tk(row.Paid)</a></td>
-                        <td class="num"><a href="@Go("due", row.Id)">@Tk(row.Unpaid)</a></td>
+                        <td data-label="@Locale.T("rpt.class")"><button type="button" class="link-btn" @onclick="() => LoadAsync(row.Id, 0)">@row.Name</button></td>
+                        <td data-label="@Locale.T("rpt.student")" class="num"><a href="@Go("students", row.Id)">@row.Students</a></td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num"><a href="@Go("students", row.Id)">@Tk(row.Fee)</a></td>
+                        <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(row.LateFee)</td>
+                        <td data-label="@Locale.T("rpt.concession")" class="num"><a href="@Go("concession", row.Id)">@Tk(row.Concession)</a></td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num"><a href="@Go("paid", row.Id)">@Tk(row.Paid)</a></td>
+                        <td data-label="@Locale.T("rpt.unpaid")" class="num"><a href="@Go("due", row.Id)">@Tk(row.Unpaid)</a></td>
                     </tr>
                 }
                 </tbody>
@@ -104,7 +104,7 @@
         {
             <div class="sess-section is-role">
                 <div class="sess-section-head">@Locale.T("rpt.roleSummary") @ClassName</div>
-                <table class="mgrid sess-table">
+                <table class="mgrid sess-table tbl-cards">
                 <thead>
                     <tr>
                         <th>@Locale.T("acc.role")</th>
@@ -120,13 +120,13 @@
                 @foreach (var row in data.Roles)
                 {
                     <tr class="@(row.Id == roleId ? "is-sel" : null)">
-                        <td><button type="button" class="link-btn" @onclick="() => LoadAsync(classId, row.Id)">@row.Name</button></td>
-                        <td class="num"><a href="@Go("students", classId, row.Id)">@row.Students</a></td>
-                        <td class="num"><a href="@Go("students", classId, row.Id)">@Tk(row.Fee)</a></td>
-                        <td class="num">@Tk(row.LateFee)</td>
-                        <td class="num"><a href="@Go("concession", classId, row.Id)">@Tk(row.Concession)</a></td>
-                        <td class="num"><a href="@Go("paid", classId, row.Id)">@Tk(row.Paid)</a></td>
-                        <td class="num"><a href="@Go("due", classId, row.Id)">@Tk(row.Unpaid)</a></td>
+                        <td data-label="@Locale.T("acc.role")"><button type="button" class="link-btn" @onclick="() => LoadAsync(classId, row.Id)">@row.Name</button></td>
+                        <td data-label="@Locale.T("rpt.student")" class="num"><a href="@Go("students", classId, row.Id)">@row.Students</a></td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num"><a href="@Go("students", classId, row.Id)">@Tk(row.Fee)</a></td>
+                        <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(row.LateFee)</td>
+                        <td data-label="@Locale.T("rpt.concession")" class="num"><a href="@Go("concession", classId, row.Id)">@Tk(row.Concession)</a></td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num"><a href="@Go("paid", classId, row.Id)">@Tk(row.Paid)</a></td>
+                        <td data-label="@Locale.T("rpt.unpaid")" class="num"><a href="@Go("due", classId, row.Id)">@Tk(row.Unpaid)</a></td>
                     </tr>
                 }
                 </tbody>
@@ -137,7 +137,7 @@
         {
             <div class="sess-section is-for">
                 <div class="sess-section-head">@Locale.T("rpt.forSummary") @RoleName</div>
-                <table class="mgrid sess-table">
+                <table class="mgrid sess-table tbl-cards">
                 <thead>
                     <tr>
                         <th>@Locale.T("rpt.payFor")</th>
@@ -153,13 +153,13 @@
                 @foreach (var row in data.PayFors)
                 {
                     <tr>
-                        <td>@row.Name</td>
-                        <td class="num">@row.Students</td>
-                        <td class="num">@Tk(row.Fee)</td>
-                        <td class="num">@Tk(row.LateFee)</td>
-                        <td class="num">@Tk(row.Concession)</td>
-                        <td class="num">@Tk(row.Paid)</td>
-                        <td class="num">@Tk(row.Unpaid)</td>
+                        <td data-label="@Locale.T("rpt.payFor")">@row.Name</td>
+                        <td data-label="@Locale.T("rpt.student")" class="num">@row.Students</td>
+                        <td data-label="@Locale.T("rpt.fee")" class="num">@Tk(row.Fee)</td>
+                        <td data-label="@Locale.T("rpt.lateFee")" class="num">@Tk(row.LateFee)</td>
+                        <td data-label="@Locale.T("rpt.concession")" class="num">@Tk(row.Concession)</td>
+                        <td data-label="@Locale.T("rpt.paid")" class="num">@Tk(row.Paid)</td>
+                        <td data-label="@Locale.T("rpt.unpaid")" class="num">@Tk(row.Unpaid)</td>
                     </tr>
                 }
                 </tbody>

@@ -24,6 +24,34 @@ public sealed class AccountsResult
     public int ConflictId { get; set; }
     /// <summary>True when the same offline receipt (ClientOpId) was already saved before; the existing receipt is returned.</summary>
     public bool Duplicate { get; set; }
+    /// <summary>Counts of one "Send due SMS" click (SMS and push), so the page can say what was sent and why anything was skipped.</summary>
+    public DueSendSummary? Summary { get; set; }
+}
+
+/// <summary>Outcome of the due-notification click: how many SMS and pushes went out and why the rest did not.</summary>
+public sealed class DueSendSummary
+{
+    /// <summary>True when this click was the push-only button (no SMS was tried).</summary>
+    public bool PushOnly { get; set; }
+    public int Selected { get; set; }
+    /// <summary>Students that have no current due (or are not active), so nothing was sent for them.</summary>
+    public int NoDue { get; set; }
+    public int NoPhone { get; set; }
+    public int SmsSent { get; set; }
+    public int SmsFailed { get; set; }
+    public bool SmsLowBalance { get; set; }
+    public int SmsBalance { get; set; }
+    public int SmsNeeded { get; set; }
+    /// <summary>Pushes saved for sending (the guardian also finds them in the app's notification list).</summary>
+    public int PushQueued { get; set; }
+    /// <summary>Of those, students whose guardian has no phone with push turned on.</summary>
+    public int PushNoDevice { get; set; }
+    /// <summary>Pushes skipped because the same student was just sent one.</summary>
+    public int PushDuplicate { get; set; }
+    /// <summary>"" = push is on; "off" = school push is off / not ready; "payment" = the payment switch is off.</summary>
+    public string PushOff { get; set; } = "";
+    /// <summary>text or voice.</summary>
+    public string PushMode { get; set; } = "text";
 }
 
 public sealed class PaymentRoleDto
@@ -121,6 +149,9 @@ public sealed class PayOrderStudentDto
     public int StudentID { get; set; }
     public int StudentClassID { get; set; }
     public int ClassID { get; set; }
+    public int SubjectGroupID { get; set; }
+    public int SectionID { get; set; }
+    public int ShiftID { get; set; }
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
     public string? RollNo { get; set; }
@@ -152,6 +183,17 @@ public sealed class RemovePayOrderRequest
     public List<int> PayOrderIDs { get; set; } = [];
 }
 
+/// <summary>One line of the remove-pay-order stream. <see cref="Finished"/> is the last line.</summary>
+public sealed class RemovePayOrderProgress
+{
+    public int Done { get; set; }
+    public int Total { get; set; }
+    public int Saved { get; set; }
+    public bool Finished { get; set; }
+    public bool Succeeded { get; set; }
+    public string? Error { get; set; }
+}
+
 public sealed class ChangePayOrderDateRequest
 {
     public int AssignRoleID { get; set; }
@@ -165,6 +207,9 @@ public sealed class UnpaidPayOrderDto
     public int RoleID { get; set; }
     public int StudentID { get; set; }
     public int ClassID { get; set; }
+    public int SubjectGroupID { get; set; }
+    public int SectionID { get; set; }
+    public int ShiftID { get; set; }
     public string ID { get; set; } = "";
     public string Name { get; set; } = "";
     public string? ClassName { get; set; }
@@ -280,6 +325,8 @@ public sealed class CollectPaymentRequest
     public int AccountID { get; set; }
     public DateTime? PaidDate { get; set; }
     public bool SendSms { get; set; }
+    /// <summary>Free web push to the student's devices. Separate from <see cref="SendSms"/>; null (older apps / queued desktop receipts) = send.</summary>
+    public bool? SendPush { get; set; }
     public string? StudentCode { get; set; }
     public List<CollectPaymentItem> Items { get; set; } = [];
     /// <summary>Idempotency key: one GUID per receipt made on the desktop. A retry with the same key never makes a second receipt.</summary>

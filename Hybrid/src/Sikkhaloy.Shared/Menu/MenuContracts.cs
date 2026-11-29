@@ -24,6 +24,25 @@ public sealed class MenuTreeDto
     /// </summary>
     public List<string> RegisteredRoutes { get; set; } = [];
 
+    /// <summary>
+    /// Routes the Authority hid for this school (Authority > School links): not in the tree, and closed for every user
+    /// including the Admin (see <see cref="IsHiddenRoute"/>). Kept in the desktop's cached menu, so it applies offline too.
+    /// </summary>
+    public List<string> HiddenRoutes { get; set; } = [];
+
+    /// <summary>True when the page (or a secondary page whose every parent page) is hidden for this school.</summary>
+    public bool IsHiddenRoute(string? route)
+    {
+        var want = RoutePath(route);
+        if (want.Length == 0 || HiddenRoutes is null || HiddenRoutes.Count == 0)
+            return false;
+        bool Hidden(string r) => HiddenRoutes.Any(h => string.Equals(RoutePath(h), RoutePath(r), StringComparison.OrdinalIgnoreCase));
+        if (Hidden(want))
+            return true;
+        var parents = HybridMenuRoutes.ChildParents(want);
+        return parents.Count > 0 && parents.All(Hidden);
+    }
+
     /// <summary>True when <paramref name="route"/> is a registered Hybrid-only page (see <see cref="RegisteredRoutes"/>).</summary>
     public bool IsRegistered(string? route)
     {
@@ -356,6 +375,10 @@ public static class HybridMenuRoutes
         new("/attendance/face-enroll", "Face Enrollment", "Attendances", FaceAttendanceSub),
         new("/attendance/face-devices", "Face Gate Devices", "Attendances", FaceAttendanceSub),
         new("/attendance/face-review", "Face Attendance Review", "Attendances", FaceAttendanceSub),
+        // QR card attendance (Hybrid\Database\Qr_Attendance_Pages_Register.sql), in the same sub category.
+        new("/attendance/qr-scan", "QR Attendance Scan", "Attendances", FaceAttendanceSub),
+        new("/attendance/qr-settings", "QR Attendance Settings", "Attendances", FaceAttendanceSub),
+        new("/attendance/qr-cards", "QR ID Cards", "Attendances", FaceAttendanceSub),
         // Attendance devices that push punches straight to the server (Hybrid\Database\Device_Push_Pages_Register.sql), flat under Attendances.
         new("/attendance/device-push", "Device Push Setup", "Attendances", ""),
         new("/inventory/items", "Item Add", "Inventory", ""),
@@ -1723,7 +1746,10 @@ public static class HybridMenuRoutes
         "/attendance/face-settings",
         "/attendance/face-enroll",
         "/attendance/face-devices",
-        "/attendance/face-review"
+        "/attendance/face-review",
+        "/attendance/qr-scan",
+        "/attendance/qr-settings",
+        "/attendance/qr-cards"
     ];
 
     /// <summary>

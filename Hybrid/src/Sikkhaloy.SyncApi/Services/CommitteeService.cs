@@ -11,13 +11,16 @@ public sealed partial class CommitteeService
     private readonly OfficeSmsGateway _gateway;
     private readonly LocalOfficeMode _local;
     private readonly SmsTemplateService _templates;
+    private readonly Push.PushNotifier _push;
 
-    public CommitteeService(EduConnectionFactory connections, OfficeSmsGateway gateway, LocalOfficeMode local, SmsTemplateService templates)
+    public CommitteeService(EduConnectionFactory connections, OfficeSmsGateway gateway, LocalOfficeMode local, SmsTemplateService templates,
+        Push.PushNotifier push)
     {
         _connections = connections;
         _gateway = gateway;
         _local = local;
         _templates = templates;
+        _push = push;
     }
 
     public async Task<CommitteeLookupsDto> GetLookupsAsync(SessionSnapshot session, CancellationToken ct)

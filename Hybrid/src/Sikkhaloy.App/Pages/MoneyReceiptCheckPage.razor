@@ -22,7 +22,7 @@
         <a class="mr-back" href="@BackUrl">@Locale.T("acc.backCollect")</a>
         @if (detail is not null)
         {
-            <span class="mr-toolbar-meta">@Locale.T("acc.receiptNo"): <strong>@detail.ReceiptNo</strong></span>
+            <span class="mr-toolbar-meta">@Locale.T("acc.receiptNo"): <strong>@DisplayReceiptNo</strong></span>
             <button type="button" class="sal-gen" @onclick="PrintAsync">@Locale.T("si.print")</button>
             @if (IsOfflineReceipt)
             {
@@ -36,7 +36,7 @@
         <div class="sal-bar no-print">
             <section class="sal-box is-sid acc-grow">
                 <span class="sal-box-h">@Locale.T("acc.receiptNo")</span>
-                <input class="si-find-input" type="text" placeholder="@Locale.T("acc.receiptNo")" @bind="query" disabled="@busy"
+                <input class="si-find-input" type="text" placeholder="@Locale.T("acc.receiptNo")" @bind="query" @bind:event="oninput" disabled="@busy"
                        @onkeydown="OnFindKey" />
             </section>
             <button type="button" class="sal-gen" disabled="@busy" @onclick="LoadAsync">@Locale.T("acc.find")</button>
@@ -80,7 +80,7 @@
                         @if (!string.IsNullOrWhiteSpace(detail.Student?.Section)) { <text>, @Locale.T("acc.sec"): @detail.Student.Section</text> }
                         <strong>, @Locale.T("att.rollNo"):</strong> @(detail.Student?.RollNo)
                     </p>
-                    <p><strong>@Locale.T("acc.receiptNo"):</strong> @detail.ReceiptNo</p>
+                    <p><strong>@Locale.T("acc.receiptNo"):</strong> @DisplayReceiptNo</p>
                 </div>
                 <div>
                     @if (ByDate)
@@ -95,7 +95,7 @@
                     }
                     <p>
                         <strong>@Locale.T("acc.printedNo"):</strong>
-                        @(string.IsNullOrWhiteSpace(detail.PrintedReceiptNo) ? Locale.T("acc.printedNotSet") : detail.PrintedReceiptNo)
+                        @(string.IsNullOrWhiteSpace(printedNo) ? Locale.T("acc.printedNotSet") : printedNo.Trim())
                     </p>
                 </div>
             </div>
@@ -189,7 +189,8 @@
                     <div class="sal-bar mr-tool-bar">
                         <section class="sal-box is-sid acc-grow">
                             <span class="sal-box-h">@Locale.T("acc.printedNo")</span>
-                            <input class="si-find-input" type="text" maxlength="50" placeholder="@Locale.T("acc.printedNo")" @bind="printedNo" disabled="@busy" />
+                            <input class="si-find-input" type="text" maxlength="50" placeholder="@Locale.T("acc.printedNo")" @bind="printedNo" @bind:event="oninput" disabled="@busy"
+                                   @onkeydown="OnPrintedKey" />
                         </section>
                         <button type="button" class="sal-gen" disabled="@busy" @onclick="SavePrintedAsync">@Locale.T("acc.update")</button>
                     </div>
@@ -250,6 +251,9 @@
     [Parameter] public string? ReceiptNo { get; set; }
     private string query = "";
     private string printedNo = "";
+
+    private string DisplayReceiptNo =>
+        string.IsNullOrWhiteSpace(printedNo) ? (detail?.ReceiptNo ?? "") : printedNo.Trim();
     private string printSize = "4";
     private int topSpace;
     private int fontSize = 11;
@@ -352,7 +356,10 @@
     }
 
     private Task OnFindKey(KeyboardEventArgs e) =>
-        e.Key == "Enter" ? LoadAsync() : Task.CompletedTask;
+        e.Key == "Enter" && !busy ? LoadAsync() : Task.CompletedTask;
+
+    private Task OnPrintedKey(KeyboardEventArgs e) =>
+        e.Key == "Enter" && !busy ? SavePrintedAsync() : Task.CompletedTask;
 
     private async Task LoadAsync()
     {

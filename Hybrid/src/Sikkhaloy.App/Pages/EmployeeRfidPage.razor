@@ -86,15 +86,15 @@
             {
                 @foreach (var row in rows)
                 {
-                    <tr class="@(row.Assigned ? "is-assigned" : "is-unassigned")">
-                        <td class="act"><input type="checkbox" @bind="row.Assigned" disabled="@busy" /></td>
+                    <tr @key="row.EmployeeID" class="@(row.Assigned ? "is-assigned" : "is-unassigned")">
+                        <td class="act"><input type="checkbox" @bind="row.Assigned" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
                         <td>@row.ID</td>
                         <td>@row.Name</td>
                         <td>@row.Designation</td>
                         <td>@row.DeviceID</td>
                         <td><input type="text" @bind="row.RFID" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.AbsSms" disabled="@busy" /></td>
-                        <td class="act"><input type="checkbox" @bind="row.LateSms" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.AbsSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
+                        <td class="act"><input type="checkbox" @bind="row.LateSms" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
                     </tr>
                 }
             }
@@ -120,6 +120,45 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 {
     <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
 }
+
+
+<style>
+    .app-content:has(.att-emp-rfid-page) {
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+    .students-card.si-info-page.att-emp-rfid-page:not(.sid-page):not(.emp-id-page) {
+        height: auto;
+        max-height: none;
+        min-height: 0;
+        flex: 0 0 auto;
+        overflow: visible;
+        padding-bottom: 5.5rem;
+    }
+    .att-emp-rfid-page .sj-grid {
+        flex: 0 0 auto;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: visible;
+    }
+    .att-emp-rfid-page .mgrid input[type="checkbox"] {
+        width: 1.05rem;
+        height: 1.05rem;
+        min-width: 1.05rem;
+        min-height: 1.05rem;
+        padding: 0;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        box-sizing: border-box;
+        accent-color: #0f766e;
+        flex: 0 0 auto;
+        cursor: pointer;
+        appearance: auto;
+        -webkit-appearance: auto;
+    }
+</style>
 
 @code {
     private readonly List<AttendanceScheduleDto> schedules = [];

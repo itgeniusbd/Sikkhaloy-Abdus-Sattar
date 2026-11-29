@@ -59,6 +59,8 @@ WHERE r.SchoolId = @SchoolID AND r.CommitteeMoneyReceiptId = @Id
         var dues = await CurrentDuesAsync(con, session.SchoolID, memberId, ct);
         var currentDue = dues.Sum(x => x.Due);
 
+        await _push.NotifyDonorAsync(session, memberId, donorName, amount, receiptNo, details.ToString(), currentDue, "pay", ct);
+
         phone = phone.Trim();
         if (!IsValidBdMobile(phone))
             return new AccountsResult { Error = "acc.smsNoPhone" };

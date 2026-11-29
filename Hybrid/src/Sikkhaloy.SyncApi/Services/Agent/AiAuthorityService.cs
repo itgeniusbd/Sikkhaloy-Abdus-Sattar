@@ -121,7 +121,9 @@ public sealed class AiAuthorityService
         PendingActionMinutes = s.PendingActionMinutes,
         PricePerCredit = s.PricePerCredit,
         MinPurchaseCredits = s.MinPurchaseCredits,
-        MaxPurchaseCredits = s.MaxPurchaseCredits
+        MaxPurchaseCredits = s.MaxPurchaseCredits,
+        VoiceCreditsPer1000 = s.VoiceCreditsPer1000,
+        VoiceLowCredits = s.VoiceLowCredits
     };
 
     private static AiSettings ToSettings(AiBillingSettingsDto d) => new()
@@ -151,7 +153,9 @@ public sealed class AiAuthorityService
         PendingActionMinutes = d.PendingActionMinutes,
         PricePerCredit = d.PricePerCredit,
         MinPurchaseCredits = d.MinPurchaseCredits,
-        MaxPurchaseCredits = d.MaxPurchaseCredits
+        MaxPurchaseCredits = d.MaxPurchaseCredits,
+        VoiceCreditsPer1000 = d.VoiceCreditsPer1000 > 0 ? d.VoiceCreditsPer1000 : 75m,
+        VoiceLowCredits = d.VoiceLowCredits > 0 ? d.VoiceLowCredits : 100
     };
 
     // ------------------------------------------------------------------ settings
@@ -194,6 +198,12 @@ IF COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL
     EXEC sys.sp_executesql
         N'UPDATE dbo.AI_Billing_Settings SET PricePerCredit = @P, MinPurchaseCredits = @MinB, MaxPurchaseCredits = @MaxB WHERE SettingsID = 1',
         N'@P DECIMAL(10,2), @MinB INT, @MaxB INT', @P = @Price, @MinB = @MinBuy, @MaxB = @MaxBuy;
+-- ElevenLabs voice rate exists after AI_Voice_Rate_Setting.sql; 0 = an older page that does not send it: keep the stored value
+IF @VoiceRate > 0 AND @VoiceLow > 0
+   AND COL_LENGTH(N'dbo.AI_Billing_Settings', N'VoiceCreditsPer1000') IS NOT NULL AND COL_LENGTH(N'dbo.AI_Billing_Settings', N'VoiceLowCredits') IS NOT NULL
+    EXEC sys.sp_executesql
+        N'UPDATE dbo.AI_Billing_Settings SET VoiceCreditsPer1000 = @R, VoiceLowCredits = @L WHERE SettingsID = 1',
+        N'@R DECIMAL(10,2), @L INT', @R = @VoiceRate, @L = @VoiceLow;
 """, con, tx))
             {
                 cmd.Parameters.AddWithValue("@Quota", d.DefaultMonthlyFreeQuota);
@@ -222,6 +232,10 @@ IF COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL
                 cmd.Parameters.Add("@Price", System.Data.SqlDbType.Decimal).Value = d.PricePerCredit;
                 cmd.Parameters["@Price"].Precision = 10;
                 cmd.Parameters["@Price"].Scale = 2;
+                cmd.Parameters.Add("@VoiceRate", System.Data.SqlDbType.Decimal).Value = d.VoiceCreditsPer1000;
+                cmd.Parameters["@VoiceRate"].Precision = 10;
+                cmd.Parameters["@VoiceRate"].Scale = 2;
+                cmd.Parameters.AddWithValue("@VoiceLow", d.VoiceLowCredits);
                 cmd.Parameters.AddWithValue("@MinBuy", d.MinPurchaseCredits);
                 cmd.Parameters.AddWithValue("@MaxBuy", d.MaxPurchaseCredits);
                 cmd.Parameters.AddWithValue("@RegID", s.RegistrationID);
@@ -230,6 +244,7 @@ IF COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL
             await AiBillingService.AuditAsync(con, tx, "Settings", 1, null,
                 JsonSerializer.Serialize(ToSettingsDto(before)), JsonSerializer.Serialize(d), false, null, s.RegistrationID, ct);
             await tx.CommitAsync(ct);
+            Face.Voice.FaceVoiceCredits.InvalidateRate();          // the school's voice pages use the new rate at once
         }
         catch
         {
@@ -260,6 +275,8 @@ IF COL_LENGTH(N'dbo.AI_Billing_Settings', N'PricePerCredit') IS NOT NULL
         if (d.PricePerCredit is < 0.01m or > 1000m) return "প্রতি ক্রেডিটের দাম ০.০১–১০০০ ৳ এর মধ্যে হতে হবে।";
         if (d.MinPurchaseCredits is < 1 or > 100000) return "সর্বনিম্ন কেনা ক্রেডিট ১–১,০০,০০০ এর মধ্যে হতে হবে।";
         if (d.MaxPurchaseCredits < d.MinPurchaseCredits || d.MaxPurchaseCredits > 1_000_000) return "সর্বোচ্চ কেনা ক্রেডিট সর্বনিম্নের সমান বা বেশি এবং ১০,০০,০০০ এর মধ্যে হতে হবে।";
+        if (d.VoiceCreditsPer1000 != 0 && d.VoiceCreditsPer1000 is < 1m or > 10000m) return "ElevenLabs \u09AD\u09DF\u09C7\u09B8\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A4\u09BF \u09E7\u09E6\u09E6\u09E6 \u0985\u0995\u09CD\u09B7\u09B0\u09C7\u09B0 \u0995\u09CD\u09B0\u09C7\u09A1\u09BF\u099F \u09E7\u2013\u09E7\u09E6\u09E6\u09E6\u09E6-\u098F\u09B0 \u09AE\u09A7\u09CD\u09AF\u09C7 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7";
+        if (d.VoiceLowCredits is < 0 or > 1_000_000) return "ElevenLabs \u0995\u09AE \u0995\u09CD\u09B0\u09C7\u09A1\u09BF\u099F \u09B8\u09A4\u09B0\u09CD\u0995\u09A4\u09BE \u09E7\u2013\u09E7\u09E6\u09E6\u09E6\u09E6\u09E6\u09E6-\u098F\u09B0 \u09AE\u09A7\u09CD\u09AF\u09C7 \u09B9\u09A4\u09C7 \u09B9\u09AC\u09C7";
         if (d.UsdToBdt is <= 0 or > 1000) return "ডলার রেট সঠিক নয়।";
         if (d.AvgInputTokens < 0 || d.AvgOutputTokens < 0 || d.OcrInputTokens < 0 || d.OcrOutputTokens < 0) return "টোকেন সংখ্যা ঋণাত্মক হতে পারে না।";
         if (d.MinMarginWarnPercent is < 0 or > 95) return "সর্বনিম্ন মার্জিন ০–৯৫% এর মধ্যে হতে হবে।";

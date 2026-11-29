@@ -3,7 +3,7 @@
    stale framework files after a deploy. */
 'use strict';
 
-const SW_VERSION = 'push-1';
+const SW_VERSION = 'push-3';
 const DEFAULT_ICON = '/pwa/icon-192.png';
 const DEFAULT_BADGE = '/pwa/badge-72.png';
 
@@ -29,6 +29,7 @@ self.addEventListener('push', (event) => {
         }
     }
     const title = data.title || 'শিক্ষালয়';
+    const call = data.call === true;
     const options = {
         body: data.body || '',
         icon: data.icon || DEFAULT_ICON,
@@ -37,14 +38,32 @@ self.addEventListener('push', (event) => {
         renotify: !!data.tag,
         timestamp: data.ts || Date.now(),
         lang: 'bn',
-        data: { url: safeUrl(data.url) }
+        data: { url: safeUrl(data.url), call: call }
     };
+    if (call) {
+        options.requireInteraction = true;
+        options.vibrate = [400, 180, 400, 180, 400, 700, 400, 180, 400];
+        options.actions = [
+            { action: 'answer', title: 'রিসিভ' },
+            { action: 'decline', title: 'বন্ধ' }
+        ];
+    }
     event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const target = (event.notification.data && event.notification.data.url) || safeUrl('/');
+    if (event.action === 'decline')
+        return;
+    let target = (event.notification.data && event.notification.data.url) || safeUrl('/');
+    // answer button or a tap on a call notification: open the voice screen and start playing right away
+    if (event.action === 'answer' || (!event.action && event.notification.data && event.notification.data.call)) {
+        try {
+            const answered = new URL(target);
+            answered.searchParams.set('answer', '1');
+            target = answered.href;
+        } catch (e) { /* keep the plain url */ }
+    }
     event.waitUntil((async () => {
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of windows) {

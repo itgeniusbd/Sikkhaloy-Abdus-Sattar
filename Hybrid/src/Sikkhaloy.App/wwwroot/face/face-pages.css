@@ -11,6 +11,8 @@
 }
 .fc-check { display: flex; align-items: flex-start; gap: 0.55rem; cursor: pointer; padding: 0.55rem 0.7rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
 .fc-voice-state { margin: 0.4rem 0; }
+.fc-voice-pick { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-width: 0; }
+.fc-voice-pick select { flex: 1 1 220px; min-width: 0; max-width: 100%; }
 .fc-voice .fc-check { margin: 0.5rem 0; }
 .fc-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: #0f766e; flex: 0 0 auto; }
 .fc-check b { display: block; color: #0f2744; font-size: 0.92rem; }
@@ -18,6 +20,17 @@
 .fc-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.4rem 0 0; }
 .fc-ok { color: #047857; font-weight: 700; }
 .fc-bad { color: #b91c1c; font-weight: 700; }
+.fc-credit-box { margin: 0.5rem 0; padding: 0.7rem 0.85rem; border: 1px solid #bae6fd; background: #f0f9ff; border-radius: 12px; }
+.fc-credit-box.is-low { border-color: #fcd34d; background: #fffbeb; }
+.fc-credit-box.is-zero { border-color: #fca5a5; background: #fef2f2; }
+.fc-credit-box h3 { margin: 0 0 0.35rem; font-size: 0.95rem; color: #0f2744; }
+.fc-credit-row { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; margin: 0.25rem 0; font-size: 0.88rem; color: #334155; }
+.fc-credit-num { font-size: 1.1rem; color: #0f2744; }
+.fc-credit-msg { font-weight: 800; font-size: 0.85rem; }
+.fc-credit-msg.is-warn { color: #92400e; }
+.fc-credit-msg.is-bad { color: #b91c1c; }
+.fc-credit-box small { display: block; color: #64748b; font-size: 0.78rem; line-height: 1.4; margin-top: 0.35rem; }
+.fc-credit-box a.sms-ui-btn { display: inline-block; margin-top: 0.3rem; text-decoration: none; }
 .fc-muted { color: #64748b; font-size: 0.85rem; }
 .fc-pill { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 800; background: #e2e8f0; color: #334155; }
 .fc-pill.is-ok { background: #d1fae5; color: #065f46; }
@@ -114,3 +127,107 @@
 .sms-ui-btn.is-danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
 .fc-dev-actions { display: inline-flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
 .fc-dev-foot { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: .7rem; }
+
+/* ---------------------------------------------------------------------------------------------------------------------------------
+   Face & GPS settings page (fs-): cards, one-line options, (i) popovers. Everything here is prefixed fs- (the fc- rules above are shared with the other face pages).
+   Layout: the cards flow into columns by width - 1 column on a phone, 2 on a small monitor, 3 on a big one - and never split across columns. No inner scrollbars.
+   --------------------------------------------------------------------------------------------------------------------------------- */
+.fs-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: stretch; margin: 0 0 0.8rem; }
+.fs-col { display: contents; }
+.fs-card { display: flex; flex-direction: column; box-sizing: border-box; width: auto; margin: 0; padding: 0.8rem 0.9rem 0.95rem; background: #fff; border: 1px solid #e2e8f0; border-top: 3px solid var(--fs-accent, #0f766e); border-radius: 16px; box-shadow: 0 6px 18px rgba(15, 39, 68, 0.05); min-width: 0; }
+.fs-head { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.7rem; min-width: 0; }
+.fs-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; line-height: 1.25; color: #0f2744; overflow-wrap: anywhere; }
+.fs-ico { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--fs-tint, #ccfbf1); color: var(--fs-accent, #0f766e); line-height: 1; }
+.fs-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.65rem 0.75rem; }
+.fs-gap-top { margin-top: 0.7rem; }
+.fs-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.fs-lab { display: flex; align-items: center; gap: 0.3rem; font-weight: 700; font-size: 0.82rem; color: #0f2744; line-height: 1.3; min-width: 0; }
+.fs-field > .fs-lab { margin: 0; }
+.fs-field input[type=text], .fs-field input[type=number], .fs-field select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.48rem 0.6rem; font-size: 0.92rem; background: #fff; color: #0f172a; }
+.fs-field input:focus, .fs-field select:focus { outline: 2px solid #5eead4; outline-offset: 1px; border-color: #14b8a6; }
+.fs-field small { font-size: 0.78rem; line-height: 1.35; }
+.fs-opts { display: flex; flex-direction: column; gap: 0.45rem; }
+.fs-opts + .fs-opts, .fs-opts + .fs-actions { margin-top: 0.55rem; }
+.fs-opts.is-inline { flex-direction: row; flex-wrap: wrap; }
+.fs-opt { display: flex; align-items: center; gap: 0.4rem; min-width: 0; padding: 0.42rem 0.6rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.fs-opts.is-inline .fs-opt { flex: 1 1 auto; }
+.fs-opt:has(input:checked) { border-color: #5eead4; background: #f0fdfa; }
+.fs-check { display: flex; flex-direction: row; align-items: flex-start; gap: 0.5rem; flex: 1 1 auto; min-width: 0; margin: 0; cursor: pointer; font-size: 0.9rem; font-weight: 600; line-height: 1.3; color: #0f2744; }
+.fs-check input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; padding: 0; border-radius: 4px; accent-color: #0f766e; }
+.fs-check span { min-width: 0; overflow-wrap: anywhere; }
+.fs-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; margin-top: 0.7rem; }
+.fs-pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fs-pills .fc-pill { font-size: 0.82rem; padding: 0.2rem 0.65rem; }
+.fs-card .fc-voice-state { margin: 0.6rem 0 0; }
+.fs-card .fc-credit-box { margin: 0.6rem 0; }
+.fs-card .fc-aa-state { margin: 0.65rem 0 0; }
+.fs-card .sms-ui-alert { margin: 0.6rem 0 0; }
+.fs-card .fc-voice-pick { flex-wrap: wrap; }
+.fs-credit-head { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.35rem; }
+.fs-credit-head h3 { margin: 0; flex: 1 1 auto; }
+.fs-light .fs-info { margin-left: 0.4rem; }
+.fs-light .fs-info-btn { background: rgba(255, 255, 255, 0.2); color: #fff; border-color: rgba(255, 255, 255, 0.7); }
+
+/* the (i) icon + its popover */
+.fs-info { position: relative; display: inline-flex; flex: 0 0 auto; vertical-align: middle; }
+.fs-info-btn { position: relative; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid #94a3b8; border-radius: 50%; background: #fff; color: #475569; cursor: pointer; }
+.fs-info-btn svg { display: block; width: 14px; height: 14px; pointer-events: none; }
+.sms-ui-btn svg { flex: 0 0 auto; }
+.fs-priv svg { flex: 0 0 auto; color: #0f766e; }
+.fs-info-btn::after { content: ""; position: absolute; inset: -8px; }
+.fs-info-btn:hover, .fs-info.is-open .fs-info-btn { background: #0f766e; border-color: #0f766e; color: #fff; }
+.fs-info-btn:focus-visible { outline: 2px solid #14b8a6; outline-offset: 2px; }
+.fs-pop { display: none; position: fixed; z-index: 13000; box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: 0.7rem 0.85rem; border-radius: 12px; background: #0f2744; color: #f0f9ff; box-shadow: 0 14px 34px rgba(15, 23, 42, 0.38); font: 400 0.84rem/1.55 inherit; font-style: normal; text-align: left; overflow-wrap: anywhere; }
+.fs-info.is-open .fs-pop { display: block; }
+.fs-pop > span { display: block; }
+.fs-pop > span + span { margin-top: 0.5rem; }
+@media (pointer: coarse) { .fs-info-btn { width: 26px; height: 26px; } }
+
+/* save bar: stays at the bottom of the screen while the cards scroll */
+.fs-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; margin: 0 0 0.6rem; padding: 0.6rem 0.8rem calc(0.6rem + env(safe-area-inset-bottom, 0px)); border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 -6px 18px rgba(15, 39, 68, 0.08); }
+.fs-priv { display: inline-flex; align-items: center; gap: 0.35rem; margin-left: 0.4rem; font-size: 0.82rem; color: #475569; }
+
+/* phone: one column, buttons fill the width */
+@media (max-width: 720px) {
+    .fs-cards { gap: 0.8rem; }
+    .fs-card { padding: 0.75rem 0.75rem 0.85rem; }
+    .fs-fields { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+    .fs-actions .sms-ui-btn, .fs-savebar .sms-ui-btn { flex: 1 1 140px; }
+    .fs-priv { margin-left: 0; width: 100%; }
+}
+/* big monitor: more air between the columns */
+@media (min-width: 1700px) { .fs-cards { gap: 1.4rem; } .fs-card { padding: 0.95rem 1.1rem 1.1rem; } }
+/* top spacing under the app header, every width; stacked voice fields */
+.sms-ui-page.fs-page { padding-top: 1.5rem; }
+.fs-fields.is-stack { grid-template-columns: 1fr; }
+.fs-card select { text-overflow: ellipsis; }
+@media (max-width: 720px) { .sms-ui-page.fs-page { padding-top: 1.4rem; } }
+.fs-card .sms-ui-btn:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+.fs-priv > span[aria-hidden] { display: inline-flex; align-items: center; }
+.fs-ico svg { width: 18px; height: 18px; }
+/* card order: phone / tablet = one column in reading order; wide screens = two balanced columns (tall voice card) or equal-height row pairs (short voice card) */
+.c-loc { order: 1; } .c-sw { order: 2; } .c-aa { order: 3; } .c-voice { order: 4; } .c-rules { order: 5; } .c-proof { order: 6; }
+@media (min-width: 1080px) {
+  .fs-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fs-cards.is-tall .fs-col { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  .fs-cards.is-tall .fs-card { order: 0; flex: 1 1 auto; }
+  .fs-cards.is-short .c-loc { order: 1; } .fs-cards.is-short .c-aa { order: 2; } .fs-cards.is-short .c-sw { order: 3; }
+  .fs-cards.is-short .c-rules { order: 4; } .fs-cards.is-short .c-voice { order: 5; } .fs-cards.is-short .c-proof { order: 6; }
+}
+@media (min-width: 1700px) { .fs-cards.is-tall .fs-col { gap: 1.4rem; } }
+/* short cards stretched to the row/column height: spread the content instead of leaving an empty strip */
+.c-sw .fs-opts, .c-rules > .fs-opts { flex: 1 1 auto; }
+.c-sw .fs-opt, .c-rules > .fs-opts > .fs-opt { flex: 1 1 auto; }
+.c-loc .fs-actions { margin-top: auto; padding-top: 0.6rem; }
+.c-aa .fs-opts { margin-bottom: 0.65rem; }
+.c-aa .fc-aa-state { margin-top: auto; }
+.c-proof .fs-pills { margin-block: auto; }
+.c-rules .fs-fields.fs-gap-top { margin-top: 0.7rem; }
+/* the popover is position:fixed: it must never sit inside an element that makes a containing block / stacking context for it (backdrop-filter, transform, sticky z-index).
+   The savebar is raised above the floating buttons while one of its popovers is open; the script lifts any other stacking ancestor the same way (.fs-raise). */
+.fs-savebar:has(.fs-info.is-open) { z-index: 13000; }
+.fs-raise { z-index: 13000 !important; }
+.fs-raise-pos { position: relative !important; }
+.fs-pop { z-index: 13001; }
+/* keep the bar content clear of the floating "go to top" / AI buttons that sit at the bottom right of the screen */
+@media (min-width: 721px) { .fs-savebar { padding-right: 9rem; } }

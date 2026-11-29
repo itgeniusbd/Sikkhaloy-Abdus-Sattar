@@ -749,7 +749,7 @@ WHERE oi.SchoolID = @SchoolID
         {
             return new AttendanceResult { Succeeded = false, Error = "att.failed", Message = ex.Message };
         }
-        if (rows.Any(x => x.SendSms))
+        if (rows.Any(x => x.SendSms || Push.PushNotifier.IsPushAttendance(x.Attendance)))
             _ = _sms.TrySendManualAttendanceAsync(session, request, CancellationToken.None);
         return new AttendanceResult { Succeeded = true, Saved = rows.Count };
     }

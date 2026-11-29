@@ -18,7 +18,7 @@ builder.Services.AddDataProtection()
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
-    .AddHubOptions(options => options.MaximumReceiveMessageSize = 2 * 1024 * 1024);
+    .AddHubOptions(options => options.MaximumReceiveMessageSize = 8 * 1024 * 1024);
 
 var baseUrl = SyncApiClient.NormalizeBaseUrl(builder.Configuration["SyncApi:BaseUrl"]);
 
@@ -30,13 +30,14 @@ builder.Services.AddScoped<AppLocale>();
 builder.Services.AddScoped<StudentNoticeInbox>();
 builder.Services.AddScoped<AdminFeedbackInbox>();
 builder.Services.AddScoped<TeacherFeedbackInbox>();
+builder.Services.AddScoped<PushInbox>();
 builder.Services.AddScoped<OfflineAuthService>();
 builder.Services.AddScoped<ISyncApiClient, SyncApiClient>();
 builder.Services.AddScoped<IAgentApiClient, AgentApiClient>();
 builder.Services.AddScoped<IPushApiClient, PushApiClient>();
 builder.Services.AddScoped<IFaceApiClient, FaceApiClient>();
-builder.Services.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
 builder.Services.AddScoped<IDevicePushApiClient, DevicePushApiClient>();
+builder.Services.AddScoped<Sikkhaloy.App.Services.PushDeviceService>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AiAssistantState>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AuthorityAccess>();
 builder.Services.AddScoped<Sikkhaloy.App.Services.AgentPageDriver>();
@@ -71,6 +72,18 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 app.UseAntiforgery();
+app.MapGet("/push-audio/{schoolId:int}/{name}", async (int schoolId, string name, IHttpClientFactory http) =>
+{
+    if (schoolId <= 0 || !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-f0-9]{32}\\.(mp3|m4a|wav|ogg|webm)$"))
+        return Results.NotFound();
+    var client = http.CreateClient(SyncApiClient.HttpClientName);
+    using var response = await client.GetAsync($"api/push/audio/{schoolId}/{name}");
+    if (!response.IsSuccessStatusCode)
+        return Results.StatusCode((int)response.StatusCode);
+    var bytes = await response.Content.ReadAsByteArrayAsync();
+    var type = response.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
+    return Results.File(bytes, type);
+}).AllowAnonymous();
 app.MapFaceKiosk();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

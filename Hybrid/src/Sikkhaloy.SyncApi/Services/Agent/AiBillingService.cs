@@ -93,6 +93,10 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.AI_Model', N'U') IS NOT NULL
         s.PricePerCredit = price > 0 ? price : 1m;
         s.MinPurchaseCredits = Clamp(AiDb.Int(r, "MinPurchaseCredits", s.MinPurchaseCredits), 1, 1_000_000);
         s.MaxPurchaseCredits = Clamp(AiDb.Int(r, "MaxPurchaseCredits", s.MaxPurchaseCredits), s.MinPurchaseCredits, 1_000_000);
+        // ElevenLabs voice rate (AI_Voice_Rate_Setting.sql; the defaults until then)
+        var voiceRate = AiDb.Dec(r, "VoiceCreditsPer1000", s.VoiceCreditsPer1000);
+        s.VoiceCreditsPer1000 = voiceRate is > 0 and <= 10000m ? voiceRate : 75m;
+        s.VoiceLowCredits = Clamp(AiDb.Int(r, "VoiceLowCredits", s.VoiceLowCredits), 1, 1_000_000);
         return s;
     }
 
