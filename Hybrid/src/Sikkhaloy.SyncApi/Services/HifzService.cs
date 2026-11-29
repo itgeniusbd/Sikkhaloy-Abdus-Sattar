@@ -45,7 +45,7 @@ public sealed class HifzService
                 FROM dbo.StudentsClass AS sc
                 INNER JOIN dbo.Student AS s ON s.StudentID = sc.StudentID
                 INNER JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
-                LEFT JOIN dbo.Section AS sec ON sec.SectionID = sc.SectionID
+                LEFT JOIN dbo.CreateSection AS sec ON sec.SectionID = TRY_CONVERT(int, sc.SectionID)
                 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
                   AND s.Status = N'Active'
                   AND (@ClassID = 0 OR sc.ClassID = @ClassID)
