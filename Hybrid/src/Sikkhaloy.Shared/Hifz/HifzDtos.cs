@@ -4,21 +4,53 @@ public static class HifzRoutes
 {
     public const string Entry = "hifz/entry";
     public const string Progress = "hifz/progress";
+    public const string Settings = "hifz/settings";
     public const string EntryPath = "/hifz/entry";
     public const string ProgressPath = "/hifz/progress";
+    public const string SettingsPath = "/hifz/settings";
+    public const string TeacherEntry = "teacher/hifz/entry";
+    public const string TeacherProgress = "teacher/hifz/progress";
     public const string StudentPath = "/student/hifz";
     public const string Category = "Hifz";
+
+    public static string EntryHref(bool teacher) => teacher ? TeacherEntry : Entry;
+    public static string ProgressHref(bool teacher) => teacher ? TeacherProgress : Progress;
 
     public static bool IsHifzRoute(string? route)
     {
         var p = (route ?? "").Trim().Trim('/').ToLowerInvariant();
-        return p is Entry or Progress || p.StartsWith("hifz/", StringComparison.Ordinal);
+        return p is Entry or Progress or Settings
+            || p.StartsWith("hifz/", StringComparison.Ordinal)
+            || p.StartsWith("teacher/hifz", StringComparison.Ordinal);
     }
 }
 
 public sealed class HifzAssignedDto
 {
     public bool Assigned { get; set; }
+    public bool SchoolAssigned { get; set; }
+    public bool TeacherAllowed { get; set; }
+}
+
+public sealed class HifzTeacherDto
+{
+    public int TeacherID { get; set; }
+    public string Name { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Designation { get; set; } = "";
+    public bool Allowed { get; set; }
+}
+
+public sealed class HifzTeacherAccessDto
+{
+    public bool SchoolAssigned { get; set; }
+    public bool ScriptReady { get; set; }
+    public List<HifzTeacherDto> Teachers { get; set; } = [];
+}
+
+public sealed class SaveHifzTeachersRequest
+{
+    public List<int> TeacherIDs { get; set; } = [];
 }
 
 public sealed class HifzResult

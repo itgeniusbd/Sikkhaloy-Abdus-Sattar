@@ -1,0 +1,155 @@
+@page "/hifz/settings"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="hifz-page">
+    <header class="hifz-head">
+        <div>
+            <p class="hifz-kicker">@Locale.Menu("Hifz")</p>
+            <h1>@UserIco @Locale.T("hifz.teachersTitle")</h1>
+        </div>
+        <div class="hifz-head-actions">
+            <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
+            <a class="hifz-btn" href="hifz/progress">@Locale.T("hifz.progressTitle")</a>
+        </div>
+    </header>
+
+    @if (busy && access is null)
+    {
+        <p class="hifz-empty">@Locale.T("stu.loading")</p>
+    }
+    else if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="hifz-empty">@error</p>
+    }
+    else if (access is null || !access.SchoolAssigned)
+    {
+        <p class="hifz-empty">@Locale.T("hifz.closed")</p>
+    }
+    else if (!access.ScriptReady)
+    {
+        <p class="hifz-empty">@Locale.T("hifz.teachersNeedScript")</p>
+    }
+    else
+    {
+        <section class="hifz-card">
+            <div class="hifz-q-row hifz-teacher-row">
+                <span>@Locale.T("hifz.teachersLabel")</span>
+                <div class="hifz-teacher-chips">
+                    @if (access.Teachers.Count == 0)
+                    {
+                        <em>@Locale.T("hifz.teachersNone")</em>
+                    }
+                    else
+                    {
+                        @foreach (var teacher in access.Teachers)
+                        {
+                            var row = teacher;
+                            <button type="button"
+                                    class="hifz-chip @(row.Allowed ? "is-on" : null)"
+                                    @onclick="() => Toggle(row)">
+                                @row.Name
+                            </button>
+                        }
+                    }
+                </div>
+            </div>
+            <p class="hifz-hint">@Locale.T("hifz.teachersHint")</p>
+            <div class="hifz-head-actions">
+                <button type="button" class="hifz-btn is-setup" disabled="@busy" @onclick="SaveAsync">
+                    @SaveIco
+                    <span>@Locale.T("hifz.teachersSave")</span>
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(saved))
+            {
+                <p class="hifz-hint">@saved</p>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private HifzTeacherAccessDto? access;
+    private bool busy = true;
+    private string? error;
+    private string? saved;
+
+    private static readonly MarkupString UserIco = Ico("""<circle cx="12" cy="8" r="3.4"/><path d="M5 19.4a7 7 0 0 1 14 0"/>""");
+    private static readonly MarkupString SaveIco = Ico("""<path d="M5 4.5h11.2L19 7.8V19.5H5Z"/><path d="M8 4.5v5.2h7.2V4.5M8 19.5v-6.2h8V19.5"/>""");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.IsTeacher || Session.IsStudent || Session.IsAuthority)
+        {
+            Nav.NavigateTo(Session.HomePath, replace: true);
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = null;
+        saved = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                error = Locale.T("hifz.closed");
+                return;
+            }
+            access = await Api.GetHifzTeachersAsync(Session.AccessToken);
+        }
+        catch (Exception ex)
+        {
+            error = string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("hifz.closed") : ex.Message;
+            access = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Toggle(HifzTeacherDto row)
+    {
+        row.Allowed = !row.Allowed;
+        saved = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (access is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busy = true;
+        error = null;
+        saved = null;
+        try
+        {
+            var ids = access.Teachers.Where(x => x.Allowed).Select(x => x.TeacherID).ToList();
+            var result = await Api.SaveHifzTeachersAsync(Session.AccessToken, new SaveHifzTeachersRequest { TeacherIDs = ids });
+            if (!result.Succeeded)
+            {
+                error = string.IsNullOrWhiteSpace(result.Error) ? Locale.T("hifz.saveFailed") : Locale.T(result.Error);
+                return;
+            }
+            saved = Locale.T("hifz.teachersSaved");
+            access = await Api.GetHifzTeachersAsync(Session.AccessToken);
+        }
+        catch (Exception ex)
+        {
+            error = string.IsNullOrWhiteSpace(ex.Message) ? Locale.T("hifz.saveFailed") : ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+}

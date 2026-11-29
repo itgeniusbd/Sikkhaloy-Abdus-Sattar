@@ -19,7 +19,11 @@
                     <em class="hifz-badge">@(Locale.IsBengali ? HifzFormat.ToBn(openingParas.Count) : openingParas.Count.ToString())</em>
                 }
             </button>
-            <a class="hifz-btn" href="hifz/progress">@Locale.T("hifz.progressTitle")</a>
+            @if (CanManageTeachers)
+            {
+                <a class="hifz-btn" href="hifz/settings">@Locale.T("hifz.settings")</a>
+            }
+            <a class="hifz-btn" href="@HifzRoutes.ProgressHref(Session.IsTeacher)">@Locale.T("hifz.progressTitle")</a>
         </div>
     </header>
 
@@ -399,6 +403,18 @@
 <HifzPopup Text="@popupText" Error="popupError" OnClose="() => popupText = null" />
 
 @code {
+    private bool CanManageTeachers
+    {
+        get
+        {
+            if (Session.IsTeacher || Session.IsStudent || Session.IsAuthority)
+                return false;
+            var role = Session.Current?.Role ?? "";
+            return role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                || role.Equals("Sub-Admin", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private DateTime date = DateTime.Today;
     private HifzStudentPickDto? picked;
     private int studentId;

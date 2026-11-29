@@ -10,7 +10,13 @@
             <p class="hifz-kicker">@Locale.Menu("Hifz")</p>
             <h1>@BookIco @Locale.T("hifz.progressTitle")</h1>
         </div>
-        <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
+        <div class="hifz-head-actions">
+            @if (CanManageTeachers)
+            {
+                <a class="hifz-btn" href="hifz/settings">@Locale.T("hifz.settings")</a>
+            }
+            <a class="hifz-btn" href="@HifzRoutes.EntryHref(Session.IsTeacher)">@Locale.T("hifz.entryTitle")</a>
+        </div>
     </header>
 
     <section class="hifz-toolbar hifz-noprint">
@@ -45,6 +51,18 @@
 </div>
 
 @code {
+    private bool CanManageTeachers
+    {
+        get
+        {
+            if (Session.IsTeacher || Session.IsStudent || Session.IsAuthority)
+                return false;
+            var role = Session.Current?.Role ?? "";
+            return role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                || role.Equals("Sub-Admin", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private HifzStudentPickDto? picked;
     private int studentId;
     private DateTime fromDate = DateTime.Today.AddDays(-6);

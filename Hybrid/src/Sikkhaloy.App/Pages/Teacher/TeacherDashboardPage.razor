@@ -113,6 +113,11 @@
                 <span>@Locale.T("fb.title")</span>
             </a>
             <a class="sp-act" href="teacher/marks"><i class="is-pink">@ExamIco</i><span>@Locale.T("tch.marks")</span></a>
+            @if (hifzOn)
+            {
+                <a class="sp-act" href="teacher/hifz/entry"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.entryTitle")</span></a>
+                <a class="sp-act" href="teacher/hifz/progress"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.progressTitle")</span></a>
+            }
         </div>
 
         <article class="sp-card" style="margin-top:0.85rem">
@@ -157,6 +162,8 @@
     private static readonly MarkupString ReportIco = Ico("""<path d="M4 19.2A2.4 2.4 0 0 1 6.4 16.8H20"/><path d="M6.4 3h13.6v18H6.4A2.4 2.4 0 0 1 4 18.6V5.4A2.4 2.4 0 0 1 6.4 3Z"/>""");
     private static readonly MarkupString FbIco = Ico("""<path d="M4.5 6.2h15A1.5 1.5 0 0 1 21 7.7v8.6a1.5 1.5 0 0 1-1.5 1.5H9.2L4 21v-3.2H4.5A1.5 1.5 0 0 1 3 16.3V7.7A1.5 1.5 0 0 1 4.5 6.2Z"/>""");
     private static readonly MarkupString ExamIco = Ico("""<rect x="5" y="3.5" width="14" height="17" rx="2.2"/><path d="M9 3.5v2.6h6V3.5M8.4 11h7.2M8.4 14.6h5"/>""");
+    private static readonly MarkupString HifzIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
+    private bool hifzOn;
 
     protected override async Task OnInitializedAsync()
     {
@@ -168,9 +175,19 @@
             {
                 dash = await Api.GetTeacherPortalDashboardAsync(Session.AccessToken);
                 await FeedbackInbox.RefreshAsync();
+                try { hifzOn = (await Api.GetHifzAssignedAsync(Session.AccessToken)).Assigned; }
+                catch { hifzOn = false; }
             }
         }
         catch { }
+        if (dash is null && Session.Current is not null)
+        {
+            dash = new TeacherPortalDashboardDto
+            {
+                Name = Session.Current.DisplayName ?? "",
+                SchoolName = Session.Current.SchoolName ?? ""
+            };
+        }
         loading = false;
         _ = LoadPunchAsync();
     }

@@ -857,7 +857,10 @@
         try
         {
             if (!string.IsNullOrWhiteSpace(Session.AccessToken))
-                hifzAssigned = (await Api.GetHifzAssignedAsync(Session.AccessToken)).Assigned;
+            {
+                var sid = student?.ServerId ?? 0;
+                hifzAssigned = (await Api.GetHifzAssignedAsync(Session.AccessToken, sid)).Assigned;
+            }
         }
         catch
         {

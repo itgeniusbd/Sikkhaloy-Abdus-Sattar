@@ -39,53 +39,64 @@ public sealed class TeacherPortalService
         if (!IsPortal(session))
             return dto;
 
-        var details = await GetDetailsAsync(session, ct);
-        dto.Name = string.IsNullOrWhiteSpace(details.Name) ? dto.Name : details.Name;
-        dto.Designation = details.Designation;
-        dto.Phone = details.Phone;
-        dto.Address = details.Address;
-        dto.Email = details.Email;
-        dto.PhotoDataUrl = details.PhotoDataUrl;
-
         try
         {
-            await using var con = _connections.Create();
-            await con.OpenAsync(ct);
-            await using (var cmd = new SqlCommand("""
+            var details = await GetDetailsAsync(session, ct);
+            dto.Name = string.IsNullOrWhiteSpace(details.Name) ? dto.Name : details.Name;
+            dto.Designation = details.Designation;
+            dto.Phone = details.Phone;
+            dto.Address = details.Address;
+            dto.Email = details.Email;
+            dto.PhotoDataUrl = details.PhotoDataUrl;
+
+            try
+            {
+                await using var con = _connections.Create();
+                await con.OpenAsync(ct);
+                await using (var cmd = new SqlCommand("""
 SELECT TOP 1 ISNULL(SchoolName, N'') AS SchoolName, ISNULL(Address, N'') AS Address
 FROM dbo.SchoolInfo WHERE SchoolID = @SchoolID
 """, con))
-            {
-                AddTeacher(cmd, session);
-                await using var reader = await cmd.ExecuteReaderAsync(ct);
-                if (await reader.ReadAsync(ct))
                 {
-                    var name = Text(reader["SchoolName"]);
-                    if (name.Length > 0)
-                        dto.SchoolName = name;
-                    dto.SchoolAddress = Text(reader["Address"]);
+                    AddTeacher(cmd, session);
+                    await using var reader = await cmd.ExecuteReaderAsync(ct);
+                    if (await reader.ReadAsync(ct))
+                    {
+                        var name = Text(reader["SchoolName"]);
+                        if (name.Length > 0)
+                            dto.SchoolName = name;
+                        dto.SchoolAddress = Text(reader["Address"]);
+                    }
                 }
-            }
 
-            await using (var year = new SqlCommand("""
+                await using (var year = new SqlCommand("""
 SELECT TOP 1 ISNULL(EducationYear, N'') FROM dbo.Education_Year
 WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
 """, con))
-            {
-                AddTeacher(year, session);
-                dto.YearName = Text(await year.ExecuteScalarAsync(ct));
+                {
+                    AddTeacher(year, session);
+                    dto.YearName = Text(await year.ExecuteScalarAsync(ct));
+                }
             }
-        }
-        catch (SqlException)
-        {
-        }
+            catch (SqlException)
+            {
+            }
 
-        dto.TodayRoutine = (await GetRoutineAsync(session, ct))
-            .Where(x => string.Equals(x.Day, TodayKey(), StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        dto.TodayPeriodCount = dto.TodayRoutine.Count;
-        dto.SubjectCount = (await GetSubjectsAsync(session, ct)).Count;
-        ApplyAttendanceSummary(dto, await GetAttendanceAsync(session, ct));
+            dto.TodayRoutine = (await GetRoutineAsync(session, ct))
+                .Where(x => string.Equals(x.Day, TodayKey(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            dto.TodayPeriodCount = dto.TodayRoutine.Count;
+            dto.SubjectCount = (await GetSubjectsAsync(session, ct)).Count;
+            ApplyAttendanceSummary(dto, await GetAttendanceAsync(session, ct));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // A failed extra query must not blank the teacher dashboard (the client treats a thrown API as dash == null).
+        }
         return dto;
     }
 

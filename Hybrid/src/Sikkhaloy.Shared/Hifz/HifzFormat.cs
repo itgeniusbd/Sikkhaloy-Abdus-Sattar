@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Sikkhaloy.Shared.Hifz;
 
 /// <summary>
@@ -361,6 +363,53 @@ public static class HifzFormat
         if (para < TotalParas)
             return (para + 1, 1, null);
         return (TotalParas, PagesPerPara, null);
+    }
+
+
+    /// <summary>
+    /// True when a class name is the Hifz class (Hifz / হিফজ and short variants).
+    /// Nazera and other Quran classes do not match.
+    /// </summary>
+    public static bool IsHifzClassName(string? raw)
+    {
+        var text = Regex.Replace((raw ?? "").Trim(), @"\s+", " ");
+        if (text.Length == 0)
+            return false;
+        text = text.Trim().Trim('.', '-', '_');
+        if (text.Equals("Hifz", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("হিফজ", StringComparison.Ordinal)
+            || text.Equals("Hifzh", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return false;
+        var first = parts[0].Trim('.', '-', '_');
+        if (!first.Equals("Hifz", StringComparison.OrdinalIgnoreCase)
+            && !first.Equals("হিফজ", StringComparison.Ordinal)
+            && !first.Equals("Hifzh", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (parts.Length == 1)
+            return true;
+
+        for (var i = 1; i < parts.Length; i++)
+        {
+            var w = parts[i].Trim().Trim('.', '-', '_');
+            if (w.Length == 0)
+                continue;
+            if (w.Equals("Class", StringComparison.OrdinalIgnoreCase)
+                || w.Equals("ক্লাস", StringComparison.Ordinal)
+                || w.Equals("ক্লাশ", StringComparison.Ordinal)
+                || w.Equals("শ্রেণি", StringComparison.Ordinal)
+                || w.Equals("শ্রেণী", StringComparison.Ordinal)
+                || w.Equals("Section", StringComparison.OrdinalIgnoreCase)
+                || w.Equals("Sec", StringComparison.OrdinalIgnoreCase)
+                || Regex.IsMatch(w, @"^[0-9০-৯]+[A-Za-z]?$"))
+                continue;
+            return false;
+        }
+        return true;
     }
 
 }

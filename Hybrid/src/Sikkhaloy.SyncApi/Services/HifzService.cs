@@ -31,6 +31,215 @@ public sealed class HifzService
             throw new HifzNotAssignedException();
     }
 
+    private int _hasTeacherTable = -1;
+
+    public async Task<bool> TableReadyAsync(CancellationToken ct)
+    {
+        if (_hasTeacherTable >= 0)
+            return _hasTeacherTable == 1;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_Hifz_Teacher', N'U') IS NOT NULL THEN 1 ELSE 0 END", con);
+        _hasTeacherTable = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct) ?? 0);
+        return _hasTeacherTable == 1;
+    }
+
+    public async Task<bool> IsTeacherAllowedAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || session.TeacherID <= 0)
+            return false;
+        if (!await TableReadyAsync(ct))
+            return false;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT 1
+FROM dbo.Hybrid_Hifz_Teacher
+WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        var found = await cmd.ExecuteScalarAsync(ct);
+        return found is not null && found is not DBNull;
+    }
+
+    public async Task<string?> GetStudentClassNameAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || studentId <= 0)
+            return null;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT TOP 1 LTRIM(RTRIM(ISNULL(c.Class, N''))) AS ClassName
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
+WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year AND sc.StudentID = @StudentID
+ORDER BY sc.StudentClassID DESC
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
+        cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is null or DBNull ? null : Convert.ToString(value);
+    }
+
+    public async Task<bool> IsStudentInHifzClassAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        var name = await GetStudentClassNameAsync(session, studentId, ct);
+        return HifzFormat.IsHifzClassName(name);
+    }
+
+    public async Task<HifzAssignedDto> GetAssignedAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        var schoolOn = session.SchoolID > 0 && await IsAssignedAsync(session.SchoolID, ct);
+        var dto = new HifzAssignedDto { SchoolAssigned = schoolOn, Assigned = schoolOn };
+        if (!schoolOn)
+            return dto;
+
+        if (session.IsStudent)
+            studentId = session.StudentID;
+
+        if (studentId > 0)
+        {
+            dto.Assigned = await IsStudentInHifzClassAsync(session, studentId, ct);
+            return dto;
+        }
+
+        if (session.IsTeacher)
+        {
+            dto.TeacherAllowed = await IsTeacherAllowedAsync(session, ct);
+            dto.Assigned = dto.TeacherAllowed;
+        }
+        return dto;
+    }
+
+    public async Task<HifzTeacherAccessDto> GetTeachersAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        var dto = new HifzTeacherAccessDto
+        {
+            SchoolAssigned = session.SchoolID > 0 && await IsAssignedAsync(session.SchoolID, ct),
+            ScriptReady = await TableReadyAsync(ct)
+        };
+        if (session.SchoolID <= 0)
+            return dto;
+
+        var allowed = new HashSet<int>();
+        if (dto.ScriptReady)
+        {
+            await using var con = _connections.Create();
+            await con.OpenAsync(ct);
+            await using (var ids = new SqlCommand("SELECT TeacherID FROM dbo.Hybrid_Hifz_Teacher WHERE SchoolID = @SchoolID", con))
+            {
+                ids.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                await using var r = await ids.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                    allowed.Add(r.GetInt32(0));
+            }
+            await using var cmd = new SqlCommand("""
+SELECT t.TeacherID,
+       LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))) AS Name,
+       LTRIM(RTRIM(ISNULL(t.Phone, N''))) AS Phone,
+       LTRIM(RTRIM(ISNULL(t.Designation, N''))) AS Designation
+FROM dbo.Teacher AS t
+INNER JOIN dbo.Registration AS r ON r.SchoolID = t.SchoolID
+    AND (
+        r.RegistrationID = t.TeacherRegistrationID
+        OR r.RegistrationID = t.RegistrationID
+    )
+WHERE t.SchoolID = @SchoolID
+  AND r.Category = N'Teacher'
+  AND r.Validation = N'Valid'
+ORDER BY Name, t.TeacherID
+""", con);
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            await using var list = await cmd.ExecuteReaderAsync(ct);
+            var seen = new HashSet<int>();
+            while (await list.ReadAsync(ct))
+            {
+                var id = list.GetInt32(0);
+                if (!seen.Add(id))
+                    continue;
+                dto.Teachers.Add(new HifzTeacherDto
+                {
+                    TeacherID = id,
+                    Name = list["Name"]?.ToString()?.Trim() ?? "",
+                    Phone = list["Phone"]?.ToString()?.Trim() ?? "",
+                    Designation = list["Designation"]?.ToString()?.Trim() ?? "",
+                    Allowed = allowed.Contains(id)
+                });
+            }
+        }
+        return dto;
+    }
+
+    public async Task<HifzResult> SaveTeachersAsync(SessionSnapshot session, SaveHifzTeachersRequest request, CancellationToken ct)
+    {
+        if (!await TableReadyAsync(ct))
+            return new HifzResult { Error = "hifz.teachersNeedScript" };
+        if (session.SchoolID <= 0)
+            return new HifzResult { Error = "auth.forbidden" };
+
+        var want = (request.TeacherIDs ?? [])
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            var valid = new HashSet<int>();
+            await using (var check = new SqlCommand("""
+SELECT t.TeacherID
+FROM dbo.Teacher AS t
+INNER JOIN dbo.Registration AS r ON r.SchoolID = t.SchoolID
+    AND (
+        r.RegistrationID = t.TeacherRegistrationID
+        OR r.RegistrationID = t.RegistrationID
+    )
+WHERE t.SchoolID = @SchoolID
+  AND r.Category = N'Teacher'
+  AND r.Validation = N'Valid'
+""", con, tx))
+            {
+                check.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                await using var r = await check.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                    valid.Add(r.GetInt32(0));
+            }
+
+            want = want.Where(valid.Contains).ToList();
+
+            await using (var del = new SqlCommand("DELETE FROM dbo.Hybrid_Hifz_Teacher WHERE SchoolID = @SchoolID", con, tx))
+            {
+                del.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            foreach (var id in want)
+            {
+                await using var ins = new SqlCommand("""
+INSERT INTO dbo.Hybrid_Hifz_Teacher (SchoolID, TeacherID, AssignedBy, AssignedAt)
+VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
+""", con, tx);
+                ins.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                ins.Parameters.Add("@TeacherID", SqlDbType.Int).Value = id;
+                ins.Parameters.Add("@By", SqlDbType.NVarChar, 100).Value = (session.UserName ?? "").Trim();
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+
+            await tx.CommitAsync(ct);
+            return new HifzResult { Succeeded = true, Message = "hifz.teachersSaved" };
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+
     public async Task<IReadOnlyList<HifzStudentPickDto>> SearchStudentsAsync(
         SessionSnapshot session, int classId, string? search, int take, CancellationToken ct)
     {
@@ -83,7 +292,7 @@ public sealed class HifzService
                 Section = r["Section"] is DBNull or null ? null : r["Section"].ToString()
             });
         }
-        return list;
+        return list.Where(x => HifzFormat.IsHifzClassName(x.ClassName)).ToList();
     }
 
     public async Task<HifzOpeningDto> GetOpeningAsync(SessionSnapshot session, int studentId, CancellationToken ct)

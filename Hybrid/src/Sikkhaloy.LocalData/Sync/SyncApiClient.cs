@@ -764,7 +764,9 @@ public interface ISyncApiClient
     Task<AuthorityResult> ReadAuthorityMessageAsync(string accessToken, AuthMessageReadRequest request, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthorityContactAsync(string accessToken, int id, CancellationToken cancellationToken = default);
     Task<AuthorityResult> DeleteAuthoritySupportAsync(string accessToken, int id, CancellationToken cancellationToken = default);
-    Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, int studentId = 0, CancellationToken cancellationToken = default);
+    Task<HifzTeacherAccessDto> GetHifzTeachersAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<HifzResult> SaveHifzTeachersAsync(string accessToken, SaveHifzTeachersRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default);
     Task<HifzOpeningDto> GetHifzOpeningAsync(string accessToken, int studentId, CancellationToken cancellationToken = default);
     Task<HifzResult> SaveHifzOpeningAsync(string accessToken, SaveHifzOpeningRequest request, CancellationToken cancellationToken = default);
@@ -5423,8 +5425,19 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
     }
 
 
-    public Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, CancellationToken cancellationToken = default) =>
-        GetItemAsync<HifzAssignedDto>(accessToken, "api/sync/hifz/assigned", cancellationToken);
+    public Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, int studentId = 0, CancellationToken cancellationToken = default)
+    {
+        var url = "api/sync/hifz/assigned";
+        if (studentId > 0)
+            url += "?studentId=" + studentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return GetItemAsync<HifzAssignedDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HifzTeacherAccessDto> GetHifzTeachersAsync(string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<HifzTeacherAccessDto>(accessToken, "api/sync/hifz/teachers", cancellationToken);
+
+    public Task<HifzResult> SaveHifzTeachersAsync(string accessToken, SaveHifzTeachersRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<SaveHifzTeachersRequest, HifzResult>(accessToken, "api/sync/hifz/teachers", request, cancellationToken);
 
     public Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default)
     {

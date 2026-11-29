@@ -471,3 +471,7 @@
   }
 }
 
+.hifz-teacher-row { align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.hifz-teacher-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; flex: 1 1 220px; min-width: 0; }
+.hifz-teacher-chips .hifz-chip { flex: 0 0 auto; }
+.hifz-hint { margin: 10px 0 0; color: #475569; font-size: .86rem; }
