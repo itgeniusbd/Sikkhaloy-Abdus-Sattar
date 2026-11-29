@@ -92,6 +92,10 @@ else
             <NavLink href="student/report" @onclick="CloseMenu">@AcadIco @Locale.T("stu.report")</NavLink>
             <NavLink href="student/accounts" @onclick="CloseMenu">@AccIco @Locale.T("stu.accounts")</NavLink>
             <NavLink href="student/attendance" @onclick="CloseMenu">@CalIco @Locale.T("stu.attendance")</NavLink>
+            @if (hifzOn)
+            {
+                <NavLink href="student/hifz" @onclick="CloseMenu">@HifzIco @Locale.T("stu.hifz")</NavLink>
+            }
             <NavLink href="student/routine" @onclick="CloseMenu">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
             <NavLink href="student/exam-routine" @onclick="CloseMenu">@ExamIco @Locale.T("stu.examRoutine")</NavLink>
             <NavLink href="student/sms" @onclick="CloseMenu">@MailIco @Locale.T("stu.sms")</NavLink>
@@ -136,6 +140,7 @@ else
     private string schoolName = "";
     private string schoolAddress = "";
     private IReadOnlyList<EducationYearDto> years = [];
+    private bool hifzOn;
 
     private static readonly MarkupString DashIco = SvgIcon("""<rect x="3.2" y="3.2" width="7.6" height="7.6" rx="2"/><rect x="13.2" y="3.2" width="7.6" height="7.6" rx="2"/><rect x="3.2" y="13.2" width="7.6" height="7.6" rx="2"/><rect x="13.2" y="13.2" width="7.6" height="7.6" rx="2"/>""");
     private static readonly MarkupString UserIco = SvgIcon("""<circle cx="12" cy="8" r="3.4"/><path d="M5 19.4a7 7 0 0 1 14 0"/>""");
@@ -151,6 +156,7 @@ else
     private static readonly MarkupString LockIco = SvgIcon("""<rect x="5.2" y="10.5" width="13.6" height="9.3" rx="2"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9"/>""");
     private static readonly MarkupString MoreIco = SvgIcon("""<circle cx="6.2" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="6.2" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="6.2" cy="17.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="17.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="17.8" r="1.7" fill="currentColor" stroke="none"/>""");
     private static readonly MarkupString OutIco = SvgIcon("""<path d="M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M16 16l4-4-4-4M20 12H10"/>""");
+    private static readonly MarkupString HifzIco = SvgIcon("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
 
     private string SchoolName
     {
@@ -213,6 +219,7 @@ else
         {
             _ = LoadPhotoAsync();
             _ = LoadYearsAsync();
+            _ = LoadHifzAsync();
         }
     }
 
@@ -363,6 +370,20 @@ else
     {
         Session.Clear();
         Nav.NavigateTo("/login", replace: true);
+    }
+
+    private async Task LoadHifzAsync()
+    {
+        try
+        {
+            var a = await Api.GetHifzAssignedAsync(Session.AccessToken);
+            hifzOn = a.Assigned;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            hifzOn = false;
+        }
     }
 
     public void Dispose()

@@ -1,0 +1,42 @@
+@page "/student/hifz"
+@layout StudentLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="sp-page hifz-page">
+    <h1>@Locale.T("stu.hifz")</h1>
+    @if (closed)
+    {
+        <p class="hifz-warn">@Locale.T("hifz.closed")</p>
+    }
+    else
+    {
+        <HifzProgressPanel StudentId="@Session.Current!.StudentID" />
+    }
+</div>
+
+@code {
+    private bool closed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsStudent)
+        {
+            Nav.NavigateTo(Session.HomePath, replace: true);
+            return;
+        }
+        try
+        {
+            var a = await Api.GetHifzAssignedAsync(Session.AccessToken);
+            closed = !a.Assigned;
+            if (closed)
+                return;
+        }
+        catch
+        {
+            closed = true;
+        }
+    }
+}

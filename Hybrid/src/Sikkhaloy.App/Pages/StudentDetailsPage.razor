@@ -73,6 +73,10 @@
             <button type="button" class="@(tab == "subjects" ? "active" : null)" @onclick='() => SelectTabAsync("subjects")'>@Locale.T("report.subjects")</button>
             <button type="button" class="@(tab == "accounts" ? "active" : null)" @onclick='() => SelectTabAsync("accounts")'>@Locale.T("report.accounts")</button>
             <button type="button" class="@(tab == "studentreport" ? "active" : null)" @onclick='() => SelectTabAsync("studentreport")'>@Locale.T("report.studentReport")</button>
+            @if (hifzAssigned)
+            {
+                <button type="button" class="@(tab == "hifz" ? "active" : null)" @onclick='() => SelectTabAsync("hifz")'>@Locale.T("report.hifz")</button>
+            }
         </div>
 
         @if (tab != "profile")
@@ -637,6 +641,10 @@
                 }
             </div>
         }
+        else if (tab == "hifz" && student?.ServerId is int hifzId && hifzId > 0)
+        {
+            <HifzProgressPanel StudentId="@hifzId" ShowName="false" />
+        }
     }
 </div>
 
@@ -742,6 +750,7 @@
     private string? error;
     private string? reportError;
     private string tab = "profile";
+    private bool hifzAssigned;
     private string attTab = "details";
     private string accTab = "due";
     private bool reportBusy;
@@ -791,6 +800,7 @@
         "subjects" => Locale.T("report.subjects"),
         "accounts" => Locale.T("report.payorder"),
         "studentreport" => Locale.T("report.studentReport"),
+        "hifz" => Locale.T("report.hifz"),
         _ => ""
     };
 
@@ -831,12 +841,28 @@
         idInvalid = false;
         if (student.ServerId is int sid && sid > 0)
             student.PhotoDataUrl ??= Sync.GetStudentPhotoDataUrl(Session.Current.SchoolID, sid);
+        await EnsureHifzAsync();
         if (tab == "studentreport")
             await LoadFaultReportsAsync();
+        else if (tab == "hifz")
+            return;
         else if (tab != "profile")
             await LoadPartAsync(tab);
         else
             _ = PreloadReportPartsAsync();
+    }
+
+    private async Task EnsureHifzAsync()
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+                hifzAssigned = (await Api.GetHifzAssignedAsync(Session.AccessToken)).Assigned;
+        }
+        catch
+        {
+            hifzAssigned = false;
+        }
     }
 
     private void ResetReport()
@@ -862,6 +888,8 @@
                 await LoadFaultReportsAsync();
             return;
         }
+        if (name == "hifz")
+            return;
         await LoadPartAsync(name);
     }
 

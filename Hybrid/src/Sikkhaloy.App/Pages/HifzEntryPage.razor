@@ -1,0 +1,470 @@
+@page "/hifz/entry"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="hifz-page">
+    <header class="hifz-head">
+        <div>
+            <p class="hifz-kicker">@Locale.Menu("Hifz")</p>
+            <h1>@BookIco @Locale.T("hifz.entryTitle")</h1>
+        </div>
+        <a class="hifz-btn" href="hifz/progress">@Locale.T("hifz.progressTitle")</a>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="hifz-warn">@error</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(ok))
+    {
+        <p class="hifz-ok">@ok</p>
+    }
+
+    <section class="hifz-card hifz-noprint">
+        <div class="hifz-row">
+            <label class="hifz-field">
+                <span>@Locale.T("hifz.allClasses")</span>
+                <select @bind="classId" @bind:after="SearchAsync">
+                    <option value="0">@Locale.T("hifz.allClasses")</option>
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.ClassID">@c.Name</option>
+                    }
+                </select>
+            </label>
+            <label class="hifz-field" style="flex:1; min-width:160px">
+                <span>@Locale.T("hifz.searchHint")</span>
+                <input type="search" @bind="query" @bind:event="oninput" @bind:after="SearchAsync" placeholder="@Locale.T("hifz.searchHint")" />
+            </label>
+            <label class="hifz-field">
+                <span>@Locale.T("hifz.date")</span>
+                <input type="date" @bind="date" @bind:after="OnDateAsync" />
+            </label>
+        </div>
+        <div class="hifz-picks">
+            @foreach (var s in students)
+            {
+                <button type="button" class="hifz-pick @(s.StudentID == studentId ? "is-on" : null)" @onclick="() => PickAsync(s)">
+                    <strong>@s.Name</strong>
+                    <span class="hifz-muted">@s.ID · @s.ClassName · @s.RollNo</span>
+                </button>
+            }
+        </div>
+    </section>
+
+    @if (studentId > 0)
+    {
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.sabak")</h2>
+            <div class="hifz-split">
+                <div>
+                    <p class="hifz-muted">@Locale.T("hifz.start")</p>
+                    <div class="hifz-grid3">
+                        <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="sPara" @bind:after="TouchSabak" /></label>
+                        <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="sPage" @bind:after="TouchSabak" /></label>
+                        <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="sLine" @bind:after="TouchSabak" /></label>
+                    </div>
+                </div>
+                <div>
+                    <p class="hifz-muted">@Locale.T("hifz.end")</p>
+                    <div class="hifz-grid3">
+                        <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="ePara" @bind:after="TouchSabak" /></label>
+                        <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="ePage" @bind:after="TouchSabak" /></label>
+                        <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="eLine" @bind:after="TouchSabak" /></label>
+                    </div>
+                </div>
+            </div>
+            <div class="hifz-row" style="margin-top:10px">
+                <span class="hifz-total">@Locale.T("hifz.total"): @SabakTotalText</span>
+                <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@Locale.T("hifz.fromLast")</button>
+            </div>
+            <p class="hifz-muted" style="margin-top:10px">@Locale.T("hifz.quality")</p>
+            <div class="hifz-q">
+                @foreach (var (key, label) in Qualities)
+                {
+                    <button type="button" class="hifz-chip @(sabakQuality == key ? "is-on" : null)" @onclick="() => sabakQuality = key">@label</button>
+                }
+            </div>
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.satSabak") · @Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(satPara) : satPara.ToString())</h2>
+            <p class="hifz-muted">@Locale.T("hifz.satHint")</p>
+            <div class="hifz-page-grid">
+                @for (var p = 1; p <= 20; p++)
+                {
+                    var page = p;
+                    var locked = page > satMaxPage;
+                    var on = satPages.Contains(page);
+                    <button type="button" class="hifz-cell @(on ? "is-on" : null) @(locked ? "is-locked" : null)" disabled="@locked" @onclick="() => ToggleSat(page)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(page) : page.ToString())
+                    </button>
+                }
+            </div>
+            <p class="hifz-muted" style="margin-top:10px">@Locale.T("hifz.quality")</p>
+            <div class="hifz-q">
+                @foreach (var (key, label) in Qualities)
+                {
+                    <button type="button" class="hifz-chip @(satQuality == key ? "is-on" : null)" @onclick="() => satQuality = key">@label</button>
+                }
+            </div>
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.amukhta")</h2>
+            <div class="hifz-para-grid">
+                @for (var p = 1; p <= 30; p++)
+                {
+                    var para = p;
+                    <button type="button" class="hifz-cell @(amukhta.ContainsKey(para) ? "is-on" : null)" @onclick="() => ToggleAmukhta(para)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                    </button>
+                }
+            </div>
+            @if (amukhtaFocus > 0)
+            {
+                <p class="hifz-muted" style="margin-top:8px">@Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(amukhtaFocus) : amukhtaFocus.ToString())</p>
+                <div class="hifz-q">
+                    @foreach (var (key, label) in Portions)
+                    {
+                        <button type="button" class="hifz-chip @(amukhta.GetValueOrDefault(amukhtaFocus) == key ? "is-on" : null)" @onclick="() => SetPortion(key)">@label</button>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.tilawat")</h2>
+            <div class="hifz-para-grid">
+                @for (var p = 1; p <= 30; p++)
+                {
+                    var para = p;
+                    <button type="button" class="hifz-cell @(tilawat.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(tilawat, para)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.sabina")</h2>
+            <div class="hifz-para-grid">
+                @for (var p = 1; p <= 30; p++)
+                {
+                    var para = p;
+                    <button type="button" class="hifz-cell @(sabina.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(sabina, para)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="hifz-card">
+            <label class="hifz-field">
+                <span>@Locale.T("hifz.notes")</span>
+                <textarea rows="2" @bind="notes"></textarea>
+            </label>
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.opening")</h2>
+            <p class="hifz-muted">@Locale.T("hifz.openingHint")</p>
+            <div class="hifz-para-grid">
+                @for (var p = 1; p <= 30; p++)
+                {
+                    var para = p;
+                    <button type="button" class="hifz-cell @(openingParas.Contains(para) ? "is-on" : null)" @onclick="() => ToggleSet(openingParas, para)">
+                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                    </button>
+                }
+            </div>
+            <p class="hifz-muted" style="margin-top:10px">@Locale.T("hifz.openingCurrent")</p>
+            <div class="hifz-grid3">
+                <label class="hifz-field"><span>@Locale.T("hifz.para")</span><input type="number" min="1" max="30" @bind="openPara" /></label>
+                <label class="hifz-field"><span>@Locale.T("hifz.page")</span><input type="number" min="1" max="20" @bind="openPage" /></label>
+                <label class="hifz-field"><span>@Locale.T("hifz.line")</span><input type="number" min="1" max="20" @bind="openLine" /></label>
+            </div>
+            <div class="hifz-row" style="margin-top:10px">
+                <button type="button" class="hifz-btn" disabled="@busy" @onclick="SaveOpeningAsync">@Locale.T("hifz.openingSave")</button>
+            </div>
+        </section>
+
+        <div class="hifz-footer hifz-noprint">
+            <button type="button" class="hifz-btn is-primary" disabled="@busy" @onclick="SaveAsync">@SaveIco <span>@Locale.T("hifz.save")</span></button>
+        </div>
+    }
+    else
+    {
+        <p class="hifz-muted">@Locale.T("hifz.pickStudent")</p>
+    }
+</div>
+
+@code {
+    private int classId;
+    private string query = "";
+    private DateTime date = DateTime.Today;
+    private IReadOnlyList<SchoolClassDto> classes = [];
+    private IReadOnlyList<HifzStudentPickDto> students = [];
+    private int studentId;
+    private int studentClassId;
+    private int studentClassClassId;
+    private string? error;
+    private string? ok;
+    private bool busy;
+    private HifzSabakDto? lastSabak;
+    private int sPara = 1, sPage = 1, sLine = 1, ePara = 1, ePage = 1, eLine = 1;
+    private string sabakQuality = "Uttam";
+    private int satPara = 1;
+    private int satMaxPage = 20;
+    private HashSet<int> satPages = [];
+    private string satQuality = "Uttam";
+    private Dictionary<int, string> amukhta = new();
+    private int amukhtaFocus;
+    private HashSet<int> tilawat = [];
+    private HashSet<int> sabina = [];
+    private string notes = "";
+    private HashSet<int> openingParas = [];
+    private int? openPara, openPage, openLine;
+
+    private IEnumerable<(string Key, string Label)> Qualities =>
+    [
+        ("Uttam", Locale.T("hifz.uttam")),
+        ("Madhyam", Locale.T("hifz.madhyam")),
+        ("Punorabritti", Locale.T("hifz.punorabritti"))
+    ];
+    private IEnumerable<(string Key, string Label)> Portions =>
+    [
+        ("Full", Locale.T("hifz.portionFull")),
+        ("FirstHalf", Locale.T("hifz.portionFirst")),
+        ("SecondHalf", Locale.T("hifz.portionSecond"))
+    ];
+
+    private int SabakLines => HifzFormat.SabakLines(sPara, sPage, sLine, ePara, ePage, eLine);
+    private string SabakTotalText =>
+        HifzFormat.FormatParaPageLine(SabakLines, Locale.IsBengali) +
+        (SabakLines > 20 ? " · " + HifzFormat.FormatLinesCount(SabakLines, Locale.IsBengali) + (Locale.IsBengali ? " লাইন" : " lines") : "");
+
+    private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
+    private static readonly MarkupString SaveIco = Ico("""<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login", replace: true);
+            return;
+        }
+        try
+        {
+            classes = await Api.GetClassesAsync(Session.AccessToken);
+        }
+        catch { classes = []; }
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            students = await Api.SearchHifzStudentsAsync(Session.AccessToken, classId, query, 80);
+            error = null;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            error = Locale.T("hifz.closed");
+            students = [];
+        }
+        catch (Exception ex)
+        {
+            error = Locale.SyncError(ex.Message);
+        }
+    }
+
+    private async Task PickAsync(HifzStudentPickDto s)
+    {
+        studentId = s.StudentID;
+        studentClassId = s.StudentClassID;
+        studentClassClassId = s.ClassID;
+        await LoadStudentAsync();
+    }
+
+    private async Task OnDateAsync()
+    {
+        if (studentId > 0)
+            await LoadStudentAsync();
+    }
+
+    private async Task LoadStudentAsync()
+    {
+        if (studentId <= 0) return;
+        busy = true;
+        error = ok = null;
+        try
+        {
+            var entry = await Api.GetHifzEntryAsync(Session.AccessToken, studentId, date);
+            lastSabak = entry.LastSabak;
+            notes = entry.Notes ?? "";
+            if (entry.Sabak is { } sabak)
+            {
+                sPara = sabak.StartPara; sPage = sabak.StartPage; sLine = sabak.StartLine;
+                ePara = sabak.EndPara; ePage = sabak.EndPage; eLine = sabak.EndLine;
+                sabakQuality = sabak.Quality;
+            }
+            else if (lastSabak is { } last)
+            {
+                var n = HifzFormat.After(last.EndPara, last.EndPage, last.EndLine);
+                sPara = n.Para; sPage = n.Page; sLine = n.Line;
+                ePara = sPara; ePage = sPage; eLine = sLine;
+                sabakQuality = "Uttam";
+            }
+            else if (entry.CurrentPara > 0)
+            {
+                sPara = entry.CurrentPara;
+                sPage = Math.Max(entry.CurrentPage, 1);
+                sLine = 1;
+                ePara = sPara; ePage = sPage; eLine = sLine;
+                sabakQuality = "Uttam";
+            }
+            else
+            {
+                sPara = sPage = sLine = ePara = ePage = eLine = 1;
+                sabakQuality = "Uttam";
+            }
+            satPara = entry.SatSabak?.ParaNo > 0 ? entry.SatSabak.ParaNo : (ePara > 0 ? ePara : Math.Max(entry.CurrentPara, 1));
+            satMaxPage = satPara == entry.CurrentPara ? Math.Clamp(entry.CurrentPage, 1, 20) : 20;
+            if (satPara == ePara)
+                satMaxPage = Math.Max(satMaxPage, ePage);
+            satPages = entry.SatSabak is { Pages.Count: > 0 } sat
+                ? sat.Pages.ToHashSet()
+                : Enumerable.Range(1, satMaxPage).ToHashSet();
+            satQuality = entry.SatSabak?.Quality ?? "Uttam";
+            amukhta = entry.Revisions.Where(r => r.Kind == "Amukhta").ToDictionary(r => r.ParaNo, r => r.Portion);
+            amukhtaFocus = amukhta.Keys.LastOrDefault();
+            tilawat = entry.Revisions.Where(r => r.Kind == "Tilawat").Select(r => r.ParaNo).ToHashSet();
+            sabina = entry.Revisions.Where(r => r.Kind == "Sabina").Select(r => r.ParaNo).ToHashSet();
+
+            var opening = await Api.GetHifzOpeningAsync(Session.AccessToken, studentId);
+            openingParas = opening.CompletedParas.ToHashSet();
+            openPara = opening.CurrentPara;
+            openPage = opening.CurrentPage;
+            openLine = opening.CurrentLine;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            error = Locale.T("hifz.closed");
+        }
+        catch (Exception ex)
+        {
+            error = Locale.SyncError(ex.Message);
+        }
+        finally { busy = false; }
+    }
+
+    private void TouchSabak()
+    {
+        satPara = ePara;
+    }
+
+    private void FromLast()
+    {
+        if (lastSabak is null) return;
+        var n = HifzFormat.After(lastSabak.EndPara, lastSabak.EndPage, lastSabak.EndLine);
+        sPara = n.Para; sPage = n.Page; sLine = n.Line;
+        ePara = sPara; ePage = sPage; eLine = sLine;
+        satPara = ePara;
+    }
+
+    private void ToggleSat(int page)
+    {
+        if (page > satMaxPage) return;
+        if (!satPages.Add(page)) satPages.Remove(page);
+    }
+
+    private void ToggleAmukhta(int para)
+    {
+        if (!amukhta.Remove(para))
+            amukhta[para] = "Full";
+        amukhtaFocus = para;
+    }
+
+    private void SetPortion(string portion)
+    {
+        if (amukhtaFocus > 0)
+            amukhta[amukhtaFocus] = portion;
+    }
+
+    private static void ToggleSet(HashSet<int> set, int para)
+    {
+        if (!set.Add(para)) set.Remove(para);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (studentId <= 0) { error = Locale.T("hifz.needStudent"); return; }
+        busy = true; error = ok = null;
+        try
+        {
+            var revisions = new List<HifzRevisionDto>();
+            revisions.AddRange(amukhta.Select(kv => new HifzRevisionDto { Kind = "Amukhta", ParaNo = kv.Key, Portion = kv.Value }));
+            revisions.AddRange(tilawat.Select(p => new HifzRevisionDto { Kind = "Tilawat", ParaNo = p, Portion = "Full" }));
+            revisions.AddRange(sabina.Select(p => new HifzRevisionDto { Kind = "Sabina", ParaNo = p, Portion = "Full" }));
+            var r = await Api.SaveHifzEntryAsync(Session.AccessToken, new SaveHifzEntryRequest
+            {
+                StudentID = studentId,
+                StudentClassID = studentClassId,
+                ClassID = studentClassClassId,
+                EntryDate = date,
+                Notes = notes,
+                Sabak = new HifzSabakDto
+                {
+                    StartPara = sPara, StartPage = sPage, StartLine = sLine,
+                    EndPara = ePara, EndPage = ePage, EndLine = eLine,
+                    Quality = sabakQuality
+                },
+                SatSabak = new HifzSatSabakDto { ParaNo = satPara, Pages = satPages.OrderBy(x => x).ToList(), Quality = satQuality },
+                Revisions = revisions
+            });
+            if (r.Succeeded) ok = r.Message ?? Locale.T("hifz.saved");
+            else error = r.Error ?? r.Message;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            error = Locale.T("hifz.closed");
+        }
+        catch (Exception ex)
+        {
+            error = Locale.SyncError(ex.Message);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SaveOpeningAsync()
+    {
+        if (studentId <= 0) { error = Locale.T("hifz.needStudent"); return; }
+        busy = true; error = ok = null;
+        try
+        {
+            var r = await Api.SaveHifzOpeningAsync(Session.AccessToken, new SaveHifzOpeningRequest
+            {
+                StudentID = studentId,
+                CompletedParas = openingParas.OrderBy(x => x).ToList(),
+                CurrentPara = openPara is > 0 and <= 30 ? openPara : null,
+                CurrentPage = openPage is > 0 and <= 20 ? openPage : null,
+                CurrentLine = openLine is > 0 and <= 20 ? openLine : null
+            });
+            if (r.Succeeded) ok = r.Message ?? Locale.T("hifz.saved");
+            else error = r.Error ?? r.Message;
+        }
+        catch (Exception ex)
+        {
+            error = Locale.SyncError(ex.Message);
+        }
+        finally { busy = false; }
+    }
+}

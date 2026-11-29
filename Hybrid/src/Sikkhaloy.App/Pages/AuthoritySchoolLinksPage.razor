@@ -33,6 +33,10 @@
                             <button type="button" role="option" aria-selected="@(s.SchoolID == view?.SchoolID)" class="asl-opt @(s.SchoolID == view?.SchoolID ? "is-on" : null)" title="@s.Name" @onclick="() => PickAsync(s)">
                                 <span class="asl-sname">@s.Name</span>
                                 <span class="asl-ometa">
+                                    @if (s.HifzAssigned)
+                                    {
+                                        <span class="asl-badge is-hifz">@L("Hifz on", "হিফজ চালু")</span>
+                                    }
                                     @if (s.Hidden > 0)
                                     {
                                         <span class="asl-badge">@L($"{s.Hidden} hidden", $"{s.Hidden}টি লুকানো")</span>
@@ -323,6 +327,18 @@
         return g.Links.Where(l => Has(l.Title) || Has(Locale.Menu(l.Title)) || Has(l.Route));
     }
 
+    private bool HifzOn => view is { HifzReady: true, HifzLinkIds.Count: > 0 } && view.HifzLinkIds.Any(id => !hidden.Contains(id));
+
+    private void SetHifz(bool assign)
+    {
+        if (view is null) return;
+        foreach (var id in view.HifzLinkIds)
+            SetLink(id, assign);
+        Show(assign
+            ? L("Hifz is set to on. Press Save to apply.", "হিফজ চালু হিসেবে বাছাই হলো। কার্যকর করতে সংরক্ষণ চাপুন।")
+            : L("Hifz is set to off. Press Save to apply. Saved data is kept.", "হিফজ বন্ধ হিসেবে বাছাই হলো। কার্যকর করতে সংরক্ষণ চাপুন। আগের ডাটা থাকবে।"), false);
+    }
+
     private void SetLink(int id, bool visible)
     {
         if (visible) hidden.Remove(id); else hidden.Add(id);
@@ -356,7 +372,10 @@
                 Show(r.Message, false);
                 var row = schools.FirstOrDefault(x => x.SchoolID == id);
                 if (row is not null)
+                {
                     row.Hidden = hidden.Count;
+                    row.HifzAssigned = HifzOn;
+                }
             }
             else
                 Show(r.Message ?? r.Error, true);

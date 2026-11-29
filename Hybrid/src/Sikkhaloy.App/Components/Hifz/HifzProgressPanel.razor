@@ -1,0 +1,267 @@
+@inject ISyncApiClient Api
+@inject AppSession Session
+@inject AppLocale Locale
+@inject IJSRuntime JS
+
+<div class="hifz-progress">
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="hifz-warn">@error</p>
+    }
+    else if (busy && data is null)
+    {
+        <p class="hifz-muted">@Locale.T("stu.loading")</p>
+    }
+    else if (data is { Found: true })
+    {
+        <div class="hifz-head hifz-noprint">
+            <div>
+                @if (ShowName)
+                {
+                    <p class="hifz-kicker">@data.StudentCode · @data.ClassName @(!string.IsNullOrWhiteSpace(data.RollNo) ? "· " + data.RollNo : "")</p>
+                    <h1>@BookIco @data.StudentName</h1>
+                }
+            </div>
+            <div class="hifz-row">
+                <label class="hifz-field">
+                    <span>@Locale.T("hifz.date")</span>
+                    <input type="month" value="@($"{year:0000}-{month:00}")" @onchange="OnMonth" />
+                </label>
+                <button type="button" class="hifz-btn" @onclick="ThisMonth">@Locale.T("hifz.thisMonth")</button>
+                @if (AllowPrint)
+                {
+                    <button type="button" class="hifz-btn" @onclick="PrintAsync">@PrintIco <span>@Locale.T("hifz.print")</span></button>
+                }
+            </div>
+        </div>
+        @if (ShowName)
+        {
+            <h2 class="hifz-print-name" style="display:none">@data.StudentName · @data.StudentCode</h2>
+        }
+
+        <div class="hifz-kpis">
+            <article class="hifz-kpi">
+                <p class="lbl">@Locale.T("hifz.percent")</p>
+                <p class="val">@(Locale.IsBengali ? HifzFormat.ToBn(data.CompletionPercent) : data.CompletionPercent.ToString())%</p>
+                <p class="sub">@data.CompleteParas / 30 @(Locale.IsBengali ? "পারা" : "para")</p>
+            </article>
+            <article class="hifz-kpi">
+                <p class="lbl">@Locale.T("hifz.totalMemorized")</p>
+                <p class="val">@data.CoveredText</p>
+                <p class="sub">@data.CoveredLinesText @(Locale.IsBengali ? "লাইন" : "lines")</p>
+            </article>
+            <article class="hifz-kpi">
+                <p class="lbl">@Locale.T("hifz.monthSabak")</p>
+                <p class="val">@data.MonthSabakText</p>
+                <p class="sub">@data.MonthSabakLinesText @(Locale.IsBengali ? "লাইন" : "lines") · @Locale.T("hifz.days", Locale.IsBengali ? HifzFormat.ToBn(data.MonthEntryDays) : data.MonthEntryDays) · @Locale.T("hifz.avg", data.MonthAverageText)</p>
+            </article>
+            <article class="hifz-kpi">
+                <p class="lbl">@Locale.T("hifz.satQuality")</p>
+                <p class="val">@Locale.T("hifz.uttam") @(Locale.IsBengali ? HifzFormat.ToBn(data.UttamDays) : data.UttamDays)</p>
+                <p class="sub">@Locale.T("hifz.madhyam") @data.MadhyamDays · @Locale.T("hifz.punorabritti") @data.PunorabrittiDays</p>
+            </article>
+        </div>
+        <p class="hifz-muted" style="margin-top:10px">@data.OpeningSummary · @data.SabakAddedSummary</p>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.chartSabak")</h2>
+            @SabakChart()
+        </section>
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.chartSat")</h2>
+            @SatChart()
+        </section>
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.chartAmukhta")</h2>
+            @AmukhtaChart()
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.paraMap")</h2>
+            <div class="hifz-para-grid">
+                @foreach (var p in data.Paras)
+                {
+                    var cls = p.Status switch
+                    {
+                        "Complete" when p.Source == "Opening" => "is-open",
+                        "Complete" => "is-sabak",
+                        "InProgress" => "is-now",
+                        "Weak" => "is-weak",
+                        _ => ""
+                    };
+                    <span class="hifz-cell @cls" title="@p.Status">@(Locale.IsBengali ? HifzFormat.ToBn(p.ParaNo) : p.ParaNo.ToString())</span>
+                }
+            </div>
+            <p class="hifz-legend">
+                <span><i class="open"></i>@Locale.T("hifz.done") (@(Locale.IsBengali ? "সেটআপ" : "setup"))</span>
+                <span><i class="sabak"></i>@Locale.T("hifz.done") (@(Locale.IsBengali ? "সবক" : "sabak"))</span>
+                <span><i class="now"></i>@Locale.T("hifz.current")</span>
+                <span><i class="weak"></i>@Locale.T("hifz.weak")</span>
+                <span><i class="left"></i>@Locale.T("hifz.left")</span>
+            </p>
+        </section>
+
+        <section class="hifz-card">
+            <h2>@Locale.T("hifz.last7")</h2>
+            <div class="hifz-table-wrap">
+                <table class="hifz-table">
+                    <thead>
+                        <tr>
+                            <th>@Locale.T("hifz.date")</th>
+                            <th>@Locale.T("hifz.sabak")</th>
+                            <th>@Locale.T("hifz.satSabak")</th>
+                            <th>@Locale.T("hifz.amukhta")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in data.LastDays)
+                        {
+                            <tr>
+                                <td>@d.Date.ToString("dd MMM") · @d.Weekday</td>
+                                <td>@d.SabakText</td>
+                                <td>@(d.SatPages > 0 ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali) : "—")</td>
+                                <td>@(d.AmukhtaParas > 0 ? d.AmukhtaParas.ToString(d.AmukhtaParas % 1 == 0 ? "0" : "0.0") : "—")</td>
+                            </tr>
+                        }
+                        @if (data.LastDays.Count == 0)
+                        {
+                            <tr><td colspan="4">—</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    else if (data is { Found: false })
+    {
+        <p class="hifz-muted">@Locale.T("hifz.needStudent")</p>
+    }
+</div>
+
+@code {
+    [Parameter] public int StudentId { get; set; }
+    [Parameter] public bool ShowName { get; set; } = true;
+    [Parameter] public bool AllowPrint { get; set; } = true;
+
+    private HifzProgressDto? data;
+    private bool busy;
+    private string? error;
+    private int year = DateTime.Today.Year;
+    private int month = DateTime.Today.Month;
+    private int loadedFor;
+
+    private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
+    private static readonly MarkupString PrintIco = Ico("""<path d="M6 9V4h12v5M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (StudentId <= 0)
+        {
+            data = null;
+            return;
+        }
+        if (loadedFor == StudentId && data is not null && data.Year == year && data.Month == month)
+            return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (StudentId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busy = true;
+        error = null;
+        try
+        {
+            var lang = Locale.IsBengali ? "bn" : "en";
+            data = await Api.GetHifzProgressAsync(Session.AccessToken, StudentId, year, month, lang);
+            loadedFor = StudentId;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            error = Locale.T("hifz.closed");
+            data = null;
+        }
+        catch (Exception ex)
+        {
+            error = Locale.SyncError(ex.Message);
+            data = null;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task OnMonth(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? "";
+        if (DateTime.TryParse(raw + "-01", out var d))
+        {
+            year = d.Year;
+            month = d.Month;
+            loadedFor = 0;
+            await LoadAsync();
+        }
+    }
+
+    private async Task ThisMonth()
+    {
+        year = DateTime.Today.Year;
+        month = DateTime.Today.Month;
+        loadedFor = 0;
+        await LoadAsync();
+    }
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
+
+    private RenderFragment SabakChart()
+    {
+        var days = data?.Daily ?? [];
+        return b => b.AddMarkupContent(0, SvgBars(days.Select(d => (double)d.SabakLines), null, days.Select(d => d.Date.Day.ToString())));
+    }
+
+    private RenderFragment SatChart()
+    {
+        var days = data?.Daily ?? [];
+        return b => b.AddMarkupContent(0, SvgBars(days.Select(d => (double)d.SatPages), days.Select(d => d.SatQuality), days.Select(d => d.Date.Day.ToString())));
+    }
+
+    private RenderFragment AmukhtaChart()
+    {
+        var weeks = data?.WeeklyAmukhta ?? [];
+        return b => b.AddMarkupContent(0, SvgBars(weeks.Select(w => w.AmukhtaParas), null, weeks.Select(w => w.Label)));
+    }
+
+    private static string SvgBars(IEnumerable<double> values, IEnumerable<string?>? qualities, IEnumerable<string>? labels)
+    {
+        var vals = values.ToList();
+        var qs = qualities?.ToList();
+        var lbs = labels?.ToList() ?? Enumerable.Range(1, vals.Count).Select(i => i.ToString()).ToList();
+        if (vals.Count == 0) return """<svg class="hifz-chart" viewBox="0 0 100 80"><text x="8" y="40" fill="#94a3b8" font-size="6">—</text></svg>""";
+        var max = Math.Max(vals.Max(), 1);
+        const int w = 640, h = 160, pad = 20;
+        var gap = 2.0;
+        var bw = Math.Max(3, (w - pad * 2 - gap * (vals.Count - 1)) / vals.Count);
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"""<svg class="hifz-chart" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img">""");
+        for (var i = 0; i < vals.Count; i++)
+        {
+            var bh = (h - pad * 2) * (vals[i] / max);
+            var x = pad + i * (bw + gap);
+            var y = h - pad - bh;
+            var color = qs is null ? "#0f766e" : qs[i] switch
+            {
+                "Uttam" => "#0f766e",
+                "Madhyam" => "#d97706",
+                "Punorabritti" => "#dc2626",
+                _ => "#94a3b8"
+            };
+            sb.Append($"""<rect x="{x:0.##}" y="{y:0.##}" width="{bw:0.##}" height="{Math.Max(bh, vals[i] > 0 ? 2 : 0):0.##}" rx="2" fill="{color}"/>""");
+        }
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+}

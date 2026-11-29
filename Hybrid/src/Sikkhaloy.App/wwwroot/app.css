@@ -27932,3 +27932,5 @@ article.sid-card {
 .att-schedule-page .asch-chip.is-late { background: #fff7e6; border-color: #f5d9a6; color: #8a5a00; }
 .att-schedule-page .asch-chip.is-mixed { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
 .att-schedule-page .asch-row .asch-card-actions { display: flex; gap: 0.4rem; }
+
+@import url("hifz.css");
