@@ -4860,6 +4860,10 @@ public static partial class AppStrings
         ["hifz.tilawatNo"] = "No tilawat",
         ["hifz.needAmukhtaReason"] = "Choose why amukhta was not given.",
         ["hifz.needTilawatReason"] = "Choose why tilawat was not given.",
+        ["hifz.satStatus"] = "Sat sabak",
+        ["hifz.satYes"] = "Sat sabak given",
+        ["hifz.satNo"] = "No sat sabak",
+        ["hifz.needSatReason"] = "Choose why sat sabak was not given.",
         ["stu.hifz"] = "Hifz progress",
         ["report.hifz"] = "Hifz",
     };
@@ -9899,6 +9903,10 @@ public static partial class AppStrings
         ["hifz.tilawatNo"] = "তিলাওয়াত হয়নি",
         ["hifz.needAmukhtaReason"] = "আমুখতা না হলে কারণ বেছে নিন।",
         ["hifz.needTilawatReason"] = "তিলাওয়াত না হলে কারণ বেছে নিন।",
+        ["hifz.satStatus"] = "সাত সবক",
+        ["hifz.satYes"] = "সাত সবক হয়েছে",
+        ["hifz.satNo"] = "সাত সবক হয়নি",
+        ["hifz.needSatReason"] = "সাত সবক না হলে কারণ বেছে নিন।",
         ["stu.hifz"] = "হিফজ অগ্রগতি",
         ["report.hifz"] = "হিফজ",
     };

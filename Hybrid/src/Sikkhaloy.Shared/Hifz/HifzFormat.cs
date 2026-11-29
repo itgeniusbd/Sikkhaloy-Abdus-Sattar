@@ -112,10 +112,14 @@ public static class HifzFormat
 
     public static bool IsQuality(string? quality) =>
         quality is "Uttam" or "Madhyam" or "Punorabritti";
-    public static readonly string[] NoSabakReasons = ["Deyni", "Nai", "SabinaChilo", "ParaChole"];
+    public static readonly string[] NoSabakReasons =
+        ["Deyni", "Nai", "SabinaChilo", "ParaChole", "Chhuti", "Anuposthit"];
 
     public static bool IsNoSabakReason(string? value) =>
-        value is "Deyni" or "Nai" or "SabinaChilo" or "ParaChole";
+        value is "Deyni" or "Nai" or "SabinaChilo" or "ParaChole" or "Chhuti" or "Anuposthit";
+
+    public static bool NeedsSkipReasonScript(string? value) =>
+        value is "Chhuti" or "Anuposthit";
 
     public static string NoSabakLabel(string? value, bool bangla) => value switch
     {
@@ -123,6 +127,8 @@ public static class HifzFormat
         "Nai" => bangla ? "নাই" : "None",
         "SabinaChilo" => bangla ? "সবিনা ছিলো" : "There was sabina",
         "ParaChole" => bangla ? "ছবকের পারা চলে" : "The sabak para has moved",
+        "Chhuti" => bangla ? "ছুটিতে" : "On leave",
+        "Anuposthit" => bangla ? "অনুপস্থিত" : "Absent",
         _ => bangla ? "দেওয়া হয়নি" : "Not given"
     };
 

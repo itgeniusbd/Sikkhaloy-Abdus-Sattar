@@ -13,6 +13,7 @@ public sealed class HifzService
     private int _hasNoSabakReason = -1;
     private int _hasNoAmukhtaReason = -1;
     private int _hasNoTilawatReason = -1;
+    private int _hasNoSatReason = -1;
     private int _hasSabakPages = -1;
 
     public HifzService(EduConnectionFactory connections, SchoolLinkAccessService schoolLinks)
@@ -244,6 +245,7 @@ public sealed class HifzService
             dto.NoSabakReason = ReadReason(r, "NoSabakReason");
             dto.NoAmukhtaReason = ReadReason(r, "NoAmukhtaReason");
             dto.NoTilawatReason = ReadReason(r, "NoTilawatReason");
+            dto.NoSatReason = ReadReason(r, "NoSatReason");
         }
         dto.Sabak = await LoadSabakAsync(con, null, entryId, ct);
         dto.SatSabak = await LoadSatAsync(con, entryId, ct);
@@ -261,6 +263,7 @@ public sealed class HifzService
         var noSabak = HifzFormat.IsNoSabakReason(request.NoSabakReason) ? request.NoSabakReason : null;
         var noAmukhta = HifzFormat.IsNoSabakReason(request.NoAmukhtaReason) ? request.NoAmukhtaReason : null;
         var noTilawat = HifzFormat.IsNoSabakReason(request.NoTilawatReason) ? request.NoTilawatReason : null;
+        var noSat = HifzFormat.IsNoSabakReason(request.NoSatReason) ? request.NoSatReason : null;
         HifzSabakDto? sabak = null;
         if (noSabak is not null)
         {
@@ -282,12 +285,19 @@ public sealed class HifzService
         var noSabakCol = await HasNoSabakReasonAsync(con, null, ct);
         var noAmukhtaCol = await HasNoAmukhtaReasonAsync(con, null, ct);
         var noTilawatCol = await HasNoTilawatReasonAsync(con, null, ct);
+        var noSatCol = await HasNoSatReasonAsync(con, null, ct);
         if (noSabak is not null && !noSabakCol)
             return new HifzResult { Error = "সবক না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
         if (noAmukhta is not null && !noAmukhtaCol)
             return new HifzResult { Error = "আমুখতা না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
         if (noTilawat is not null && !noTilawatCol)
             return new HifzResult { Error = "তিলাওয়াত না হওয়ার কারণ সেভ করতে Hifz_NoSabakReason.sql স্ক্রিপ্টটা প্রথমে চালান।" };
+        if (noSat is not null && !noSatCol)
+            return new HifzResult { Error = "সাত সবক না হওয়ার কারণ সেভ করতে Hifz_SkipReasons_Chhuti.sql স্ক্রিপ্টটা প্রথমে চালান।" };
+        if ((HifzFormat.NeedsSkipReasonScript(noSabak) || HifzFormat.NeedsSkipReasonScript(noAmukhta)
+                || HifzFormat.NeedsSkipReasonScript(noTilawat) || HifzFormat.NeedsSkipReasonScript(noSat))
+            && !noSatCol)
+            return new HifzResult { Error = "ছুটিতে বা অনুপস্থিত সেভ করতে Hifz_SkipReasons_Chhuti.sql স্ক্রিপ্টটা প্রথমে চালান।" };
         var hasPages = await HasSabakPagesAsync(con, null, ct);
         if (sabak is { Pages.Count: > 0 } && !hasPages)
             return new HifzResult { Error = "সবকের পৃষ্ঠা সেভ করতে Hifz_SabakPages.sql স্ক্রিপ্টটা প্রথমে চালান।" };
@@ -316,9 +326,9 @@ public sealed class HifzService
                         (SchoolID, EducationYearID, StudentID, StudentClassID, ClassID, EntryDate, RegistrationID, Notes, InsertDate{cols})
                     VALUES (@SchoolID, @Year, @StudentID, @SC, @ClassID, @Date, @Reg, @Notes, SYSDATETIME(){vals});
                     SELECT CAST(SCOPE_IDENTITY() AS INT);
-                    """.Replace("{cols}", ReasonWriteCols(noSabakCol, noAmukhtaCol, noTilawatCol))
-                      .Replace("{vals}", ReasonWriteVals(noSabakCol, noAmukhtaCol, noTilawatCol)), con, tx);
-                AddEntryParams(ins, session, request, day, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
+                    """.Replace("{cols}", ReasonWriteCols(noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol))
+                      .Replace("{vals}", ReasonWriteVals(noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol)), con, tx);
+                AddEntryParams(ins, session, request, day, noSabak, noAmukhta, noTilawat, noSat, noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol);
                 entryId = Convert.ToInt32(await ins.ExecuteScalarAsync(ct));
             }
             else
@@ -328,12 +338,12 @@ public sealed class HifzService
                     UPDATE dbo.Hifz_Daily_Entry
                     SET StudentClassID = @SC, ClassID = @ClassID, Notes = @Notes, UpdatedAt = SYSDATETIME(){reason}
                     WHERE HifzEntryID = @Id
-                    """.Replace("{reason}", ReasonWriteSets(noSabakCol, noAmukhtaCol, noTilawatCol)), con, tx);
+                    """.Replace("{reason}", ReasonWriteSets(noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol)), con, tx);
                 upd.Parameters.Add("@Id", SqlDbType.Int).Value = entryId;
                 upd.Parameters.Add("@SC", SqlDbType.Int).Value = request.StudentClassID > 0 ? request.StudentClassID : DBNull.Value;
                 upd.Parameters.Add("@ClassID", SqlDbType.Int).Value = request.ClassID > 0 ? request.ClassID : DBNull.Value;
                 upd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (object?)EmptyToNull(request.Notes) ?? DBNull.Value;
-                AddReasonParams(upd, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
+                AddReasonParams(upd, noSabak, noAmukhta, noTilawat, noSat, noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol);
                 await upd.ExecuteNonQueryAsync(ct);
                 await using var wipe = new SqlCommand(
                     (hasPages
@@ -383,7 +393,7 @@ public sealed class HifzService
                 }
             }
 
-            if (request.SatSabak is { ParaNo: >= 1 and <= 30 } sat)
+            if (noSat is null && request.SatSabak is { ParaNo: >= 1 and <= 30 } sat)
             {
                 var pages = (sat.Pages ?? []).Where(p => p is >= 1 and <= 20).Distinct().OrderBy(p => p).ToList();
                 var quality = HifzFormat.IsQuality(sat.Quality) ? sat.Quality : "Uttam";
@@ -579,15 +589,16 @@ public sealed class HifzService
         dto.MonthEntryDays = daily.Count(d =>
             d.SabakLines > 0 || d.SatPages > 0 || d.AmukhtaParas > 0 || d.TilawatParas > 0
             || !string.IsNullOrWhiteSpace(d.NoSabakReason) || !string.IsNullOrWhiteSpace(d.NoAmukhtaReason)
-            || !string.IsNullOrWhiteSpace(d.NoTilawatReason) || sabinaByDate.ContainsKey(d.Date));
+            || !string.IsNullOrWhiteSpace(d.NoTilawatReason) || !string.IsNullOrWhiteSpace(d.NoSatReason)
+            || sabinaByDate.ContainsKey(d.Date));
         dto.MonthSabakText = HifzFormat.FormatParaPageLine(dto.MonthSabakLines, bangla);
         dto.MonthSabakLinesText = HifzFormat.FormatLinesCount(dto.MonthSabakLines, bangla);
         var avg = dto.MonthEntryDays > 0 ? (int)Math.Round(dto.MonthSabakLines / (double)dto.MonthEntryDays) : 0;
         dto.MonthAverageText = HifzFormat.FormatParaPageLine(avg, bangla);
         dto.MonthAmukhtaParas = daily.Sum(d => d.AmukhtaParas);
-        dto.UttamDays = daily.Count(d => d.SatQuality == "Uttam");
-        dto.MadhyamDays = daily.Count(d => d.SatQuality == "Madhyam");
-        dto.PunorabrittiDays = daily.Count(d => d.SatQuality == "Punorabritti");
+        dto.UttamDays = daily.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Uttam");
+        dto.MadhyamDays = daily.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Madhyam");
+        dto.PunorabrittiDays = daily.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Punorabritti");
 
         var weeks = new List<HifzWeekPointDto>();
         for (var i = 0; i < daily.Length; i += 7)
@@ -610,6 +621,7 @@ public sealed class HifzService
                     : HifzFormat.FormatParaPageLine(d.SabakLines, bangla, bangla ? "—" : "—"),
                 SatPages = d.SatPages,
                 SatQuality = d.SatQuality,
+                NoSatReason = d.NoSatReason,
                 AmukhtaParas = d.AmukhtaParas,
                 NoAmukhtaReason = d.NoAmukhtaReason,
                 AmukhtaText = HifzFormat.FormatRevisionAmount(d.AmukhtaParas, d.NoAmukhtaReason, bangla),
@@ -1178,8 +1190,8 @@ public sealed class HifzService
 
     private static void AddEntryParams(
         SqlCommand cmd, SessionSnapshot session, SaveHifzEntryRequest request, DateTime day,
-        string? noSabak, string? noAmukhta, string? noTilawat,
-        bool noSabakCol, bool noAmukhtaCol, bool noTilawatCol)
+        string? noSabak, string? noAmukhta, string? noTilawat, string? noSat,
+        bool noSabakCol, bool noAmukhtaCol, bool noTilawatCol, bool noSatCol)
     {
         cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
         cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
@@ -1189,19 +1201,19 @@ public sealed class HifzService
         cmd.Parameters.Add("@Date", SqlDbType.Date).Value = day;
         cmd.Parameters.Add("@Reg", SqlDbType.Int).Value = session.RegistrationID;
         cmd.Parameters.Add("@Notes", SqlDbType.NVarChar, 500).Value = (object?)EmptyToNull(request.Notes) ?? DBNull.Value;
-        AddReasonParams(cmd, noSabak, noAmukhta, noTilawat, noSabakCol, noAmukhtaCol, noTilawatCol);
+        AddReasonParams(cmd, noSabak, noAmukhta, noTilawat, noSat, noSabakCol, noAmukhtaCol, noTilawatCol, noSatCol);
     }
 
-    private static string ReasonWriteCols(bool sabak, bool amukhta, bool tilawat) =>
-        (sabak ? ", NoSabakReason" : "") + (amukhta ? ", NoAmukhtaReason" : "") + (tilawat ? ", NoTilawatReason" : "");
+    private static string ReasonWriteCols(bool sabak, bool amukhta, bool tilawat, bool sat) =>
+        (sabak ? ", NoSabakReason" : "") + (amukhta ? ", NoAmukhtaReason" : "") + (tilawat ? ", NoTilawatReason" : "") + (sat ? ", NoSatReason" : "");
 
-    private static string ReasonWriteVals(bool sabak, bool amukhta, bool tilawat) =>
-        (sabak ? ", @NoSabak" : "") + (amukhta ? ", @NoAmukhta" : "") + (tilawat ? ", @NoTilawat" : "");
+    private static string ReasonWriteVals(bool sabak, bool amukhta, bool tilawat, bool sat) =>
+        (sabak ? ", @NoSabak" : "") + (amukhta ? ", @NoAmukhta" : "") + (tilawat ? ", @NoTilawat" : "") + (sat ? ", @NoSat" : "");
 
-    private static string ReasonWriteSets(bool sabak, bool amukhta, bool tilawat) =>
-        (sabak ? ", NoSabakReason = @NoSabak" : "") + (amukhta ? ", NoAmukhtaReason = @NoAmukhta" : "") + (tilawat ? ", NoTilawatReason = @NoTilawat" : "");
+    private static string ReasonWriteSets(bool sabak, bool amukhta, bool tilawat, bool sat) =>
+        (sabak ? ", NoSabakReason = @NoSabak" : "") + (amukhta ? ", NoAmukhtaReason = @NoAmukhta" : "") + (tilawat ? ", NoTilawatReason = @NoTilawat" : "") + (sat ? ", NoSatReason = @NoSat" : "");
 
-    private static void AddReasonParams(SqlCommand cmd, string? noSabak, string? noAmukhta, string? noTilawat, bool sabak, bool amukhta, bool tilawat)
+    private static void AddReasonParams(SqlCommand cmd, string? noSabak, string? noAmukhta, string? noTilawat, string? noSat, bool sabak, bool amukhta, bool tilawat, bool sat)
     {
         if (sabak)
             cmd.Parameters.Add("@NoSabak", SqlDbType.NVarChar, 40).Value = (object?)noSabak ?? DBNull.Value;
@@ -1209,6 +1221,8 @@ public sealed class HifzService
             cmd.Parameters.Add("@NoAmukhta", SqlDbType.NVarChar, 40).Value = (object?)noAmukhta ?? DBNull.Value;
         if (tilawat)
             cmd.Parameters.Add("@NoTilawat", SqlDbType.NVarChar, 40).Value = (object?)noTilawat ?? DBNull.Value;
+        if (sat)
+            cmd.Parameters.Add("@NoSat", SqlDbType.NVarChar, 40).Value = (object?)noSat ?? DBNull.Value;
     }
 
     private async Task<string> ReasonColumnsSql(SqlConnection con, SqlTransaction? tx, string alias, CancellationToken ct)
@@ -1221,6 +1235,8 @@ public sealed class HifzService
             parts.Add(prefix + "NoAmukhtaReason");
         if (await HasNoTilawatReasonAsync(con, tx, ct))
             parts.Add(prefix + "NoTilawatReason");
+        if (await HasNoSatReasonAsync(con, tx, ct))
+            parts.Add(prefix + "NoSatReason");
         return parts.Count == 0 ? "" : ", " + string.Join(", ", parts);
     }
 
@@ -1235,6 +1251,7 @@ public sealed class HifzService
         slot.NoSabakReason = ReadReason(r, "NoSabakReason");
         slot.NoAmukhtaReason = ReadReason(r, "NoAmukhtaReason");
         slot.NoTilawatReason = ReadReason(r, "NoTilawatReason");
+        slot.NoSatReason = ReadReason(r, "NoSatReason");
     }
 
     private async Task<bool> HasNoSabakReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
@@ -1246,6 +1263,9 @@ public sealed class HifzService
     private async Task<bool> HasNoTilawatReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
         await HasReasonColumnAsync(con, tx, "NoTilawatReason", ct);
 
+    private async Task<bool> HasNoSatReasonAsync(SqlConnection con, SqlTransaction? tx, CancellationToken ct) =>
+        await HasReasonColumnAsync(con, tx, "NoSatReason", ct);
+
     private async Task<bool> HasReasonColumnAsync(SqlConnection con, SqlTransaction? tx, string column, CancellationToken ct)
     {
         var cache = column switch
@@ -1253,6 +1273,7 @@ public sealed class HifzService
             "NoSabakReason" => _hasNoSabakReason,
             "NoAmukhtaReason" => _hasNoAmukhtaReason,
             "NoTilawatReason" => _hasNoTilawatReason,
+            "NoSatReason" => _hasNoSatReason,
             _ => -2
         };
         if (cache == -2)
@@ -1268,6 +1289,7 @@ public sealed class HifzService
             case "NoSabakReason": _hasNoSabakReason = found; break;
             case "NoAmukhtaReason": _hasNoAmukhtaReason = found; break;
             case "NoTilawatReason": _hasNoTilawatReason = found; break;
+            case "NoSatReason": _hasNoSatReason = found; break;
         }
         return found == 1;
     }

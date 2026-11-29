@@ -103,27 +103,49 @@
                     <span>@Locale.T("hifz.satSabak")</span>
                     <em class="hifz-badge is-soft">@Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(satPara) : satPara.ToString())</em>
                 </h2>
-                <p class="hifz-muted">@Locale.T("hifz.satHint")</p>
-                <div class="hifz-page-grid">
-                    @for (var p = 1; p <= 20; p++)
-                    {
-                        var page = p;
-                        var locked = page > satMaxPage;
-                        var on = satPages.Contains(page);
-                        <button type="button" class="hifz-cell @(on ? "is-on" : null) @(locked ? "is-locked" : null)" disabled="@locked" @onclick="() => ToggleSat(page)">
-                            @(Locale.IsBengali ? HifzFormat.ToBn(page) : page.ToString())
-                        </button>
-                    }
-                </div>
                 <div class="hifz-q-row">
-                    <span>@Locale.T("hifz.quality")</span>
+                    <span>@Locale.T("hifz.satStatus")</span>
                     <div class="hifz-q">
-                        @foreach (var (key, label) in Qualities)
-                        {
-                            <button type="button" class="hifz-chip @(satQuality == key ? "is-on" : null)" @onclick="() => satQuality = key">@label</button>
-                        }
+                        <button type="button" class="hifz-chip @(satGiven ? "is-on" : null)" @onclick="SetSatGiven">@Locale.T("hifz.satYes")</button>
+                        <button type="button" class="hifz-chip @(!satGiven ? "is-on" : null)" @onclick="SetSatMissing">@Locale.T("hifz.satNo")</button>
                     </div>
                 </div>
+                @if (satGiven)
+                {
+                    <p class="hifz-muted">@Locale.T("hifz.satHint")</p>
+                    <div class="hifz-page-grid">
+                        @for (var p = 1; p <= 20; p++)
+                        {
+                            var page = p;
+                            var locked = page > satMaxPage;
+                            var on = satPages.Contains(page);
+                            <button type="button" class="hifz-cell @(on ? "is-on" : null) @(locked ? "is-locked" : null)" disabled="@locked" @onclick="() => ToggleSat(page)">
+                                @(Locale.IsBengali ? HifzFormat.ToBn(page) : page.ToString())
+                            </button>
+                        }
+                    </div>
+                    <div class="hifz-q-row">
+                        <span>@Locale.T("hifz.quality")</span>
+                        <div class="hifz-q">
+                            @foreach (var (key, label) in Qualities)
+                            {
+                                <button type="button" class="hifz-chip @(satQuality == key ? "is-on" : null)" @onclick="() => satQuality = key">@label</button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="hifz-q-row">
+                        <span>@Locale.T("hifz.noSabakWhy")</span>
+                        <div class="hifz-q">
+                            @foreach (var key in HifzFormat.NoSabakReasons)
+                            {
+                                <button type="button" class="hifz-chip @(noSatReason == key ? "is-on" : null)" @onclick="() => noSatReason = key">@HifzFormat.NoSabakLabel(key, Locale.IsBengali)</button>
+                            }
+                        </div>
+                    </div>
+                }
             </section>
 
             <section class="hifz-card">
@@ -401,6 +423,8 @@
     private int satMaxPage = 20;
     private HashSet<int> satPages = [];
     private string satQuality = "Uttam";
+    private bool satGiven = true;
+    private string? noSatReason;
     private Dictionary<int, string> amukhta = new();
     private int amukhtaFocus;
     private bool amukhtaGiven = true;
@@ -662,10 +686,22 @@
                 sabakQuality = "Uttam";
                 lastHint = null;
             }
-            satQuality = entry.SatSabak?.Quality ?? "Uttam";
-            satPages = entry.SatSabak is { Pages.Count: > 0 } sat
-                ? sat.Pages.ToHashSet()
-                : [];
+            if (!string.IsNullOrWhiteSpace(entry.NoSatReason) && entry.SatSabak is null)
+            {
+                satGiven = false;
+                noSatReason = HifzFormat.IsNoSabakReason(entry.NoSatReason) ? entry.NoSatReason : "Deyni";
+                satQuality = "Uttam";
+                satPages = [];
+            }
+            else
+            {
+                satGiven = true;
+                noSatReason = null;
+                satQuality = entry.SatSabak?.Quality ?? "Uttam";
+                satPages = entry.SatSabak is { Pages.Count: > 0 } sat
+                    ? sat.Pages.ToHashSet()
+                    : [];
+            }
             RefreshSatLimits();
             if (!string.IsNullOrWhiteSpace(entry.NoAmukhtaReason) && !entry.Revisions.Any(r => r.Kind == "Amukhta"))
             {
@@ -871,6 +907,19 @@
         TouchSabak();
     }
 
+    private void SetSatGiven()
+    {
+        satGiven = true;
+        noSatReason = null;
+    }
+
+    private void SetSatMissing()
+    {
+        satGiven = false;
+        if (!HifzFormat.IsNoSabakReason(noSatReason))
+            noSatReason = "Deyni";
+    }
+
     private void ToggleSat(int page)
     {
         if (page > satMaxPage) return;
@@ -951,6 +1000,11 @@
             ShowPopup(Locale.T("hifz.needTilawatReason"), true);
             return;
         }
+        if (!satGiven && !HifzFormat.IsNoSabakReason(noSatReason))
+        {
+            ShowPopup(Locale.T("hifz.needSatReason"), true);
+            return;
+        }
         busy = true;
         try
         {
@@ -970,6 +1024,7 @@
                 NoSabakReason = sabakGiven ? null : noSabakReason,
                 NoAmukhtaReason = amukhtaGiven ? null : noAmukhtaReason,
                 NoTilawatReason = tilawatGiven ? null : noTilawatReason,
+                NoSatReason = satGiven ? null : noSatReason,
                 Sabak = sabakGiven
                     ? new HifzSabakDto
                     {
@@ -978,7 +1033,9 @@
                         Quality = sabakQuality
                     }
                     : null,
-                SatSabak = new HifzSatSabakDto { ParaNo = satPara, Pages = satPages.OrderBy(x => x).ToList(), Quality = satQuality },
+                SatSabak = satGiven
+                    ? new HifzSatSabakDto { ParaNo = satPara, Pages = satPages.OrderBy(x => x).ToList(), Quality = satQuality }
+                    : null,
                 Revisions = revisions
             });
             if (r.Succeeded) ShowPopup(r.Message ?? Locale.T("hifz.savedEntry"), false);

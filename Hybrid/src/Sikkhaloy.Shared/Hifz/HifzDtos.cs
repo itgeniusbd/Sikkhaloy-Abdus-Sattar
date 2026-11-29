@@ -112,6 +112,7 @@ public sealed class HifzEntryDto
     public string? NoSabakReason { get; set; }
     public string? NoAmukhtaReason { get; set; }
     public string? NoTilawatReason { get; set; }
+    public string? NoSatReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -131,6 +132,7 @@ public sealed class SaveHifzEntryRequest
     public string? NoSabakReason { get; set; }
     public string? NoAmukhtaReason { get; set; }
     public string? NoTilawatReason { get; set; }
+    public string? NoSatReason { get; set; }
     public HifzSabakDto? Sabak { get; set; }
     public HifzSatSabakDto? SatSabak { get; set; }
     public List<HifzRevisionDto> Revisions { get; set; } = [];
@@ -153,6 +155,7 @@ public sealed class HifzDayPointDto
     public string? NoSabakReason { get; set; }
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
+    public string? NoSatReason { get; set; }
     public double AmukhtaParas { get; set; }
     public string? NoAmukhtaReason { get; set; }
     public double TilawatParas { get; set; }
@@ -175,6 +178,7 @@ public sealed class HifzDayRowDto
     public string? NoSabakReason { get; set; }
     public int SatPages { get; set; }
     public string? SatQuality { get; set; }
+    public string? NoSatReason { get; set; }
     public double AmukhtaParas { get; set; }
     public string AmukhtaText { get; set; } = "";
     public string? NoAmukhtaReason { get; set; }

@@ -238,7 +238,7 @@
                                 }
                                 @if (ShowSatCol)
                                 {
-                                    <td class="@MetricClass(SatText(d))">@SatText(d)</td>
+                                    <td class="@MetricClass(SatText(d), d.NoSatReason)">@SatText(d)</td>
                                 }
                                 @if (ShowAmukhtaCol)
                                 {
@@ -453,7 +453,7 @@
         d.SabakLines > 0 || !string.IsNullOrWhiteSpace(d.NoSabakReason);
 
     private static bool HasSat(HifzDayRowDto d) =>
-        d.SatPages > 0 || !string.IsNullOrWhiteSpace(d.SatQuality);
+        d.SatPages > 0 || !string.IsNullOrWhiteSpace(d.SatQuality) || !string.IsNullOrWhiteSpace(d.NoSatReason);
 
     private static bool HasRev(HifzDayRowDto d) =>
         d.AmukhtaParas > 0 || d.TilawatParas > 0
@@ -497,7 +497,9 @@
         var max = Math.Max(days.Select(d => (double)d.SatPages).DefaultIfEmpty(0).Max(), 1);
         foreach (var d in days)
         {
-            if (d.SatPages > 0)
+            if (!string.IsNullOrWhiteSpace(d.NoSatReason))
+                yield return new SeriesRow(d.Date, "is-skip", 0, SatText(d));
+            else if (d.SatPages > 0)
             {
                 var css = d.SatQuality switch
                 {
@@ -561,9 +563,9 @@
             var parts = new List<string>
             {
                 Locale.T("hifz.chartTotal", pageText),
-                $"{Locale.T("hifz.uttam")} {Num(days.Count(d => d.SatQuality == "Uttam"))}",
-                $"{Locale.T("hifz.madhyam")} {Num(days.Count(d => d.SatQuality == "Madhyam"))}",
-                $"{Locale.T("hifz.punorabritti")} {Num(days.Count(d => d.SatQuality == "Punorabritti"))}"
+                $"{Locale.T("hifz.uttam")} {Num(days.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Uttam"))}",
+                $"{Locale.T("hifz.madhyam")} {Num(days.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Madhyam"))}",
+                $"{Locale.T("hifz.punorabritti")} {Num(days.Count(d => string.IsNullOrWhiteSpace(d.NoSatReason) && d.SatQuality == "Punorabritti"))}"
             };
             if (ChartCompact)
                 parts.Add(Locale.T("hifz.chartCompact"));
@@ -595,10 +597,14 @@
         }
     }
 
-    private string SatText(HifzDayRowDto d) =>
-        d.SatPages > 0
-            ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " " + (Locale.IsBengali ? "পৃষ্ঠা" : "pages") + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali)
-            : "—";
+    private string SatText(HifzDayRowDto d)
+    {
+        if (!string.IsNullOrWhiteSpace(d.NoSatReason))
+            return HifzFormat.NoSabakLabel(d.NoSatReason, Locale.IsBengali);
+        if (d.SatPages > 0)
+            return (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " " + (Locale.IsBengali ? "পৃষ্ঠা" : "pages") + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali);
+        return "—";
+    }
 
     private RenderFragment SeriesLine(string css, double share, string label) => builder =>
     {
