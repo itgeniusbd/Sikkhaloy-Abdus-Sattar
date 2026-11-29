@@ -137,6 +137,79 @@ public static class HifzFormat
         return bangla ? ToBn((int)paras) + ".৫" : paras.ToString("0.0");
     }
 
+    public static string FormatParaList(IEnumerable<int>? paras, bool bangla)
+    {
+        var list = paras?.Where(p => p is >= 1 and <= TotalParas).Distinct().OrderBy(p => p).ToList() ?? [];
+        if (list.Count == 0)
+            return "—";
+        var parts = new List<string>();
+        for (var i = 0; i < list.Count; )
+        {
+            var a = list[i];
+            var j = i;
+            while (j + 1 < list.Count && list[j + 1] == list[j] + 1)
+                j++;
+            var b = list[j];
+            if (bangla)
+                parts.Add(a == b ? ToBn(a) : $"{ToBn(a)}–{ToBn(b)}");
+            else
+                parts.Add(a == b ? a.ToString() : $"{a}–{b}");
+            i = j + 1;
+        }
+        return (bangla ? "পারা " : "Para ") + string.Join(", ", parts);
+    }
+
+    private static readonly string[] MonthsBn =
+    [
+        "", "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    ];
+
+    public static string MonthName(int month, bool bangla) =>
+        month is >= 1 and <= 12
+            ? (bangla ? MonthsBn[month] : new DateTime(2000, month, 1).ToString("MMMM"))
+            : "";
+
+    public static string FormatDay(DateTime day, bool bangla)
+    {
+        day = day.Date;
+        return bangla
+            ? $"{ToBn(day.Day)} {MonthName(day.Month, true)} {ToBn(day.Year)}"
+            : day.ToString("d MMM yyyy");
+    }
+
+    public static string FormatDayRange(DateTime from, DateTime to, bool bangla)
+    {
+        from = from.Date;
+        to = to.Date;
+        if (to < from)
+            (from, to) = (to, from);
+        if (from == to)
+            return FormatDay(from, bangla);
+        if (from.Year == to.Year && from.Month == to.Month)
+            return bangla
+                ? $"{ToBn(from.Day)}–{ToBn(to.Day)} {MonthName(from.Month, true)} {ToBn(from.Year)}"
+                : $"{from:d}–{to:d MMM yyyy}";
+        if (from.Year == to.Year)
+            return bangla
+                ? $"{ToBn(from.Day)} {MonthName(from.Month, true)} – {ToBn(to.Day)} {MonthName(to.Month, true)} {ToBn(from.Year)}"
+                : $"{from:d MMM} – {to:d MMM yyyy}";
+        return FormatDay(from, bangla) + " – " + FormatDay(to, bangla);
+    }
+
+    public const int MaxProgressDays = 366;
+
+    public static (DateTime From, DateTime To) ClampProgressRange(DateTime from, DateTime to)
+    {
+        from = from.Date;
+        to = to.Date;
+        if (to < from)
+            (from, to) = (to, from);
+        if ((to - from).TotalDays > MaxProgressDays)
+            to = from.AddDays(MaxProgressDays);
+        return (from, to);
+    }
+
     public const int LinesPerHalfPage = 10;
 
     public static bool IsPagePortion(string? portion) =>

@@ -180,6 +180,7 @@ public sealed class HifzDayRowDto
     public double TilawatParas { get; set; }
     public string TilawatText { get; set; } = "";
     public string? NoTilawatReason { get; set; }
+    public string SabinaText { get; set; } = "";
 }
 
 public sealed class HifzProgressDto
@@ -193,6 +194,9 @@ public sealed class HifzProgressDto
     public string RollNo { get; set; } = "";
     public int Year { get; set; }
     public int Month { get; set; }
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate { get; set; }
+    public string RangeText { get; set; } = "";
     public int CoveredLines { get; set; }
     public int CompleteParas { get; set; }
     public int CompletionPercent { get; set; }

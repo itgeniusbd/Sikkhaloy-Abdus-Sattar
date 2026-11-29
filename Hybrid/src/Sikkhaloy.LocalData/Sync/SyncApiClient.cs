@@ -770,7 +770,7 @@ public interface ISyncApiClient
     Task<HifzResult> SaveHifzOpeningAsync(string accessToken, SaveHifzOpeningRequest request, CancellationToken cancellationToken = default);
     Task<HifzEntryDto> GetHifzEntryAsync(string accessToken, int studentId, DateTime date, CancellationToken cancellationToken = default);
     Task<HifzResult> SaveHifzEntryAsync(string accessToken, SaveHifzEntryRequest request, CancellationToken cancellationToken = default);
-    Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, int year, int month, string? lang = null, CancellationToken cancellationToken = default);
+    Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, DateTime from, DateTime to, string? lang = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class SyncApiClient : ISyncApiClient
@@ -5446,9 +5446,9 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
     public Task<HifzResult> SaveHifzEntryAsync(string accessToken, SaveHifzEntryRequest request, CancellationToken cancellationToken = default) =>
         PostForAsync<SaveHifzEntryRequest, HifzResult>(accessToken, "api/sync/hifz/entry", request, cancellationToken);
 
-    public Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, int year, int month, string? lang = null, CancellationToken cancellationToken = default)
+    public Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, DateTime from, DateTime to, string? lang = null, CancellationToken cancellationToken = default)
     {
-        var url = $"api/sync/hifz/progress?studentId={studentId}&year={year}&month={month}";
+        var url = $"api/sync/hifz/progress?studentId={studentId}&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}";
         if (!string.IsNullOrWhiteSpace(lang))
             url += "&lang=" + Uri.EscapeDataString(lang);
         return GetItemAsync<HifzProgressDto>(accessToken, url, cancellationToken);

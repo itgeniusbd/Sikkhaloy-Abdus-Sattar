@@ -80,7 +80,8 @@ public sealed class HifzController : ControllerBase
 
     [HttpGet("progress")]
     public async Task<ActionResult<HifzProgressDto>> Progress(
-        [FromQuery] int studentId, [FromQuery] int year, [FromQuery] int month, [FromQuery] string? lang, CancellationToken ct)
+        [FromQuery] int studentId, [FromQuery] int year, [FromQuery] int month,
+        [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] string? lang, CancellationToken ct)
     {
         var session = JwtTokenService.FromPrincipal(User);
         var assigned = session.SchoolID > 0 && await _hifz.IsAssignedAsync(session.SchoolID, ct);
@@ -100,7 +101,7 @@ public sealed class HifzController : ControllerBase
         }
 
         var bangla = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
-        return Ok(await _hifz.GetProgressAsync(session, studentId, year, month, bangla, ct));
+        return Ok(await _hifz.GetProgressAsync(session, studentId, year, month, from, to, bangla, ct));
     }
 
     private async Task<ActionResult?> OfficeAsync(SessionSnapshot session, string route, CancellationToken ct, bool alreadyAssigned = false)

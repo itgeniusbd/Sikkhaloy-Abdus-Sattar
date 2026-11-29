@@ -436,23 +436,22 @@ public sealed class HifzService
     }
 
     public async Task<HifzProgressDto> GetProgressAsync(
-        SessionSnapshot session, int studentId, int year, int month, bool bangla, CancellationToken ct)
+        SessionSnapshot session, int studentId, int year, int month, DateTime? from, DateTime? to, bool bangla, CancellationToken ct)
     {
+        var today = DateTime.Today;
+        var range = ResolveProgressRange(from, to, year, month, today);
+        var start = range.From;
+        var end = range.To.AddDays(1);
         var dto = new HifzProgressDto
         {
             Assigned = true,
             StudentID = studentId,
-            Year = year,
-            Month = month
+            Year = start.Year,
+            Month = start.Month,
+            FromDate = start,
+            ToDate = range.To,
+            RangeText = HifzFormat.FormatDayRange(start, range.To, bangla)
         };
-        var today = DateTime.Today;
-        if (year < 2000 || month is < 1 or > 12)
-        {
-            year = today.Year;
-            month = today.Month;
-            dto.Year = year;
-            dto.Month = month;
-        }
         var who = new HifzEntryDto { StudentID = studentId };
         await FillStudentAsync(session, who, ct);
         if (string.IsNullOrEmpty(who.StudentName) && string.IsNullOrEmpty(who.StudentCode))
@@ -484,12 +483,15 @@ public sealed class HifzService
             ? (bangla ? "পরে সবকে নতুন পারা নেই" : "No extra para from sabak")
             : (bangla ? "পরে সবকে " : "Later sabak ") + added.Count + (bangla ? " পারা (" : " para (") + FormatParaList(added, bangla) + ")";
 
-        var start = new DateTime(year, month, 1);
-        var end = start.AddMonths(1);
-        var daysInMonth = DateTime.DaysInMonth(year, month);
-        var daily = new HifzDayPointDto[daysInMonth];
-        for (var d = 1; d <= daysInMonth; d++)
-            daily[d - 1] = new HifzDayPointDto { Date = new DateTime(year, month, d) };
+        var dayCount = (range.To - start).Days + 1;
+        var daily = new HifzDayPointDto[dayCount];
+        for (var i = 0; i < dayCount; i++)
+            daily[i] = new HifzDayPointDto { Date = start.AddDays(i) };
+        HifzDayPointDto? Slot(DateTime day)
+        {
+            var i = (day.Date - start).Days;
+            return i >= 0 && i < daily.Length ? daily[i] : null;
+        }
 
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
@@ -511,9 +513,8 @@ public sealed class HifzService
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                var day = ((DateTime)r["EntryDate"]).Date;
-                if (day.Month != month) continue;
-                var slot = daily[day.Day - 1];
+                var slot = Slot(((DateTime)r["EntryDate"]).Date);
+                if (slot is null) continue;
                 slot.SabakLines = Convert.ToInt32(r["Lines"]);
                 if (!r.IsDBNull(r.GetOrdinal("Quality")))
                     slot.SatQuality = r["Quality"]?.ToString();
@@ -539,9 +540,9 @@ public sealed class HifzService
             await using var r = await pages.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                var day = ((DateTime)r[0]).Date;
-                if (day.Month == month)
-                    daily[day.Day - 1].SatPages = Convert.ToInt32(r[1]);
+                var slot = Slot(((DateTime)r[0]).Date);
+                if (slot is not null)
+                    slot.SatPages = Convert.ToInt32(r[1]);
             }
         }
 
@@ -561,19 +562,23 @@ public sealed class HifzService
             await using var r = await am.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                var day = ((DateTime)r[0]).Date;
-                if (day.Month != month) continue;
+                var slot = Slot(((DateTime)r[0]).Date);
+                if (slot is null) continue;
                 var add = r[2]?.ToString() is "FirstHalf" or "SecondHalf" ? 0.5 : 1;
                 if (r[1]?.ToString() == "Tilawat")
-                    daily[day.Day - 1].TilawatParas += add;
+                    slot.TilawatParas += add;
                 else
-                    daily[day.Day - 1].AmukhtaParas += add;
+                    slot.AmukhtaParas += add;
             }
         }
 
         dto.Daily = daily.ToList();
+        var sabinaByDate = await LoadSabinaByDateAsync(session, studentId, start, end, con, ct);
         dto.MonthSabakLines = daily.Sum(d => d.SabakLines);
-        dto.MonthEntryDays = daily.Count(d => d.SabakLines > 0 || d.SatPages > 0 || d.AmukhtaParas > 0 || d.TilawatParas > 0);
+        dto.MonthEntryDays = daily.Count(d =>
+            d.SabakLines > 0 || d.SatPages > 0 || d.AmukhtaParas > 0 || d.TilawatParas > 0
+            || !string.IsNullOrWhiteSpace(d.NoSabakReason) || !string.IsNullOrWhiteSpace(d.NoAmukhtaReason)
+            || !string.IsNullOrWhiteSpace(d.NoTilawatReason) || sabinaByDate.ContainsKey(d.Date));
         dto.MonthSabakText = HifzFormat.FormatParaPageLine(dto.MonthSabakLines, bangla);
         dto.MonthSabakLinesText = HifzFormat.FormatLinesCount(dto.MonthSabakLines, bangla);
         var avg = dto.MonthEntryDays > 0 ? (int)Math.Round(dto.MonthSabakLines / (double)dto.MonthEntryDays) : 0;
@@ -583,26 +588,16 @@ public sealed class HifzService
         dto.MadhyamDays = daily.Count(d => d.SatQuality == "Madhyam");
         dto.PunorabrittiDays = daily.Count(d => d.SatQuality == "Punorabritti");
 
-        // weekly amukhta: weeks starting on the 1st
         var weeks = new List<HifzWeekPointDto>();
-        for (var d = 1; d <= daysInMonth; d += 7)
+        for (var i = 0; i < daily.Length; i += 7)
         {
-            var to = Math.Min(d + 6, daysInMonth);
-            var sum = daily.Where(x => x.Date.Day >= d && x.Date.Day <= to).Sum(x => x.AmukhtaParas);
-            var label = bangla
-                ? $"{HifzFormat.ToBn(d)}–{HifzFormat.ToBn(to)}"
-                : $"{d}–{to}";
-            weeks.Add(new HifzWeekPointDto { Label = label, AmukhtaParas = sum });
+            var slice = daily.Skip(i).Take(7).ToArray();
+            var label = HifzFormat.FormatDayRange(slice[0].Date, slice[^1].Date, bangla);
+            weeks.Add(new HifzWeekPointDto { Label = label, AmukhtaParas = slice.Sum(x => x.AmukhtaParas) });
         }
         dto.WeeklyAmukhta = weeks;
 
-        var lastFrom = today.AddDays(-6);
         dto.LastDays = daily
-            .Concat(await LoadDayRowsOutsideAsync(session, studentId, lastFrom, start, end, con, ct))
-            .Where(d => d.Date >= lastFrom && d.Date <= today)
-            .GroupBy(d => d.Date)
-            .Select(g => g.First())
-            .OrderBy(d => d.Date)
             .Select(d => new HifzDayRowDto
             {
                 Date = d.Date,
@@ -619,7 +614,8 @@ public sealed class HifzService
                 AmukhtaText = HifzFormat.FormatRevisionAmount(d.AmukhtaParas, d.NoAmukhtaReason, bangla),
                 TilawatParas = d.TilawatParas,
                 NoTilawatReason = d.NoTilawatReason,
-                TilawatText = HifzFormat.FormatRevisionAmount(d.TilawatParas, d.NoTilawatReason, bangla)
+                TilawatText = HifzFormat.FormatRevisionAmount(d.TilawatParas, d.NoTilawatReason, bangla),
+                SabinaText = HifzFormat.FormatParaList(sabinaByDate.GetValueOrDefault(d.Date), bangla)
             })
             .ToList();
 
@@ -699,6 +695,61 @@ public sealed class HifzService
             ApplyReasons(r, extra[^1]);
         }
         return extra;
+    }
+
+
+    private static (DateTime From, DateTime To) ResolveProgressRange(
+        DateTime? from, DateTime? to, int year, int month, DateTime today)
+    {
+        DateTime a, b;
+        if (from is not null || to is not null)
+        {
+            a = (from ?? to ?? today).Date;
+            b = (to ?? from ?? today).Date;
+        }
+        else if (year >= 2000 && month is >= 1 and <= 12)
+        {
+            a = new DateTime(year, month, 1);
+            b = a.AddMonths(1).AddDays(-1);
+        }
+        else
+        {
+            b = today.Date;
+            a = b.AddDays(-6);
+        }
+        return HifzFormat.ClampProgressRange(a, b);
+    }
+
+    private static async Task<Dictionary<DateTime, List<int>>> LoadSabinaByDateAsync(
+        SessionSnapshot session, int studentId, DateTime from, DateTime toExclusive,
+        SqlConnection con, CancellationToken ct)
+    {
+        var map = new Dictionary<DateTime, List<int>>();
+        await using var cmd = new SqlCommand(
+            """
+            SELECT e.EntryDate, rv.ParaNo
+            FROM dbo.Hifz_Daily_Entry AS e
+            INNER JOIN dbo.Hifz_ParaRevision AS rv ON rv.HifzEntryID = e.HifzEntryID
+            WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
+              AND e.EntryDate >= @From AND e.EntryDate < @To
+              AND rv.Kind = N'Sabina' AND rv.ParaNo BETWEEN 1 AND 30
+            ORDER BY e.EntryDate, rv.ParaNo
+            """, con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
+        cmd.Parameters.Add("@From", SqlDbType.Date).Value = from.Date;
+        cmd.Parameters.Add("@To", SqlDbType.Date).Value = toExclusive.Date;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var day = ((DateTime)r["EntryDate"]).Date;
+            if (!map.TryGetValue(day, out var list))
+                map[day] = list = [];
+            var para = Convert.ToInt32(r["ParaNo"]);
+            if (!list.Contains(para))
+                list.Add(para);
+        }
+        return map;
     }
 
     private sealed class Position

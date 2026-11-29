@@ -17,12 +17,16 @@
         @if (ShowPeriod)
         {
             <div class="hifz-head hifz-noprint">
-                <div class="hifz-row">
-                    <label class="hifz-field is-inline">
-                        <span>@Locale.T("hifz.month")</span>
-                        <input type="month" value="@($"{year:0000}-{month:00}")" @onchange="OnMonth" />
+                <div class="hifz-row hifz-toolbar">
+                    <label class="hifz-field is-inline hifz-date-field">
+                        <span>@Locale.T("hifz.from")</span>
+                        <input type="date" value="@fromDate.ToString("yyyy-MM-dd")" @onchange="OnFrom" />
                     </label>
-                    <button type="button" class="hifz-btn" @onclick="ThisMonth">@Locale.T("hifz.thisMonth")</button>
+                    <label class="hifz-field is-inline hifz-date-field">
+                        <span>@Locale.T("hifz.to")</span>
+                        <input type="date" value="@toDate.ToString("yyyy-MM-dd")" @onchange="OnTo" />
+                    </label>
+                    <button type="button" class="hifz-btn" @onclick="ThisMonthAsync">@Locale.T("hifz.thisMonth")</button>
                     @if (AllowPrint)
                     {
                         <button type="button" class="hifz-btn" @onclick="PrintAsync">@PrintIco <span>@Locale.T("hifz.print")</span></button>
@@ -66,18 +70,70 @@
         </div>
         <p class="hifz-note">@data.OpeningSummary · @data.SabakAddedSummary</p>
 
+
         <div class="hifz-charts">
             <section class="hifz-card">
                 <h2>@Locale.T("hifz.chartSabak")</h2>
-                @SabakChart()
+                <div class="hifz-series">
+                    @foreach (var row in SabakSeries())
+                    {
+                        <div class="hifz-series-day @row.Css">
+                            <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                            @SeriesLine(row.Css, row.Share, row.Label)
+                        </div>
+                    }
+                    @if (!SabakSeries().Any())
+                    {
+                        <p class="hifz-muted">—</p>
+                    }
+                </div>
+                <p class="hifz-chart-total">@SabakPeriodTotal</p>
             </section>
             <section class="hifz-card">
                 <h2>@Locale.T("hifz.chartSat")</h2>
-                @SatChart()
+                <p class="hifz-legend">
+                    <span><i class="uttam"></i>@Locale.T("hifz.uttam")</span>
+                    <span><i class="madhyam"></i>@Locale.T("hifz.madhyam")</span>
+                    <span><i class="punor"></i>@Locale.T("hifz.punorabritti")</span>
+                </p>
+                <div class="hifz-series">
+                    @foreach (var row in SatSeries())
+                    {
+                        <div class="hifz-series-day @row.Css">
+                            <span class="hifz-series-date">@ShortDate(row.Date)</span>
+                            @SeriesLine(row.Css, row.Share, row.Label)
+                        </div>
+                    }
+                    @if (!SatSeries().Any())
+                    {
+                        <p class="hifz-muted">—</p>
+                    }
+                </div>
+                <p class="hifz-chart-total">@SatPeriodTotal</p>
             </section>
             <section class="hifz-card">
                 <h2>@Locale.T("hifz.chartAmukhta")</h2>
-                @AmukhtaChart()
+                <div class="hifz-series">
+                    @foreach (var day in RevDays())
+                    {
+                        var maxA = RevMaxAmukhta;
+                        var maxT = RevMaxTilawat;
+                        var aCss = day.AmukhtaParas > 0 ? "is-on" : (!string.IsNullOrWhiteSpace(day.NoAmukhtaReason) ? "is-skip" : "is-empty");
+                        var tCss = day.TilawatParas > 0 ? "is-on" : (!string.IsNullOrWhiteSpace(day.NoTilawatReason) ? "is-skip" : "is-empty");
+                        <div class="hifz-series-day">
+                            <span class="hifz-series-date">@ShortDate(day.Date)</span>
+                            <div class="hifz-series-stack">
+                                @SeriesLine(aCss, day.AmukhtaParas / maxA, Locale.T("hifz.amukhta") + " " + ParaLabel(day.AmukhtaParas, day.NoAmukhtaReason))
+                                @SeriesLine(tCss, day.TilawatParas / maxT, Locale.T("hifz.tilawat") + " " + ParaLabel(day.TilawatParas, day.NoTilawatReason))
+                            </div>
+                        </div>
+                    }
+                    @if (!RevDays().Any())
+                    {
+                        <p class="hifz-muted">—</p>
+                    }
+                </div>
+                <p class="hifz-chart-total">@RevPeriodTotal</p>
             </section>
         </div>
 
@@ -108,7 +164,7 @@
         </section>
 
         <section class="hifz-card">
-            <h2>@Locale.T("hifz.last7")</h2>
+            <h2>@(string.IsNullOrWhiteSpace(data.RangeText) ? Locale.T("hifz.last7") : data.RangeText)</h2>
             <div class="hifz-table-wrap">
                 <table class="hifz-table">
                     <thead>
@@ -118,6 +174,7 @@
                             <th>@Locale.T("hifz.satSabak")</th>
                             <th>@Locale.T("hifz.amukhta")</th>
                             <th>@Locale.T("hifz.tilawat")</th>
+                            <th>@Locale.T("hifz.sabina")</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -129,11 +186,12 @@
                                 <td>@SatText(d)</td>
                                 <td class="@(string.IsNullOrWhiteSpace(d.NoAmukhtaReason) ? null : "hifz-miss")">@d.AmukhtaText</td>
                                 <td class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</td>
+                                <td>@d.SabinaText</td>
                             </tr>
                         }
                         @if (data.LastDays.Count == 0)
                         {
-                            <tr><td colspan="5">—</td></tr>
+                            <tr><td colspan="6">—</td></tr>
                         }
                     </tbody>
                 </table>
@@ -166,6 +224,10 @@
                                     <dt>@Locale.T("hifz.tilawat")</dt>
                                     <dd class="@(string.IsNullOrWhiteSpace(d.NoTilawatReason) ? null : "hifz-miss")">@d.TilawatText</dd>
                                 </div>
+                                <div>
+                                    <dt>@Locale.T("hifz.sabina")</dt>
+                                    <dd>@d.SabinaText</dd>
+                                </div>
                             </dl>
                         </article>
                     }
@@ -187,13 +249,15 @@
     [Parameter] public bool ShowPeriod { get; set; } = true;
     [Parameter] public int Year { get; set; }
     [Parameter] public int Month { get; set; }
+    [Parameter] public DateTime? From { get; set; }
+    [Parameter] public DateTime? To { get; set; }
 
     private HifzProgressDto? data;
     private bool busy;
     private string? error;
-    private int year = DateTime.Today.Year;
-    private int month = DateTime.Today.Month;
-    private int loadedFor;
+    private DateTime fromDate = DateTime.Today.AddDays(-6);
+    private DateTime toDate = DateTime.Today;
+    private string loadedKey = "";
 
     private static readonly MarkupString BookIco = Ico("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
     private static readonly MarkupString PrintIco = Ico("""<path d="M6 9V4h12v5M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/>""");
@@ -202,19 +266,33 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Year is >= 2000 && Month is >= 1 and <= 12)
-        {
-            year = Year;
-            month = Month;
-        }
+        ApplyIncomingPeriod();
         if (StudentId <= 0)
         {
             data = null;
+            loadedKey = "";
             return;
         }
-        if (loadedFor == StudentId && data is not null && data.Year == year && data.Month == month)
+        if (loadedKey == PeriodKey)
             return;
         await LoadAsync();
+    }
+
+    private string PeriodKey => $"{StudentId}:{fromDate:yyyyMMdd}:{toDate:yyyyMMdd}";
+
+    private void ApplyIncomingPeriod()
+    {
+        if (From is not null || To is not null)
+        {
+            var a = (From ?? To ?? DateTime.Today).Date;
+            var b = (To ?? From ?? DateTime.Today).Date;
+            (fromDate, toDate) = HifzFormat.ClampProgressRange(a, b);
+            return;
+        }
+        if (Year >= 2000 && Month is >= 1 and <= 12)
+            (fromDate, toDate) = HifzFormat.ClampProgressRange(
+                new DateTime(Year, Month, 1),
+                new DateTime(Year, Month, DateTime.DaysInMonth(Year, Month)));
     }
 
     private async Task LoadAsync()
@@ -226,8 +304,8 @@
         try
         {
             var lang = Locale.IsBengali ? "bn" : "en";
-            data = await Api.GetHifzProgressAsync(Session.AccessToken, StudentId, year, month, lang);
-            loadedFor = StudentId;
+            data = await Api.GetHifzProgressAsync(Session.AccessToken, StudentId, fromDate, toDate, lang);
+            loadedKey = PeriodKey;
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -245,78 +323,217 @@
         }
     }
 
-    private async Task OnMonth(ChangeEventArgs e)
+    private Task OnFrom(ChangeEventArgs e) => ChangeRangeAsync(ParseDay(e.Value), toDate);
+
+    private Task OnTo(ChangeEventArgs e) => ChangeRangeAsync(fromDate, ParseDay(e.Value));
+
+    private Task ThisMonthAsync()
     {
-        var raw = e.Value?.ToString() ?? "";
-        if (DateTime.TryParse(raw + "-01", out var d))
-        {
-            year = d.Year;
-            month = d.Month;
-            loadedFor = 0;
-            await LoadAsync();
-        }
+        var today = DateTime.Today;
+        return ChangeRangeAsync(
+            new DateTime(today.Year, today.Month, 1),
+            new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)));
     }
 
-    private async Task ThisMonth()
+    private async Task ChangeRangeAsync(DateTime from, DateTime to)
     {
-        year = DateTime.Today.Year;
-        month = DateTime.Today.Month;
-        loadedFor = 0;
+        (fromDate, toDate) = HifzFormat.ClampProgressRange(from, to);
+        loadedKey = "";
         await LoadAsync();
+    }
+
+    private static DateTime ParseDay(object? value)
+    {
+        var raw = value?.ToString() ?? "";
+        return DateTime.TryParse(raw, out var d) ? d.Date : DateTime.Today;
     }
 
     private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
 
-    private RenderFragment SabakChart()
+    private IReadOnlyList<HifzDayRowDto> PeriodDays => data?.LastDays ?? [];
+
+    private bool ChartCompact => PeriodDays.Count > 14;
+
+    private string ShortDate(DateTime day) =>
+        Locale.IsBengali
+            ? $"{HifzFormat.ToBn(day.Day)}/{HifzFormat.ToBn(day.Month)}"
+            : day.ToString("d/M");
+
+    private static bool HasSabak(HifzDayRowDto d) =>
+        d.SabakLines > 0 || !string.IsNullOrWhiteSpace(d.NoSabakReason);
+
+    private static bool HasSat(HifzDayRowDto d) =>
+        d.SatPages > 0 || !string.IsNullOrWhiteSpace(d.SatQuality);
+
+    private static bool HasRev(HifzDayRowDto d) =>
+        d.AmukhtaParas > 0 || d.TilawatParas > 0
+        || !string.IsNullOrWhiteSpace(d.NoAmukhtaReason) || !string.IsNullOrWhiteSpace(d.NoTilawatReason);
+
+    private IEnumerable<HifzDayRowDto> VisibleDays(Func<HifzDayRowDto, bool> has) =>
+        ChartCompact ? PeriodDays.Where(has) : PeriodDays;
+
+    private string ParaLabel(double paras, string? reason)
     {
-        var days = data?.Daily ?? [];
-        return b => b.AddMarkupContent(0, SvgBars(days.Select(d => (double)d.SabakLines), null, days.Select(d => d.Date.Day.ToString())));
+        var text = HifzFormat.FormatRevisionAmount(paras, reason, Locale.IsBengali);
+        if (HifzFormat.IsNoSabakReason(reason) || paras <= 0)
+            return text;
+        return Locale.T("hifz.paraUnit", text);
     }
 
-    private RenderFragment SatChart()
+    private string Num(int n) => Locale.IsBengali ? HifzFormat.ToBn(n) : n.ToString();
+
+    private static string BarWidth(double share) => $"{Math.Clamp((int)Math.Round(Math.Clamp(share, 0, 1) * 100), 0, 100)}%";
+
+    private readonly record struct SeriesRow(DateTime Date, string Css, double Share, string Label);
+
+    private IEnumerable<SeriesRow> SabakSeries()
     {
-        var days = data?.Daily ?? [];
-        return b => b.AddMarkupContent(0, SvgBars(days.Select(d => (double)d.SatPages), days.Select(d => d.SatQuality), days.Select(d => d.Date.Day.ToString())));
+        var days = VisibleDays(HasSabak).ToList();
+        var max = Math.Max(days.Select(d => (double)d.SabakLines).DefaultIfEmpty(0).Max(), 1);
+        foreach (var d in days)
+        {
+            if (d.SabakLines > 0)
+                yield return new SeriesRow(d.Date, "is-on", d.SabakLines / max, d.SabakText);
+            else if (!string.IsNullOrWhiteSpace(d.NoSabakReason))
+                yield return new SeriesRow(d.Date, "is-skip", 0, d.SabakText);
+            else
+                yield return new SeriesRow(d.Date, "is-empty", 0, "—");
+        }
+    }
+
+    private IEnumerable<SeriesRow> SatSeries()
+    {
+        var days = VisibleDays(HasSat).ToList();
+        var max = Math.Max(days.Select(d => (double)d.SatPages).DefaultIfEmpty(0).Max(), 1);
+        foreach (var d in days)
+        {
+            if (d.SatPages > 0)
+            {
+                var css = d.SatQuality switch
+                {
+                    "Uttam" => "is-uttam",
+                    "Madhyam" => "is-madhyam",
+                    "Punorabritti" => "is-punor",
+                    _ => "is-on"
+                };
+                yield return new SeriesRow(d.Date, css, d.SatPages / max, SatText(d));
+            }
+            else
+                yield return new SeriesRow(d.Date, "is-empty", 0, "—");
+        }
+    }
+
+    private IEnumerable<HifzDayRowDto> RevDays() => VisibleDays(HasRev);
+
+    private double RevMaxAmukhta => Math.Max(RevDays().Select(d => d.AmukhtaParas).DefaultIfEmpty(0).Max(), 1);
+
+    private double RevMaxTilawat => Math.Max(RevDays().Select(d => d.TilawatParas).DefaultIfEmpty(0).Max(), 1);
+
+    private string SabakPeriodTotal
+    {
+        get
+        {
+            var days = PeriodDays;
+            var given = days.Count(d => d.SabakLines > 0);
+            var skipped = days.Where(d => !string.IsNullOrWhiteSpace(d.NoSabakReason)).ToList();
+            var empty = days.Count - given - skipped.Count;
+            var total = data?.MonthSabakText is { Length: > 0 } text && text != "—"
+                ? text
+                : (Locale.IsBengali ? "০ পৃষ্ঠা" : "0 pages");
+            var parts = new List<string>
+            {
+                Locale.T("hifz.chartTotal", total),
+                Locale.T("hifz.chartGiven", Num(given)),
+                Locale.T("hifz.chartSkipped", Num(skipped.Count))
+            };
+            if (skipped.Count > 0)
+            {
+                var reasons = skipped
+                    .GroupBy(d => d.NoSabakReason!)
+                    .Select(g => $"{HifzFormat.NoSabakLabel(g.Key, Locale.IsBengali)} {Num(g.Count())}");
+                parts[^1] += " (" + string.Join(", ", reasons) + ")";
+            }
+            if (empty > 0)
+                parts.Add(Locale.T("hifz.chartEmpty", Num(empty)));
+            if (ChartCompact)
+                parts.Add(Locale.T("hifz.chartCompact"));
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string SatPeriodTotal
+    {
+        get
+        {
+            var days = PeriodDays;
+            var pages = days.Sum(d => d.SatPages);
+            var pageText = Locale.IsBengali ? $"{HifzFormat.ToBn(pages)} পৃষ্ঠা" : $"{pages} pages";
+            var parts = new List<string>
+            {
+                Locale.T("hifz.chartTotal", pageText),
+                $"{Locale.T("hifz.uttam")} {Num(days.Count(d => d.SatQuality == "Uttam"))}",
+                $"{Locale.T("hifz.madhyam")} {Num(days.Count(d => d.SatQuality == "Madhyam"))}",
+                $"{Locale.T("hifz.punorabritti")} {Num(days.Count(d => d.SatQuality == "Punorabritti"))}"
+            };
+            if (ChartCompact)
+                parts.Add(Locale.T("hifz.chartCompact"));
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string RevPeriodTotal
+    {
+        get
+        {
+            var days = PeriodDays;
+            var amu = days.Where(d => string.IsNullOrWhiteSpace(d.NoAmukhtaReason)).Sum(d => d.AmukhtaParas);
+            var til = days.Where(d => string.IsNullOrWhiteSpace(d.NoTilawatReason)).Sum(d => d.TilawatParas);
+            var amuSkip = days.Count(d => !string.IsNullOrWhiteSpace(d.NoAmukhtaReason));
+            var tilSkip = days.Count(d => !string.IsNullOrWhiteSpace(d.NoTilawatReason));
+            var parts = new List<string>
+            {
+                $"{Locale.T("hifz.amukhta")} · {Locale.T("hifz.chartTotal", ParaLabel(amu, null))}",
+                $"{Locale.T("hifz.tilawat")} · {Locale.T("hifz.chartTotal", ParaLabel(til, null))}"
+            };
+            if (amuSkip > 0)
+                parts.Add($"{Locale.T("hifz.amukhta")} {Locale.T("hifz.chartSkipped", Num(amuSkip))}");
+            if (tilSkip > 0)
+                parts.Add($"{Locale.T("hifz.tilawat")} {Locale.T("hifz.chartSkipped", Num(tilSkip))}");
+            if (ChartCompact)
+                parts.Add(Locale.T("hifz.chartCompact"));
+            return string.Join(" · ", parts);
+        }
     }
 
     private string SatText(HifzDayRowDto d) =>
         d.SatPages > 0
-            ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali)
+            ? (Locale.IsBengali ? HifzFormat.ToBn(d.SatPages) : d.SatPages.ToString()) + " " + (Locale.IsBengali ? "পৃষ্ঠা" : "pages") + " · " + HifzFormat.QualityLabel(d.SatQuality, Locale.IsBengali)
             : "—";
 
-    private RenderFragment AmukhtaChart()
+    private RenderFragment SeriesLine(string css, double share, string label) => builder =>
     {
-        var weeks = data?.WeeklyAmukhta ?? [];
-        return b => b.AddMarkupContent(0, SvgBars(weeks.Select(w => w.AmukhtaParas), null, weeks.Select(w => w.Label)));
-    }
-
-    private static string SvgBars(IEnumerable<double> values, IEnumerable<string?>? qualities, IEnumerable<string>? labels)
-    {
-        var vals = values.ToList();
-        var qs = qualities?.ToList();
-        var lbs = labels?.ToList() ?? Enumerable.Range(1, vals.Count).Select(i => i.ToString()).ToList();
-        if (vals.Count == 0) return """<svg class="hifz-chart" viewBox="0 0 100 80"><text x="8" y="40" fill="#94a3b8" font-size="6">—</text></svg>""";
-        var max = Math.Max(vals.Max(), 1);
-        const int w = 640, h = 160, pad = 20;
-        var gap = 2.0;
-        var bw = Math.Max(3, (w - pad * 2 - gap * (vals.Count - 1)) / vals.Count);
-        var sb = new System.Text.StringBuilder();
-        sb.Append($"""<svg class="hifz-chart" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img">""");
-        for (var i = 0; i < vals.Count; i++)
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "hifz-series-line");
+        builder.OpenElement(2, "div");
+        builder.AddAttribute(3, "class", "hifz-series-track");
+        if (share > 0 && css is not ("is-skip" or "is-empty"))
         {
-            var bh = (h - pad * 2) * (vals[i] / max);
-            var x = pad + i * (bw + gap);
-            var y = h - pad - bh;
-            var color = qs is null ? "#0f766e" : qs[i] switch
-            {
-                "Uttam" => "#0f766e",
-                "Madhyam" => "#d97706",
-                "Punorabritti" => "#dc2626",
-                _ => "#94a3b8"
-            };
-            sb.Append($"""<rect x="{x:0.##}" y="{y:0.##}" width="{bw:0.##}" height="{Math.Max(bh, vals[i] > 0 ? 2 : 0):0.##}" rx="2" fill="{color}"/>""");
+            builder.OpenElement(4, "span");
+            builder.AddAttribute(5, "class", "hifz-series-fill " + css);
+            builder.AddAttribute(6, "style", "width:" + BarWidth(share));
+            builder.CloseElement();
         }
-        sb.Append("</svg>");
-        return sb.ToString();
-    }
+        else if (css == "is-skip")
+        {
+            builder.OpenElement(4, "span");
+            builder.AddAttribute(5, "class", "hifz-series-fill is-skip");
+            builder.CloseElement();
+        }
+        builder.CloseElement();
+        builder.OpenElement(7, "span");
+        builder.AddAttribute(8, "class", "hifz-series-val");
+        builder.AddContent(9, label);
+        builder.CloseElement();
+        builder.CloseElement();
+    };
 }
