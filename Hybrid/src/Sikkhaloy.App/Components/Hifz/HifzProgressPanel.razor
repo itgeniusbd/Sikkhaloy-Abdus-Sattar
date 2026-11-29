@@ -16,11 +16,7 @@
     {
         <div class="hifz-head hifz-noprint">
             <div>
-                @if (ShowName)
-                {
-                    <p class="hifz-kicker">@data.StudentCode · @data.ClassName @(!string.IsNullOrWhiteSpace(data.RollNo) ? "· " + data.RollNo : "")</p>
-                    <h1>@BookIco @data.StudentName</h1>
-                }
+
             </div>
             <div class="hifz-row">
                 <label class="hifz-field">
@@ -36,7 +32,14 @@
         </div>
         @if (ShowName)
         {
-            <h2 class="hifz-print-name" style="display:none">@data.StudentName · @data.StudentCode</h2>
+            <h2 class="hifz-print-name">@data.StudentName · @data.StudentCode</h2>
+            <div class="hifz-who">
+                <span class="hifz-avatar">@(string.IsNullOrWhiteSpace(data.StudentName) ? "S" : data.StudentName.Trim()[..1])</span>
+                <div>
+                    <strong>@data.StudentName</strong>
+                    <span>@data.StudentCode @(!string.IsNullOrWhiteSpace(data.ClassName) ? "· " + data.ClassName : "") @(!string.IsNullOrWhiteSpace(data.RollNo) ? "· " + data.RollNo : "")</span>
+                </div>
+            </div>
         }
 
         <div class="hifz-kpis">
@@ -61,21 +64,24 @@
                 <p class="sub">@Locale.T("hifz.madhyam") @data.MadhyamDays · @Locale.T("hifz.punorabritti") @data.PunorabrittiDays</p>
             </article>
         </div>
-        <p class="hifz-muted" style="margin-top:10px">@data.OpeningSummary · @data.SabakAddedSummary</p>
+        <p class="hifz-note">@data.OpeningSummary · @data.SabakAddedSummary</p>
 
-        <section class="hifz-card">
-            <h2>@Locale.T("hifz.chartSabak")</h2>
-            @SabakChart()
-        </section>
-        <section class="hifz-card">
-            <h2>@Locale.T("hifz.chartSat")</h2>
-            @SatChart()
-        </section>
-        <section class="hifz-card">
-            <h2>@Locale.T("hifz.chartAmukhta")</h2>
-            @AmukhtaChart()
-        </section>
+        <div class="hifz-charts">
+            <section class="hifz-card">
+                <h2>@Locale.T("hifz.chartSabak")</h2>
+                @SabakChart()
+            </section>
+            <section class="hifz-card">
+                <h2>@Locale.T("hifz.chartSat")</h2>
+                @SatChart()
+            </section>
+            <section class="hifz-card">
+                <h2>@Locale.T("hifz.chartAmukhta")</h2>
+                @AmukhtaChart()
+            </section>
+        </div>
 
+        <div class="hifz-bottom">
         <section class="hifz-card">
             <h2>@Locale.T("hifz.paraMap")</h2>
             <div class="hifz-para-grid">
@@ -131,6 +137,7 @@
                 </table>
             </div>
         </section>
+        </div>
     }
     else if (data is { Found: false })
     {
