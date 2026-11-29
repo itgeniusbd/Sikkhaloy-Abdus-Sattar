@@ -329,7 +329,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 Section = r["Section"] is DBNull or null ? null : r["Section"].ToString()
             });
         }
-        return list.Where(x => HifzFormat.IsHifzClassName(x.ClassName)).ToList();
+        return list;
     }
 
     public async Task<HifzOpeningDto> GetOpeningAsync(SessionSnapshot session, int studentId, CancellationToken ct)
