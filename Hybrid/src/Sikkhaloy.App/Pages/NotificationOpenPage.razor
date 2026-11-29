@@ -1,0 +1,41 @@
+@page "/notifications"
+@layout BlankLayout
+@inject AppSession Session
+@inject NavigationManager Nav
+
+<p class="sp-empty" style="padding:2rem;text-align:center">...</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        var log = ReadLog(Nav.Uri);
+        string dest;
+        if (!Session.IsAuthenticated)
+            dest = "/login";
+        else if (Session.IsTeacher)
+            dest = "/teacher/notifications";
+        else if (Session.IsStudent)
+            dest = "/student/notifications";
+        else if (Session.IsDonor)
+            dest = "/donor/notifications";
+        else
+            dest = string.IsNullOrWhiteSpace(Session.HomePath) ? "/" : Session.HomePath;
+        if (log > 0 && dest is "/teacher/notifications" or "/student/notifications" or "/donor/notifications")
+            dest += "?log=" + log;
+        Nav.NavigateTo(dest, replace: true);
+    }
+
+    private static long ReadLog(string uri)
+    {
+        var query = new Uri(uri, UriKind.RelativeOrAbsolute).Query;
+        if (string.IsNullOrEmpty(query))
+            return 0;
+        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && kv[0] == "log" && long.TryParse(Uri.UnescapeDataString(kv[1]), out var id))
+                return id;
+        }
+        return 0;
+    }
+}
