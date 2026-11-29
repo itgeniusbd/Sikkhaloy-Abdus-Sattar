@@ -47,12 +47,25 @@ public sealed class HifzService
 
     private async Task<int> ResolveTeacherIdAsync(SessionSnapshot session, CancellationToken ct)
     {
-        if (session.TeacherID > 0)
-            return session.TeacherID;
         if (session.SchoolID <= 0 || session.RegistrationID <= 0)
             return 0;
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
+        if (session.TeacherID > 0)
+        {
+            await using var check = new SqlCommand("""
+SELECT TeacherID
+FROM dbo.Teacher
+WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID AND TeacherRegistrationID = @RegistrationID
+""", con);
+            check.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            check.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+            check.Parameters.Add("@RegistrationID", SqlDbType.Int).Value = session.RegistrationID;
+            var matched = await check.ExecuteScalarAsync(ct);
+            if (matched is not null && matched is not DBNull)
+                return Convert.ToInt32(matched);
+        }
+
         await using var cmd = new SqlCommand("""
 SELECT TOP 1 TeacherID
 FROM dbo.Teacher

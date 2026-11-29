@@ -657,6 +657,18 @@ WHERE UserName = @UserName
                     return Fail("login.notApproved");
             }
 
+            if (session.IsTeacher)
+            {
+                var teacher = await ReadTeacherProfileAsync(con, session.UserName, cancellationToken);
+                if (teacher is not null)
+                {
+                    session.TeacherID = teacher.Value.TeacherID;
+                    session.EmployeeID = teacher.Value.EmployeeID;
+                    if (!string.IsNullOrWhiteSpace(teacher.Value.DisplayName))
+                        session.DisplayName = teacher.Value.DisplayName;
+                }
+            }
+
             return new LoginResponse { Succeeded = true, Session = session };
         }
         catch (Exception)
@@ -741,7 +753,7 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID";
                     DisplayName = string.IsNullOrWhiteSpace(teacher.Value.DisplayName)
                         ? session.UserName
                         : teacher.Value.DisplayName,
-                    TeacherID = session.TeacherID > 0 ? session.TeacherID : teacher.Value.TeacherID,
+                    TeacherID = teacher.Value.TeacherID,
                     EmployeeID = teacher.Value.EmployeeID
                 }
             };
