@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace SmsService
@@ -26,6 +26,10 @@ namespace SmsService
             {
                 _provider = new SmsProviderNovocom();
             }
+            else if (provider == ProviderEnum.Automas)
+            {
+                _provider = new SmsProviderAutomas();
+            }
 
 
             if (providerMultiple == ProviderEnum.BanglaPhone)
@@ -39,6 +43,10 @@ namespace SmsService
             else if (providerMultiple == ProviderEnum.Novocom)
             {
                 _providerMultiple = new SmsProviderNovocom();
+            }
+            else if (providerMultiple == ProviderEnum.Automas)
+            {
+                _providerMultiple = new SmsProviderAutomas();
             }
         }
         public int SmsBalance()

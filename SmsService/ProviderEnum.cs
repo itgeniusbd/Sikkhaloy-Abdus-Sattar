@@ -1,9 +1,10 @@
-﻿namespace SmsService
+namespace SmsService
 {
     public enum ProviderEnum
     {
         BanglaPhone,
         GreenWeb,
-        Novocom
+        Novocom,
+        Automas
     }
 }
