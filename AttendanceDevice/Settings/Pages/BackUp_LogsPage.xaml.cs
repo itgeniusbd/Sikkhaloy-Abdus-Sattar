@@ -68,6 +68,51 @@ namespace AttendanceDevice.Settings.Pages
             LogDG.ItemsSource = data_filter();
         }
 
+        /// <summary>
+        /// Fix 5: "পরিষ্কার করুন" - remove duplicates, website-confirmed punches, and unreplayable items older
+        /// than N days (default 30), plus pending rows that can never upload. Shows counts by reason first.
+        /// </summary>
+        private void CleanupRecord_Button_Click(object sender, RoutedEventArgs e)
+        {
+            if (!int.TryParse(CleanupDaysTextBox.Text?.Trim(), out var days) || days < 1)
+                days = DeviceDataCleanup.DefaultCleanupDays;
+
+            var confirm = MessageBox.Show(
+                $"পরিষ্কার করুন (local PC only, server is not changed):\n\n" +
+                " - duplicate Device Data rows of the same punch\n" +
+                " - punches already saved on the website\n" +
+                $" - Device Data older than {days} days that can never be applied (user not on PC, attendance disabled, holiday,\n" +
+                "   exit outside window, invalid / no schedule, schedule off that day, Abs-only backups, already archived)\n" +
+                " - pending rows of DeviceIDs not on this PC, pending Abs the server reported as DeviceID not found\n\n" +
+                "Recent, still-applicable punches and unsent current rows are kept. Continue?",
+                "পরিষ্কার করুন",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            LoadingDH.IsOpen = true;
+            try
+            {
+                var report = DeviceDataCleanup.CleanupNow(days);
+                _log_Backups = LocalData.Instance.Get_Log_Backup();
+                LogDG.ItemsSource = data_filter();
+                MessageBox.Show(
+                    $"Removed {report.Total} item(s):\n{report.ToText(" - ")}\n\nStill in Device Data: {_log_Backups.Count}\nPending: {LocalData.Instance.GetPendingAttendanceCount()}",
+                    "পরিষ্কার করুন",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "পরিষ্কার করুন", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                LoadingDH.IsOpen = false;
+            }
+        }
+
         private void DeleteRecord_Button_Click(object sender, RoutedEventArgs e)
         {
             LoadingDH.IsOpen = true;
@@ -119,20 +164,27 @@ namespace AttendanceDevice.Settings.Pages
                 // 3) Upload ALL unsynced attendance (any date) in batches; drop only website-confirmed backups.
                 Progress("Uploading unsynced attendance...");
                 var push = await AttendanceWebsiteSync.PushPendingAsync(ins, Progress);
-                var cleared = LocalData.Instance.CleanupSyncedLogBackups();
+                var cleaned = DeviceDataCleanup.AutoPurge();
 
                 _log_Backups = LocalData.Instance.Get_Log_Backup();
                 LogDG.ItemsSource = data_filter();
 
+                var import = StartupHelper.LastImport ?? new DeviceImportReport();
+                var heldToday = TodayPendingQueue.CountForDate(LocalData.Instance.GetAttendanceDate());
+
+                // Fix 7: today's device logs and Device Data replay are reported separately.
                 MessageBox.Show(
-                    $"{deviceNote}\n" +
-                    $"Applied {replay.Applied} device log(s) to attendance{replay.AppliedByDateText}.\n" +
-                    $"Removed {cleared} device log(s) already saved on the website.\n" +
-                    $"Still in Device Data (backup): {_log_Backups.Count}.\n" +
+                    $"{deviceNote}\n\n" +
+                    $"Today's device punches: read {import.TodayLogsRead}, applied now {import.TodayApplied}" +
+                    $" (already applied earlier are not counted), waiting in Pending (today) {heldToday}.\n" +
+                    $"Older device punches: read {import.PastLogsRead}, applied {import.PastApplied}, kept in Device Data {import.PastBackedUp}.\n" +
+                    $"Device Data replay: applied {replay.Applied} backup punch(es){replay.AppliedByDateText}; still waiting {replay.StillWaiting}.\n" +
+                    $"Cleaned automatically: {cleaned.Total}" + (cleaned.Total > 0 ? "\n" + cleaned.ToText("   - ") : string.Empty) + "\n" +
+                    $"Still in Device Data (old data only): {_log_Backups.Count}.\n" +
                     $"Pending after upload: {LocalData.Instance.GetPendingAttendanceCount()}.\n\n{push.Message}",
                     "Sync Record",
                     MessageBoxButton.OK,
-                    push.TotalPushed > 0 || replay.Applied > 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    push.TotalPushed > 0 || replay.Applied > 0 || import.TodayApplied > 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
             }
             catch (Exception ex)
             {
@@ -169,9 +221,16 @@ namespace AttendanceDevice.Settings.Pages
 
                 progress?.Invoke("Downloading all device logs (chunked)...");
                 var ok = await StartupHelper.ImportFullDeviceHistoryAsync(connections, ins, progress);
+                var from = StartupHelper.LastImport?.ReadFrom;
+                var range = from.HasValue
+                    ? $"from {from.Value:dd-MMM-yy} to today"
+                    : "today only (no older logs on the device)";
+                // The device trims logs older than ~7 days after each successful import, so this is
+                // normally about the last 7 days, not years.
                 return ok
-                    ? $"Re-read and backed up the full device history (~{LocalData.FullDeviceHistoryDays} days back) plus today."
-                    : "Could not read every device - used the logs already on this PC.";
+                    ? $"Read every log the device still keeps ({range}; the device keeps about 7 days)."
+                    : "Could not read every device - used the logs already on this PC." +
+                      (StartupHelper.LastImport?.Warnings.Any() == true ? "\n" + string.Join("\n", StartupHelper.LastImport.Warnings) : string.Empty);
             }
             catch (Exception ex)
             {

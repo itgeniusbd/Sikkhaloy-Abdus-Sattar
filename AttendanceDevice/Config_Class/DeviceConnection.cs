@@ -68,13 +68,15 @@ namespace AttendanceDevice.Config_Class
 
                 if (userView == null)
                 {
-                    userView = new UserView
+                    ShowLivePunch(new UserView
                     {
                         Name = "User Not found on PC",
                         Enroll_Time = dt,
                         ImgLink = UserPhotoHelper.DefaultPhotoUri
-                    };
-                    ShowLivePunch(userView);
+                    });
+                    // Never drop it: today -> today queue (re-processed after the user list syncs), past -> backup.
+                    await LivePunchGate.WaitForImportAsync();
+                    await DeferOrBackupAsync(deviceId, dt, TodayPendingQueue.ReasonUserNotOnPc);
                     return;
                 }
 
@@ -97,6 +99,10 @@ namespace AttendanceDevice.Config_Class
 
                 ShowLivePunch(userView);
 
+                // Fix 1: while a device-log import runs (startup / reconnect), hold the live punch until the
+                // import has applied the earlier logs, so punches are applied in time order.
+                await LivePunchGate.WaitForImportAsync();
+
                 LocalData.Instance.EnsureScheduleDataForPunch();
                 _ = LocalData.Instance.EnsureScheduleBootstrapFromNetworkIfStaleAsync();
 
@@ -109,35 +115,35 @@ namespace AttendanceDevice.Config_Class
                 if (!LocalData.Instance.institution.Is_Device_Attendance_Enable)
                 {
                     reason = "Device Attendance Disable";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
                 // Student Attendance Disable
                 else if (isStuDisable)
                 {
                     reason = "Student Attendance Disable";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
                 // Employee Attendance Disable
                 else if (isEmpDisable)
                 {
                     reason = "Employee Attendance Disable";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
                 // Today Check
                 else if (dt.Date != attendanceDate)
                 {
                     reason = "Not Current Data";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
                 //Holiday attendance disable
                 else if (LocalData.Instance.institution.Is_Today_Holiday && !LocalData.Instance.institution.Holiday_NotActive)
                 {
                     reason = "Holiday attendance disable";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
 
@@ -147,7 +153,7 @@ namespace AttendanceDevice.Config_Class
                 if (activeSchedule == null)
                 {
                     reason = "No active schedule for this time";
-                    await LogBackupInsert(deviceId, dt, reason);
+                    await DeferOrBackupAsync(deviceId, dt, reason);
                     return;
                 }
 
@@ -170,7 +176,7 @@ namespace AttendanceDevice.Config_Class
                     if (!LocalData.TryGetScheduleTimes(activeSchedule, out var sStartTime, out var sLateTime, out var sEndTime))
                     {
                         reason = "Invalid schedule time on PC";
-                        await LogBackupInsert(deviceId, dt, reason);
+                        await DeferOrBackupAsync(deviceId, dt, reason);
                         return;
                     }
 
@@ -181,6 +187,7 @@ namespace AttendanceDevice.Config_Class
                             todayDeviceRecords, activeSchedule.ScheduleID, time))
                     {
                         StartupLogger.LogStage($"punch ignored (already applied to another schedule): device {deviceId} at {dt:HH:mm:ss}, target schedule {activeSchedule.ScheduleID}");
+                        TodayPendingQueue.Resolve(deviceId, dt);
                         return;
                     }
 
@@ -259,7 +266,7 @@ namespace AttendanceDevice.Config_Class
                                         attRecord.EntryTime))
                                 {
                                     reason = "Exit punch outside schedule window";
-                                    await LogBackupInsert(deviceId, dt, reason);
+                                    await DeferOrBackupAsync(deviceId, dt, reason);
                                     return;
                                 }
 
@@ -275,17 +282,19 @@ namespace AttendanceDevice.Config_Class
                     await db.SaveChangesAsync();
                 }
 
+                // Applied (or ignored as a duplicate of an applied punch): no longer waiting.
+                TodayPendingQueue.Resolve(deviceId, dt);
+
                 ScheduleDisplayHelper.ApplyTo(userView, activeSchedule);
                 ShowLivePunch(userView);
 
-                if (!this.IsSdkFullSupported)
-                {
-                    this.ClearAll_Logs();
-                }
+                // Fix 1: the device log is NEVER wiped after a live punch any more (it used to call
+                // ClearAll_Logs()/ClearGLog when DeleteAttlogByTime was unsupported, which destroyed today's
+                // punches that had not been imported yet). Old logs are trimmed only after a successful import.
             }
             catch (Exception e)
             {
-                // ignored
+                StartupLogger.LogFailure("live punch", e);
             }
         }
 
@@ -385,12 +394,27 @@ namespace AttendanceDevice.Config_Class
             }
         }
 
-        private static async Task<bool> BackupAlreadyExists(ModelContext db, int deviceId, string entryDate, string entryTime)
+        /// <summary>
+        /// Rule: today's punches never go to Device Data backup. A today punch that cannot be applied yet is
+        /// held in <see cref="TodayPendingQueue"/> (re-processed every sync cycle, shown on the Pending page);
+        /// only a past-date punch is written to Device Data.
+        /// </summary>
+        private async Task DeferOrBackupAsync(int deviceId, DateTime dt, string reason)
         {
-            return await db.attendanceLog_Backups.AnyAsync(b =>
-                b.DeviceID == deviceId &&
-                b.Entry_Date == entryDate &&
-                b.Entry_Time == entryTime);
+            if (dt.Date == LocalData.Instance.GetAttendanceDate().Date)
+            {
+                TodayPendingQueue.AddOrUpdate(deviceId, dt, reason);
+                return;
+            }
+
+            await LogBackupInsert(deviceId, dt, reason);
+        }
+
+        private static async Task<bool> BackupAlreadyExists(ModelContext db, int deviceId, string entryDate, DateTime dt)
+        {
+            // Same punch = same DeviceID + date + minute, whatever the reason or time format ("13:00:00" vs "01:00 PM").
+            var sameDevice = await db.attendanceLog_Backups.Where(b => b.DeviceID == deviceId).ToListAsync();
+            return DeviceDataCleanup.BackupExistsForMinute(sameDevice, deviceId, entryDate, dt.TimeOfDay);
         }
 
         private async Task LogBackupInsert(int deviceId, DateTime dt, string reason)
@@ -400,7 +424,7 @@ namespace AttendanceDevice.Config_Class
                 var entryDate = dt.ToString("dd-MMM-yy");
                 var entryTime = dt.ToShortTimeString();
 
-                if (await BackupAlreadyExists(db, deviceId, entryDate, entryTime))
+                if (await BackupAlreadyExists(db, deviceId, entryDate, dt))
                     return;
 
                 var logBackup = new AttendanceLog_Backup()
@@ -517,8 +541,8 @@ namespace AttendanceDevice.Config_Class
                 Returns.Code = 1;
                 Returns.IsSuccess = true;
 
-                this.IsSdkFullSupported = ClearPrevLog();
-
+                // Fix 1: no log deletion on connect. Old (> 7 days) logs are trimmed only after a successful
+                // import (TryTrimOldLogsAfterImport) and only when DeleteAttlogByTime is supported.
                 EnsureAttendanceEventHandler(newConnection: true);
 
                 return Returns;
@@ -915,6 +939,7 @@ namespace AttendanceDevice.Config_Class
                 var all = new List<LogView>();
                 var endExclusive = DateTime.Today.Date; // today is DownloadTodayLogs
                 var cursor = recoverFrom.Value.Date;
+                LastPrevReadFrom = cursor;
                 if (cursor >= endExclusive)
                     return all;
 
@@ -957,6 +982,7 @@ namespace AttendanceDevice.Config_Class
             }
 
             var toTime = DateTime.Today.Date;
+            LastPrevReadFrom = DateTime.Parse(fromTimeString).Date;
             return DownloadLogsInRange(DateTime.Parse(fromTimeString), toTime, prevLowerBoundFallback: prevLowerBound);
         }
 
@@ -1040,10 +1066,69 @@ namespace AttendanceDevice.Config_Class
             return logs.OrderBy(l => l.EntryDateTime).ToList();
         }
 
+        /// <summary>Earliest date the last DownloadPrevLogs call asked the device for (for the Sync dialog).</summary>
+        public DateTime? LastPrevReadFrom { get; private set; }
+
+        /// <summary>Last error text of <see cref="TryDownloadTodayLogs"/> (empty on success).</summary>
+        public string LastTodayReadError { get; private set; } = string.Empty;
+
+        /// <summary>Kept for old callers: returns today's logs (empty list on failure - prefer the Try* API).</summary>
         public List<LogView> DownloadTodayLogs()
         {
-            if (!IsConnected()) return new List<LogView>();
+            return TryDownloadTodayLogsWithRetry(out var logs) ? logs : new List<LogView>();
+        }
 
+        /// <summary>
+        /// Fix 2: read today's punches with up to <paramref name="attempts"/> tries, reconnecting between
+        /// tries. Returns false when the device could not be read (never an empty list that looks like
+        /// "nobody punched"), so callers do not mark today's logs as imported and Abs is not inserted.
+        /// </summary>
+        public bool TryDownloadTodayLogsWithRetry(out List<LogView> logs, int attempts = 3)
+        {
+            logs = new List<LogView>();
+            for (var attempt = 1; attempt <= attempts; attempt++)
+            {
+                if (attempt > 1)
+                {
+                    try
+                    {
+                        System.Threading.Thread.Sleep(1500 * (attempt - 1));
+                        if (!IsConnected())
+                            ConnectDevice();
+                    }
+                    catch (Exception ex)
+                    {
+                        StartupLogger.LogFailure($"today logs: reconnect ({Device?.DeviceIP})", ex);
+                    }
+                }
+
+                if (TryDownloadTodayLogs(out logs, out var error))
+                {
+                    LastTodayReadError = string.Empty;
+                    if (attempt > 1)
+                        StartupLogger.LogStage($"today logs: read OK on attempt {attempt} ({Device?.DeviceIP})");
+                    return true;
+                }
+
+                LastTodayReadError = error;
+                StartupLogger.LogStage($"today logs: attempt {attempt}/{attempts} failed ({Device?.DeviceIP}): {error}");
+            }
+
+            logs = new List<LogView>();
+            return false;
+        }
+
+        public bool TryDownloadTodayLogs(out List<LogView> result, out string error)
+        {
+            result = new List<LogView>();
+            error = string.Empty;
+            if (!IsConnected())
+            {
+                error = "device not connected";
+                return false;
+            }
+
+            var ok = false;
             var logs = new List<LogView>();
             axCZKEM1.EnableDevice(Machine.Number, false);
             try
@@ -1090,16 +1175,22 @@ namespace AttendanceDevice.Config_Class
 
                         logs.Add(log);
                     }
+                    ok = true;
                 }
                 else
                 {
                     var idwErrorCode = 0;
                     axCZKEM1.GetLastError(ref idwErrorCode);
-                    //check no data found or a error  
-                    if (idwErrorCode != 0)
+                    // ZK SDK: error 0 after a failed read = "no data in range" (nobody punched yet) - a real success.
+                    if (idwErrorCode == 0)
+                    {
+                        ok = true;
+                    }
+                    else
                     {
                         if (axCZKEM1.ReadGeneralLogData(Machine.Number))
                         {
+                            ok = true;
                             while (axCZKEM1.SSR_GetGeneralLogData(Machine.Number, out sdwEnrollNumber, out _, out _,
                                 out idwYear, out idwMonth, out idwDay, out idwHour, out idwMinute, out idwSecond,
                                 ref idWorkCode)) //get records from the memory
@@ -1125,18 +1216,29 @@ namespace AttendanceDevice.Config_Class
                             }
 
                         }
+                        else
+                        {
+                            var fallbackError = 0;
+                            axCZKEM1.GetLastError(ref fallbackError);
+                            ok = fallbackError == 0; // 0 = device holds no logs at all
+                            if (!ok)
+                                error = $"ReadTimeGLogData error {idwErrorCode}, ReadGeneralLogData error {fallbackError}";
+                        }
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignored
+                ok = false;
+                error = ex.Message;
             }
             finally
             {
-                axCZKEM1.EnableDevice(Machine.Number, true);
+                try { axCZKEM1.EnableDevice(Machine.Number, true); } catch { /* connection dropped */ }
             }
-            return logs.OrderBy(l => l.EntryDateTime).ToList();
+
+            result = logs.OrderBy(l => l.EntryDateTime).ToList();
+            return ok;
         }
 
         public bool ClearAllUsers()
@@ -1191,6 +1293,38 @@ namespace AttendanceDevice.Config_Class
 
             axCZKEM1.EnableDevice(Machine.Number, true);
             return isClear;
+        }
+
+        private static readonly Dictionary<string, DateTime> LastTrimDay = new Dictionary<string, DateTime>();
+
+        /// <summary>
+        /// Fix 1: trim device logs older than <see cref="PrevDayLogCountable"/> days, at most once per day per
+        /// device and only AFTER a successful import. Uses DeleteAttlogByTime only; when the device does not
+        /// support it nothing is deleted (ClearGLog / ClearAll_Logs is never used automatically).
+        /// </summary>
+        public void TryTrimOldLogsAfterImport()
+        {
+            try
+            {
+                var key = DeviceEventKey;
+                lock (LastTrimDay)
+                {
+                    if (LastTrimDay.TryGetValue(key, out var day) && day == DateTime.Today)
+                        return;
+                    LastTrimDay[key] = DateTime.Today;
+                }
+
+                if (!IsConnected())
+                    return;
+                IsSdkFullSupported = ClearPrevLog();
+                StartupLogger.LogStage(IsSdkFullSupported
+                    ? $"device logs: trimmed logs older than {PrevDayLogCountable} days ({Device?.DeviceIP})"
+                    : $"device logs: DeleteAttlogByTime not supported - device log kept as is ({Device?.DeviceIP})");
+            }
+            catch (Exception ex)
+            {
+                StartupLogger.LogFailure("device logs: trim", ex);
+            }
         }
 
         public bool ClearPrevLog()
@@ -1592,4 +1726,57 @@ namespace AttendanceDevice.Config_Class
     }
 
 
+    /// <summary>
+    /// Fix 1: live punches that arrive while a device-log import is running wait until the import has
+    /// applied the older logs (bounded wait, so a hung import can never lose a live punch).
+    /// </summary>
+    internal static class LivePunchGate
+    {
+        private static readonly object Sync = new object();
+        private static int _running;
+        private static TaskCompletionSource<bool> _done = CreateCompleted();
+
+        private static TaskCompletionSource<bool> CreateCompleted()
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            tcs.TrySetResult(true);
+            return tcs;
+        }
+
+        public static void BeginImport()
+        {
+            lock (Sync)
+            {
+                if (_running++ == 0)
+                    _done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public static void EndImport()
+        {
+            lock (Sync)
+            {
+                if (_running == 0)
+                    return;
+                if (--_running == 0)
+                    _done.TrySetResult(true);
+            }
+        }
+
+        public static bool IsImporting
+        {
+            get { lock (Sync) return _running > 0; }
+        }
+
+        public static async Task WaitForImportAsync(int maxWaitMs = 180000)
+        {
+            Task wait;
+            lock (Sync)
+                wait = _done.Task;
+            if (wait.IsCompleted)
+                return;
+            StartupLogger.LogStage("live punch: waiting for device-log import to finish");
+            await Task.WhenAny(wait, Task.Delay(maxWaitMs));
+        }
+    }
 }

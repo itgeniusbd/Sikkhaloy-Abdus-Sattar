@@ -141,6 +141,24 @@
                 Click="UploadRecord_Button_Click"
                 Content="Sync Record" />
             <Button
+                x:Name="CleanupRecord_Button"
+                Margin="0,0,10,0"
+                Click="CleanupRecord_Button_Click"
+                Content="পরিষ্কার করুন"
+                ToolTip="Remove duplicates, website-confirmed punches and unreplayable data older than N days" />
+            <TextBox
+                x:Name="CleanupDaysTextBox"
+                Width="60"
+                Margin="0,0,4,0"
+                VerticalAlignment="Center"
+                materialDesign:HintAssist.Hint="Days"
+                Text="30"
+                ToolTip="Only unreplayable Device Data older than this many days is removed" />
+            <TextBlock
+                Margin="0,0,20,0"
+                VerticalAlignment="Center"
+                Text="days" />
+            <Button
                 x:Name="DeleteRecord_Button"
                 Background="#FFF11919"
                 BorderBrush="#FFEA1313"

@@ -3,6 +3,7 @@ using AttendanceDevice.ViewModel;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -57,7 +58,7 @@ namespace AttendanceDevice.Settings.Pages
             LocalData.Instance.RepairTodayScheduleIdsForResync();
 
             var ins = LocalData.Instance.institution;
-            var push = await AttendanceWebsiteSync.PushPendingAsync(ins);
+            var push = await Task.Run(() => AttendanceWebsiteSync.PushPendingAsync(ins));
             RefreshPendingList();
             MessageBox.Show(
                 push.Message,
@@ -151,7 +152,7 @@ namespace AttendanceDevice.Settings.Pages
             }
             else
             {
-                LogDG.ItemsSource = _attendance_Record.Where(a => a.dtAttendanceDate >= fdate && a.dtAttendanceDate <= tdate && (a.ID.Contains(IdName) || a.Name.ToLower().Contains(IdName.ToLower()))).ToList();
+                LogDG.ItemsSource = _attendance_Record.Where(a => a.dtAttendanceDate >= fdate && a.dtAttendanceDate <= tdate && ((a.ID ?? string.Empty).Contains(IdName) || (a.Name ?? string.Empty).ToLower().Contains(IdName.ToLower()) || a.DeviceID.ToString() == IdName)).ToList();
             }
         }
     }

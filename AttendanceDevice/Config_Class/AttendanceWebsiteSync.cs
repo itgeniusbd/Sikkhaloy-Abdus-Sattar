@@ -14,10 +14,13 @@ namespace AttendanceDevice.Config_Class
     internal sealed class AttendanceWebsiteSyncResult
     {
         public bool Changed { get; set; }
+        public bool Skipped { get; set; }
         public int StudentPosted { get; set; }
         public int StudentUpdated { get; set; }
         public int EmployeePosted { get; set; }
         public int EmployeeUpdated { get; set; }
+        public int TodayHeldApplied { get; set; }
+        public int ServerRejected { get; set; }
         public string Message { get; set; }
         public List<string> Notes { get; } = new List<string>();
 
@@ -25,13 +28,15 @@ namespace AttendanceDevice.Config_Class
     }
 
     /// <summary>
-    /// Sends today's local attendance to sikkhaloy.com.
+    /// Sends local attendance (any date) to sikkhaloy.com.
     /// POST inserts new rows; UPDATE overwrites Abs / Late Abs + 12:00 AM placeholders.
+    /// Fix 6: a row is marked synced only when the server confirms its RecordID (API 4.0.94+); rows the
+    /// server did not confirm stay pending with a visible Sync_Note. Older APIs fall back to DeviceID marking.
     /// </summary>
     internal static class AttendanceWebsiteSync
     {
-        // One push at a time: the display timer and the Settings buttons must not upload (and mark) the
-        // same rows concurrently.
+        // One push at a time: the display timer, the 2-minute retry and the Settings buttons must not upload
+        // (and mark) the same rows concurrently.
         private static readonly SemaphoreSlim PushLock = new SemaphoreSlim(1, 1);
 
         public static async Task<AttendanceWebsiteSyncResult> PushPendingAsync(
@@ -42,6 +47,25 @@ namespace AttendanceDevice.Config_Class
             try
             {
                 return await PushPendingCoreAsync(institution, progress);
+            }
+            finally
+            {
+                PushLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// The 2-minute pending retry (<see cref="PerformanceSettings.PendingRetryInterval"/>): re-process
+        /// today's held punches, then upload pending rows. Never waits: if a push (or another retry) is still
+        /// running the call is skipped (Skipped = true). Safe to run on a background thread.
+        /// </summary>
+        public static async Task<AttendanceWebsiteSyncResult> TryRunPendingRetryAsync(Institution institution)
+        {
+            if (!await PushLock.WaitAsync(0))
+                return new AttendanceWebsiteSyncResult { Skipped = true, Message = "previous sync still running" };
+            try
+            {
+                return await PushPendingCoreAsync(institution, null);
             }
             finally
             {
@@ -60,6 +84,21 @@ namespace AttendanceDevice.Config_Class
                 return result;
             }
 
+            // Today's held punches are re-processed even offline (they only need local data).
+            progress?.Invoke("Re-processing today's held punches and Device Logs...");
+            try
+            {
+                LocalData.Instance.RepairStudentUserFlags();
+                var replayed = await Machine.ReplayRejectedLogsAsAttendance(institution, refreshSchedulesFromNetwork: false);
+                result.TodayHeldApplied = replayed;
+                if (replayed > 0)
+                    result.Changed = true;
+            }
+            catch (Exception ex)
+            {
+                StartupLogger.LogFailure("push: replay held / backups", ex);
+            }
+
             var internet = await ApiUrl.IsNoNetConnection();
             if (internet)
             {
@@ -75,9 +114,6 @@ namespace AttendanceDevice.Config_Class
             }
 
             var client = new RestClient(ApiUrl.EndPoint);
-            LocalData.Instance.RepairStudentUserFlags();
-            progress?.Invoke("Replaying Device Logs...");
-            await Machine.ReplayRejectedLogsAsAttendance(institution);
             LocalData.Instance.FlagIncompleteRecordsForResync();
             LocalData.Instance.RecalculateTodayEntryStatusesFromSchedules();
 
@@ -85,7 +121,7 @@ namespace AttendanceDevice.Config_Class
             const int maxRounds = 50;
             for (var round = 1; round <= maxRounds; round++)
             {
-                var before = LocalData.Instance.GetPendingAttendanceCount();
+                var before = LocalData.Instance.GetUploadablePendingCount();
                 if (before == 0)
                     break;
 
@@ -98,7 +134,7 @@ namespace AttendanceDevice.Config_Class
                     result.EmployeeUpdated += await PutEmployeesAsync(db, client, institution, result);
                 }
 
-                var after = LocalData.Instance.GetPendingAttendanceCount();
+                var after = LocalData.Instance.GetUploadablePendingCount();
                 if (after >= before)
                     break; // no progress (server reject / DeviceID mismatch) — stop to avoid a loop
             }
@@ -115,8 +151,11 @@ namespace AttendanceDevice.Config_Class
             else if (remaining > 0)
             {
                 AddNote(result,
-                    $"No records uploaded. Pending {remaining}. Check DeviceID match on server.");
+                    $"No records uploaded. Pending {remaining}. See the reason column on the Pending page.");
             }
+
+            if (result.ServerRejected > 0)
+                AddNote(result, $"{result.ServerRejected} row(s) not confirmed by the server - kept pending with the reason.");
 
             if (result.Notes.Count > 0)
                 result.Message = string.Join("\n", result.Notes.Distinct());
@@ -127,8 +166,16 @@ namespace AttendanceDevice.Config_Class
                     : "No pending attendance to send. Download today's punches from the device first.";
             }
 
-            try { LocalData.Instance.CleanupSyncedLogBackups(); } catch { /* best-effort */ }
+            try { DeviceDataCleanup.AutoPurge(); } catch { /* best-effort */ }
             return result;
+        }
+
+        private static bool IsAccepted(IRestResponse response, AttendanceSyncResultDto syncResult)
+        {
+            return response.StatusCode == HttpStatusCode.OK &&
+                   (AttendanceSyncResponseParser.IsLegacyEmptyOk(response) ||
+                    (syncResult != null && (syncResult.Matched > 0 || syncResult.Inserted > 0 ||
+                                            (syncResult.MatchedRecordIds != null && syncResult.MatchedRecordIds.Length > 0))));
         }
 
         private static async Task<int> PostStudentsAsync(
@@ -150,12 +197,11 @@ namespace AttendanceDevice.Config_Class
             var response = await client.ExecutePostTaskAsync(request);
             var syncResult = AttendanceSyncResponseParser.Parse(response);
 
-            if (response.StatusCode == HttpStatusCode.OK &&
-                (AttendanceSyncResponseParser.IsLegacyEmptyOk(response) ||
-                 (syncResult != null && (syncResult.Matched > 0 || syncResult.Inserted > 0))))
+            if (IsAccepted(response, syncResult))
             {
                 var synced = FilterSyncedLogs(studentLog, syncResult, syncResult);
                 await MarkAttendanceRecordsAsync(db, synced, markSent: true, markUpdated: true);
+                await ApplyServerNotesAsync(studentLog, synced, syncResult, result);
                 result.Changed = true;
                 var partial = BuildPartialSyncMessage("Student", studentLog.Count, synced.Count, syncResult);
                 if (!string.IsNullOrWhiteSpace(partial))
@@ -163,7 +209,10 @@ namespace AttendanceDevice.Config_Class
                 return synced.Count;
             }
 
-            var backupCount = await PostStudentsViaBackupAsync(db, client, institution, studentLog);
+            if (response.StatusCode == HttpStatusCode.OK)
+                await ApplyServerNotesAsync(studentLog, new List<Attendance_Record>(), syncResult, result);
+
+            var backupCount = await PostStudentsViaBackupAsync(db, client, institution, studentLog, result);
             if (backupCount > 0)
             {
                 result.Changed = true;
@@ -199,9 +248,12 @@ namespace AttendanceDevice.Config_Class
             var response = await client.ExecutePostTaskAsync(request);
             if (response.StatusCode == HttpStatusCode.OK)
             {
-                await MarkAttendanceRecordsAsync(db, studentLogUpdate, markSent: true, markUpdated: true);
+                var syncResult = AttendanceSyncResponseParser.Parse(response);
+                var synced = FilterByRecordIds(studentLogUpdate, syncResult) ?? studentLogUpdate;
+                await MarkAttendanceRecordsAsync(db, synced, markSent: true, markUpdated: true);
+                await ApplyServerNotesAsync(studentLogUpdate, synced, syncResult, result);
                 result.Changed = true;
-                return studentLogUpdate.Count;
+                return synced.Count;
             }
 
             AddNote(result, string.IsNullOrWhiteSpace(response.Content)
@@ -214,9 +266,11 @@ namespace AttendanceDevice.Config_Class
             ModelContext db,
             RestClient client,
             Institution institution,
-            List<Attendance_Record> studentLog)
+            List<Attendance_Record> studentLog,
+            AttendanceWebsiteSyncResult result)
         {
             var payload = new List<object>();
+            var sent = new List<Attendance_Record>();
             foreach (var record in studentLog)
             {
                 if (ScheduleRoutingHelper.IsPlaceholderEntryTime(record.EntryTime))
@@ -228,6 +282,7 @@ namespace AttendanceDevice.Config_Class
 
                 payload.Add(new
                 {
+                    RecordID = record.RecordID,   // API 4.0.94+ echoes it back in matchedRecordIds
                     DeviceID = record.DeviceID,
                     EntryTime = time,
                     EntryDate = date.Date,
@@ -235,6 +290,7 @@ namespace AttendanceDevice.Config_Class
                     Is_Student = true,
                     ScheduleID = record.ScheduleID
                 });
+                sent.Add(record);
             }
 
             if (payload.Count == 0)
@@ -249,8 +305,12 @@ namespace AttendanceDevice.Config_Class
             if (response.StatusCode != HttpStatusCode.OK)
                 return 0;
 
-            var applied = studentLog.Where(a => !ScheduleRoutingHelper.IsPlaceholderEntryTime(a.EntryTime)).ToList();
+            // Fix 6: was "mark every row sent" although backup_data silently skipped unknown users,
+            // missing schedules, holidays and off days.
+            var syncResult = AttendanceSyncResponseParser.Parse(response);
+            var applied = FilterByRecordIds(sent, syncResult) ?? sent;
             await MarkAttendanceRecordsAsync(db, applied, markSent: true, markUpdated: true);
+            await ApplyServerNotesAsync(sent, applied, syncResult, result);
             return applied.Count;
         }
 
@@ -273,18 +333,20 @@ namespace AttendanceDevice.Config_Class
             var response = await client.ExecutePostTaskAsync(request);
             var syncResult = AttendanceSyncResponseParser.Parse(response);
 
-            if (response.StatusCode == HttpStatusCode.OK &&
-                (AttendanceSyncResponseParser.IsLegacyEmptyOk(response) ||
-                 (syncResult != null && (syncResult.Matched > 0 || syncResult.Inserted > 0))))
+            if (IsAccepted(response, syncResult))
             {
                 var synced = FilterSyncedLogs(empLog, syncResult, syncResult);
                 await MarkAttendanceRecordsAsync(db, synced, markSent: true, markUpdated: true);
+                await ApplyServerNotesAsync(empLog, synced, syncResult, result);
                 result.Changed = true;
                 var partial = BuildPartialSyncMessage("Employee", empLog.Count, synced.Count, syncResult);
                 if (!string.IsNullOrWhiteSpace(partial))
                     AddNote(result, partial);
                 return synced.Count;
             }
+
+            if (response.StatusCode == HttpStatusCode.OK)
+                await ApplyServerNotesAsync(empLog, new List<Attendance_Record>(), syncResult, result);
 
             if (AttendanceSyncResponseParser.TryGetEmployeePostFailureMessage(
                 response, syncResult, out var failureMessage))
@@ -320,9 +382,77 @@ namespace AttendanceDevice.Config_Class
                 return 0;
             }
 
-            await MarkAttendanceRecordsAsync(db, empLogUpdate, markSent: true, markUpdated: true);
+            var syncResult = AttendanceSyncResponseParser.Parse(response);
+            var synced = FilterByRecordIds(empLogUpdate, syncResult) ?? empLogUpdate;
+            await MarkAttendanceRecordsAsync(db, synced, markSent: true, markUpdated: true);
+            await ApplyServerNotesAsync(empLogUpdate, synced, syncResult, result);
             result.Changed = true;
-            return empLogUpdate.Count;
+            return synced.Count;
+        }
+
+        /// <summary>
+        /// API 4.0.94+: only rows whose RecordID the server confirmed. Null = older API without the list
+        /// (caller keeps its legacy behaviour).
+        /// </summary>
+        private static List<Attendance_Record> FilterByRecordIds(List<Attendance_Record> logs, AttendanceSyncResultDto syncResult)
+        {
+            if (syncResult?.MatchedRecordIds == null)
+                return null;
+            var ids = new HashSet<int>(syncResult.MatchedRecordIds);
+            return logs.Where(l => ids.Contains(l.RecordID)).ToList();
+        }
+
+        /// <summary>
+        /// Rows that were sent but not confirmed stay pending with a visible reason. A row the server could
+        /// not find for UPDATE is switched back to POST (Is_Sent = false) so it is inserted next round.
+        /// </summary>
+        private static async Task ApplyServerNotesAsync(
+            List<Attendance_Record> sent,
+            List<Attendance_Record> confirmed,
+            AttendanceSyncResultDto syncResult,
+            AttendanceWebsiteSyncResult result)
+        {
+            if (sent == null || sent.Count == 0)
+                return;
+            // Without per-row data (old API) nothing reliable can be said per row.
+            if (syncResult == null || (syncResult.MatchedRecordIds == null && syncResult.Unmatched == null))
+                return;
+
+            var confirmedIds = new HashSet<int>((confirmed ?? new List<Attendance_Record>()).Select(c => c.RecordID));
+            var byRecord = (syncResult.Unmatched ?? new List<AttendanceSyncUnmatchedDto>())
+                .Where(u => u.RecordId > 0)
+                .GroupBy(u => u.RecordId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            using (var fresh = new ModelContext())
+            {
+                var changed = false;
+                foreach (var row in sent)
+                {
+                    if (confirmedIds.Contains(row.RecordID))
+                        continue;
+                    var record = await fresh.attendance_Records.SingleOrDefaultAsync(r => r.RecordID == row.RecordID);
+                    if (record == null)
+                        continue;
+
+                    byRecord.TryGetValue(row.RecordID, out var info);
+                    var note = SyncNotes.FromServer(info?.Code, info?.Reason);
+                    if (info != null && string.Equals(info.Code, "row_not_found", StringComparison.OrdinalIgnoreCase))
+                        record.Is_Sent = false; // re-send as a new row (POST) next round
+
+                    if (!string.Equals(record.Sync_Note, note, StringComparison.Ordinal))
+                    {
+                        record.Sync_Note = note;
+                        changed = true;
+                    }
+                    if (info != null && string.Equals(info.Code, "row_not_found", StringComparison.OrdinalIgnoreCase))
+                        changed = true;
+                    result.ServerRejected++;
+                }
+
+                if (changed)
+                    await fresh.SaveChangesAsync();
+            }
         }
 
         /// <summary>
@@ -370,6 +500,7 @@ namespace AttendanceDevice.Config_Class
 
                     if (markSent) record.Is_Sent = true;
                     if (markUpdated) record.Is_Updated = true;
+                    record.Sync_Note = null;
                 }
 
                 await fresh.SaveChangesAsync();
@@ -414,6 +545,12 @@ namespace AttendanceDevice.Config_Class
                 return logs ?? new List<Attendance_Record>();
 
             syncMeta = syncMeta ?? syncResult;
+
+            // API 4.0.94+: exact per-row confirmation.
+            var byRecordId = FilterByRecordIds(logs, syncResult);
+            if (byRecordId != null)
+                return byRecordId;
+
             if (syncResult?.MatchedDeviceIds != null && syncResult.MatchedDeviceIds.Length > 0)
             {
                 var matched = new HashSet<int>(syncResult.MatchedDeviceIds);

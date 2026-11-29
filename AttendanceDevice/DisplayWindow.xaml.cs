@@ -83,8 +83,63 @@ namespace AttendanceDevice
             _tmr.Tick += Timer_Tick;
             _tmr.Start();
 
+            StartPendingRetryTimer();
+
             // First sync after page load — refresh sliders only if attendance data changed.
             _ = RunDisplaySyncCycleAsync(reloadAfterSync: false);
+        }
+
+        // ---- 2-minute pending retry (v4.0.94) ----------------------------------------------------------
+        private DispatcherTimer _pendingTmr;
+        private int _pendingRetryRunning;
+
+        private void StartPendingRetryTimer()
+        {
+            if (_pendingTmr != null)
+                return;
+
+            _pendingTmr = new DispatcherTimer { Interval = PerformanceSettings.PendingRetryInterval };
+            _pendingTmr.Tick += PendingRetryTimer_Tick;
+            _pendingTmr.Start();
+        }
+
+        /// <summary>
+        /// Every <see cref="PerformanceSettings.PendingRetryInterval"/>: re-process today's held punches and
+        /// upload pending rows on a worker thread (UI never blocks). Skipped when the previous retry or the
+        /// full display cycle is still running; the push itself is also skip-if-busy (PushLock).
+        /// </summary>
+        private async void PendingRetryTimer_Tick(object sender, EventArgs e)
+        {
+            if (_timerBusy)
+                return; // the full cycle is running and pushes anyway
+            if (System.Threading.Interlocked.CompareExchange(ref _pendingRetryRunning, 1, 0) != 0)
+                return;
+
+            try
+            {
+                var ins = LocalData.Instance.institution;
+                if (ins == null)
+                    return;
+
+                var push = await Task.Run(() => AttendanceWebsiteSync.TryRunPendingRetryAsync(ins));
+                if (push == null || push.Skipped)
+                    return;
+
+                countRecord.Badge = await Task.Run(() => LocalData.Instance.GetPendingAttendanceCount());
+                if (push.Changed)
+                {
+                    _displayDataDirty = true;
+                    await RefreshWebViewDisplayIfNeededAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                StartupLogger.LogFailure("pending retry (2 min)", ex);
+            }
+            finally
+            {
+                System.Threading.Interlocked.Exchange(ref _pendingRetryRunning, 0);
+            }
         }
 
         private void ApplySyncTimerInterval()
@@ -252,6 +307,12 @@ namespace AttendanceDevice
             StopAbsentTimer();
             _tmr.Stop();
             _tmr = null;
+            if (_pendingTmr != null)
+            {
+                _pendingTmr.Stop();
+                _pendingTmr.Tick -= PendingRetryTimer_Tick;
+                _pendingTmr = null;
+            }
         }
 
         private void RemoveClickEvent(DispatcherTimer b)
@@ -291,6 +352,9 @@ namespace AttendanceDevice
         private async Task RunDisplaySyncCycleAsync(bool reloadAfterSync)
         {
             if (_timerBusy)
+                return;
+            // Do not overlap the 2-minute retry worker (it holds the push / reprocess locks).
+            if (System.Threading.Volatile.Read(ref _pendingRetryRunning) != 0)
                 return;
 
             if (reloadAfterSync)
@@ -390,6 +454,21 @@ namespace AttendanceDevice
                         ins = LocalData.Instance.institution;
                     }
 
+                    // Today's held punches (holiday flag now cleared, schedule / assignment / user now synced)
+                    // become attendance rows BEFORE Abs_Insert below.
+                    if (ins != null)
+                    {
+                        try
+                        {
+                            if (await Machine.ProcessTodayPendingAsync(ins) > 0)
+                                attendanceReplayed = true;
+                        }
+                        catch (Exception heldEx)
+                        {
+                            StartupLogger.LogFailure("today-pending reprocess", heldEx);
+                        }
+                    }
+
                     var currentDateTime = DateTime.Now;
                     var currentDate = LocalData.Instance.GetAttendanceDateString();
                     var attendanceChanged = attendanceReplayed;
@@ -418,6 +497,15 @@ namespace AttendanceDevice
                         if (!LocalData.Instance.TodayDeviceLogsImportedFromDevice)
                         {
                             await StartupHelper.ImportTodayDeviceLogsAsync(_deviceDisplay.Devices, ins);
+                        }
+
+                        // Fix 2: a failed device read must be visible, and Abs is NOT inserted until it succeeds.
+                        if (!LocalData.Instance.TodayDeviceLogsImportedFromDevice)
+                        {
+                            var warn = StartupHelper.LastImport?.Warnings?.FirstOrDefault();
+                            DeviceError.Text = string.IsNullOrWhiteSpace(warn)
+                                ? "Could not read today's punches from the device - absent marking paused, retrying"
+                                : warn;
                         }
 
                         if (LocalData.Instance.TodayDeviceLogsImportedFromDevice)

@@ -155,6 +155,11 @@
                     Binding="{Binding ExitStatus}"
                     Header="Exit Status"
                     IsReadOnly="True" />
+                <DataGridTextColumn
+                    Width="2*"
+                    Binding="{Binding Sync_Note}"
+                    Header="Reason (why pending)"
+                    IsReadOnly="True" />
             </DataGrid.Columns>
         </DataGrid>
     </Grid>

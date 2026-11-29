@@ -15,6 +15,8 @@ namespace AttendanceDevice.ViewModel
         public string EntryTime { get; set; }
         public string ExitTime { get; set; }
         public bool Is_Student { get; set; }
+        /// <summary>Why it is still pending (server reply / held-today reason).</summary>
+        public string Sync_Note { get; set; }
         public DateTime dtAttendanceDate
         {
             get

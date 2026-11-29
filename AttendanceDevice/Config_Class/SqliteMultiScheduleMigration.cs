@@ -55,8 +55,16 @@ FROM User_Info
 WHERE ScheduleID IS NOT NULL AND ScheduleID > 0");
             }
 
+            // Holding queue for today's punches that cannot form a row yet (never Device Data backup).
+            TodayPendingQueue.EnsureTable(conn, tx);
+
             if (!TableExists(conn, tx, "Attendance_Record"))
                 return;
+
+            if (!ColumnExists(conn, tx, "Attendance_Record", "Sync_Note"))
+            {
+                TryAddColumn(conn, tx, "Attendance_Record", "Sync_Note TEXT");
+            }
 
             if (!ColumnExists(conn, tx, "Attendance_Record", "ScheduleID"))
             {

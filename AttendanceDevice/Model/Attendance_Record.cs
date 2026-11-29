@@ -18,5 +18,8 @@ namespace AttendanceDevice.Model
         public string ExitTime { get; set; }
         public bool Is_Sent { get; set; }
         public bool Is_Updated { get; set; }
+
+        /// <summary>Why the row is still pending (server reply), shown on the Pending page. Null when synced.</summary>
+        public string Sync_Note { get; set; }
     }
 }

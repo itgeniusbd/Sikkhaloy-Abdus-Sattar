@@ -1,4 +1,4 @@
-using AttendanceDevice.APIClass;
+﻿using AttendanceDevice.APIClass;
 using AttendanceDevice.Model;
 using AttendanceDevice.ViewModel;
 using RestSharp;
@@ -165,6 +165,31 @@ namespace AttendanceDevice.Config_Class
                 if (isNewDay && institution != null)
                     institution.Is_Today_Holiday = false;
 
+                // Fix 3: fresh start on a new date - the stored holiday flag belongs to the day of the last
+                // school-status sync. If that was not today, drop it until the server confirms today's status
+                // (held punches are re-processed as soon as the flag is known).
+                if (!isNewDay && institution != null && institution.Is_Today_Holiday)
+                {
+                    var statusDayKnown = AttendanceDateHelper.TryParse(institution.ServerTodayDate, out var statusDay);
+                    if (!statusDayKnown || statusDay.Date != today.Date)
+                    {
+                        institution.Is_Today_Holiday = false;
+                        using (var db = new ModelContext())
+                        {
+                            var row = db.Institutions.FirstOrDefault();
+                            if (row != null)
+                            {
+                                row.Is_Today_Holiday = false;
+                                db.SaveChanges();
+                            }
+                        }
+                        StartupLogger.LogStage($"startup: stale holiday flag (from {institution.ServerTodayDate ?? "unknown day"}) cleared for {today:dd-MMM-yy}");
+                    }
+                }
+
+                // Unresolved held punches of the previous day become old data (Device Data backup).
+                TodayPendingQueue.MovePastDaysToBackup(today);
+
                 using (var db = new ModelContext())
                 {
                     var scheduleIds = db.attendance_Schedule_Days.Select(s => s.ScheduleID).Distinct().ToList();
@@ -209,10 +234,11 @@ namespace AttendanceDevice.Config_Class
         internal const int AutoPushWindowDays = 7;
 
         /// <summary>
-        /// Device-data backups that were never applied are kept this long before auto-removal.
-        /// Sync Record now backs up the full device history, so retention is long (years).
+        /// Device-data backups that were never applied are removed automatically after this many days
+        /// (DeviceDataCleanup.AutoPurge, startup + after every push). Manual "Clean up" uses a shorter,
+        /// user-chosen age (default <see cref="DeviceDataCleanup.DefaultCleanupDays"/>) for unreplayable items.
         /// </summary>
-        internal const int UnappliedBackupRetentionDays = 3650;
+        internal const int UnappliedBackupRetentionDays = 180;
 
         /// <summary>How far back Sync Record re-reads the device when the user asks for every log.</summary>
         internal const int FullDeviceHistoryDays = 3650;
@@ -282,6 +308,7 @@ namespace AttendanceDevice.Config_Class
                 }
 
                 db.SaveChanges();
+                TodayPendingQueue.ClearDateRange(fromDate, toDate);
                 return rows.Count;
             }
         }
@@ -1037,6 +1064,21 @@ namespace AttendanceDevice.Config_Class
             }
         }
 
+        /// <summary>
+        /// Batch order: rows without a server complaint first, today first, so rows the server keeps
+        /// rejecting (Sync_Note set) can never starve the 200-row batch of good rows.
+        /// </summary>
+        private List<Attendance_Record> UploadOrder(IEnumerable<Attendance_Record> rows)
+        {
+            var today = GetAttendanceDate().Date;
+            return rows
+                .Distinct()
+                .OrderBy(a => string.IsNullOrWhiteSpace(a.Sync_Note) ? 0 : 1)
+                .ThenBy(a => TryParseAttendanceDate(a.AttendanceDate, out var d) && d.Date == today ? 0 : 1)
+                .ThenByDescending(a => TryParseAttendanceDate(a.AttendanceDate, out var d2) ? d2 : DateTime.MinValue)
+                .ToList();
+        }
+
         public async Task<List<Attendance_Record>> StudentLog_Post()
         {
             var today = GetAttendanceDateString();
@@ -1048,8 +1090,7 @@ namespace AttendanceDevice.Config_Class
                            where !a.Is_Sent && u.Is_Student
                            select a;
 
-                var list = (await logs.ToListAsync())
-                    .ToList();
+                var list = UploadOrder(await logs.ToListAsync());
 
                 var changed = false;
                 foreach (var record in list)
@@ -1076,7 +1117,7 @@ namespace AttendanceDevice.Config_Class
                            where a.Is_Sent && !a.Is_Updated && u.Is_Student
                            select a;
 
-                return (await logs.ToListAsync())
+                return UploadOrder(await logs.ToListAsync())
                     .Where(a =>
                         !ScheduleRoutingHelper.IsPlaceholderEntryTime(a.EntryTime) ||
                         string.Equals(a.AttendanceStatus, "Abs", StringComparison.OrdinalIgnoreCase) ||
@@ -1095,8 +1136,7 @@ namespace AttendanceDevice.Config_Class
                            where !a.Is_Sent && !u.Is_Student
                            select a;
 
-                var list = (await logs.ToListAsync())
-                    .ToList();
+                var list = UploadOrder(await logs.ToListAsync());
 
                 var changed = false;
                 foreach (var record in list)
@@ -1123,7 +1163,7 @@ namespace AttendanceDevice.Config_Class
                            where a.Is_Sent && !a.Is_Updated && !u.Is_Student
                            select a;
 
-                return (await logs.ToListAsync())
+                return UploadOrder(await logs.ToListAsync())
                     .Where(a =>
                         !ScheduleRoutingHelper.IsPlaceholderEntryTime(a.EntryTime) ||
                         string.Equals(a.AttendanceStatus, "Abs", StringComparison.OrdinalIgnoreCase) ||
@@ -1310,37 +1350,14 @@ namespace AttendanceDevice.Config_Class
                     if (IsFullySynced(row))
                     {
                         db.attendance_Records.Remove(row);
-                        continue;
+                        archived++;
                     }
 
-                    // Keep the pending attendance row; only ensure a Device Logs copy exists.
-                    if (!string.IsNullOrWhiteSpace(row.EntryTime) ||
-                        string.Equals(row.AttendanceStatus, "Abs", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(row.AttendanceStatus, "Late Abs", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var entryDay = TryParseAttendanceDate(row.AttendanceDate, out var entryDate)
-                            ? entryDate.ToString("dddd")
-                            : string.Empty;
-
-                        var already = db.attendanceLog_Backups.AsEnumerable().Any(b =>
-                            b.DeviceID == row.DeviceID &&
-                            DatesMatch(b.Entry_Date, row.AttendanceDate) &&
-                            string.Equals(b.Entry_Time ?? string.Empty, row.EntryTime ?? string.Empty, StringComparison.OrdinalIgnoreCase));
-                        if (!already)
-                        {
-                            db.attendanceLog_Backups.Add(new AttendanceLog_Backup
-                            {
-                                DeviceID = row.DeviceID,
-                                Entry_Time = row.EntryTime ?? string.Empty,
-                                Entry_Date = row.AttendanceDate,
-                                Entry_Day = entryDay,
-                                Backup_Reason = string.IsNullOrWhiteSpace(row.EntryTime)
-                                    ? $"Pending: {row.AttendanceStatus}"
-                                    : "Pending sync backup"
-                            });
-                            archived++;
-                        }
-                    }
+                    // Unsynced rows simply stay pending (they are durable in SQLite). They are no longer
+                    // mirrored into Device Data: that mirror ("Pending sync backup" / older "Expired pending
+                    // sync") produced a second Device Data copy of a punch that was also backed up from the
+                    // device as "Not Current Data" (different time text), i.e. the duplicate rows on the
+                    // Device Data page.
                 }
 
                 db.SaveChanges();
@@ -1352,8 +1369,27 @@ namespace AttendanceDevice.Config_Class
         {
             using (var db = new ModelContext())
             {
-                // Every unsynced row of any date (Pending list + badge).
-                return db.attendance_Records.Count(a => !a.Is_Sent || !a.Is_Updated);
+                // Fix 5: same user join as the upload (StudentLog_Post / EmpLog_Post join User_Info), so a row
+                // for a DeviceID that is not on this PC no longer keeps the badge / push loop non-zero forever.
+                var rows = (from a in db.attendance_Records
+                            join u in db.Users on a.DeviceID equals u.DeviceID
+                            where !a.Is_Sent || !a.Is_Updated
+                            select a.RecordID).Distinct().Count();
+
+                // Plus today's punches still held for re-processing (they are pending too).
+                return rows + TodayPendingQueue.CountForDate(GetAttendanceDate());
+            }
+        }
+
+        /// <summary>Only rows the website upload can send (used to measure push progress).</summary>
+        public int GetUploadablePendingCount()
+        {
+            using (var db = new ModelContext())
+            {
+                return (from a in db.attendance_Records
+                        join u in db.Users on a.DeviceID equals u.DeviceID
+                        where !a.Is_Sent || !a.Is_Updated
+                        select a.RecordID).Distinct().Count();
             }
         }
 
@@ -1376,12 +1412,32 @@ namespace AttendanceDevice.Config_Class
                                ExitTime = a.ExitTime,
                                ID = u.ID,
                                Name = u.Name,
-                               Is_Student = u.Is_Student
+                               Is_Student = u.Is_Student,
+                               Sync_Note = a.Sync_Note
                            };
 
+                var list = logs.AsEnumerable().ToList();
+
+                // Today's held punches (no row yet) with their reason - they never go to Device Data.
+                var users = db.Users.ToList().GroupBy(u => u.DeviceID).ToDictionary(g => g.Key, g => g.First());
+                foreach (var p in TodayPendingQueue.GetForDate(GetAttendanceDate()))
+                {
+                    users.TryGetValue(p.DeviceID, out var u);
+                    list.Add(new Attendance_Record_View
+                    {
+                        AttendanceDate = p.Punch_Date,
+                        AttendanceStatus = "Waiting",
+                        DeviceID = p.DeviceID,
+                        EntryTime = p.Punch_Time,
+                        ID = u?.ID ?? string.Empty,
+                        Name = u?.Name ?? "(not on this PC)",
+                        Is_Student = u?.Is_Student ?? false,
+                        Sync_Note = $"Held today: {p.Reason} (tries {p.Tries})"
+                    });
+                }
+
                 // Show ALL unsynced dates — not only the auto-push window.
-                return logs
-                    .AsEnumerable()
+                return list
                     .OrderByDescending(a => a.dtAttendanceDate)
                     .ThenBy(a => a.Name)
                     .ToList();
@@ -1407,19 +1463,27 @@ namespace AttendanceDevice.Config_Class
             var logs = new List<Log_Backups_View>();
             using (var db = new ModelContext())
             {
-                logs = (from a in db.attendanceLog_Backups
-                        join u in db.Users
-                        on a.DeviceID equals u.DeviceID
-                        select new Log_Backups_View()
+                // Left join: backups of users not on this PC used to be invisible (but still counted).
+                var users = db.Users.ToList().GroupBy(u => u.DeviceID).ToDictionary(g => g.Key, g => g.First());
+                logs = db.attendanceLog_Backups.ToList()
+                    .Select(a =>
+                    {
+                        users.TryGetValue(a.DeviceID, out var u);
+                        return new Log_Backups_View()
                         {
+                            LogId = a.LogId,
                             DeviceID = a.DeviceID,
                             Entry_Date = a.Entry_Date,
                             Entry_Time = a.Entry_Time,
                             Backup_Reason = a.Backup_Reason,
-                            ID = u.ID,
-                            Name = u.Name,
-                            Is_Student = u.Is_Student
-                        }).Distinct().ToList();
+                            ID = u?.ID ?? string.Empty,
+                            Name = u?.Name ?? "(not on this PC)",
+                            Is_Student = u?.Is_Student ?? false
+                        };
+                    })
+                    .OrderByDescending(v => v.dtEntry_Date)
+                    .ThenBy(v => v.DeviceID)
+                    .ToList();
             }
 
             return logs;
@@ -1723,6 +1787,27 @@ namespace AttendanceDevice.Config_Class
                     scheduleUsers = scheduleUsers.Where(u => !leaveIds.Contains(u.DeviceID)).ToList();
                 }
 
+                // Users whose punch for today is still held (holiday flag / schedule / assignment not synced
+                // yet) must not be marked absent meanwhile; their row is created when the punch resolves.
+                var heldToday = AttendanceDateHelper.TryParse(date, out var absDate)
+                    ? TodayPendingQueue.GetForDate(absDate)
+                        .Where(p => (p.Reason ?? string.Empty).IndexOf("Exit punch outside", StringComparison.OrdinalIgnoreCase) < 0)
+                        .ToList()
+                    : new List<TodayPendingPunch>();
+                var schedulesById = db.attendance_Schedule_Days.ToList();
+
+                bool HasHeldEntry(User_Schedule us)
+                {
+                    var held = heldToday.Where(p => p.DeviceID == us.DeviceID).ToList();
+                    if (!held.Any())
+                        return false;
+                    var sch = schedulesById.Where(s => s.ScheduleID == us.ScheduleID)
+                        .OrderByDescending(s => s.Is_OnDay).FirstOrDefault();
+                    if (sch == null || !TryGetScheduleTimes(sch, out _, out _, out var end))
+                        return true;
+                    return held.Any(p => p.PunchDateTime.TimeOfDay <= end);
+                }
+
                 // Only schedules that are on-day for this date (an off-day row never creates Abs).
                 foreach (var scheduleId in AbsentRules.OnDayOnly(scheduleIDs, db.attendance_Schedule_Days.ToList(), date))
                 {
@@ -1739,6 +1824,7 @@ namespace AttendanceDevice.Config_Class
                             a.DeviceID == us.DeviceID &&
                             a.ScheduleID == us.ScheduleID &&
                             AttendanceDateHelper.DatesMatch(a.AttendanceDate, date)))
+                        .Where(us => !HasHeldEntry(us))
                         .ToList();
 
                     attRecords.AddRange(missing.Select(us => new Attendance_Record

@@ -192,7 +192,9 @@ namespace AttendanceDevice
             //Device data send to server
             #region Device data send to server
 
-            await StartupHelper.ImportTodayDeviceLogsAsync(deviceConnections, ins);
+            // Was an always-empty list (nothing imported, Abs marking stayed blocked): use the real devices.
+            await StartupHelper.ImportTodayDeviceLogsAsync(
+                _deviceDisplay?.Devices ?? (IEnumerable<DeviceConnection>)deviceConnections, ins);
 
             #endregion Device data send to server
             //show display

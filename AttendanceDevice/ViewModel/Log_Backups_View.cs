@@ -7,6 +7,7 @@ namespace AttendanceDevice.ViewModel
     class Log_Backups_View
     {
         string _Entry_Time;
+        public int LogId { get; set; }
         public int DeviceID { get; set; }
         public string Entry_Time
         {

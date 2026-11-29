@@ -13,6 +13,14 @@ namespace AttendanceDevice.Config_Class
         public static bool LowPowerMode =>
             LocalData.Instance?.institution?.Is_Low_Power_Mode ?? false;
 
+        /// <summary>
+        /// Pending upload + today-held-punch re-process retry (v4.0.94 rule: every 2 minutes, also in low
+        /// power mode). Runs on a background thread, skipped while the previous run is still busy.
+        /// </summary>
+        public const int PendingRetryMinutes = 2;
+
+        public static TimeSpan PendingRetryInterval => TimeSpan.FromMinutes(PendingRetryMinutes);
+
         public static TimeSpan DisplaySyncInterval =>
             LowPowerMode ? TimeSpan.FromMinutes(8) : TimeSpan.FromMinutes(5);
 
