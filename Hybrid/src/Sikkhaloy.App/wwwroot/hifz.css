@@ -53,13 +53,33 @@
 .hifz-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .hifz-range { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 10px 12px; }
 .hifz-range-lbl { margin: 0 0 8px; font-size: .8rem; font-weight: 600; color: #0f766e; }
+.hifz-entry-cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+  min-width: 0;
+  align-items: stretch;
+}
+.hifz-entry-cards .hifz-card {
+  margin-bottom: 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+.hifz-lesson-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 10px; }
 .hifz-lesson { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; min-width: 0; }
 .hifz-lesson .hifz-card { margin-bottom: 0; }
-.hifz-lesson-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 0 10px; }
 .hifz-revs { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; min-width: 0; }
 .hifz-revs .hifz-card { margin-bottom: 0; }
 @media (min-width: 800px) {
   .hifz-split { grid-template-columns: 1fr 1fr; }
+  .hifz-entry-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+  }
 }
 @media (min-width: 960px) {
   .hifz-lesson { grid-template-columns: 1.05fr .95fr; align-items: start; }
@@ -266,6 +286,7 @@
   .hifz-num-back, .hifz-num-pop, .hifz-spage-back, .hifz-spage-menu, .hifz-days-cards { display: none !important; }
   .hifz-table-wrap { display: block !important; overflow: visible; }
   .hifz-table { min-width: 0; }
+  .hifz-entry-cards { grid-template-columns: 1fr; grid-auto-rows: auto; }
 }
 
 .hifz-lesson-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -288,3 +309,4 @@
     width: 100%; padding: 14px 12px; border-radius: 16px 16px 12px 12px;
   }
 }
+
