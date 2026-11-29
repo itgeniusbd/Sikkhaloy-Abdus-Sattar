@@ -1,0 +1,26 @@
+@inject AppLocale Locale
+
+@if (!string.IsNullOrWhiteSpace(Text))
+{
+    <div class="hifz-modal-back" @onclick="Close" role="presentation">
+        <div class="hifz-modal hifz-modal-alert @(Error ? "is-err" : "is-ok")" role="alertdialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="hifz-modal-icon">@(Error ? ErrIco : OkIco)</div>
+            <h3>@(Error ? Locale.T("hifz.saveFailed") : Locale.T("hifz.saveOk"))</h3>
+            <p>@Text</p>
+            <button type="button" class="hifz-btn is-primary" @onclick="Close">@Locale.T("acc.ok")</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public bool Error { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly MarkupString OkIco = Ico("""<circle cx="12" cy="12" r="9"/><path d="m8 12 2.8 2.8L16.5 9"/>""");
+    private static readonly MarkupString ErrIco = Ico("""<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private Task Close() => OnClose.InvokeAsync();
+}

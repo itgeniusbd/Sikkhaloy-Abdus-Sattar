@@ -1,7 +1,6 @@
 @page "/hifz/progress"
 @inherits LocaleAwareComponent
 @inject AppSession Session
-@inject ISyncApiClient Api
 @inject NavigationManager Nav
 
 <div class="hifz-page">
@@ -13,86 +12,38 @@
         <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
     </header>
 
-    @if (!string.IsNullOrWhiteSpace(error))
-    {
-        <p class="hifz-warn hifz-noprint">@error</p>
-    }
-
-    <section class="hifz-card hifz-noprint">
-        <div class="hifz-row">
-            <label class="hifz-field">
-                <span>@Locale.T("hifz.allClasses")</span>
-                <select @bind="classId" @bind:after="SearchAsync">
-                    <option value="0">@Locale.T("hifz.allClasses")</option>
-                    @foreach (var c in classes)
-                    {
-                        <option value="@c.ClassID">@c.Name</option>
-                    }
-                </select>
-            </label>
-            <label class="hifz-field" style="flex:1; min-width:160px">
-                <span>@Locale.T("hifz.searchHint")</span>
-                <input type="search" @bind="query" @bind:event="oninput" @bind:after="SearchAsync" placeholder="@Locale.T("hifz.searchHint")" />
-            </label>
-        </div>
-        <div class="hifz-picks">
-            @foreach (var s in students)
-            {
-                <button type="button" class="hifz-pick @(s.StudentID == studentId ? "is-on" : null)" @onclick="() => studentId = s.StudentID">
-                    <strong>@s.Name</strong>
-                    <span class="hifz-muted">@s.ID · @s.ClassName · @s.RollNo</span>
-                </button>
-            }
-        </div>
+    <section class="hifz-toolbar hifz-noprint">
+        <HifzStudentSearch Selected="picked" SelectedChanged="OnPicked" />
     </section>
 
     @if (studentId > 0)
     {
-        <HifzProgressPanel StudentId="@studentId" />
+        <HifzProgressPanel StudentId="@studentId" ShowName="false" />
     }
     else
     {
-        <p class="hifz-muted">@Locale.T("hifz.pickStudent")</p>
+        <div class="hifz-empty">
+            @SearchBigIco
+            <p>@Locale.T("hifz.pickId")</p>
+        </div>
     }
 </div>
 
 @code {
-    private int classId;
-    private string query = "";
+    private HifzStudentPickDto? picked;
     private int studentId;
-    private string? error;
-    private IReadOnlyList<SchoolClassDto> classes = [];
-    private IReadOnlyList<HifzStudentPickDto> students = [];
     private static readonly MarkupString BookIco = (MarkupString)"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/></svg>""";
+    private static readonly MarkupString SearchBigIco = (MarkupString)"""<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>""";
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         if (!Session.IsAuthenticated)
-        {
             Nav.NavigateTo("/login", replace: true);
-            return;
-        }
-        try { classes = await Api.GetClassesAsync(Session.AccessToken); }
-        catch { classes = []; }
-        await SearchAsync();
     }
 
-    private async Task SearchAsync()
+    private void OnPicked(HifzStudentPickDto? s)
     {
-        if (string.IsNullOrWhiteSpace(Session.AccessToken)) return;
-        try
-        {
-            students = await Api.SearchHifzStudentsAsync(Session.AccessToken, classId, query, 80);
-            error = null;
-        }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
-        {
-            error = Locale.T("hifz.closed");
-            students = [];
-        }
-        catch (Exception ex)
-        {
-            error = Locale.SyncError(ex.Message);
-        }
+        picked = s;
+        studentId = s?.StudentID ?? 0;
     }
 }

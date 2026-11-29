@@ -29,6 +29,9 @@ public sealed class HifzService
     public async Task<IReadOnlyList<HifzStudentPickDto>> SearchStudentsAsync(
         SessionSnapshot session, int classId, string? search, int take, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(search))
+            return Array.Empty<HifzStudentPickDto>();
+
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await using var cmd = new SqlCommand
@@ -49,10 +52,8 @@ public sealed class HifzService
                 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
                   AND s.Status = N'Active'
                   AND (@ClassID = 0 OR sc.ClassID = @ClassID)
-                  AND (@Q = N'' OR s.ID LIKE N'%' + @Q + N'%'
-                       OR s.StudentsName LIKE N'%' + @Q + N'%'
-                       OR sc.RollNo LIKE N'%' + @Q + N'%')
-                ORDER BY ISNULL(c.SN, 0), CASE WHEN ISNUMERIC(sc.RollNo) = 1
+                  AND s.ID LIKE N'%' + @Q + N'%'
+                ORDER BY CASE WHEN LTRIM(RTRIM(ISNULL(s.ID, N''))) = @Q THEN 0 WHEN LTRIM(RTRIM(ISNULL(s.ID, N''))) LIKE @Q + N'%' THEN 1 ELSE 2 END, ISNULL(c.SN, 0), CASE WHEN ISNUMERIC(sc.RollNo) = 1
                     THEN CAST(REPLACE(REPLACE(sc.RollNo, '$', ''), ',', '') AS INT) ELSE 0 END, Name
                 """
         };

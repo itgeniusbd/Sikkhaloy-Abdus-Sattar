@@ -1,0 +1,205 @@
+@inject ISyncApiClient Api
+@inject AppSession Session
+@inject AppLocale Locale
+@implements IDisposable
+
+<div class="hifz-search">
+    <label class="hifz-search-field">
+        <span class="hifz-search-ico">@SearchIco</span>
+        <input type="search"
+               autocomplete="off"
+               spellcheck="false"
+               value="@query"
+               @oninput="OnInput"
+               @onkeydown="OnKey"
+               @onfocus="OnFocus"
+               placeholder="@Locale.T("hifz.searchId")"
+               aria-label="@Locale.T("hifz.searchId")"
+               aria-autocomplete="list"
+               aria-expanded="@open" />
+        @if (!string.IsNullOrEmpty(query))
+        {
+            <button type="button" class="hifz-icon-btn" @onclick="ClearQuery" title="@Locale.T("hifz.changeStudent")">@CloseIco</button>
+        }
+    </label>
+    @if (open && !string.IsNullOrWhiteSpace(query))
+    {
+        <div class="hifz-suggest" role="listbox">
+            @if (searching)
+            {
+                <p class="hifz-muted">@Locale.T("stu.loading")</p>
+            }
+            else if (suggestions.Count == 0)
+            {
+                <p class="hifz-muted">@Locale.T("hifz.noMatch")</p>
+            }
+            else
+            {
+                @for (var i = 0; i < suggestions.Count; i++)
+                {
+                    var s = suggestions[i];
+                    var idx = i;
+                    <button type="button"
+                            class="hifz-suggest-item @(idx == active ? "is-on" : null)"
+                            role="option"
+                            @onclick="() => PickAsync(s)">
+                        <strong>@s.ID</strong>
+                        <span class="hifz-suggest-name">@s.Name</span>
+                        <span class="hifz-muted">@Meta(s)</span>
+                    </button>
+                }
+            }
+        </div>
+    }
+</div>
+
+@if (Selected is { } picked)
+{
+    <div class="hifz-who">
+        <span class="hifz-avatar">@Initial(picked.Name)</span>
+        <div>
+            <strong>@picked.Name</strong>
+            <span>@picked.ID · @Meta(picked)</span>
+        </div>
+        <button type="button" class="hifz-btn" @onclick="ClearSelected">@Locale.T("hifz.changeStudent")</button>
+    </div>
+}
+
+@code {
+    [Parameter] public HifzStudentPickDto? Selected { get; set; }
+    [Parameter] public EventCallback<HifzStudentPickDto?> SelectedChanged { get; set; }
+
+    private string query = "";
+    private bool open;
+    private bool searching;
+    private int active;
+    private IReadOnlyList<HifzStudentPickDto> suggestions = [];
+    private CancellationTokenSource? searchCts;
+
+    private static readonly MarkupString SearchIco = Ico("""<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>""");
+    private static readonly MarkupString CloseIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private static string Initial(string? name)
+    {
+        var t = (name ?? "").Trim();
+        return t.Length == 0 ? "S" : t[..1];
+    }
+
+    private static string Meta(HifzStudentPickDto s)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(s.ClassName)) parts.Add(s.ClassName);
+        if (!string.IsNullOrWhiteSpace(s.Section)) parts.Add(s.Section);
+        if (!string.IsNullOrWhiteSpace(s.RollNo)) parts.Add(s.RollNo);
+        return string.Join(" · ", parts);
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        query = e.Value?.ToString() ?? "";
+        open = true;
+        active = 0;
+        await SearchSoonAsync();
+    }
+
+    private void OnFocus()
+    {
+        if (!string.IsNullOrWhiteSpace(query))
+            open = true;
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            open = false;
+            return;
+        }
+        if (!open || suggestions.Count == 0)
+            return;
+        if (e.Key == "ArrowDown")
+        {
+            active = Math.Min(active + 1, suggestions.Count - 1);
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            active = Math.Max(active - 1, 0);
+        }
+        else if (e.Key is "Enter")
+        {
+            await PickAsync(suggestions[active]);
+        }
+    }
+
+    private async Task SearchSoonAsync()
+    {
+        searchCts?.Cancel();
+        searchCts?.Dispose();
+        searchCts = new CancellationTokenSource();
+        var ct = searchCts.Token;
+        var q = query.Trim();
+        if (q.Length == 0)
+        {
+            suggestions = [];
+            searching = false;
+            return;
+        }
+        searching = true;
+        try
+        {
+            await Task.Delay(180, ct);
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                suggestions = [];
+                return;
+            }
+            suggestions = await Api.SearchHifzStudentsAsync(Session.AccessToken, 0, q, 12, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch
+        {
+            suggestions = [];
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                searching = false;
+        }
+    }
+
+    private async Task PickAsync(HifzStudentPickDto s)
+    {
+        open = false;
+        query = s.ID;
+        suggestions = [];
+        Selected = s;
+        await SelectedChanged.InvokeAsync(s);
+    }
+
+    private async Task ClearQuery()
+    {
+        query = "";
+        suggestions = [];
+        open = false;
+    }
+
+    private async Task ClearSelected()
+    {
+        query = "";
+        suggestions = [];
+        open = false;
+        Selected = null;
+        await SelectedChanged.InvokeAsync(null);
+    }
+
+    public void Dispose()
+    {
+        searchCts?.Cancel();
+        searchCts?.Dispose();
+    }
+}
