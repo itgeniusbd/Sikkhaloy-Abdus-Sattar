@@ -155,7 +155,7 @@ public sealed partial class PushNotifier
     /// Each kind can go once per student per day. True = "skip the attendance SMS when the push arrived" and a device accepted it.
     /// </summary>
     public async Task<bool> NotifyAttendanceAsync(SessionSnapshot session, int studentId, string? code, string? name,
-        string status, DateTime date, CancellationToken ct)
+        string status, DateTime date, CancellationToken ct, int scheduleId = 0)
     {
         try
         {
@@ -169,11 +169,10 @@ public sealed partial class PushNotifier
                 return settings.SkipAttendanceSms && prior.Sent > 0;
 
             var school = await _store.SchoolNameAsync(session.SchoolID, session.SchoolName, ct);
-            var who = string.IsNullOrWhiteSpace(code) ? Clean(name, 60) : $"{Clean(name, 60)} (আইডি: {code!.Trim()})";
             var payload = new PushPayload
             {
                 Title = school,
-                Body = Clean($"আসসালামু আলাইকুম। {who} {date:dd/MM/yyyy} তারিখে {AttendanceLabel(kind)}। {school}", 500),
+                Body = await AttendanceSmsBodyAsync(session.SchoolID, studentId, code, name, school, kind, date, scheduleId, null, null, status, ct),
                 Url = "/student/attendance",
                 Tag = $"att-{studentId}-{date:yyyyMMdd}-{kind}",
                 TtlSeconds = 24 * 3600,
@@ -233,7 +232,7 @@ public sealed partial class PushNotifier
             var payload = new PushPayload
             {
                 Title = school,
-                Body = MoneyBody(name, code, amount, receiptNo, details, due, school, sale),
+                Body = await PaymentSmsBodyAsync(session.SchoolID, name, code, amount, receiptNo, details, due, school, sale, false, ct),
                 Url = "/student/accounts",
                 Tag = (sale ? "sale-" : "pay-") + (string.IsNullOrWhiteSpace(receiptNo) ? studentId.ToString() : receiptNo.Trim()),
                 TtlSeconds = 3 * 24 * 3600,
@@ -259,13 +258,13 @@ public sealed partial class PushNotifier
     }
 
     /// <summary>
-    /// Due reminder for one student, sent together with the due SMS ("Send due SMS"). Each guardian gets that student's own total and the full
-    /// list of heads (খাত) with months, even when the SMS template leaves the heads out. Goes as text or voice like a receipt.
+    /// Due reminder for one student, sent together with the due SMS ("Send due SMS"). The body is the school's Due SMS template
+    /// (or the previous due-push text when the school has no template). Goes as text or voice like a receipt.
     /// </summary>
     public async Task<DuePushOutcome> NotifyStudentDueAsync(SessionSnapshot session, int studentId, string? code, string? name, decimal due,
         string? details, CancellationToken ct, string? autoKey = null)
     {
-        // autoKey = the automatic "end date passed" push: once per key, and only for students that have a device.
+        // autoKey = the automatic monthly due push: once per key, and only for students that have a device.
         // No key = the manual push button: it can be pressed any number of times.
         var mode = PushModes.Text;
         try
@@ -285,7 +284,7 @@ public sealed partial class PushNotifier
             var payload = new PushPayload
             {
                 Title = school,
-                Body = MoneyBody(name, code, due, null, details, 0, school, false, true),
+                Body = await PaymentSmsBodyAsync(session.SchoolID, name, code, due, null, details, 0, school, false, true, ct),
                 Url = "/student/accounts",
                 Tag = "due-" + studentId,
                 TtlSeconds = 3 * 24 * 3600,
@@ -389,6 +388,36 @@ public sealed partial class PushNotifier
         "bunk" => "ক্লাস ফাঁকি দিয়েছে",
         _ => "অনুপস্থিত"
     };
+
+    private async Task<string> PaymentSmsBodyAsync(
+        int schoolId, string? name, string? code, decimal amount, string? receiptNo, string? details,
+        decimal due, string school, bool sale, bool dueOnly, CancellationToken ct)
+    {
+        var fallback = MoneyBody(name, code, amount, receiptNo, details, due, school, sale, dueOnly);
+        if (sale)
+            return fallback;
+        try
+        {
+            await using var con = _store.CreateConnection();
+            await con.OpenAsync(ct);
+            if (dueOnly)
+            {
+                var template = await PaymentSmsService.ReadDueTemplateAsync(con, schoolId, ct);
+                if (string.IsNullOrWhiteSpace(template))
+                    return fallback;
+                return Clean(PaymentSmsService.BuildDueMessage(template, name ?? "", code ?? "", amount, details ?? "", school), 900);
+            }
+            var template = await PaymentSmsService.ReadTemplateAsync(con, schoolId, ct);
+            if (string.IsNullOrWhiteSpace(template))
+                return fallback;
+            return Clean(PaymentSmsService.BuildMessage(template, name ?? "", code ?? "", amount, receiptNo ?? "", details ?? "", due, school), 900);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Push: could not fill the payment SMS template.");
+            return fallback;
+        }
+    }
 
     private static string Money(decimal amount) =>
         amount == decimal.Truncate(amount) ? decimal.Truncate(amount).ToString("0") : amount.ToString("0.##");

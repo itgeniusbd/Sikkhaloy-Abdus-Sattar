@@ -51,7 +51,7 @@ internal sealed class FacePushSender(PushNotifier? push) : IFacePushSender
     public Task<bool> DeliverAsync(FaceEvent e, string schoolName, CancellationToken ct) =>
         push is null || !e.Student
             ? Task.FromResult(false)
-            : push.DeliverFaceAttendanceAsync(e.SchoolId, schoolName, e.PersonId, e.Code, e.Name, FaceEventTypes.PushKind(e.Type), e.Date, e.ScheduleId, ct);
+            : push.DeliverFaceAttendanceAsync(e.SchoolId, schoolName, e.PersonId, e.Code, e.Name, FaceEventTypes.PushKind(e.Type), e.Date, e.ScheduleId, ct, e.Entry, e.Exit, e.Type);
 }
 
 /// <summary>

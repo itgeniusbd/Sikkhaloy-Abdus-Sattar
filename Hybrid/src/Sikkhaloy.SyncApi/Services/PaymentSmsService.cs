@@ -630,7 +630,7 @@ WHERE SchoolID = @SchoolID AND ID = @ID AND Status = N'Active'
         return dto;
     }
 
-    private static async Task<string?> ReadDueTemplateAsync(SqlConnection con, int schoolId, CancellationToken cancellationToken)
+    internal static async Task<string?> ReadDueTemplateAsync(SqlConnection con, int schoolId, CancellationToken cancellationToken)
     {
         try
         {
@@ -668,7 +668,7 @@ WHERE SchoolID = @SchoolID AND TemplateType LIKE N'%Due%'
         }
     }
 
-    private static string BuildDueMessage(
+    internal static string BuildDueMessage(
         string? template, string name, string id, decimal totalDue, string dueDetails, string school)
     {
         var dueText = Fmt(totalDue);
@@ -694,7 +694,7 @@ WHERE SchoolID = @SchoolID AND TemplateType LIKE N'%Due%'
             ? decimal.Truncate(amount).ToString("0")
             : amount.ToString("0.00");
 
-    private static async Task<string?> ReadTemplateAsync(SqlConnection con, int schoolId, CancellationToken cancellationToken)
+    internal static async Task<string?> ReadTemplateAsync(SqlConnection con, int schoolId, CancellationToken cancellationToken)
     {
         try
         {
@@ -737,7 +737,7 @@ WHERE st.ID = @ID AND st.SchoolID = @SchID AND po.SchoolID = @SchID
         return value is null or DBNull ? 0 : Convert.ToDecimal(value);
     }
 
-    private static string BuildMessage(
+    internal static string BuildMessage(
         string? template, string name, string id, decimal amount, string receiptNo, string details, decimal due, string school)
     {
         var paid = amount == decimal.Truncate(amount) ? decimal.Truncate(amount).ToString("0") : amount.ToString("0.00");
@@ -813,7 +813,7 @@ WHERE st.ID = @ID AND st.SchoolID = @SchID AND po.SchoolID = @SchID
 
                 // One attendance switch covers entry, exit, late, late absent and absent.
                 // "Skip SMS when the push arrived" replaces the SMS only after a device accepts it.
-                if (pushable && await _push.NotifyAttendanceAsync(session, row.StudentID, code, name, status, request.AttendanceDate, cancellationToken))
+                if (pushable && await _push.NotifyAttendanceAsync(session, row.StudentID, code, name, status, request.AttendanceDate, cancellationToken, request.ScheduleID))
                     continue;
                 if (!row.SendSms || status is not ("Abs" or "Late" or "Bunk"))
                     continue;

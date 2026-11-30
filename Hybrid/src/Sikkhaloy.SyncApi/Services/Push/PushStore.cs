@@ -82,6 +82,8 @@ public sealed partial class PushStore
         _log = log;
     }
 
+    internal SqlConnection CreateConnection() => _connections.Create();
+
     public static byte[] HashEndpoint(string endpoint) =>
         SHA256.HashData(Encoding.UTF8.GetBytes((endpoint ?? "").Trim()));
 
