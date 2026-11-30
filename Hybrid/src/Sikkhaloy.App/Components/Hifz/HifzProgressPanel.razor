@@ -262,11 +262,17 @@
                 <div class="hifz-details-range hifz-noprint">
                     <label class="hifz-field is-inline hifz-date-field">
                         <span>@Locale.T("hifz.from")</span>
-                        <input type="date" value="@detailFrom.ToString("yyyy-MM-dd")" @onchange="OnDetailFrom" />
+                        <span class="hifz-date-ctrl">
+                            <span class="hifz-date-text">@DateBox(detailFrom)</span>
+                            <input type="date" lang="en-GB" value="@detailFrom.ToString("yyyy-MM-dd")" @onchange="OnDetailFrom" aria-label="@Locale.T("hifz.from")" />
+                        </span>
                     </label>
                     <label class="hifz-field is-inline hifz-date-field">
                         <span>@Locale.T("hifz.to")</span>
-                        <input type="date" value="@detailTo.ToString("yyyy-MM-dd")" @onchange="OnDetailTo" />
+                        <span class="hifz-date-ctrl">
+                            <span class="hifz-date-text">@DateBox(detailTo)</span>
+                            <input type="date" lang="en-GB" value="@detailTo.ToString("yyyy-MM-dd")" @onchange="OnDetailTo" aria-label="@Locale.T("hifz.to")" />
+                        </span>
                     </label>
                 </div>
                 <div class="hifz-table-wrap">
@@ -570,6 +576,8 @@
         detailTo = d > sessionEnd ? sessionEnd : d;
         if (detailTo < detailFrom) detailFrom = detailTo;
     }
+
+    private static string DateBox(DateTime d) => d.ToString("dd/MM/yyyy");
 
     private static DateTime ParseDay(object? value)
     {
