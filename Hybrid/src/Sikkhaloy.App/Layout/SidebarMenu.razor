@@ -6,7 +6,7 @@
 <nav class="sidebar-nav">
     <NavLink href="dashboard" Match="NavLinkMatch.All" class="menu-top">
         @Icon("dashboard")
-        <span>@Locale.T("nav.dashboard")</span>
+        @Locale.T("nav.dashboard")
     </NavLink>
 
     @if ((Menu.Categories ?? []).Count == 0)
@@ -25,7 +25,7 @@
             <path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6Z"/>
             <path d="M10.2 19.2a2 2 0 0 0 3.6 0"/>
         </svg>
-        <span>@Locale.T("fb.title")</span>
+        @Locale.T("fb.title")
         @if (Inbox.UnreadCount > 0)
         {
             <em class="menu-unread">@Inbox.BadgeText</em>
@@ -46,7 +46,7 @@
             <summary @onclick="() => ToggleGroup(category)" @onclick:preventDefault="true">
                 <span class="menu-left">
                     @Icon(category.Name)
-                    <span>@Locale.Menu(category.Name)</span>
+                    @Locale.Menu(category.Name)
                 </span>
             </summary>
             <div class="menu-tree">
@@ -56,7 +56,7 @@
                         <summary @onclick="() => ToggleSub(category, sub)" @onclick:preventDefault="true">
                             <span class="menu-left">
                                 <span class="menu-dot"></span>
-                                <span>@Locale.Menu(sub.Name)</span>
+                                @Locale.Menu(sub.Name)
                             </span>
                         </summary>
                         <div class="menu-leaves">
@@ -64,7 +64,7 @@
                             {
                                 <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                                     <span class="menu-dot"></span>
-                                    <span>@Locale.Menu(link.Title)</span>
+                                    @Locale.Menu(link.Title)
                                     @if (ConflictCount > 0 && IsConflictLink(link))
                                     {
                                         <em class="menu-unread">@ConflictCount</em>
@@ -78,7 +78,7 @@
                 {
                     <NavLink href="@Href(link)" class="@LinkClass(link)" Match="NavLinkMatch.All">
                         <span class="menu-dot"></span>
-                        <span>@Locale.Menu(link.Title)</span>
+                        @Locale.Menu(link.Title)
                         @if (ConflictCount > 0 && IsConflictLink(link))
                         {
                             <em class="menu-unread">@ConflictCount</em>

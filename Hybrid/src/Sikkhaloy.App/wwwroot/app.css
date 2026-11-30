@@ -2316,6 +2316,14 @@ th { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.04em; }
     min-width: 0;
 }
 .menu-left span { overflow: hidden; text-overflow: ellipsis; }
+/* Admin/teacher labels on .app-sidebar must not clip, or Chrome drops text-shadow and keeps ClearType. */
+.app-sidebar .menu-left,
+.app-sidebar .menu-left span:not(.menu-dot),
+.app-sidebar .sidebar-nav a span:not(.menu-dot),
+.app-sidebar .menu-leaves > a span:not(.menu-dot) {
+    overflow: visible !important;
+    text-overflow: clip;
+}
 .menu-ico {
     width: 18px;
     height: 18px;
@@ -28092,14 +28100,14 @@ article.sid-card {
 .app-sidebar .menu-left,
 .app-sidebar .menu-left > span:not(.menu-dot) {
     color: #c4cdb0;
-    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
     text-rendering: auto;
 }
 .app-sidebar .menu-left,
 .app-sidebar .menu-left > span:not(.menu-dot),
 .app-sidebar .sidebar-nav a > span:not(.menu-dot),
 .app-sidebar .menu-leaves > a > span:not(.menu-dot) {
-    overflow: visible;
+    overflow: visible !important;
     text-overflow: clip;
     padding: 0;
     margin: 0;
@@ -28115,7 +28123,7 @@ article.sid-card {
 .app-sidebar .menu-leaves > a,
 .app-sidebar .menu-leaves > a > span:not(.menu-dot) {
     color: #cceaf1;
-    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
     font-weight: normal;
     text-rendering: auto;
 }
@@ -28136,7 +28144,7 @@ article.sid-card {
 .app-sidebar .sidebar-nav a.active .menu-left > span:not(.menu-dot) {
     font-weight: normal;
     color: #0f172a;
-    text-shadow: none;
+    text-shadow: none !important;
 }
 .ad-sidebar .sidebar-nav a,
 .ad-sidebar .sidebar-nav a span,
