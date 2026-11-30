@@ -4128,6 +4128,7 @@ button.hwk-card { width: 100%; text-align: left; cursor: pointer; }
     font-weight: normal;
     font-size: 1.1em !important;
     letter-spacing: normal;
+    transform: translateZ(0);
 }
 .sp-side > a:hover,
 .sp-side > a.active {

@@ -28103,6 +28103,15 @@ article.sid-card {
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
     text-rendering: auto;
 }
+/* Chrome keeps ClearType and does not paint text-shadow on labels inside the
+   sidebar scrollport. A local 3D transform makes V2's 1px khaki shadow paint,
+   without raising font-weight. Do not put this on .ad-sidebar. */
+.app-sidebar .menu-left,
+.app-sidebar .sidebar-nav a,
+.app-sidebar .sidebar-logout,
+.app-sidebar .nav-soon {
+    transform: translateZ(0);
+}
 .app-sidebar .menu-left,
 .app-sidebar .menu-left > span:not(.menu-dot),
 .app-sidebar .sidebar-nav a > span:not(.menu-dot),
