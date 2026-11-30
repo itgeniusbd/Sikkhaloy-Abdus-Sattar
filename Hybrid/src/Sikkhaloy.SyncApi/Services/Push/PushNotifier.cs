@@ -402,15 +402,18 @@ public sealed partial class PushNotifier
             await con.OpenAsync(ct);
             if (dueOnly)
             {
-                var template = await PaymentSmsService.ReadDueTemplateAsync(con, schoolId, ct);
-                if (string.IsNullOrWhiteSpace(template))
+                var dueTemplate = await PaymentSmsService.ReadDueTemplateAsync(con, schoolId, ct);
+                if (string.IsNullOrWhiteSpace(dueTemplate))
                     return fallback;
-                return Clean(PaymentSmsService.BuildDueMessage(template, name ?? "", code ?? "", amount, details ?? "", school), 900);
+                return Clean(PaymentSmsService.BuildDueMessage(dueTemplate, name ?? "", code ?? "", amount, details ?? "", school), 900);
             }
-            var template = await PaymentSmsService.ReadTemplateAsync(con, schoolId, ct);
-            if (string.IsNullOrWhiteSpace(template))
-                return fallback;
-            return Clean(PaymentSmsService.BuildMessage(template, name ?? "", code ?? "", amount, receiptNo ?? "", details ?? "", due, school), 900);
+            else
+            {
+                var payTemplate = await PaymentSmsService.ReadTemplateAsync(con, schoolId, ct);
+                if (string.IsNullOrWhiteSpace(payTemplate))
+                    return fallback;
+                return Clean(PaymentSmsService.BuildMessage(payTemplate, name ?? "", code ?? "", amount, receiptNo ?? "", details ?? "", due, school), 900);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
