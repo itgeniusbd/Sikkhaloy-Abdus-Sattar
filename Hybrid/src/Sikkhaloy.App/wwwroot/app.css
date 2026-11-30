@@ -28063,11 +28063,12 @@ article.sid-card {
    Do not change :root --font. font-size 1.1em !important and letter-spacing
    normal match V2 .treeNode > a. Forced on .menu-left span and a span so
    #app var(--font) and .sidebar-nav a { font: inherit } cannot leave
-   Nirmala on the label text. V2 text-shadow is an OWN property on
-   .menu-left and the label span (not only inherited from summary/a).
-   .menu-left label spans keep ellipsis, with 2px right/bottom padding
-   and matching negative margin so overflow:hidden does not clip the
-   1px 1px 1px shadow. Icons and menu-dot are not restyled. */
+   Nirmala on the label text. V2 text-shadow is an OWN property on the
+   row (summary, a.menu-top, logout, nav-soon) and on the label text.
+   Label spans use overflow: visible, like V2 .treeNode > a, so the
+   1px 1px 1px shadow can paint (overflow:hidden plus negative margin
+   was still clipping it). text-rendering: auto so #app optimizeLegibility
+   cannot change the face. Icons and menu-dot are not restyled. */
 .app-sidebar .sidebar-nav a,
 .app-sidebar .sidebar-nav a span,
 .app-sidebar .sidebar-nav .nav-soon,
@@ -28092,12 +28093,16 @@ article.sid-card {
 .app-sidebar .menu-left > span:not(.menu-dot) {
     color: #c4cdb0;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    text-rendering: auto;
 }
-.app-sidebar .menu-left > span:not(.menu-dot) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 0 2px 2px 0;
-    margin: 0 -2px -2px 0;
+.app-sidebar .menu-left,
+.app-sidebar .menu-left > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a > span:not(.menu-dot),
+.app-sidebar .menu-leaves > a > span:not(.menu-dot) {
+    overflow: visible;
+    text-overflow: clip;
+    padding: 0;
+    margin: 0;
 }
 .app-sidebar .sidebar-nav a.menu-top,
 .app-sidebar .menu-group > summary,
@@ -28112,6 +28117,7 @@ article.sid-card {
     color: #cceaf1;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
     font-weight: normal;
+    text-rendering: auto;
 }
 .app-sidebar .sidebar-nav a:hover,
 .app-sidebar .sidebar-nav a:hover > span:not(.menu-dot),
