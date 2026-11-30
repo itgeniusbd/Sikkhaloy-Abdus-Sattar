@@ -28058,22 +28058,46 @@ article.sid-card {
 /* V2 menu label weight (text-shadow + #c4cdb0) and desktop hide-sidebar.
    SideNavbar.css:219-237 (.treeNode text-shadow and .treeNode > a color/size/weight).
    Authority labels stay #f1f1f1 without that shadow (Authority_Sidebar.css:54-57).
-   Icons are not restyled. */
+   Latin uses Segoe UI / Arial first so Nirmala UI and Noto Sans Bengali cannot
+   paint English labels (those fonts remain only as Bangla fallbacks).
+   Do not change :root --font. font-size 1.1em !important and letter-spacing
+   normal match V2 .treeNode > a. Forced on .menu-left span and a span so
+   #app var(--font) and .sidebar-nav a { font: inherit } cannot leave
+   Nirmala on the label text. Icons are not restyled. */
+.app-sidebar .sidebar-nav a,
+.app-sidebar .sidebar-nav a span,
+.app-sidebar .sidebar-nav .nav-soon,
+.app-sidebar .sidebar-logout,
+.app-sidebar .menu-group > summary,
+.app-sidebar .menu-sub > summary,
+.app-sidebar .menu-left,
+.app-sidebar .menu-left span,
+.app-sidebar .menu-leaves > a,
+.app-sidebar .menu-leaves > a span {
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    letter-spacing: normal;
+    font-weight: normal;
+}
 .app-sidebar .sidebar-nav a,
 .app-sidebar .sidebar-nav .nav-soon,
 .app-sidebar .sidebar-logout,
 .app-sidebar .menu-group > summary,
 .app-sidebar .menu-sub > summary {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
     color: #c4cdb0;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
-    font-weight: 400;
+}
+.app-sidebar .sidebar-nav a.menu-top,
+.app-sidebar .menu-group > summary,
+.app-sidebar .sidebar-logout,
+.app-sidebar .nav-soon {
+    font-size: 1.1em !important;
+    font-weight: normal;
+    color: #c4cdb0;
 }
 .app-sidebar .menu-leaves > a {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
     color: #cceaf1;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
-    font-weight: 400;
+    font-weight: normal;
 }
 .app-sidebar .sidebar-nav a:hover,
 .app-sidebar .menu-group > summary:hover,
@@ -28082,23 +28106,29 @@ article.sid-card {
     color: #fff;
 }
 .app-sidebar .sidebar-nav a.active {
-    font-weight: 400;
+    font-weight: normal;
     color: #0f172a;
     text-shadow: none;
 }
 .ad-sidebar .sidebar-nav a,
+.ad-sidebar .sidebar-nav a span,
 .ad-sidebar .sidebar-nav .nav-soon,
 .ad-sidebar .sidebar-logout,
 .ad-sidebar .menu-group > summary,
 .ad-sidebar .menu-sub > summary,
+.ad-sidebar .menu-left,
+.ad-sidebar .menu-left span,
+.ad-sidebar .menu-leaves > a,
+.ad-sidebar .menu-leaves > a span,
 .ad-sidebar .ad-link,
 .ad-sidebar .ad-logout {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    letter-spacing: normal;
+    font-weight: normal;
     color: #f1f1f1;
-    font-weight: 400;
 }
 .ad-sidebar .sidebar-nav a.active {
-    font-weight: 400;
+    font-weight: normal;
     color: #0f172a;
     text-shadow: none;
 }
