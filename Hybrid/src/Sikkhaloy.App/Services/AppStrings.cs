@@ -5221,7 +5221,7 @@ public static partial class AppStrings
         ["menu.Attendances"] = "উপস্থিতি",
         ["menu.Accounts"] = "অ্যাকাউন্টস",
         ["menu.Exam"] = "পরীক্ষা",
-        ["menu.SMS"] = "SMS",
+        ["menu.SMS"] = "এস এম এস",
         ["menu.Routines"] = "রুটিন",
         ["menu.Inventory"] = "ইনভেন্টরি",
         ["menu.Item Add"] = "আইটেম যোগ",
