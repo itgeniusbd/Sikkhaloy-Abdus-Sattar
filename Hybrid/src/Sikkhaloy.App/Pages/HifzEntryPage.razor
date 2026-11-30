@@ -28,11 +28,15 @@
     </header>
 
     <section class="hifz-toolbar hifz-noprint">
-        <HifzStudentSearch Selected="picked" SelectedChanged="OnPickedAsync" />
-        <label class="hifz-field is-inline hifz-date-field">
-            <span>@Locale.T("hifz.date")</span>
-            <input type="date" @bind="date" @bind:after="OnDateAsync" />
-        </label>
+        <div class="hifz-toolbar-search">
+            <HifzStudentSearch Selected="picked" SelectedChanged="OnPickedAsync" />
+        </div>
+        <div class="hifz-toolbar-filters">
+            <label class="hifz-field is-inline hifz-date-field">
+                <span>@Locale.T("hifz.date")</span>
+                <input type="date" @bind="date" @bind:after="OnDateAsync" />
+            </label>
+        </div>
     </section>
 
     @if (studentId > 0)

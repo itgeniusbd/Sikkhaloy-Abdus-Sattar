@@ -2,7 +2,6 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject NavigationManager Nav
-@inject IJSRuntime JS
 
 <div class="hifz-page">
     <header class="hifz-head hifz-noprint">
@@ -20,26 +19,15 @@
     </header>
 
     <section class="hifz-toolbar hifz-noprint">
-        <HifzStudentSearch Selected="picked" SelectedChanged="OnPicked" />
-        <label class="hifz-field is-inline hifz-date-field">
-            <span>@Locale.T("hifz.from")</span>
-            <input type="date" value="@fromDate.ToString("yyyy-MM-dd")" @onchange="OnFrom" />
-        </label>
-        <label class="hifz-field is-inline hifz-date-field">
-            <span>@Locale.T("hifz.to")</span>
-            <input type="date" value="@toDate.ToString("yyyy-MM-dd")" @onchange="OnTo" />
-        </label>
-        <button type="button" class="hifz-btn" @onclick="ThisMonth">@Locale.T("hifz.thisMonth")</button>
-        @if (studentId > 0)
-        {
-            <button type="button" class="hifz-btn" @onclick="PrintAsync">@PrintIco <span>@Locale.T("hifz.print")</span></button>
-        }
+        <div class="hifz-toolbar-search">
+            <HifzStudentSearch Selected="picked" SelectedChanged="OnPicked" />
+        </div>
     </section>
 
     @if (studentId > 0)
     {
         <h2 class="hifz-print-name">@picked?.Name · @picked?.ID</h2>
-        <HifzProgressPanel StudentId="@studentId" ShowName="false" AllowPrint="false" ShowPeriod="false" From="@fromDate" To="@toDate" />
+        <HifzProgressPanel StudentId="@studentId" ShowName="false" AllowPrint="true" ShowPeriod="false" />
     }
     else
     {
@@ -65,11 +53,8 @@
 
     private HifzStudentPickDto? picked;
     private int studentId;
-    private DateTime fromDate = DateTime.Today.AddDays(-6);
-    private DateTime toDate = DateTime.Today;
     private static readonly MarkupString BookIco = (MarkupString)"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/></svg>""";
     private static readonly MarkupString SearchBigIco = (MarkupString)"""<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>""";
-    private static readonly MarkupString PrintIco = (MarkupString)"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V4h12v5M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/></svg>""";
 
     protected override void OnInitialized()
     {
@@ -83,26 +68,4 @@
         studentId = s?.StudentID ?? 0;
     }
 
-    private void OnFrom(ChangeEventArgs e) => ApplyRange(ParseDay(e.Value), toDate);
-
-    private void OnTo(ChangeEventArgs e) => ApplyRange(fromDate, ParseDay(e.Value));
-
-    private void ThisMonth()
-    {
-        var today = DateTime.Today;
-        ApplyRange(new DateTime(today.Year, today.Month, 1), new DateTime(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month)));
-    }
-
-    private void ApplyRange(DateTime from, DateTime to)
-    {
-        (fromDate, toDate) = HifzFormat.ClampProgressRange(from, to);
-    }
-
-    private static DateTime ParseDay(object? value)
-    {
-        var raw = value?.ToString() ?? "";
-        return DateTime.TryParse(raw, out var d) ? d.Date : DateTime.Today;
-    }
-
-    private Task PrintAsync() => JS.InvokeVoidAsync("window.print").AsTask();
 }
