@@ -21277,7 +21277,7 @@ a.sess-tile:hover {
 }
 .ad-header .menu-toggle span { background: #fff; }
 @media (min-width: 901px) {
-    .ad-header .menu-toggle { display: none !important; }
+    .ad-header .menu-toggle.is-mobile { display: none !important; }
 }
 .ad-header .lang-switch {
     border-color: rgba(255,255,255,.28);
@@ -28052,4 +28052,76 @@ article.sid-card {
 .app-sidebar .sidebar-nav a.active,
 .ad-sidebar .sidebar-nav a.active {
     font-weight: 400;
+}
+
+
+/* V2 menu label weight (text-shadow + #c4cdb0) and desktop hide-sidebar.
+   SideNavbar.css:219-237 (.treeNode text-shadow and .treeNode > a color/size/weight).
+   Authority labels stay #f1f1f1 without that shadow (Authority_Sidebar.css:54-57).
+   Icons are not restyled. */
+.app-sidebar .sidebar-nav a,
+.app-sidebar .sidebar-nav .nav-soon,
+.app-sidebar .sidebar-logout,
+.app-sidebar .menu-group > summary,
+.app-sidebar .menu-sub > summary {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    color: #c4cdb0;
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    font-weight: 400;
+}
+.app-sidebar .menu-leaves > a {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    color: #cceaf1;
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    font-weight: 400;
+}
+.app-sidebar .sidebar-nav a:hover,
+.app-sidebar .menu-group > summary:hover,
+.app-sidebar .menu-sub > summary:hover,
+.app-sidebar .sidebar-logout:hover {
+    color: #fff;
+}
+.app-sidebar .sidebar-nav a.active {
+    font-weight: 400;
+    color: #0f172a;
+    text-shadow: none;
+}
+.ad-sidebar .sidebar-nav a,
+.ad-sidebar .sidebar-nav .nav-soon,
+.ad-sidebar .sidebar-logout,
+.ad-sidebar .menu-group > summary,
+.ad-sidebar .menu-sub > summary,
+.ad-sidebar .ad-link,
+.ad-sidebar .ad-logout {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    color: #f1f1f1;
+    font-weight: 400;
+}
+.ad-sidebar .sidebar-nav a.active {
+    font-weight: 400;
+    color: #0f172a;
+    text-shadow: none;
+}
+
+.menu-toggle.is-desktop { display: flex; }
+.menu-toggle.is-mobile { display: none; }
+@media (min-width: 981px) {
+    .app-shell.hide-sidebar { grid-template-columns: minmax(0, 1fr); }
+    .app-shell.hide-sidebar .app-sidebar { display: none; }
+}
+@media (max-width: 980px) {
+    .menu-toggle.is-desktop { display: none !important; }
+    .menu-toggle.is-mobile { display: flex; }
+    .app-shell.hide-sidebar .app-sidebar { display: flex; }
+}
+@media (min-width: 901px) {
+    .ad-header .menu-toggle.is-desktop { display: flex !important; }
+    .ad-header .menu-toggle.is-mobile { display: none !important; }
+    .ad-shell.hide-sidebar { grid-template-columns: minmax(0, 1fr); }
+    .ad-shell.hide-sidebar .ad-sidebar { display: none; }
+}
+@media (max-width: 900px) {
+    .ad-header .menu-toggle.is-desktop { display: none !important; }
+    .ad-header .menu-toggle.is-mobile { display: flex !important; }
+    .ad-shell.hide-sidebar .ad-sidebar { display: flex; }
 }

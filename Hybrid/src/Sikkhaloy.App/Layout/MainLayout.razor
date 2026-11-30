@@ -19,7 +19,7 @@
 else
 {
 <CascadingValue Name="AppLang" Value="@Locale.Code" IsFixed="false">
-<div class="app-shell">
+<div class="app-shell @(sidebarHidden ? "hide-sidebar" : null)">
     @if (menuOpen)
     {
         <div class="nav-back" @onclick="CloseMenu"></div>
@@ -107,7 +107,10 @@ else
             </div>
         }
         <header class="app-header @(hasNameLogo ? "has-nameplate" : null)" style="background-color: @headerColor">
-            <button type="button" class="menu-toggle" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+            <button type="button" class="menu-toggle is-mobile" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+                <span></span><span></span><span></span>
+            </button>
+            <button type="button" class="menu-toggle is-desktop" aria-label="@(sidebarHidden ? Locale.T("nav.showMenu") : Locale.T("nav.hideMenu"))" @onclick="ToggleDesktopSidebar">
                 <span></span><span></span><span></span>
             </button>
             @if (hasNameLogo)
@@ -447,6 +450,9 @@ else
         if (!Session.AwaitInitialSync && !SyncLoop.ShowLoginSync)
             StateHasChanged();
         await LoadHeaderColorAsync();
+        await LoadSidebarPrefAsync();
+        if (sidebarHidden)
+            StateHasChanged();
     }
 
     private void OnSyncState() => _ = InvokeAsync(() =>
@@ -578,6 +584,26 @@ else
     }
 
     private void ToggleMenu() => menuOpen = !menuOpen;
+
+    private bool sidebarHidden;
+    private const string SidebarHideKey = "hybrid.hideSidebar.admin";
+
+    private async Task LoadSidebarPrefAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string>("localStorage.getItem", SidebarHideKey);
+            sidebarHidden = saved == "1";
+        }
+        catch { }
+    }
+
+    private async Task ToggleDesktopSidebar()
+    {
+        sidebarHidden = !sidebarHidden;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", SidebarHideKey, sidebarHidden ? "1" : "0"); }
+        catch { }
+    }
 
     // Full reload of the current URL (query and route kept), never the dashboard.
     private void ReloadPage() => Nav.NavigateTo(Nav.Uri, forceLoad: true);

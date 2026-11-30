@@ -94,7 +94,7 @@
 </style>
 
 <CascadingValue Name="AppLang" Value="@Locale.Code" IsFixed="false">
-<div class="ad-shell">
+<div class="ad-shell @(sidebarHidden ? "hide-sidebar" : null)">
     @if (menuOpen)
     {
         <div class="nav-back" @onclick="CloseMenu"></div>
@@ -139,7 +139,10 @@
     </aside>
     <div class="ad-main">
         <header class="ad-header">
-            <button type="button" class="menu-toggle" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+            <button type="button" class="menu-toggle is-mobile" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+                <span></span><span></span><span></span>
+            </button>
+            <button type="button" class="menu-toggle is-desktop" aria-label="@(sidebarHidden ? Locale.T("nav.showMenu") : Locale.T("nav.hideMenu"))" @onclick="ToggleDesktopSidebar">
                 <span></span><span></span><span></span>
             </button>
             <div class="ad-header-spacer"></div>
@@ -324,7 +327,36 @@
     private void OnLocale() => _ = InvokeAsync(StateHasChanged);
     private void OnSession() => _ = InvokeAsync(StateHasChanged);
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        await LoadSidebarPrefAsync();
+        if (sidebarHidden)
+            StateHasChanged();
+    }
+
     private void ToggleMenu() => menuOpen = !menuOpen;
+
+    private bool sidebarHidden;
+    private const string SidebarHideKey = "hybrid.hideSidebar.authority";
+
+    private async Task LoadSidebarPrefAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string>("localStorage.getItem", SidebarHideKey);
+            sidebarHidden = saved == "1";
+        }
+        catch { }
+    }
+
+    private async Task ToggleDesktopSidebar()
+    {
+        sidebarHidden = !sidebarHidden;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", SidebarHideKey, sidebarHidden ? "1" : "0"); }
+        catch { }
+    }
     private void CloseMenu() => menuOpen = false;
     private void ToggleProfile() => profileOpen = !profileOpen;
     private void CloseProfile() => profileOpen = false;

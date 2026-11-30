@@ -4112,3 +4112,30 @@ button.hwk-card { width: 100%; text-align: left; cursor: pointer; }
     background: #203321;
     color: #fecaca;
 }
+
+
+/* V2 teacher/student menu label weight and desktop hide-sidebar.
+   Color #c4cdb0 and text-shadow from the admin treeNode look, on #273A28.
+   Icon sizes unchanged. Bottom tab bar is not restyled. */
+.sp-side > a,
+.sp-side > .sp-side-out {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    color: #c4cdb0;
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+    font-weight: 400;
+}
+.sp-side > a:hover,
+.sp-side > a.active {
+    color: #fff;
+}
+.sp-side > .sp-side-out { color: #fecaca; }
+.sp-menu-btn.is-desktop { display: flex; }
+.sp-menu-btn.is-mobile { display: none; }
+@media (min-width: 861px) {
+    .sp-app.hide-sidebar .sp-side { display: none; }
+}
+@media (max-width: 860px) {
+    .sp-menu-btn.is-desktop { display: none !important; }
+    .sp-menu-btn.is-mobile { display: flex; }
+    .sp-app.hide-sidebar .sp-side { display: flex; }
+}

@@ -8,6 +8,7 @@
 @inject StudentNoticeInbox Inbox
 @inject PushInbox PushInbox
 @inject SyncEngine Sync
+@inject IJSRuntime JS
 
 @if (!ready)
 {
@@ -16,9 +17,12 @@
 else
 {
 <CascadingValue Name="AppLang" Value="@Locale.Code" IsFixed="false">
-<div class="sp-app @(menuOpen ? "is-open" : null)">
+<div class="sp-app @(menuOpen ? "is-open" : null) @(sidebarHidden ? "hide-sidebar" : null)">
     <header class="sp-top">
-        <button type="button" class="sp-menu-btn" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+        <button type="button" class="sp-menu-btn is-mobile" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
+            <span></span><span></span><span></span>
+        </button>
+        <button type="button" class="sp-menu-btn is-desktop" aria-label="@(sidebarHidden ? Locale.T("nav.showMenu") : Locale.T("nav.hideMenu"))" @onclick="ToggleDesktopSidebar">
             <span></span><span></span><span></span>
         </button>
         <a class="sp-brand" href="student">
@@ -234,6 +238,9 @@ else
         _voiceSeen = PushInbox.Items.Where(x => IsCall(x)).Select(x => x.Id).DefaultIfEmpty(0).Max();
         _voiceWatch = new CancellationTokenSource();
         _ = WatchVoiceAsync(_voiceWatch.Token);
+        await LoadSidebarPrefAsync();
+        if (sidebarHidden)
+            StateHasChanged();
     }
 
     private static bool IsCall(Sikkhaloy.Shared.Push.PushInboxItemDto x) =>
@@ -387,6 +394,26 @@ else
     }
 
     private void ToggleMenu() => menuOpen = !menuOpen;
+
+    private bool sidebarHidden;
+    private const string SidebarHideKey = "hybrid.hideSidebar.student";
+
+    private async Task LoadSidebarPrefAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string>("localStorage.getItem", SidebarHideKey);
+            sidebarHidden = saved == "1";
+        }
+        catch { }
+    }
+
+    private async Task ToggleDesktopSidebar()
+    {
+        sidebarHidden = !sidebarHidden;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", SidebarHideKey, sidebarHidden ? "1" : "0"); }
+        catch { }
+    }
     private void CloseMenu() => menuOpen = false;
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
