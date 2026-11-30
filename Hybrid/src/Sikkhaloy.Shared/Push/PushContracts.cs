@@ -121,7 +121,8 @@ public sealed class PushSettingsDto
     /// <summary>Exam result push (publish notice or merit send-push): <see cref="PushModes.Text"/> or <see cref="PushModes.Voice"/>.</summary>
     public string ResultMode { get; set; } = PushModes.Text;
     /// <summary>
-    /// Automatic due push: after a fee's end date has passed, the guardian of every student who still owes gets the due push once per end date
+    /// Automatic due push: after the 10th of the month has passed (from the 11th, 10:00 to 20:00 Bangladesh time),
+    /// the guardian of every student who still owes gets the due push once per calendar month
     /// (text or voice by <see cref="PaymentMode"/>). Default off. Needs Push_Auto_Due_Migration.sql.
     /// </summary>
     public bool AutoDue { get; set; }

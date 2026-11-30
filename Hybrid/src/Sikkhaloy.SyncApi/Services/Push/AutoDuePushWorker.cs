@@ -4,13 +4,16 @@ using Sikkhaloy.Shared.Push;
 namespace Sikkhaloy.SyncApi.Services.Push;
 
 /// <summary>
-/// Automatic due push. Once an hour (only from 10:00 am to 8:00 pm Bangladesh time) every school that switched on
-/// "auto due push" (Hybrid_Push_Setting.AutoDueOn) is checked: a student who still owes a fee whose end date has passed gets the due push
-/// (per-student total and heads, text or voice by the school's payment mode) exactly once per end date. Nothing is kept in memory:
-/// the once-only rule is the log row with RefKey "dueauto:{StudentID}:{yyyyMMdd}" (yyyyMMdd = the newest passed end date still unpaid), so a restart
-/// or a second run never sends the same one twice. Students without a phone that has push on are skipped and picked up on a later run.
+/// Automatic due push. Once an hour (only from 10:00 am to 8:00 pm Bangladesh time, and only after the calendar day
+/// given in AutoDuePush:DueDay has passed, default from the 11th of the month) every school that switched on
+/// "auto due push" (Hybrid_Push_Setting.AutoDueOn) is checked: a student of the current session who still owes
+/// (active pay orders with status Due and a remaining amount) gets the due push
+/// (per-student total and heads, text or voice by the school's payment mode) exactly once per calendar month. Nothing is kept in memory:
+/// the once-only rule is the log row with RefKey "dueauto:{StudentID}:{yyyyMM}" (yyyyMM = the Bangladesh local year and month of the run), so a restart
+/// or a second run never sends the same one twice. Older "dueauto:{StudentID}:{yyyyMMdd}" keys are left in the log and do not block the monthly key.
+/// Students without a phone that has push on are skipped and picked up on a later run.
 /// Config (optional): AutoDuePush:Enabled (true), AutoDuePush:IntervalMinutes (60), AutoDuePush:StartHour (10), AutoDuePush:EndHour (20),
-/// AutoDuePush:WindowDays (25, at most 28), AutoDuePush:MaxPerSchool (2000).
+/// AutoDuePush:DueDay (10, meaning after this calendar day has passed), AutoDuePush:MaxPerSchool (2000).
 /// </summary>
 public sealed class AutoDuePushWorker : BackgroundService
 {
@@ -39,6 +42,7 @@ public sealed class AutoDuePushWorker : BackgroundService
         var interval = TimeSpan.FromMinutes(Math.Max(10, _config.GetValue("AutoDuePush:IntervalMinutes", 60)));
         var startHour = Math.Clamp(_config.GetValue("AutoDuePush:StartHour", 10), 0, 23);
         var endHour = Math.Clamp(_config.GetValue("AutoDuePush:EndHour", 20), startHour + 1, 24);
+        var dueDay = DueDay();
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
@@ -46,8 +50,8 @@ public sealed class AutoDuePushWorker : BackgroundService
             {
                 try
                 {
-                    var hour = LocalNow().Hour;
-                    if (hour >= startHour && hour < endHour)
+                    var now = LocalNow();
+                    if (now.Day > dueDay && now.Hour >= startHour && now.Hour < endHour)
                         await RunOnceAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -67,6 +71,8 @@ public sealed class AutoDuePushWorker : BackgroundService
         }
     }
 
+    private int DueDay() => Math.Clamp(_config.GetValue("AutoDuePush:DueDay", 10), 1, 31);
+
     private static DateTime LocalNow()
     {
         foreach (var id in new[] { "Bangladesh Standard Time", "Asia/Dhaka" })
@@ -85,15 +91,17 @@ public sealed class AutoDuePushWorker : BackgroundService
     /// <summary>One pass over all schools with the switch on. Returns how many pushes were queued (also used by tests / one-off runs).</summary>
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
+        var now = LocalNow();
+        if (now.Day <= DueDay())
+            return 0;
         var queued = 0;
-        var window = Math.Clamp(_config.GetValue("AutoDuePush:WindowDays", 25), 1, 28);
         var max = Math.Clamp(_config.GetValue("AutoDuePush:MaxPerSchool", 2000), 1, 5000);
         foreach (var schoolId in await _store.ListAutoDueSchoolsAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                queued += await RunSchoolAsync(schoolId, window, max, ct);
+                queued += await RunSchoolAsync(schoolId, max, now, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -103,12 +111,12 @@ public sealed class AutoDuePushWorker : BackgroundService
         return queued;
     }
 
-    private async Task<int> RunSchoolAsync(int schoolId, int window, int max, CancellationToken ct)
+    private async Task<int> RunSchoolAsync(int schoolId, int max, DateTime localNow, CancellationToken ct)
     {
         var settings = await _push.ActiveSettingsAsync(schoolId, ct);
         if (settings is null || !settings.Payment || !settings.AutoDue)
             return 0;
-        var (year, candidates) = await _store.AutoDueCandidatesAsync(schoolId, window, max, ct);
+        var (year, candidates) = await _store.AutoDueCandidatesAsync(schoolId, max, ct);
         if (candidates.Count == 0)
             return 0;
         var sent = await _store.AutoDueSentKeysAsync(schoolId, ct);
@@ -116,10 +124,11 @@ public sealed class AutoDuePushWorker : BackgroundService
         await using var scope = _scopes.CreateAsyncScope();
         var reports = scope.ServiceProvider.GetRequiredService<ReportsService>();
         var queued = 0;
+        var monthKey = localNow.ToString("yyyyMM");
         foreach (var student in candidates)
         {
             ct.ThrowIfCancellationRequested();
-            var key = $"dueauto:{student.StudentId}:{student.LastEnd:yyyyMMdd}";
+            var key = $"dueauto:{student.StudentId}:{monthKey}";
             if (sent.Contains(key) || string.IsNullOrWhiteSpace(student.Code))
                 continue;
             if (await _push.CountStudentDevicesAsync(schoolId, student.StudentId, ct) == 0)

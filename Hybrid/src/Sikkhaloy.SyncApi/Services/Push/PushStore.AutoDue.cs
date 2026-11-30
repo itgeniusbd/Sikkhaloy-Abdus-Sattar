@@ -4,10 +4,10 @@ using Sikkhaloy.SyncApi.Services.Face;
 
 namespace Sikkhaloy.SyncApi.Services.Push;
 
-/// <summary>A student who still owes a fee whose end date passed inside the look-back window.</summary>
-public sealed record AutoDueCandidate(int StudentId, string Code, string Name, DateTime LastEnd);
+/// <summary>A student of the current session who still owes (active due pay orders with a remaining amount).</summary>
+public sealed record AutoDueCandidate(int StudentId, string Code, string Name);
 
-/// <summary>Reads behind the automatic "fee end date passed" due push (<see cref="AutoDuePushWorker"/>).</summary>
+/// <summary>Reads behind the automatic monthly due push (<see cref="AutoDuePushWorker"/>).</summary>
 public sealed partial class PushStore
 {
     private bool _autoDueColumn;
@@ -55,11 +55,11 @@ public sealed partial class PushStore
     }
 
     /// <summary>
-    /// Students of the school's current session who still owe a fee whose end date passed in the last <paramref name="windowDays"/> days.
-    /// LastEnd = the newest such end date; the push is sent once per (student, LastEnd). The window stays shorter than the 30-day log
-    /// retention, so a deleted log row can never make an old end date go out a second time.
+    /// Students of the school's current session who still owe: active pay orders with status Due and a remaining amount.
+    /// The push is sent once per student per calendar month (RefKey dueauto:{StudentID}:{yyyyMM}). EndDate is not required
+    /// to have passed, so a fee that ends on the 31st is still included from the 11th.
     /// </summary>
-    public async Task<(int YearId, List<AutoDueCandidate> Items)> AutoDueCandidatesAsync(int schoolId, int windowDays, int max, CancellationToken ct)
+    public async Task<(int YearId, List<AutoDueCandidate> Items)> AutoDueCandidatesAsync(int schoolId, int max, CancellationToken ct)
     {
         var items = new List<AutoDueCandidate>();
         await using var con = _connections.Create();
@@ -68,28 +68,25 @@ public sealed partial class PushStore
         if (year <= 0)
             return (0, items);
         await using var cmd = new SqlCommand($"""
-SELECT TOP ({Math.Clamp(max, 1, 5000)}) po.StudentID, s.ID, s.StudentsName, MAX(po.EndDate) AS LastEnd
+SELECT TOP ({Math.Clamp(max, 1, 5000)}) po.StudentID, s.ID, s.StudentsName
 FROM dbo.Income_PayOrder AS po
 INNER JOIN dbo.Student AS s ON s.StudentID = po.StudentID
 WHERE po.SchoolID = @S AND po.EducationYearID = @Y AND po.Status = N'Due' AND po.Is_Active = 1 AND s.Status = N'Active'
-  AND po.EndDate < CAST(GETDATE() AS date) AND po.EndDate >= DATEADD(day, -@W, CAST(GETDATE() AS date))
   AND ISNULL(po.Amount, 0) + ISNULL(po.LateFee, 0) - ISNULL(po.Discount, 0) - ISNULL(po.PaidAmount, 0) - ISNULL(po.LateFee_Discount, 0) > 0
 GROUP BY po.StudentID, s.ID, s.StudentsName
 ORDER BY po.StudentID
 """, con) { CommandTimeout = 120 };
         cmd.Parameters.AddWithValue("@S", schoolId);
         cmd.Parameters.AddWithValue("@Y", year);
-        cmd.Parameters.AddWithValue("@W", Math.Clamp(windowDays, 1, 28));
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
-            items.Add(new AutoDueCandidate(r.GetInt32(0), r.IsDBNull(1) ? "" : r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2),
-                r.GetDateTime(3)));
+            items.Add(new AutoDueCandidate(r.GetInt32(0), r.IsDBNull(1) ? "" : r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2)));
         }
         return (year, items);
     }
 
-    /// <summary>Keys ("dueauto:{StudentID}:{yyyyMMdd}") of the automatic due pushes already logged for the school.</summary>
+    /// <summary>Keys ("dueauto:{StudentID}:{yyyyMM}" and older "dueauto:{StudentID}:{yyyyMMdd}") of the automatic due pushes already logged for the school.</summary>
     public async Task<HashSet<string>> AutoDueSentKeysAsync(int schoolId, CancellationToken ct)
     {
         var keys = new HashSet<string>(StringComparer.Ordinal);
