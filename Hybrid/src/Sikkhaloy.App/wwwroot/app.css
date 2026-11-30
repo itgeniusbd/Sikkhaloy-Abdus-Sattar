@@ -2094,7 +2094,7 @@ th { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.04em; }
 .sidebar-profile {
     text-align: center;
     padding-bottom: 0.4rem;
-    border-bottom: 1px solid rgba(255,255,255,.12);
+    border-bottom: none;
     flex-shrink: 0;
 }
 .sidebar-photo-link {
