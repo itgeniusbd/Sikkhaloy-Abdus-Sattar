@@ -28155,6 +28155,36 @@ article.sid-card {
     color: #0f172a;
     text-shadow: none !important;
 }
+/* Selected row stays white. Hover was #203321, but active color #0f172a
+   is more specific than a:hover #fff, so the label went black on the dark bg. */
+.app-sidebar .sidebar-nav a.active:hover,
+.app-sidebar .sidebar-nav a.active:hover > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.active:hover .menu-left,
+.app-sidebar .sidebar-nav a.active:hover .menu-left > span:not(.menu-dot) {
+    background: #fff;
+    color: #0f172a;
+    text-shadow: none !important;
+}
+.app-sidebar .sidebar-nav a.active:hover .menu-dot {
+    background: #0f172a;
+}
+.app-sidebar .sidebar-nav a.active:hover .menu-ico {
+    color: #0f172a;
+}
+.ad-sidebar .sidebar-nav a.active:hover,
+.ad-sidebar .sidebar-nav a.active:hover > span:not(.menu-dot),
+.ad-sidebar .sidebar-nav a.active:hover .menu-left,
+.ad-sidebar .sidebar-nav a.active:hover .menu-left > span:not(.menu-dot) {
+    background: #fff;
+    color: #0f172a;
+    text-shadow: none !important;
+}
+.ad-sidebar .sidebar-nav a.active:hover .menu-dot {
+    background: #0f172a;
+}
+.ad-sidebar .sidebar-nav a.active:hover .menu-ico {
+    color: #0f172a;
+}
 .ad-sidebar .sidebar-nav a,
 .ad-sidebar .sidebar-nav a span,
 .ad-sidebar .sidebar-nav .nav-soon,
