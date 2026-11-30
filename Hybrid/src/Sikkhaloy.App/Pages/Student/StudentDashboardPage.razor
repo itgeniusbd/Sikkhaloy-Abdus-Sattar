@@ -56,26 +56,7 @@
 
         @* ── 3. Quick-action icons (unique from bottom nav) ── *@
         <div class="sp-actions">
-            <a class="sp-act" href="student/sms">
-                <span class="sp-act-ico">
-                    <i class="is-teal">@SmsIco</i>
-                    @if (Inbox.SmsUnread > 0)
-                    {
-                        <em class="sp-nbadge">@Inbox.SmsBadgeText</em>
-                    }
-                </span>
-                <span>@Locale.T("stu.sms")</span>
-            </a>
-            <a class="sp-act" href="student/report">
-                <span class="sp-act-ico">
-                    <i class="is-purple">@ReportIco</i>
-                    @if (Inbox.ReportUnread > 0)
-                    {
-                        <em class="sp-nbadge">@Inbox.ReportBadgeText</em>
-                    }
-                </span>
-                <span>@Locale.T("stu.report")</span>
-            </a>
+            <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
             <a class="sp-act" href="student/notice">
                 <span class="sp-act-ico">
                     <i class="is-amber">@BellIco</i>
@@ -86,13 +67,22 @@
                 </span>
                 <span>@Locale.T("stu.hwNotice")</span>
             </a>
-            <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
-            <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
-            <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
             @if (hifzOn)
             {
                 <a class="sp-act" href="student/hifz"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.dashTitle")</span></a>
             }
+            <a class="sp-act" href="student/report">
+                <span class="sp-act-ico">
+                    <i class="is-purple">@ReportIco</i>
+                    @if (Inbox.ReportUnread > 0)
+                    {
+                        <em class="sp-nbadge">@Inbox.ReportBadgeText</em>
+                    }
+                </span>
+                <span>@Locale.T("stu.report")</span>
+            </a>
+            <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
+            <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
         </div>
         <div class="sp-tutor-banner">
             <TutorLaunchButton Student="true" NextPath="/tutors" />
@@ -277,7 +267,6 @@
     private static readonly MarkupString BookIco = Icon("M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z");
     private static readonly MarkupString TrophyIco = Icon("M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM4 8h3M17 8h3");
     private static readonly MarkupString StarIco = Icon("M12 3 14.6 9H21l-5.2 3.8L18 19l-6-4.2L6 19l2.2-6.2L3 9h6.4L12 3Z");
-    private static readonly MarkupString SmsIco = ActIcon("""<rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" opacity=".2"/><path d="M5 8.2 12 13l7-4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><rect x="3.6" y="5.6" width="16.8" height="12.8" rx="2.4" stroke="currentColor" stroke-width="1.8"/>""");
     private static readonly MarkupString ReportIco = ActIcon("""<path d="M7 3.5h7.2L20 9.2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5.5A2 2 0 0 1 7 3.5Z" fill="currentColor" opacity=".2"/><path d="M14 3.6V8a1.5 1.5 0 0 0 1.5 1.5H20M8.5 13h7M8.5 16.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 3.5h7.2L20 9.2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5.5A2 2 0 0 1 7 3.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>""");
     private static readonly MarkupString BellIco = ActIcon("""<path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6Z" fill="currentColor" opacity=".2"/><path d="M6.2 9.2a5.8 5.8 0 0 1 11.6 0c0 4.4 1.8 6.1 2.2 6.6H4c.4-.5 2.2-2.2 2.2-6.6ZM10.2 19.2a2 2 0 0 0 3.6 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
     private static readonly MarkupString ChatIco = ActIcon("""<path d="M4.4 6.2h15.2A1.8 1.8 0 0 1 21.4 8v8.2a1.8 1.8 0 0 1-1.8 1.8H9.2L4.2 21.2V8A1.8 1.8 0 0 1 6 6.2Z" fill="currentColor" opacity=".2"/><path d="M4.4 6.2h15.2A1.8 1.8 0 0 1 21.4 8v8.2a1.8 1.8 0 0 1-1.8 1.8H9.2L4.2 21.2V8A1.8 1.8 0 0 1 6 6.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 10.4h8M8 13.6h5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>""");
