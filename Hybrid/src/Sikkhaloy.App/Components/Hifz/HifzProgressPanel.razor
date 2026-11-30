@@ -216,7 +216,7 @@
 
         @if (tab is ReportTab.Monthly or ReportTab.All or ReportTab.Details)
         {
-            <section class="hifz-card">
+            <section class="hifz-card hifz-cmp-card">
                 <h2>@Locale.T("hifz.monthCompare")</h2>
                 <div class="hifz-cmp">
                     @foreach (var r in CompareRows)
@@ -227,14 +227,21 @@
                         var num = shown >= 1 && Math.Abs(shown - Math.Round(shown)) < 0.05 ? N((int)Math.Round(shown)) : shown.ToString("0.#");
                         var diffText = diff == 0 ? word : (diff > 0 ? "+" : "−") + num + " " + word;
                         var max = Math.Max(1, CompareRows.Max(x => Math.Max(x.Now, x.Prev)));
-                        <div class="hifz-cmp-row">
-                            <span class="hifz-cmp-name">@r.Label</span>
-                            <div class="hifz-cmp-bars">
-                                <span class="is-now" style="width:@Pct(r.Now, max)" title="@r.NowText"></span>
-                                <span class="is-prev" style="width:@Pct(r.Prev, max)" title="@Locale.T("hifz.prevMonth")"></span>
+                        <div class="hifz-cmp-row is-@r.Key">
+                            <div class="hifz-cmp-head">
+                                <span class="hifz-cmp-name">@r.Label</span>
+                                <span class="hifz-cmp-diff @(diff > 0 ? "is-up" : diff < 0 ? "is-down" : null)">@diffText</span>
                             </div>
-                            <span class="hifz-cmp-val">@r.NowText</span>
-                            <span class="hifz-cmp-diff @(diff > 0 ? "is-up" : diff < 0 ? "is-down" : null)">@diffText</span>
+                            <div class="hifz-cmp-pair">
+                                <div class="hifz-cmp-line">
+                                    <span class="hifz-cmp-track"><span class="is-now" style="width:@CmpPct(r.Now, max)" title="@r.NowText"></span></span>
+                                    <span class="hifz-cmp-val">@r.NowText</span>
+                                </div>
+                                <div class="hifz-cmp-line is-prev">
+                                    <span class="hifz-cmp-track"><span class="is-prev" style="width:@CmpPct(r.Prev, max)" title="@r.PrevText"></span></span>
+                                    <span class="hifz-cmp-val">@r.PrevText</span>
+                                </div>
+                            </div>
                         </div>
                     }
                 </div>
@@ -264,6 +271,7 @@
                         <span>@Locale.T("hifz.from")</span>
                         <span class="hifz-date-ctrl">
                             <span class="hifz-date-text">@DateBox(detailFrom)</span>
+                            <svg class="hifz-date-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M8 3v4M16 3v4M3 10h18"/></svg>
                             <input type="date" lang="en-GB" value="@detailFrom.ToString("yyyy-MM-dd")" @onchange="OnDetailFrom" aria-label="@Locale.T("hifz.from")" />
                         </span>
                     </label>
@@ -271,6 +279,7 @@
                         <span>@Locale.T("hifz.to")</span>
                         <span class="hifz-date-ctrl">
                             <span class="hifz-date-text">@DateBox(detailTo)</span>
+                            <svg class="hifz-date-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M8 3v4M16 3v4M3 10h18"/></svg>
                             <input type="date" lang="en-GB" value="@detailTo.ToString("yyyy-MM-dd")" @onchange="OnDetailTo" aria-label="@Locale.T("hifz.to")" />
                         </span>
                     </label>
@@ -649,17 +658,38 @@
 
     private IReadOnlyList<HifzDayRowDto> GraphDays => tab == ReportTab.Weekly ? WeekDays : MonthDays;
 
-    private IReadOnlyList<(string Key, string Label, double Now, double Prev, string NowText)> CompareRows
+    private static string CmpPct(double v, double max)
+    {
+        if (v <= 0 || max <= 0) return "0%";
+        var p = Math.Clamp(v / max * 100, 8, 100);
+        return p.ToString("0") + "%";
+    }
+
+    private string CmpPages(double n) => n <= 0 ? "—" : N((int)n) + " " + (Locale.IsBengali ? "পৃষ্ঠা" : "pages");
+    private string CmpDays(double n) => n <= 0 ? "—" : N((int)n) + " " + Locale.T("hifz.daysUnit");
+    private string CmpSabak(double n) => n <= 0 ? "—" : HifzFormat.FormatParaPageLine((int)n, Locale.IsBengali);
+
+    private IReadOnlyList<(string Key, string Label, double Now, double Prev, string NowText, string PrevText)> CompareRows
     {
         get
         {
+            var sabakNow = MonthDays.Sum(SabakAmt);
+            var sabakPrev = PrevDays.Sum(SabakAmt);
+            var satNow = MonthDays.Sum(SatAmt);
+            var satPrev = PrevDays.Sum(SatAmt);
+            var amuNow = MonthDays.Sum(AmukhtaAmt);
+            var amuPrev = PrevDays.Sum(AmukhtaAmt);
+            var tilNow = MonthDays.Sum(TilawatAmt);
+            var tilPrev = PrevDays.Sum(TilawatAmt);
+            var sabinaNow = MonthDays.Sum(SabinaAmt);
+            var sabinaPrev = PrevDays.Sum(SabinaAmt);
             return
             [
-                ("sabak", Locale.T("hifz.sabak"), MonthDays.Sum(SabakAmt), PrevDays.Sum(SabakAmt), HifzFormat.FormatParaPageLine((int)MonthDays.Sum(SabakAmt), Locale.IsBengali)),
-                ("sat", Locale.T("hifz.satSabak"), MonthDays.Sum(SatAmt), PrevDays.Sum(SatAmt), N((int)MonthDays.Sum(SatAmt)) + " " + (Locale.IsBengali ? "পৃষ্ঠা" : "pages")),
-                ("amukhta", Locale.T("hifz.amukhta"), MonthDays.Sum(AmukhtaAmt), PrevDays.Sum(AmukhtaAmt), AmtParas(MonthDays.Sum(AmukhtaAmt))),
-                ("tilawat", Locale.T("hifz.tilawat"), MonthDays.Sum(TilawatAmt), PrevDays.Sum(TilawatAmt), AmtParas(MonthDays.Sum(TilawatAmt))),
-                ("sabina", Locale.T("hifz.sabina"), MonthDays.Sum(SabinaAmt), PrevDays.Sum(SabinaAmt), N((int)MonthDays.Sum(SabinaAmt)) + " " + Locale.T("hifz.daysUnit"))
+                ("sabak", Locale.T("hifz.sabak"), sabakNow, sabakPrev, CmpSabak(sabakNow), CmpSabak(sabakPrev)),
+                ("sat", Locale.T("hifz.satSabak"), satNow, satPrev, CmpPages(satNow), CmpPages(satPrev)),
+                ("amukhta", Locale.T("hifz.amukhta"), amuNow, amuPrev, AmtParas(amuNow), AmtParas(amuPrev)),
+                ("tilawat", Locale.T("hifz.tilawat"), tilNow, tilPrev, AmtParas(tilNow), AmtParas(tilPrev)),
+                ("sabina", Locale.T("hifz.sabina"), sabinaNow, sabinaPrev, CmpDays(sabinaNow), CmpDays(sabinaPrev))
             ];
         }
     }
