@@ -424,20 +424,49 @@
   margin-top: 1px;
 }
 @media (max-width: 720px) {
-  .hifz-table-wrap { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .hifz-table { width: max-content; min-width: 100%; table-layout: auto; }
-  .hifz-table th, .hifz-table td {
-    padding: 4px 5px;
-    font-size: .7rem;
-    white-space: nowrap;
-    overflow-wrap: normal;
-    word-break: normal;
+  .sp-main:has(.hifz-page) {
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
   }
-  .hifz-table th { font-size: .62rem; }
+  .hifz-page, .hifz-progress {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .hifz-progress .hifz-card {
+    padding: 10px 6px;
+    border-radius: 12px;
+  }
+  .hifz-table-wrap {
+    display: block;
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-overflow-scrolling: auto;
+  }
+  .hifz-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .hifz-table th, .hifz-table td {
+    padding: 3px 2px;
+    font-size: .68rem;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+    vertical-align: top;
+  }
+  .hifz-table th { font-size: .6rem; line-height: 1.2; }
   .hifz-th-full { display: none; }
-  .hifz-th-short { display: inline; white-space: nowrap; }
-  .hifz-table .hifz-day-when { white-space: normal; padding: 4px 6px 4px 5px; }
-  .hifz-day-week { font-size: .6rem; }
+  .hifz-th-short { display: inline; white-space: normal; }
+  .hifz-table th:first-child,
+  .hifz-table td.hifz-day-when {
+    width: 3.2rem;
+    padding: 3px 3px 3px 4px;
+    white-space: normal;
+  }
+  .hifz-day-date { font-size: .66rem; white-space: normal; overflow-wrap: anywhere; }
+  .hifz-day-week { font-size: .55rem; white-space: normal; overflow-wrap: anywhere; }
 }
 @media print {
   .hifz-num-back, .hifz-num-pop, .hifz-spage-back, .hifz-spage-menu { display: none !important; }
