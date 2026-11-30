@@ -28087,9 +28087,9 @@ article.sid-card {
 .app-sidebar .menu-left span,
 .app-sidebar .menu-leaves > a,
 .app-sidebar .menu-leaves > a span {
-    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Noto Sans Bengali", "Nirmala UI", sans-serif;
     letter-spacing: normal;
-    font-weight: normal;
+    font-weight: 600;
 }
 .app-sidebar .sidebar-nav a,
 .app-sidebar .sidebar-nav a > span:not(.menu-dot),
@@ -28126,14 +28126,14 @@ article.sid-card {
 .app-sidebar .sidebar-logout,
 .app-sidebar .nav-soon {
     font-size: 1.1em !important;
-    font-weight: normal;
+    font-weight: 600;
     color: #c4cdb0;
 }
 .app-sidebar .menu-leaves > a,
 .app-sidebar .menu-leaves > a > span:not(.menu-dot) {
     color: #cceaf1;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
-    font-weight: normal;
+    font-weight: 600;
     text-rendering: auto;
 }
 .app-sidebar .sidebar-nav a:hover,
@@ -28151,7 +28151,7 @@ article.sid-card {
 .app-sidebar .sidebar-nav a.active > span:not(.menu-dot),
 .app-sidebar .sidebar-nav a.active .menu-left,
 .app-sidebar .sidebar-nav a.active .menu-left > span:not(.menu-dot) {
-    font-weight: normal;
+    font-weight: 600;
     color: #0f172a;
     text-shadow: none !important;
 }
@@ -28197,15 +28197,76 @@ article.sid-card {
 .ad-sidebar .menu-leaves > a span,
 .ad-sidebar .ad-link,
 .ad-sidebar .ad-logout {
-    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Noto Sans Bengali", "Nirmala UI", sans-serif;
     letter-spacing: normal;
-    font-weight: normal;
+    font-weight: 600;
     color: #f1f1f1;
 }
 .ad-sidebar .sidebar-nav a.active {
-    font-weight: normal;
+    font-weight: 600;
     color: #0f172a;
     text-shadow: none;
+}
+
+
+/* Closed session control sits on the sidebar green with light text (live V2
+   Admin.aspx), not the white Hybrid box. Open <option> list follows V2
+   .Session_DDL background #848D70 and text #142715 (Internal_Master.css:9).
+   Selected/hover option is Windows / V2 blue #1967D2 with light text.
+   Only .app-sidebar .session-ddl; other page selects are unchanged. */
+.app-sidebar .session-ddl {
+    width: 95%;
+    margin: 0 auto 1rem;
+    display: block;
+    border: none !important;
+    border-radius: 9px;
+    padding: 3px 5px;
+    font-size: 14px;
+    font-weight: 400;
+    font-family: inherit;
+    text-align: center;
+    color: #c4cdb0;
+    background: #273A28 !important;
+    color-scheme: dark;
+    cursor: pointer;
+}
+.app-sidebar .session-ddl option {
+    background: #848D70;
+    color: #142715;
+    color-scheme: light;
+}
+.app-sidebar .session-ddl option:checked,
+.app-sidebar .session-ddl option:hover,
+.app-sidebar .session-ddl option:focus {
+    background: #1967D2;
+    color: #fff;
+}
+
+/* Dashboard current page: no white row. V2 .Selected_Node is yellow
+   #ffeb3b text only (SideNavbar.css:252-254). Other a.active leaves and
+   categories stay white + #0f172a; a.active:hover stays white. */
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"],
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"],
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"] > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"] > span:not(.menu-dot) {
+    background: #273A28;
+    color: #ffeb3b;
+    font-weight: 600;
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
+}
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover,
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover,
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover > span:not(.menu-dot) {
+    background: #203321;
+    color: #ffeb3b;
+    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
+}
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"] .menu-ico,
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"] .menu-ico,
+.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover .menu-ico,
+.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover .menu-ico {
+    color: #ffeb3b;
 }
 
 .menu-toggle.is-desktop { display: flex; }

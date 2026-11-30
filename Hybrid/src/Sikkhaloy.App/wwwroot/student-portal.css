@@ -4122,10 +4122,10 @@ button.hwk-card { width: 100%; text-align: left; cursor: pointer; }
    not restyled. */
 .sp-side > a,
 .sp-side > .sp-side-out {
-    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Noto Sans Bengali", "Nirmala UI", sans-serif;
     color: #c4cdb0;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
-    font-weight: normal;
+    font-weight: 600;
     font-size: 1.1em !important;
     letter-spacing: normal;
     transform: translateZ(0);
