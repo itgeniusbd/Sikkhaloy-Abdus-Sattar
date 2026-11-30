@@ -28284,6 +28284,135 @@ article.sid-card {
     color: #fff;
 }
 
+/* Frosted glass help card on the V2 green sidebar.
+   High specificity so treeNode hover/active (#203321 / #ffeb3b on #273A28)
+   cannot restyle a.menu-help. No khaki text-shadow. Weight 600, not 800. */
+.app-sidebar .sidebar-nav a.menu-help,
+.app-sidebar .sidebar-nav a.menu-help:hover,
+.app-sidebar .sidebar-nav a.menu-help.active,
+.app-sidebar .sidebar-nav a.menu-help.active:hover {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.7rem;
+    padding: 0.85rem 0.8rem 0.8rem;
+    border-radius: 14px;
+    background: linear-gradient(165deg, rgba(255,255,255,0.12), rgba(196,205,176,0.07));
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid rgba(255,255,255,0.18);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 10px 24px rgba(0,0,0,0.16);
+    color: #f4f7f1;
+    text-decoration: none;
+    text-shadow: none !important;
+    font-weight: 600;
+    filter: none;
+}
+.app-sidebar .sidebar-nav a.menu-help:hover,
+.app-sidebar .sidebar-nav a.menu-help.active:hover {
+    background: linear-gradient(165deg, rgba(255,255,255,0.16), rgba(196,205,176,0.09));
+    color: #f4f7f1;
+    text-shadow: none !important;
+}
+.app-sidebar .sidebar-nav a.menu-help.active,
+.app-sidebar .sidebar-nav a.menu-help.active:hover {
+    border-color: rgba(243,231,180,0.4);
+    color: #f4f7f1;
+    text-shadow: none !important;
+}
+.app-sidebar .sidebar-nav a.menu-help > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-help:hover > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-help.active > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-help.active:hover > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.menu-help .menu-help-copy,
+.app-sidebar .sidebar-nav a.menu-help .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-copy,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-copy,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-copy,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-hours {
+    background: transparent;
+    text-shadow: none !important;
+    font-weight: 600;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-copy strong,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-copy strong {
+    color: #f4f7f1;
+    font-weight: 600;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-copy small,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-copy small {
+    color: rgba(196,205,176,0.85);
+    font-weight: 600;
+    font-size: 0.72rem;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-hours,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-hours {
+    color: #fbbf24;
+    font-weight: 600;
+    text-align: center;
+    text-shadow: none !important;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-q,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-q,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-q,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-q {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.22);
+    color: #e8efe4;
+    text-shadow: none !important;
+    font-weight: 600;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help > span.menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help:hover > span.menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active > span.menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active:hover > span.menu-help-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    background: linear-gradient(180deg, #f3e7b4, #d4bc6a);
+    color: #1c2416;
+    border: 1px solid rgba(255,255,255,0.38);
+    border-radius: 999px;
+    font-weight: 600;
+    text-shadow: none !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 4px 14px rgba(0,0,0,0.22);
+}
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help:hover > span.menu-help-cta,
+.app-sidebar .sidebar-nav a.menu-help.active:hover > span.menu-help-cta {
+    background: linear-gradient(180deg, #f7efc4, #e0c876);
+    color: #1c2416;
+}
+.app-sidebar .sidebar-nav a.menu-help .menu-help-cta svg,
+.app-sidebar .sidebar-nav a.menu-help:hover .menu-help-cta svg,
+.app-sidebar .sidebar-nav a.menu-help.active .menu-help-cta svg,
+.app-sidebar .sidebar-nav a.menu-help.active:hover .menu-help-cta svg {
+    color: currentColor;
+    stroke: currentColor;
+}
+
 .menu-toggle.is-desktop { display: flex; }
 .menu-toggle.is-mobile { display: none; }
 @media (min-width: 981px) {
