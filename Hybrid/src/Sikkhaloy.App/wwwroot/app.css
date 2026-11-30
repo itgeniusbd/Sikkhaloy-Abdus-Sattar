@@ -28063,7 +28063,11 @@ article.sid-card {
    Do not change :root --font. font-size 1.1em !important and letter-spacing
    normal match V2 .treeNode > a. Forced on .menu-left span and a span so
    #app var(--font) and .sidebar-nav a { font: inherit } cannot leave
-   Nirmala on the label text. Icons are not restyled. */
+   Nirmala on the label text. V2 text-shadow is an OWN property on
+   .menu-left and the label span (not only inherited from summary/a).
+   .menu-left label spans keep ellipsis, with 2px right/bottom padding
+   and matching negative margin so overflow:hidden does not clip the
+   1px 1px 1px shadow. Icons and menu-dot are not restyled. */
 .app-sidebar .sidebar-nav a,
 .app-sidebar .sidebar-nav a span,
 .app-sidebar .sidebar-nav .nav-soon,
@@ -28079,12 +28083,21 @@ article.sid-card {
     font-weight: normal;
 }
 .app-sidebar .sidebar-nav a,
+.app-sidebar .sidebar-nav a > span:not(.menu-dot),
 .app-sidebar .sidebar-nav .nav-soon,
 .app-sidebar .sidebar-logout,
 .app-sidebar .menu-group > summary,
-.app-sidebar .menu-sub > summary {
+.app-sidebar .menu-sub > summary,
+.app-sidebar .menu-left,
+.app-sidebar .menu-left > span:not(.menu-dot) {
     color: #c4cdb0;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
+}
+.app-sidebar .menu-left > span:not(.menu-dot) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 2px 2px 0;
+    margin: 0 -2px -2px 0;
 }
 .app-sidebar .sidebar-nav a.menu-top,
 .app-sidebar .menu-group > summary,
@@ -28094,18 +28107,27 @@ article.sid-card {
     font-weight: normal;
     color: #c4cdb0;
 }
-.app-sidebar .menu-leaves > a {
+.app-sidebar .menu-leaves > a,
+.app-sidebar .menu-leaves > a > span:not(.menu-dot) {
     color: #cceaf1;
     text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3);
     font-weight: normal;
 }
 .app-sidebar .sidebar-nav a:hover,
+.app-sidebar .sidebar-nav a:hover > span:not(.menu-dot),
 .app-sidebar .menu-group > summary:hover,
+.app-sidebar .menu-group > summary:hover .menu-left,
+.app-sidebar .menu-group > summary:hover .menu-left > span:not(.menu-dot),
 .app-sidebar .menu-sub > summary:hover,
+.app-sidebar .menu-sub > summary:hover .menu-left,
+.app-sidebar .menu-sub > summary:hover .menu-left > span:not(.menu-dot),
 .app-sidebar .sidebar-logout:hover {
     color: #fff;
 }
-.app-sidebar .sidebar-nav a.active {
+.app-sidebar .sidebar-nav a.active,
+.app-sidebar .sidebar-nav a.active > span:not(.menu-dot),
+.app-sidebar .sidebar-nav a.active .menu-left,
+.app-sidebar .sidebar-nav a.active .menu-left > span:not(.menu-dot) {
     font-weight: normal;
     color: #0f172a;
     text-shadow: none;
