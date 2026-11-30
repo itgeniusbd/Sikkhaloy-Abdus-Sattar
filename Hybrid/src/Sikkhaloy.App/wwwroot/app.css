@@ -28147,43 +28147,67 @@ article.sid-card {
 .app-sidebar .sidebar-logout:hover {
     color: #fff;
 }
+/* Selected menu: no white row. V2 .Selected_Node is #ffeb3b text only.
+   Normal sidebar bg #273A28 (authority #283B54) plus yellow text, icon, and
+   menu-dot. Active hover stays readable: #203321 / #ffeb3b (authority
+   #182c45 / #ffeb3b). Non-selected hover is still #203321 / #fff. */
 .app-sidebar .sidebar-nav a.active,
 .app-sidebar .sidebar-nav a.active > span:not(.menu-dot),
 .app-sidebar .sidebar-nav a.active .menu-left,
 .app-sidebar .sidebar-nav a.active .menu-left > span:not(.menu-dot) {
+    background: #273A28;
+    color: #ffeb3b;
     font-weight: 600;
-    color: #0f172a;
     text-shadow: none !important;
 }
-/* Selected row stays white. Hover was #203321, but active color #0f172a
-   is more specific than a:hover #fff, so the label went black on the dark bg. */
+.app-sidebar .sidebar-nav a.active .menu-dot {
+    background: #ffeb3b;
+}
+.app-sidebar .sidebar-nav a.active .menu-ico {
+    color: #ffeb3b;
+}
 .app-sidebar .sidebar-nav a.active:hover,
 .app-sidebar .sidebar-nav a.active:hover > span:not(.menu-dot),
 .app-sidebar .sidebar-nav a.active:hover .menu-left,
 .app-sidebar .sidebar-nav a.active:hover .menu-left > span:not(.menu-dot) {
-    background: #fff;
-    color: #0f172a;
+    background: #203321;
+    color: #ffeb3b;
     text-shadow: none !important;
 }
 .app-sidebar .sidebar-nav a.active:hover .menu-dot {
-    background: #0f172a;
+    background: #ffeb3b;
 }
 .app-sidebar .sidebar-nav a.active:hover .menu-ico {
-    color: #0f172a;
+    color: #ffeb3b;
+}
+.ad-sidebar .sidebar-nav a.active,
+.ad-sidebar .sidebar-nav a.active > span:not(.menu-dot),
+.ad-sidebar .sidebar-nav a.active .menu-left,
+.ad-sidebar .sidebar-nav a.active .menu-left > span:not(.menu-dot) {
+    background: #283B54;
+    color: #ffeb3b;
+    font-weight: 600;
+    text-shadow: none !important;
+}
+.ad-sidebar .sidebar-nav a.active .menu-dot {
+    background: #ffeb3b;
+}
+.ad-sidebar .sidebar-nav a.active .menu-ico {
+    color: #ffeb3b;
 }
 .ad-sidebar .sidebar-nav a.active:hover,
 .ad-sidebar .sidebar-nav a.active:hover > span:not(.menu-dot),
 .ad-sidebar .sidebar-nav a.active:hover .menu-left,
 .ad-sidebar .sidebar-nav a.active:hover .menu-left > span:not(.menu-dot) {
-    background: #fff;
-    color: #0f172a;
+    background: #182c45;
+    color: #ffeb3b;
     text-shadow: none !important;
 }
 .ad-sidebar .sidebar-nav a.active:hover .menu-dot {
-    background: #0f172a;
+    background: #ffeb3b;
 }
 .ad-sidebar .sidebar-nav a.active:hover .menu-ico {
-    color: #0f172a;
+    color: #ffeb3b;
 }
 .ad-sidebar .sidebar-nav a,
 .ad-sidebar .sidebar-nav a span,
@@ -28204,15 +28228,15 @@ article.sid-card {
 }
 .ad-sidebar .sidebar-nav a.active {
     font-weight: 600;
-    color: #0f172a;
+    color: #ffeb3b;
+    background: #283B54;
     text-shadow: none;
 }
 
 
-/* Closed session control sits on the sidebar green with light text (live V2
-   Admin.aspx), not the white Hybrid box. Open <option> list follows V2
-   .Session_DDL background #848D70 and text #142715 (Internal_Master.css:9).
-   Selected/hover option is Windows / V2 blue #1967D2 with light text.
+/* Closed and open session colors match V2 .Session_DDL: background
+   #848D70 and text #142715 (Internal_Master.css:9). Font matches sidebar
+   labels (same stack, 1.1em, 600). Selected/hover option is #1967D2 / #fff.
    Only .app-sidebar .session-ddl; other page selects are unchanged. */
 .app-sidebar .session-ddl {
     width: 95%;
@@ -28221,13 +28245,15 @@ article.sid-card {
     border: none !important;
     border-radius: 9px;
     padding: 3px 5px;
-    font-size: 14px;
-    font-weight: 400;
-    font-family: inherit;
+    font-size: 1.1em !important;
+    font-weight: 600;
+    font-family: "Segoe UI", Arial, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", "Noto Sans", "Noto Sans Bengali", "Nirmala UI", sans-serif;
+    letter-spacing: normal;
     text-align: center;
-    color: #c4cdb0;
-    background: #273A28 !important;
-    color-scheme: dark;
+    color: #142715 !important;
+    background: #848D70 !important;
+    background-color: #848D70 !important;
+    color-scheme: light;
     cursor: pointer;
 }
 .app-sidebar .session-ddl option {
@@ -28240,33 +28266,6 @@ article.sid-card {
 .app-sidebar .session-ddl option:focus {
     background: #1967D2;
     color: #fff;
-}
-
-/* Dashboard current page: no white row. V2 .Selected_Node is yellow
-   #ffeb3b text only (SideNavbar.css:252-254). Other a.active leaves and
-   categories stay white + #0f172a; a.active:hover stays white. */
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"],
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"],
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"] > span:not(.menu-dot),
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"] > span:not(.menu-dot) {
-    background: #273A28;
-    color: #ffeb3b;
-    font-weight: 600;
-    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
-}
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover,
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover,
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover > span:not(.menu-dot),
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover > span:not(.menu-dot) {
-    background: #203321;
-    color: #ffeb3b;
-    text-shadow: 1px 1px 1px rgba(196, 205, 176, 0.3) !important;
-}
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"] .menu-ico,
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"] .menu-ico,
-.app-sidebar .sidebar-nav a.menu-top.active[href="dashboard"]:hover .menu-ico,
-.app-sidebar .sidebar-nav a.menu-top.active[href="/dashboard"]:hover .menu-ico {
-    color: #ffeb3b;
 }
 
 .menu-toggle.is-desktop { display: flex; }
