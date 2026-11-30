@@ -2081,7 +2081,7 @@ th { color: var(--muted); font-size: 0.8rem; letter-spacing: 0.04em; }
     color: var(--ink);
 }
 .app-sidebar {
-    background: linear-gradient(180deg, #0f2744, #134e4a);
+    background: #273A28;
     color: #fff;
     padding: 0.85rem 0.75rem;
     display: flex;
@@ -21107,9 +21107,7 @@ a.sess-tile:hover {
         #e8eef6;
 }
 .ad-sidebar {
-    background:
-        radial-gradient(420px 180px at 0% 0%, rgba(56, 189, 248, 0.18), transparent 60%),
-        linear-gradient(180deg, #07111f 0%, #0c1f3a 48%, #123056 100%);
+    background: #283B54;
     color: #e2e8f0;
     padding: 1rem 0.9rem 1.15rem;
     display: flex;
@@ -27933,3 +27931,125 @@ article.sid-card {
 .att-schedule-page .asch-chip.is-mixed { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
 .att-schedule-page .asch-row .asch-card-actions { display: flex; gap: 0.4rem; }
 
+
+
+/* V2-matched side menu typography, background, and row separators.
+   Background: admin/teacher/student #273A28 (SIKKHALOY V2/CSS/SideNavbar.css:7
+   and CSS/student_teacher/sidebar-style.css:2); authority #283B54
+   (Authority/CSS/Authority_Sidebar.css:4).
+   Separators: admin/teacher/student border-top #3E513F / border-bottom #141414
+   (SideNavbar.css:202-225, 219-225; sidebar-style.css:106);
+   authority border-top #384d62 / border-bottom #091e33 (Authority_Sidebar.css:54-55).
+   Font: inherited Bootstrap stack (live #LinkTreeView), labels .treeNode > a
+   font-size 1.1em / font-weight normal (SideNavbar.css:232-236); authority 1em
+   (Authority_Sidebar.css:57). Do not change icon set, size, or color rules. */
+.app-sidebar,
+.ad-sidebar {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.5;
+}
+.app-sidebar .sidebar-scroll {
+    margin-left: -0.75rem;
+    margin-right: -0.75rem;
+}
+.ad-sidebar .sidebar-scroll {
+    margin-left: -0.9rem;
+    margin-right: -0.9rem;
+}
+.app-sidebar .sidebar-nav,
+.ad-sidebar .sidebar-nav {
+    gap: 0;
+}
+.app-sidebar .sidebar-name,
+.app-sidebar .sidebar-name-btn,
+.app-sidebar .sidebar-role,
+.app-sidebar .session-ddl,
+.app-sidebar .menu-help,
+.app-sidebar .menu-help-copy,
+.app-sidebar .menu-help-copy strong,
+.app-sidebar .menu-help-copy small,
+.app-sidebar .menu-help-cta,
+.ad-sidebar .ad-name-btn span,
+.ad-sidebar .ad-name-btn em,
+.ad-sidebar .ad-user-menu button {
+    font-family: inherit;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+}
+.app-sidebar .session-ddl {
+    font-size: 14px;
+}
+.app-sidebar .sidebar-nav a,
+.app-sidebar .sidebar-nav .nav-soon,
+.app-sidebar .sidebar-logout,
+.app-sidebar .menu-group > summary,
+.app-sidebar .menu-sub > summary,
+.ad-sidebar .sidebar-nav a,
+.ad-sidebar .sidebar-nav .nav-soon,
+.ad-sidebar .sidebar-logout,
+.ad-sidebar .menu-group > summary,
+.ad-sidebar .menu-sub > summary,
+.ad-sidebar .ad-link,
+.ad-sidebar .ad-logout {
+    font-family: inherit;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.5;
+}
+.app-sidebar .sidebar-nav a.menu-top,
+.app-sidebar .menu-group > summary,
+.app-sidebar .sidebar-logout,
+.app-sidebar .nav-soon {
+    font-size: 1.1em;
+    font-weight: 400;
+    border-radius: 0;
+    border-top: 1px solid #3E513F;
+    border-bottom: 1px solid #141414;
+    padding: 10px 12px;
+}
+.ad-sidebar .sidebar-nav a.menu-top,
+.ad-sidebar .menu-group > summary,
+.ad-sidebar .sidebar-logout,
+.ad-sidebar .nav-soon,
+.ad-sidebar .ad-link,
+.ad-sidebar .ad-logout {
+    font-size: 1em;
+    font-weight: 400;
+    border-radius: 0;
+    border-top: 1px solid #384d62;
+    border-bottom: 1px solid #091e33;
+    padding: 10px 12px;
+}
+.app-sidebar .menu-tree > a,
+.app-sidebar .menu-sub > summary,
+.app-sidebar .menu-leaves > a,
+.ad-sidebar .menu-tree > a,
+.ad-sidebar .menu-sub > summary,
+.ad-sidebar .menu-leaves > a {
+    font-size: 16px;
+    font-weight: 400;
+    border-radius: 0;
+}
+.app-sidebar .sidebar-nav a:hover,
+.app-sidebar .menu-group > summary:hover,
+.app-sidebar .menu-sub > summary:hover,
+.app-sidebar .sidebar-logout:hover {
+    background: #203321;
+    color: #fff;
+}
+.ad-sidebar .sidebar-nav a:hover,
+.ad-sidebar .menu-group > summary:hover,
+.ad-sidebar .menu-sub > summary:hover,
+.ad-sidebar .sidebar-logout:hover,
+.ad-sidebar .ad-link:hover,
+.ad-sidebar .ad-logout:hover {
+    background: #182c45;
+    color: #fff;
+}
+.app-sidebar .sidebar-nav a.active,
+.ad-sidebar .sidebar-nav a.active {
+    font-weight: 400;
+}

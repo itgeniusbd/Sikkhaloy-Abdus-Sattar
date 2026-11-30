@@ -176,10 +176,10 @@
 .sp-side {
     width: 250px;
     flex: 0 0 250px;
-    background: #fff;
-    border-right: 1px solid var(--sp-line);
+    background: #273A28;
+    border-right: 1px solid #141414;
     overflow: auto;
-    padding: 0.7rem 0.55rem 0.85rem;
+    padding: 0.7rem 0 0.85rem;
     display: flex;
     flex-direction: column;
 }
@@ -4056,3 +4056,59 @@ button.hwk-card { width: 100%; text-align: left; cursor: pointer; }
 .hwk-page .tch-nt-lead { margin: 0; color: var(--sp-muted); }
 .tch-nt-list .hwk-card, .tch-nt-card .hwk-card { margin-bottom: 10px; }
 .tch-nt-list .hwk-card:last-child, .tch-nt-card .hwk-card:last-child { margin-bottom: 0; }
+
+
+/* V2-matched teacher/student side menu typography, background, and separators.
+   Background #273A28 and row borders #3E513F / #141414 from
+   SIKKHALOY V2/CSS/student_teacher/sidebar-style.css:2 and :106.
+   Font stack matches V2 Bootstrap inheritance; labels regular 16px, not bold.
+   Icon set, size, and source paths are unchanged. Bottom tab bar is not restyled. */
+.sp-side {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Nirmala UI", "Noto Sans Bengali", sans-serif;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.5;
+    color: #c4cdb0;
+}
+.sp-side .sp-year-side {
+    margin: 0 0.55rem 0.7rem;
+    font-family: inherit;
+}
+.sp-side .sp-year-side span,
+.sp-side .sp-year-side select {
+    font-family: inherit;
+    font-weight: 400;
+}
+.sp-side > a,
+.sp-side > .sp-side-out {
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.5;
+    color: #c4cdb0;
+    border-radius: 0;
+    border-top: 1px solid #3E513F;
+    border-bottom: 1px solid #141414;
+    padding: 10px 12px;
+    background: transparent;
+}
+.sp-side > a:hover {
+    background: #203321;
+    color: #fff;
+}
+.sp-side > a.active {
+    background: #3A4D3B;
+    color: #fff;
+    font-weight: 400;
+}
+.sp-side > .sp-side-out {
+    color: #fecaca;
+    font-weight: 400;
+    background: transparent;
+}
+.sp-side > .sp-side-out:hover {
+    background: #203321;
+    color: #fecaca;
+}
