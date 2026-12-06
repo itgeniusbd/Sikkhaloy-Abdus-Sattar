@@ -33,6 +33,8 @@ public sealed class FcmSender
         public string? HeardUrl { get; init; }
         /// <summary>Full notice text for on-device TTS if audio cannot be played. May be longer than Body.</summary>
         public string? Speech { get; init; }
+        /// <summary>Android TTL for non-call messages (net_call ring / end). Voice calls always use 180s.</summary>
+        public int? TtlSeconds { get; init; }
     }
 
     private readonly IConfiguration _config;
@@ -116,6 +118,8 @@ public sealed class FcmSender
                 android["collapse_key"] = message.CollapseKey;
             if (message.Call)
                 android["ttl"] = "180s";
+            else if (message.TtlSeconds is > 0 and var ttl)
+                android["ttl"] = ttl + "s";
 
             var payload = JsonSerializer.Serialize(new Dictionary<string, object?>
             {

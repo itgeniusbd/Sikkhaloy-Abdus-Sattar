@@ -7,6 +7,7 @@
 @inject TeacherFeedbackInbox FeedbackInbox
 @inject PushInbox PushInbox
 @inject ISyncApiClient Api
+@inject PushDeviceService PushDevice
 
 <div class="sp-page">
     <h1>@Locale.T("stu.more")</h1>
@@ -107,6 +108,8 @@
 
     private void Logout()
     {
+        if (!Session.IsImpersonating)
+            _ = PushDevice.ForgetThisDeviceAsync(Session.AccessToken);
         Session.Clear();
         Nav.NavigateTo("/login", replace: true);
     }

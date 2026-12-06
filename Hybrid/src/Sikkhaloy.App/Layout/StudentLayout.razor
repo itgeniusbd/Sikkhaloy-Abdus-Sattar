@@ -9,6 +9,7 @@
 @inject PushInbox PushInbox
 @inject SyncEngine Sync
 @inject IJSRuntime JS
+@inject PushDeviceService PushDevice
 
 @if (!ready)
 {
@@ -419,6 +420,8 @@ else
 
     private void Logout()
     {
+        if (!Session.IsImpersonating)
+            _ = PushDevice.ForgetThisDeviceAsync(Session.AccessToken);
         Session.Clear();
         Nav.NavigateTo("/login", replace: true);
     }

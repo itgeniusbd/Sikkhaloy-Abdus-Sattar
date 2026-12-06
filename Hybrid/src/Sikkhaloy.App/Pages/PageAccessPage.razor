@@ -10,7 +10,7 @@
         <p class="sa-lead">@Locale.T("access.hint")</p>
     </header>
 
-    @if (!isAdmin)
+    @if (!canManage)
     {
         <div class="error">@Locale.T("access.adminOnly")</div>
     }
@@ -114,15 +114,17 @@
     private string? error;
     private string? message;
 
-    private bool isAdmin =>
-        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+    // Admin always; Sub-Admin when this page was granted (MainLayout already requires CanOpenRoute).
+    private bool canManage =>
+        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Session.Current?.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
 
     private bool allChecked => pages.Count > 0 && pages.All(x => x.Allowed);
     private int selectedCount => pages.Count(x => x.Allowed);
 
     protected override async Task OnInitializedAsync()
     {
-        if (!isAdmin || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+        if (!canManage || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
             return;
 
         await LoadAsync();

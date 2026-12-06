@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#063d1a" />
+    <title>নেট কল</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; }
+        body {
+            font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, sans-serif;
+            color: #fff; background: radial-gradient(120% 80% at 50% 0%, #0d7a35 0%, #075a24 45%, #03260f 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+            padding: max(48px, env(safe-area-inset-top)) 24px max(40px, env(safe-area-inset-bottom));
+            -webkit-user-select: none; user-select: none; overflow: hidden;
+        }
+        .top { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; width: 100%; }
+        .badge { font-size: 13px; letter-spacing: .04em; opacity: .85; display: inline-flex; align-items: center; gap: 6px; }
+        .badge svg { width: 16px; height: 16px; }
+        .avatar {
+            width: 116px; height: 116px; border-radius: 50%; background: rgba(255,255,255,.12) center/cover no-repeat;
+            border: 3px solid rgba(255,255,255,.35); margin: 18px 0 6px; display: grid; place-items: center;
+            font-size: 44px; font-weight: 700; position: relative;
+        }
+        .avatar.live::after {
+            content: ""; position: absolute; inset: -10px; border-radius: 50%; border: 2px solid rgba(212,192,122,.7);
+            animation: pulse 1.6s ease-out infinite;
+        }
+        @keyframes pulse { from { transform: scale(.92); opacity: 1; } to { transform: scale(1.18); opacity: 0; } }
+        .student { font-size: 19px; font-weight: 700; color: #d4c07a; margin: 0; line-height: 1.3; }
+        h1 { font-size: 24px; margin: 0; font-weight: 700; line-height: 1.3; }
+        .sub { font-size: 14px; opacity: .85; margin: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .status { margin-top: 10px; font-size: 16px; min-height: 24px; color: #d4c07a; font-weight: 600; }
+        .timer { font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: .05em; min-height: 40px; }
+        .controls { display: flex; justify-content: center; align-items: flex-start; gap: 28px; width: 100%; }
+        .ctl { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 13px; opacity: .95; }
+        .ctl button {
+            width: 64px; height: 64px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+            background: rgba(255,255,255,.16); color: #fff; transition: transform .1s ease, background .15s ease;
+        }
+        .ctl button:active { transform: scale(.94); }
+        .ctl button.on { background: #fff; color: #075a24; }
+        .ctl button.end { background: #e53935; width: 72px; height: 72px; }
+        .ctl button svg { width: 28px; height: 28px; }
+        .ctl button:disabled { opacity: .45; }
+        .err { background: rgba(0,0,0,.25); border-radius: 12px; padding: 10px 14px; font-size: 14px; max-width: 340px; display: none; }
+    </style>
+</head>
+<body>
+    <div class="top">
+        <div class="badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><path d="M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg>
+            <span>নেট কল</span>
+        </div>
+        <div class="avatar" id="avatar"></div>
+        <p class="student" id="student"></p>
+        <h1 id="school">নেট কল</h1>
+        <p class="sub" id="caller"></p>
+        <div class="status" id="status">সংযোগ হচ্ছে…</div>
+        <div class="timer" id="timer"></div>
+        <div class="err" id="err"></div>
+    </div>
+    <div class="controls">
+        <div class="ctl">
+            <button type="button" id="mute" aria-label="মিউট" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v4"/><path id="muteSlash" d="M3 3l18 18" style="display:none"/></svg>
+            </button>
+            <span id="muteLabel">মিউট</span>
+        </div>
+        <div class="ctl">
+            <button type="button" id="hangup" class="end" aria-label="কল কাটুন">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.99.99 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>
+            </button>
+            <span>কাটুন</span>
+        </div>
+        <div class="ctl">
+            <button type="button" id="speaker" aria-label="স্পিকার" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+            </button>
+            <span>স্পিকার</span>
+        </div>
+    </div>
+    <script type="module">
+        import { api, openMic, iceConfig, waitIce, remoteAudio, supported } from '/_content/Sikkhaloy.App/netcall/netcall.js?v=2';
+
+        const native = window.NetCallNative || null;   // the school app's call screen (speaker, close)
+        const $ = id => document.getElementById(id);
+        const TERMINAL = ['ended', 'rejected', 'missed', 'cancelled', 'failed'];
+        const REASONS = {
+            caller: 'অফিস থেকে কল কেটে দেওয়া হয়েছে', cancelled: 'কলটি বাতিল হয়েছে', missed: 'কলটি আর নেই',
+            timeout: 'কলটি আর নেই', mic: 'মাইক্রোফোনের অনুমতি পাওয়া যায়নি', failed: 'সংযোগ হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন',
+            lost: 'সংযোগ বিচ্ছিন্ন হয়েছে', 'caller-lost': 'সংযোগ বিচ্ছিন্ন হয়েছে', nosupport: 'এই ফোনে নেট কল চলে না। অ্যাপ আপডেট করুন',
+            gone: 'কলটি আর নেই', guardian: 'কল শেষ', ended: 'কল শেষ',
+            micDenied: 'মাইক্রোফোনের অনুমতি দেওয়া নেই। নিচের বাটন চেপে Microphone/মাইক্রোফোন চালু করুন, তারপর আবার কল ধরুন',
+            micNone: 'এই ফোনে মাইক্রোফোন পাওয়া যায়নি', micBusy: 'মাইক্রোফোন অন্য অ্যাপ ব্যবহার করছে। অন্য কল বা রেকর্ডিং বন্ধ করে আবার চেষ্টা করুন',
+            insecure: 'নিরাপদ সংযোগ নেই, তাই মাইক্রোফোন চালু করা যায়নি',
+            oldapp: 'নেট কল ধরতে Play Store থেকে অ্যাপটি আপডেট করুন'
+        };
+        let stay = false;   // keep the screen open (settings button / update notice)
+
+        // the key travels only in the #fragment (never sent to a server log); keep it for a reload, then hide it
+        let hash = location.hash.slice(1);
+        if (hash) { try { sessionStorage.setItem('netcall', hash); } catch { } history.replaceState(null, '', location.pathname); }
+        else { try { hash = sessionStorage.getItem('netcall') || ''; } catch { } }
+        const params = new URLSearchParams(hash);
+        const id = params.get('c') || '', key = params.get('k') || '';
+
+        let pc = null, stream = null, audio = null, done = false, connected = false, muted = false, speaker = false;
+        let poll = 0, clock = 0, startedAt = 0, connectTimer = 0, dropTimer = 0;
+
+        const status = text => { $('status').textContent = text || ''; };
+        const fail = text => { const e = $('err'); e.textContent = text; e.style.display = 'block'; };
+
+        async function finish(reason, tell) {
+            if (done) return;
+            done = true;
+            clearTimeout(poll); clearInterval(clock); clearTimeout(connectTimer); clearTimeout(dropTimer);
+            if (tell) { try { await api(id, key, 'end', { reason: tell }, 'POST', true); } catch { } }
+            if (stream) stream.getTracks().forEach(t => t.stop());
+            try { pc && pc.close(); } catch { }
+            $('avatar').classList.remove('live');
+            $('mute').disabled = $('speaker').disabled = true;
+            status(REASONS[reason] || 'কল শেষ');
+            try { sessionStorage.removeItem('netcall'); } catch { }
+            if (!stay) setTimeout(() => { if (native) { try { native.close(); } catch { } } }, 1800);
+        }
+        window.ncHangup = () => finish('ended', 'guardian');
+
+        function startClock() {
+            startedAt = Date.now();
+            const draw = () => {
+                const s = Math.floor((Date.now() - startedAt) / 1000);
+                $('timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+            };
+            draw();
+            clock = setInterval(draw, 1000);
+        }
+
+        $('hangup').onclick = () => finish('ended', 'guardian');
+        $('mute').onclick = () => {
+            muted = !muted;
+            if (stream) stream.getAudioTracks().forEach(t => { t.enabled = !muted; });
+            $('mute').classList.toggle('on', muted);
+            $('muteSlash').style.display = muted ? '' : 'none';
+            $('muteLabel').textContent = muted ? 'আনমিউট' : 'মিউট';
+        };
+        $('speaker').onclick = () => {
+            speaker = !speaker;
+            $('speaker').classList.toggle('on', speaker);
+            if (native) { try { native.setSpeaker(speaker ? '1' : '0'); } catch { } }
+        };
+
+        async function waitOffer() {
+            for (let i = 0; i < 40 && !done; i++) {
+                const s = await api(id, key, 'state', null, 'GET');
+                if (TERMINAL.includes(s.status)) { finish(s.status === 'ended' ? (s.endReason || 'ended') : s.status); return null; }
+                if (s.offer) return s.offer;
+                await new Promise(r => setTimeout(r, 700));
+            }
+            return null;
+        }
+
+        async function watch() {
+            if (done) return;
+            try {
+                const s = await api(id, key, 'state', null, 'GET');
+                if (TERMINAL.includes(s.status)) { finish(s.status === 'ended' ? (s.endReason || 'ended') : s.status); return; }
+            } catch (e) {
+                if (e && e.status === 404) { finish('gone'); return; }
+            }
+            poll = setTimeout(watch, 2000);
+        }
+
+        async function run() {
+            if (!id || !key) { status(''); fail('কলের তথ্য পাওয়া যায়নি'); return; }
+            if (!supported()) { finish('nosupport', 'nosupport'); return; }
+            let info;
+            try { info = await api(id, key, 'join'); }
+            catch (e) { status(''); fail(REASONS.gone); setTimeout(() => native && native.close(), 2500); done = true; return; }
+
+            $('school').textContent = info.schoolName || 'নেট কল';
+            $('student').textContent = info.studentName || '';
+            $('caller').textContent = info.callerName
+                ? (info.schoolName ? info.schoolName + ' থেকে ' + info.callerName + ' কল করেছেন' : info.callerName + ' কল করেছেন')
+                : '';
+            const initial = (info.studentName || info.schoolName || 'ন').trim().charAt(0);
+            $('avatar').textContent = initial;
+            // student photo first, the school logo when there is none
+            const pics = [info.photoUrl, info.logoUrl].filter(Boolean);
+            const showPic = i => {
+                if (i >= pics.length) return;
+                const img = new Image();
+                img.onload = () => { $('avatar').textContent = ''; $('avatar').style.backgroundImage = 'url("' + img.src + '")'; };
+                img.onerror = () => showPic(i + 1);
+                img.src = pics[i];
+            };
+            showPic(0);
+            if (TERMINAL.includes(info.status)) { finish(info.status); return; }
+
+            // opened inside an old school app (plain WebView without the call screen): it cannot get the microphone
+            if (!native && /; wv\)/.test(navigator.userAgent)) {
+                stay = true;
+                finish('oldapp', 'oldapp');
+                return;
+            }
+
+            try { await api(id, key, 'accept'); }
+            catch (e) { finish('gone'); return; }
+
+            status('মাইক্রোফোন চালু হচ্ছে…');
+            try { stream = await openMic(); }
+            catch (e) {
+                const code = (e && e.code) || 'mic';
+                if (code === 'micDenied' && native && typeof native.openSettings === 'function') {
+                    stay = true;
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.textContent = 'অনুমতি দিন';
+                    btn.style.cssText = 'margin-top:14px;padding:10px 22px;border:0;border-radius:22px;background:#fff;color:#063D1A;font:inherit;font-weight:700';
+                    btn.onclick = () => { try { native.openSettings(); } catch { } };
+                    $('err').after(btn);
+                }
+                finish(code, 'guardian-mic');
+                return;
+            }
+            $('mute').disabled = false;
+            $('speaker').disabled = !native;
+
+            status('সংযোগ হচ্ছে…');
+            try {
+                pc = new RTCPeerConnection(iceConfig(info.iceServers));
+                stream.getTracks().forEach(t => pc.addTrack(t, stream));
+                audio = remoteAudio();
+                pc.ontrack = e => { audio.srcObject = e.streams[0] || new MediaStream([e.track]); audio.play().catch(() => { }); };
+                pc.onconnectionstatechange = () => {
+                    const s = pc.connectionState;
+                    if (s === 'connected') {
+                        clearTimeout(connectTimer); clearTimeout(dropTimer);
+                        if (!connected) { connected = true; status('কথা চলছে'); $('avatar').classList.add('live'); startClock(); }
+                        else status('কথা চলছে');
+                    } else if (s === 'failed') {
+                        finish(connected ? 'lost' : 'failed', 'failed');
+                    } else if (s === 'disconnected') {
+                        status('সংযোগ দুর্বল…');
+                        clearTimeout(dropTimer);
+                        dropTimer = setTimeout(() => { if (pc.connectionState !== 'connected') finish('lost', 'lost'); }, 10000);
+                    }
+                };
+                const offer = await waitOffer();
+                if (!offer || done) { if (!done) finish('failed', 'failed'); return; }
+                await pc.setRemoteDescription({ type: 'offer', sdp: offer });
+                await pc.setLocalDescription(await pc.createAnswer());
+                await waitIce(pc);
+                if (done) return;
+                await api(id, key, 'answer', { sdp: pc.localDescription.sdp });
+                connectTimer = setTimeout(() => { if (!connected) finish('failed', 'failed'); }, 30000);
+            } catch (e) {
+                finish(e && e.status === 404 ? 'gone' : 'failed', 'failed');
+                return;
+            }
+            poll = setTimeout(watch, 2000);
+        }
+
+        window.addEventListener('pagehide', () => {
+            if (!done && id && key) { try { api(id, key, 'end', { reason: 'guardian' }, 'POST', true); } catch { } }
+        });
+        run();
+    </script>
+</body>
+</html>

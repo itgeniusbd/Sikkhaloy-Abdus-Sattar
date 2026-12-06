@@ -70,31 +70,23 @@ IF NOT EXISTS (
 
 PRINT '== Rows whose current reason would fail the new six-value list ==';
 PRINT 'Allowed: ' + @Allowed;
-EXEC(N'
+DECLARE @InvSql nvarchar(max) = N'
 DECLARE @NoSabakInvalid INT = 0, @NoAmukhtaInvalid INT = 0, @NoTilawatInvalid INT = 0, @NoSatInvalid INT = 0;
-IF COL_LENGTH(N''dbo.Hifz_Daily_Entry'', N''NoSabakReason'') IS NOT NULL
-    SELECT @NoSabakInvalid = COUNT(*)
-    FROM dbo.Hifz_Daily_Entry
-    WHERE NoSabakReason IS NOT NULL
-      AND NoSabakReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
-IF COL_LENGTH(N''dbo.Hifz_Daily_Entry'', N''NoAmukhtaReason'') IS NOT NULL
-    SELECT @NoAmukhtaInvalid = COUNT(*)
-    FROM dbo.Hifz_Daily_Entry
-    WHERE NoAmukhtaReason IS NOT NULL
-      AND NoAmukhtaReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
-IF COL_LENGTH(N''dbo.Hifz_Daily_Entry'', N''NoTilawatReason'') IS NOT NULL
-    SELECT @NoTilawatInvalid = COUNT(*)
-    FROM dbo.Hifz_Daily_Entry
-    WHERE NoTilawatReason IS NOT NULL
-      AND NoTilawatReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
-IF COL_LENGTH(N''dbo.Hifz_Daily_Entry'', N''NoSatReason'') IS NOT NULL
-    SELECT @NoSatInvalid = COUNT(*)
-    FROM dbo.Hifz_Daily_Entry
-    WHERE NoSatReason IS NOT NULL
-      AND NoSatReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
-SELECT @NoSabakInvalid AS NoSabakInvalid, @NoAmukhtaInvalid AS NoAmukhtaInvalid,
-       @NoTilawatInvalid AS NoTilawatInvalid, @NoSatInvalid AS NoSatInvalid;
-');
+';
+IF COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'NoSabakReason') IS NOT NULL
+    SET @InvSql += N'SELECT @NoSabakInvalid = COUNT(*) FROM dbo.Hifz_Daily_Entry WHERE NoSabakReason IS NOT NULL AND NoSabakReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
+';
+IF COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'NoAmukhtaReason') IS NOT NULL
+    SET @InvSql += N'SELECT @NoAmukhtaInvalid = COUNT(*) FROM dbo.Hifz_Daily_Entry WHERE NoAmukhtaReason IS NOT NULL AND NoAmukhtaReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
+';
+IF COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'NoTilawatReason') IS NOT NULL
+    SET @InvSql += N'SELECT @NoTilawatInvalid = COUNT(*) FROM dbo.Hifz_Daily_Entry WHERE NoTilawatReason IS NOT NULL AND NoTilawatReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
+';
+IF COL_LENGTH(N'dbo.Hifz_Daily_Entry', N'NoSatReason') IS NOT NULL
+    SET @InvSql += N'SELECT @NoSatInvalid = COUNT(*) FROM dbo.Hifz_Daily_Entry WHERE NoSatReason IS NOT NULL AND NoSatReason NOT IN (N''Deyni'', N''Nai'', N''SabinaChilo'', N''ParaChole'', N''Chhuti'', N''Anuposthit'');
+';
+SET @InvSql += N'SELECT @NoSabakInvalid AS NoSabakInvalid, @NoAmukhtaInvalid AS NoAmukhtaInvalid, @NoTilawatInvalid AS NoTilawatInvalid, @NoSatInvalid AS NoSatInvalid;';
+EXEC(@InvSql);
 
 IF @Apply = 0
 BEGIN

@@ -259,7 +259,7 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
         var pushOnly = string.Equals(request.Channel, "push", StringComparison.OrdinalIgnoreCase);
         var summary = new DueSendSummary { Selected = ids.Count, SmsBalance = balance, PushOnly = pushOnly };
         var jobs = new List<(int StudentId, string Phone, string Message, int Count)>();
-        var duePushes = new List<(int StudentId, string Code, string Name, decimal Due, string Details)>();
+        var duePushes = new List<(int StudentId, string Code, string Name, decimal Due, string Details, string ClassName, string RollNo)>();
         foreach (var id in ids)
         {
             var detail = await _reports.GetDueDetailsAsync(session, id, request.RoleId, cancellationToken);
@@ -280,10 +280,11 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
             var phone = (detail.Phone ?? "").Trim();
             var dueDetails = string.Join(", ", detail.Lines.Select(x =>
                 $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} Tk"));
-            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school);
+            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school, detail.ClassName, detail.RollNo);
             // The push always carries every head (খাত) and month, even when the SMS template leaves {DueDetails} out.
             duePushes.Add((detail.StudentID, detail.ID, detail.Name, detail.Due,
-                string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} টাকা"))));
+                string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} টাকা")),
+                detail.ClassName ?? "", detail.RollNo ?? ""));
             if (!IsValidBdMobile(phone))
             {
                 summary.NoPhone++;
@@ -365,12 +366,12 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
     }
 
     private async Task SendDuePushesAsync(
-        SessionSnapshot session, List<(int StudentId, string Code, string Name, decimal Due, string Details)> duePushes,
+        SessionSnapshot session, List<(int StudentId, string Code, string Name, decimal Due, string Details, string ClassName, string RollNo)> duePushes,
         DueSendSummary summary, CancellationToken cancellationToken)
     {
         foreach (var due in duePushes)
         {
-            var pushed = await _push.NotifyStudentDueAsync(session, due.StudentId, due.Code, due.Name, due.Due, due.Details, cancellationToken);
+            var pushed = await _push.NotifyStudentDueAsync(session, due.StudentId, due.Code, due.Name, due.Due, due.Details, cancellationToken, null, due.ClassName, due.RollNo);
             summary.PushMode = pushed.Mode;
             switch (pushed.Status)
             {
@@ -420,7 +421,7 @@ VALUES (@ID, @SchoolID, @SID, @YearID)
                 continue;
             }
             var dueDetails = string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {Fmt(x.Due)} Tk"));
-            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school);
+            var msg = BuildDueMessage(template, detail.Name, detail.ID, detail.Due, dueDetails, school, detail.ClassName, detail.RollNo);
             if (!IsValidBdMobile((detail.Phone ?? "").Trim()))
             {
                 preview.InvalidPhones++;
@@ -638,13 +639,19 @@ WHERE SchoolID = @SchoolID AND ID = @ID AND Status = N'Active'
 SELECT TOP 1 MessageTemplate
 FROM dbo.SMS_Template
 WHERE SchoolID = @SchoolID
+  AND ISNULL(TemplateType, N'') NOT LIKE N'%Donor%'
+  AND ISNULL(TemplateCategory, N'') NOT LIKE N'%Donor%'
   AND (
         TemplateType = N'Due'
-        OR TemplateType LIKE N'%Due%'
         OR ISNULL(TemplateCategory, N'') = N'Due'
+        OR TemplateType LIKE N'%Due%'
         OR ISNULL(TemplateCategory, N'') LIKE N'%Due%'
       )
-ORDER BY CASE WHEN ISNULL(IsActive, 1) = 1 THEN 0 ELSE 1 END, CreatedDate DESC
+ORDER BY CASE WHEN ISNULL(IsActive, 1) = 1 THEN 0 ELSE 1 END,
+         CASE WHEN TemplateType = N'Due' THEN 0
+              WHEN ISNULL(TemplateCategory, N'') = N'Due' THEN 1
+              ELSE 2 END,
+         CreatedDate DESC
 """, con);
             cmd.Parameters.AddWithValue("@SchoolID", schoolId);
             return (await cmd.ExecuteScalarAsync(cancellationToken))?.ToString();
@@ -656,7 +663,10 @@ ORDER BY CASE WHEN ISNULL(IsActive, 1) = 1 THEN 0 ELSE 1 END, CreatedDate DESC
                 await using var cmd = new SqlCommand("""
 SELECT TOP 1 MessageTemplate
 FROM dbo.SMS_Template
-WHERE SchoolID = @SchoolID AND TemplateType LIKE N'%Due%'
+WHERE SchoolID = @SchoolID
+  AND ISNULL(TemplateType, N'') NOT LIKE N'%Donor%'
+  AND TemplateType LIKE N'%Due%'
+ORDER BY CASE WHEN TemplateType = N'Due' THEN 0 ELSE 1 END, CreatedDate DESC
 """, con);
                 cmd.Parameters.AddWithValue("@SchoolID", schoolId);
                 return (await cmd.ExecuteScalarAsync(cancellationToken))?.ToString();
@@ -669,22 +679,29 @@ WHERE SchoolID = @SchoolID AND TemplateType LIKE N'%Due%'
     }
 
     internal static string BuildDueMessage(
-        string? template, string name, string id, decimal totalDue, string dueDetails, string school)
+        string? template, string name, string id, decimal totalDue, string dueDetails, string school,
+        string? className = null, string? rollNo = null)
     {
         var dueText = Fmt(totalDue);
         if (!string.IsNullOrWhiteSpace(template))
         {
             var details = (dueDetails ?? "").Trim().TrimStart(',').TrimEnd(',').Trim();
+            var cls = (className ?? "").Trim();
+            var roll = (rollNo ?? "").Trim();
             var msg = template
                 .Replace("{StudentName}", name)
                 .Replace("{ID}", id)
                 .Replace("{TotalDue}", dueText)
+                .Replace("{Amount}", dueText)
+                .Replace("{Class}", cls)
+                .Replace("{RollNo}", roll)
+                .Replace("{Roll}", roll)
                 .Replace("{SchoolName}", school);
             if (!string.IsNullOrWhiteSpace(details))
                 msg = msg.Replace("{DueDetails}", details);
             else
                 msg = msg.Replace(", {DueDetails}", "").Replace("{DueDetails}", "");
-            return msg;
+            return msg.Replace("**", "");
         }
         return $"Dear, {name}, ID:{id}. You've Due Payment: {dueText} Tk. Regards, {school}";
     }

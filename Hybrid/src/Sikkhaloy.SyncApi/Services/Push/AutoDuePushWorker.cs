@@ -137,7 +137,7 @@ public sealed class AutoDuePushWorker : BackgroundService
             if (detail.StudentID <= 0 || detail.Due <= 0)
                 continue;
             var heads = string.Join(", ", detail.Lines.Select(x => $"{x.Role}: {x.PayFor} - {x.Due:0.##} \u099f\u09be\u0995\u09be"));
-            var outcome = await _push.NotifyStudentDueAsync(session, detail.StudentID, detail.ID, detail.Name, detail.Due, heads, ct, key);
+            var outcome = await _push.NotifyStudentDueAsync(session, detail.StudentID, detail.ID, detail.Name, detail.Due, heads, ct, key, detail.ClassName, detail.RollNo);
             if (outcome.Status == "queued")
             {
                 queued++;

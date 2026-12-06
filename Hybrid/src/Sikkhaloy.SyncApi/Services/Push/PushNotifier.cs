@@ -262,7 +262,7 @@ public sealed partial class PushNotifier
     /// (or the previous due-push text when the school has no template). Goes as text or voice like a receipt.
     /// </summary>
     public async Task<DuePushOutcome> NotifyStudentDueAsync(SessionSnapshot session, int studentId, string? code, string? name, decimal due,
-        string? details, CancellationToken ct, string? autoKey = null)
+        string? details, CancellationToken ct, string? autoKey = null, string? className = null, string? rollNo = null)
     {
         // autoKey = the automatic monthly due push: once per key, and only for students that have a device.
         // No key = the manual push button: it can be pressed any number of times.
@@ -284,7 +284,7 @@ public sealed partial class PushNotifier
             var payload = new PushPayload
             {
                 Title = school,
-                Body = await PaymentSmsBodyAsync(session.SchoolID, name, code, due, null, details, 0, school, false, true, ct),
+                Body = await PaymentSmsBodyAsync(session.SchoolID, name, code, due, null, details, 0, school, false, true, ct, className, rollNo),
                 Url = "/student/accounts",
                 Tag = "due-" + studentId,
                 TtlSeconds = 3 * 24 * 3600,
@@ -391,7 +391,8 @@ public sealed partial class PushNotifier
 
     private async Task<string> PaymentSmsBodyAsync(
         int schoolId, string? name, string? code, decimal amount, string? receiptNo, string? details,
-        decimal due, string school, bool sale, bool dueOnly, CancellationToken ct)
+        decimal due, string school, bool sale, bool dueOnly, CancellationToken ct,
+        string? className = null, string? rollNo = null)
     {
         var fallback = MoneyBody(name, code, amount, receiptNo, details, due, school, sale, dueOnly);
         if (sale)
@@ -405,7 +406,7 @@ public sealed partial class PushNotifier
                 var dueTemplate = await PaymentSmsService.ReadDueTemplateAsync(con, schoolId, ct);
                 if (string.IsNullOrWhiteSpace(dueTemplate))
                     return fallback;
-                return Clean(PaymentSmsService.BuildDueMessage(dueTemplate, name ?? "", code ?? "", amount, details ?? "", school), 900);
+                return Clean(PaymentSmsService.BuildDueMessage(dueTemplate, name ?? "", code ?? "", amount, details ?? "", school, className, rollNo), 900);
             }
             else
             {

@@ -272,10 +272,10 @@ public static class HybridMenuRoutes
     public sealed record ChildRoute(string Pattern, IReadOnlyList<string> Parents);
 
     /// <summary>
-    /// Secondary routes that follow their parent page. Deliberately NOT here (stay exact Page Access / Admin-only):
-    /// basic-settings/website-api-key (secret), create-sub-admin, page-access and sub-admin-status (Admin only inside
-    /// the page too), and routes that are themselves sidebar pages (staff/employees/deactivated, committee/donor-login,
-    /// sms/templates, exam/cumulative, ...).
+    /// Secondary routes that follow their parent page. Deliberately NOT here (stay exact Page Access):
+    /// basic-settings/website-api-key (secret), create-sub-admin, page-access and sub-admin-status (granted like any
+    /// other sidebar page; the page and API allow Admin, or a Sub-Admin who was given that page), and routes that are
+    /// themselves sidebar pages (staff/employees/deactivated, committee/donor-login, sms/templates, exam/cumulative, ...).
     /// </summary>
     public static readonly IReadOnlyList<ChildRoute> ChildRoutes =
     [
@@ -290,7 +290,9 @@ public static class HybridMenuRoutes
         new("exam/cumulative-result-card", ["exam/cumulative-result", "exam/cumulative-merit"]),
         new("exam/result-card-bn", ["exam/result-card", "exam/merit-madrasa"]),
         new("routine/exam-bn", ["routine/exam"]),
-        new("committee/donation-templates", ["committee/donations", "committee/donation-pay-order"])
+        new("committee/donation-templates", ["committee/donations", "committee/donation-pay-order"]),
+        // Same work as the parent; the parent's "multi class" button opens this page (also grantable on its own).
+        new("accounts/assign-roles-multi", ["accounts/assign-roles"])
     ];
 
     /// <summary>Parent menu routes that open this secondary route (empty when it is not a secondary route).</summary>

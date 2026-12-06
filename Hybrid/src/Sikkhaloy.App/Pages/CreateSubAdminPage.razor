@@ -15,7 +15,7 @@
         <span class="@(step == 3 ? "is-on" : null)"><i>3</i>@Locale.T("sub.step3")</span>
     </div>
 
-    @if (!isAdmin)
+    @if (!canManage)
     {
         <div class="error">@Locale.T("sub.adminOnly")</div>
     }
@@ -143,8 +143,10 @@
     private static readonly MarkupString EyeIcon = Icon("M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z");
     private static readonly MarkupString EyeOffIcon = Icon("M3 3l18 18M10.6 10.6A3 3 0 0 0 12 15a3 3 0 0 0 2.4-4.4M9.9 5.1A11 11 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-3.2 3.9M6.1 6.1A18 18 0 0 0 2 12s3.5 7 10 7c1.5 0 2.9-.3 4.1-.8");
 
-    private bool isAdmin =>
-        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+    // Admin always; Sub-Admin when this page was granted (MainLayout already requires CanOpenRoute).
+    private bool canManage =>
+        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Session.Current?.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
 
     private bool allChecked => pages.Count > 0 && pages.All(x => x.Allowed);
     private int selectedCount => pages.Count(x => x.Allowed);
@@ -157,7 +159,7 @@
     private async Task CreateAsync()
     {
         error = null;
-        if (!isAdmin || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+        if (!canManage || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
         {
             error = Locale.T("sub.needOnline");
             return;

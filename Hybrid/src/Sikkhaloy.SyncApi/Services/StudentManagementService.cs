@@ -612,25 +612,40 @@ ORDER BY StudentsClass.EducationYearID DESC
     public async Task<IReadOnlyList<TcStudentDto>> ListTcAsync(
         SessionSnapshot session, int classId, CancellationToken cancellationToken)
     {
+        // One row per student: the latest class record (current class when the TC was given).
+        // StudentsClass keeps one row per year/class, so we rank per student and keep rank 1.
         var sql = """
-SELECT Student.StudentID, StudentsClass.StudentClassID, StudentsClass.ClassID, Student.ID,
+WITH Latest AS (
+    SELECT StudentsClass.StudentClassID, StudentsClass.StudentID, StudentsClass.ClassID,
+           StudentsClass.SubjectGroupID, StudentsClass.SectionID, StudentsClass.ShiftID,
+           StudentsClass.RollNo, StudentsClass.EducationYearID,
+           ROW_NUMBER() OVER (
+               PARTITION BY StudentsClass.StudentID
+               ORDER BY CASE WHEN StudentsClass.Class_Status IS NULL THEN 0 ELSE 1 END,
+                        StudentsClass.EducationYearID DESC, StudentsClass.StudentClassID DESC) AS rn
+    FROM dbo.StudentsClass
+    INNER JOIN dbo.Student ON StudentsClass.StudentID = Student.StudentID
+    WHERE Student.Status = N'Rejected' AND StudentsClass.SchoolID = @SchoolID
+)
+SELECT Student.StudentID, Latest.StudentClassID, Latest.ClassID, Student.ID,
        Student.StudentsName, Student.FathersName, Student.Gender, CreateClass.Class,
        ISNULL(CreateSubjectGroup.SubjectGroup, N'No Group') AS SubjectGroup,
        ISNULL(CreateSection.Section, N'No section') AS Section, CreateShift.Shift,
-       StudentsClass.RollNo, Student.SMSPhoneNo, Student.Status, CAST(NULL AS nvarchar(50)) AS EducationYear,
+       Latest.RollNo, Student.SMSPhoneNo, Student.Status, Education_Year.EducationYear,
        Student.DateofBirth, Student.RejectedDate, Student.StudentPermanentAddress AS StudentsLocalAddress,
        CAST(N'' AS nvarchar(200)) AS SchoolName
-FROM dbo.StudentsClass
-INNER JOIN dbo.Student ON StudentsClass.StudentID = Student.StudentID
-LEFT OUTER JOIN dbo.CreateClass ON StudentsClass.ClassID = CreateClass.ClassID
-LEFT OUTER JOIN dbo.CreateSubjectGroup ON StudentsClass.SubjectGroupID = CreateSubjectGroup.SubjectGroupID
-LEFT OUTER JOIN dbo.CreateSection ON StudentsClass.SectionID = CreateSection.SectionID
-LEFT OUTER JOIN dbo.CreateShift ON StudentsClass.ShiftID = CreateShift.ShiftID
-WHERE Student.Status = N'Rejected' AND StudentsClass.SchoolID = @SchoolID
+FROM Latest
+INNER JOIN dbo.Student ON Latest.StudentID = Student.StudentID
+LEFT OUTER JOIN dbo.Education_Year ON Latest.EducationYearID = Education_Year.EducationYearID
+LEFT OUTER JOIN dbo.CreateClass ON Latest.ClassID = CreateClass.ClassID
+LEFT OUTER JOIN dbo.CreateSubjectGroup ON Latest.SubjectGroupID = CreateSubjectGroup.SubjectGroupID
+LEFT OUTER JOIN dbo.CreateSection ON Latest.SectionID = CreateSection.SectionID
+LEFT OUTER JOIN dbo.CreateShift ON Latest.ShiftID = CreateShift.ShiftID
+WHERE Latest.rn = 1
 """;
         if (classId > 0)
-            sql += " AND StudentsClass.ClassID = @ClassID";
-        sql += " ORDER BY Student.RejectedDate DESC";
+            sql += " AND Latest.ClassID = @ClassID";
+        sql += " ORDER BY Student.RejectedDate DESC, Student.StudentID DESC";
 
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);

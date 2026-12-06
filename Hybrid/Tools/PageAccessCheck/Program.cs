@@ -150,6 +150,8 @@ Check(SubAdmin("staff/employees").CanOpenRoute("staff/employees/7/edit"), "staff
 Check(SubAdmin("attendance/leave-report").CanOpenRoute("attendance/student/leave/print/3"), "leave-report => leave print");
 Check(SubAdmin("exam/result-card").CanOpenRoute("exam/result-card-bn"), "result-card => result-card-bn");
 Check(SubAdmin("routine/exam").CanOpenRoute("routine/exam-bn"), "routine/exam => routine/exam-bn");
+Check(SubAdmin("accounts/assign-roles").CanOpenRoute("accounts/assign-roles-multi"), "assign-roles => assign-roles-multi");
+Check(!SubAdmin("accounts/roles").CanOpenRoute("accounts/assign-roles-multi"), "accounts/roles does NOT grant assign-roles-multi");
 Check(!SubAdmin("students", "admission/print-form", "basic-settings/institution").CanOpenRoute("basic-settings/website-api-key"), "website-api-key stays denied for Sub-Admin");
 foreach (var key in adminOnly.Keys)
     Check(!SubAdmin(HybridMenuRoutes.ChildRoutes.SelectMany(c => c.Parents).Distinct().ToArray()).CanOpenRoute(key), $"admin-only {key} is not reachable through a parent");

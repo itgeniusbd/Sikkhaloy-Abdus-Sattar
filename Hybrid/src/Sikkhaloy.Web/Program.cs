@@ -85,6 +85,7 @@ app.MapGet("/push-audio/{schoolId:int}/{name}", async (int schoolId, string name
     return Results.File(bytes, type);
 }).AllowAnonymous();
 app.MapFaceKiosk();
+app.MapNetCall();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()

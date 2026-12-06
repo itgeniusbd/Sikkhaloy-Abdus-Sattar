@@ -193,7 +193,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<SubAdminDto>>> SubAdmins(CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RoutePageAccess, cancellationToken))
             return Forbid();
         return Ok(await _pageAccess.ListSubAdminsAsync(session, cancellationToken));
     }
@@ -202,7 +202,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<PageAccessDto>> PageAccess([FromQuery] string userName, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RoutePageAccess, cancellationToken))
             return Forbid();
         return Ok(await _pageAccess.GetAsync(session, userName ?? "", cancellationToken));
     }
@@ -211,7 +211,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<SavePageAccessResult>> SavePageAccess([FromBody] SavePageAccessRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RoutePageAccess, cancellationToken))
             return Forbid();
         return Ok(await _pageAccess.SaveAsync(session, request, cancellationToken));
     }
@@ -220,7 +220,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<CreateSubAdminResult>> CreateSubAdmin([FromBody] CreateSubAdminRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RouteCreateSubAdmin, cancellationToken))
             return Forbid();
         return Ok(await _subAdmins.CreateAsync(session, request, cancellationToken));
     }
@@ -229,7 +229,7 @@ public sealed class SyncController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<SubAdminAccountDto>>> SubAdminAccounts(CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RouteSubAdminStatus, cancellationToken))
             return Forbid();
         return Ok(await _subAdmins.ListAccountsAsync(session, cancellationToken));
     }
@@ -239,7 +239,7 @@ public sealed class SyncController : ControllerBase
         [FromBody] SetSubAdminApprovedRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RouteSubAdminStatus, cancellationToken))
             return Forbid();
         return Ok(await _subAdmins.SetApprovedAsync(session, request, cancellationToken));
     }
@@ -249,13 +249,29 @@ public sealed class SyncController : ControllerBase
         [FromBody] UnlockSubAdminRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        if (!IsAdmin(session))
+        if (!await CanUseOfficeRouteAsync(session, RouteSubAdminStatus, cancellationToken))
             return Forbid();
         return Ok(await _subAdmins.UnlockAsync(session, request, cancellationToken));
     }
 
+    private const string RoutePageAccess = "/basic-settings/page-access";
+    private const string RouteCreateSubAdmin = "/basic-settings/create-sub-admin";
+    private const string RouteSubAdminStatus = "/basic-settings/sub-admin-status";
+
     private static bool IsAdmin(SessionSnapshot session) =>
         string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Admin always (unless Authority hid the page for the school); Sub-Admin only when the page is in their menu.</summary>
+    private async Task<bool> CanUseOfficeRouteAsync(SessionSnapshot session, string route, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || session.RegistrationID <= 0)
+            return false;
+        var admin = IsAdmin(session);
+        if (!admin && !string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var menu = await _masters.GetMenuAsync(session, ct);
+        return admin ? !menu.IsHiddenRoute(route) : menu.CanOpenRoute(route);
+    }
 
     [HttpGet("subjects")]
     public async Task<ActionResult<IReadOnlyList<SubjectDto>>> Subjects(CancellationToken cancellationToken)

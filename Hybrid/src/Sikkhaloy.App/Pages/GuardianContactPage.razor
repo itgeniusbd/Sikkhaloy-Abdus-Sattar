@@ -4,6 +4,9 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject SyncEngine Sync
+@inject IPushApiClient PushApi
+@inject IJSRuntime JS
+@using Sikkhaloy.Shared.Push
 
 <div class="sms-ui-page gc-page">
     <header class="sms-ui-hero">
@@ -194,6 +197,29 @@
                                     @WhatsAppIcon<span>@Locale.T("gc.waBtn")</span>
                                 </span>
                             }
+                            @if (netEnabled)
+                            {
+                                @if (netDevices.Contains(row.StudentID))
+                                {
+                                    <button type="button" class="gc-act is-net" title="@Locale.T("gc.netTitle")" disabled="@NetBusy"
+                                            @onclick="() => StartNetCallAsync(row)">
+                                        @NetCallIcon<span>@Locale.T("gc.netBtn")</span>
+                                    </button>
+                                    <button type="button" class="gc-act is-msg" title="@Locale.T("gc.msgTitle")" disabled="@(NetBusy || msg is not null)"
+                                            @onclick="() => OpenMsg(row)">
+                                        @MessageIcon<span>@Locale.T("gc.msgBtn")</span>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="gc-act is-net is-off" aria-disabled="true" title="@Locale.T("gc.netNoApp")">
+                                        @NetCallIcon<span>@Locale.T("gc.netBtn")</span>
+                                    </span>
+                                    <span class="gc-act is-msg is-off" aria-disabled="true" title="@Locale.T("gc.netNoApp")">
+                                        @MessageIcon<span>@Locale.T("gc.msgBtn")</span>
+                                    </span>
+                                }
+                            }
                         </div>
                     </article>
                 }
@@ -208,6 +234,150 @@
             }
         }
     </section>
+
+    @if (net is not null)
+    {
+        <div class="nc-overlay no-print" role="dialog" aria-modal="true" aria-label="@Locale.T("gc.netBtn")">
+            <div class="nc-card">
+                <div class="nc-avatar @(net.State == "connected" ? "is-live" : null)" aria-hidden="true">
+                    @if (net.Photo is not null)
+                    {
+                        <img src="@net.Photo" alt="" />
+                    }
+                    else
+                    {
+                        <span>@Initial(net.Name)</span>
+                    }
+                </div>
+                <h3 class="nc-name">@net.Name</h3>
+                <p class="nc-sub">@NetCallIcon<span>@Locale.T("gc.netBtn")</span></p>
+                <div class="nc-status @(net.State == "ended" ? "is-ended" : null)">@NetStatusText</div>
+                <div class="nc-timer">@NetTimer</div>
+                @if (net.Warn is not null && net.Live)
+                {
+                    <div class="nc-warn">@net.Warn</div>
+                }
+                @if (!net.Live && net.Reason == "micDenied")
+                {
+                    <div class="nc-warn">@Locale.T("nc.micSteps")</div>
+                }
+                <div class="nc-actions">
+                    @if (net.Live)
+                    {
+                        <button type="button" class="nc-btn is-mute @(net.Muted ? "is-on" : null)" disabled="@(net.State != "connected")" @onclick="ToggleNetMuteAsync">
+                            @MicIcon<span>@(net.Muted ? Locale.T("nc.unmute") : Locale.T("nc.mute"))</span>
+                        </button>
+                        <button type="button" class="nc-btn is-end" @onclick="HangUpNetAsync">
+                            @HangUpIcon<span>@Locale.T("nc.hangup")</span>
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="nc-btn is-close" @onclick="CloseNet">
+                            <span>@Locale.T("nc.close")</span>
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+    @if (msg is not null)
+    {
+        <div class="nc-overlay no-print" role="dialog" aria-modal="true" aria-label="@Locale.T("gc.msgBtn")">
+            <div class="gm-card">
+                <div class="gm-head">
+                    <div class="gm-avatar" aria-hidden="true">
+                        @if (msg.Photo is not null)
+                        {
+                            <img src="@msg.Photo" alt="" />
+                        }
+                        else
+                        {
+                            <span>@Initial(msg.Name)</span>
+                        }
+                    </div>
+                    <div class="gm-who">
+                        <strong>@msg.Name</strong>
+                        <span>@Locale.T("gm.lead")</span>
+                    </div>
+                    <button type="button" class="gm-x" title="@Locale.T("nc.close")" aria-label="@Locale.T("nc.close")" disabled="@msg.Sending" @onclick="CloseMsgAsync">&times;</button>
+                </div>
+                @if (msg.Done)
+                {
+                    <div class="gm-done">
+                        <span class="gm-done-ico" aria-hidden="true">@CheckIcon</span>
+                        <strong>@Locale.T("gm.sent")</strong>
+                        <p>@Locale.T("gm.sentText", msg.Name)</p>
+                        @if (msg.Mode == "voice")
+                        {
+                            <p class="gm-note">@Locale.T("gm.sentVoice")</p>
+                        }
+                    </div>
+                    <div class="gm-actions">
+                        <button type="button" class="gm-btn is-send" @onclick="CloseMsgAsync"><span>@Locale.T("nc.close")</span></button>
+                    </div>
+                }
+                else
+                {
+                    <div class="gm-tabs" role="tablist">
+                        <button type="button" role="tab" aria-selected="@(msg.Mode == "text" ? "true" : "false")" class="gm-tab @(msg.Mode == "text" ? "is-on" : null)"
+                                disabled="@msg.Sending" @onclick="@(() => SetMsgModeAsync("text"))">
+                            @TextIcon<span>@Locale.T("gm.tabText")</span>
+                        </button>
+                        <button type="button" role="tab" aria-selected="@(msg.Mode == "voice" ? "true" : "false")" class="gm-tab @(msg.Mode == "voice" ? "is-on" : null)"
+                                disabled="@msg.Sending" @onclick="@(() => SetMsgModeAsync("voice"))">
+                            @MicIcon<span>@Locale.T("gm.tabVoice")</span>
+                        </button>
+                    </div>
+                    @if (msg.Mode == "text")
+                    {
+                        <textarea class="gm-text" rows="5" maxlength="@MsgMaxText" placeholder="@Locale.T("gm.textHint")" disabled="@msg.Sending"
+                                  @bind="msg.Text" @bind:event="oninput"></textarea>
+                        <div class="gm-count">@msg.Text.Length/@MsgMaxText</div>
+                    }
+                    else
+                    {
+                        <div class="gm-rec">
+                            @if (msgRecording)
+                            {
+                                <div class="gm-rec-live"><span class="gm-dot" aria-hidden="true"></span><span>@MsgClock</span></div>
+                                <button type="button" class="gm-btn is-stop" @onclick="StopMsgRecordAsync">@StopIcon<span>@Locale.T("gm.recStop")</span></button>
+                            }
+                            else if (msg.AudioPreview is not null)
+                            {
+                                <audio class="gm-audio" controls preload="metadata" src="@msg.AudioPreview"></audio>
+                                <div class="gm-rec-row">
+                                    <span class="gm-len">@msg.AudioSeconds</span>
+                                    <button type="button" class="gm-btn is-ghost" disabled="@msg.Sending" @onclick="StartMsgRecordAsync">@MicIcon<span>@Locale.T("gm.recAgain")</span></button>
+                                </div>
+                            }
+                            else
+                            {
+                                <button type="button" class="gm-btn is-rec" disabled="@(msgRecStarting || msg.Sending)" @onclick="StartMsgRecordAsync">@MicIcon<span>@Locale.T("gm.recStart")</span></button>
+                                <span class="gm-hint">@Locale.T("gm.recLimit")</span>
+                            }
+                        </div>
+                        <input class="gm-caption" type="text" maxlength="120" placeholder="@Locale.T("gm.caption")" disabled="@msg.Sending"
+                               @bind="msg.Caption" @bind:event="oninput" />
+                    }
+                    @if (msg.Error is not null)
+                    {
+                        <div class="gm-err">@msg.Error</div>
+                    }
+                    @if (msg.MicHelp)
+                    {
+                        <div class="gm-help">@Locale.T("nc.micSteps")</div>
+                    }
+                    <div class="gm-actions">
+                        <button type="button" class="gm-btn is-ghost" disabled="@msg.Sending" @onclick="CloseMsgAsync"><span>@Locale.T("gm.cancel")</span></button>
+                        <button type="button" class="gm-btn is-send" disabled="@(!CanSendMsg)" @onclick="SendMsgAsync">
+                            @SendIcon<span>@(msg.Sending ? Locale.T("gm.sending") : Locale.T("gm.send"))</span>
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    }
 </div>
 
 @code {
@@ -219,6 +389,32 @@
         + "<path fill='none' stroke='currentColor' stroke-width='1.9' stroke-linejoin='round' d='M3.4 20.6l1.3-4.3A8.6 8.6 0 1 1 8 19.5z'/>"
         + "<path fill='currentColor' d='M9.1 7.9c.2-.4.4-.4.7-.4h.5c.2 0 .4 0 .5.4l.7 1.6c.1.2 0 .4-.1.6l-.5.6c-.1.1-.1.3 0 .5.6 1 1.4 1.8 2.4 2.3.2.1.4.1.5 0l.6-.6c.2-.2.4-.2.6-.1l1.6.7c.3.1.4.3.4.5v.5c0 .3-.1.6-.5.8-.7.4-1.7.6-3.1-.1-1.6-.8-3.1-2.3-3.9-3.9-.6-1.4-.5-2.4-.1-3.1z'/>"
         + "</svg>");
+    private static readonly MarkupString NetCallIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<path d='M15 2.8a6.5 6.5 0 0 1 6.2 6.2'/><path d='M15 6.4a2.9 2.9 0 0 1 2.6 2.6'/>"
+        + "<path d='M21 16.4v2.8a1.9 1.9 0 0 1-2 1.9 18.6 18.6 0 0 1-8.1-2.9 18.3 18.3 0 0 1-5.6-5.6A18.6 18.6 0 0 1 2.4 4.4 1.9 1.9 0 0 1 4.3 2.3h2.8a1.9 1.9 0 0 1 1.9 1.6c.1.9.4 1.8.7 2.6a1.9 1.9 0 0 1-.4 2L8.1 9.7a15 15 0 0 0 5.6 5.6l1.2-1.2a1.9 1.9 0 0 1 2-.4c.8.3 1.7.6 2.6.7a1.9 1.9 0 0 1 1.5 2z'/>"
+        + "</svg>");
+    private static readonly MarkupString MicIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<rect x='9' y='2' width='6' height='12' rx='3'/><path d='M5 10v1a7 7 0 0 0 14 0v-1'/><path d='M12 18v4'/></svg>");
+    private static readonly MarkupString MessageIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<path d='M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20.5l1.5-4.6A8.1 8.1 0 0 1 3 11.5a8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 9 8.4z'/>"
+        + "<path d='M8 10h8'/><path d='M8 13.5h5'/></svg>");
+    private static readonly MarkupString TextIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<path d='M4 6h16'/><path d='M4 11h16'/><path d='M4 16h10'/></svg>");
+    private static readonly MarkupString SendIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<path d='M22 2 11 13'/><path d='M22 2 15 22l-4-9-9-4z'/></svg>");
+    private static readonly MarkupString StopIcon = new(
+        "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><rect x='6' y='6' width='12' height='12' rx='2'/></svg>");
+    private static readonly MarkupString CheckIcon = new(
+        "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>"
+        + "<path d='M20 6 9 17l-5-5'/></svg>");
+    private static readonly MarkupString HangUpIcon = new(
+        "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'>"
+        + "<path d='M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.99.99 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z'/></svg>");
 
     private readonly List<SchoolClassDto> classes = [];
     private readonly List<ClassPartDto> groups = [];
@@ -365,7 +561,10 @@
             if (ticket == version) busy = false;
         }
         if (added.Count > 0)
+        {
             _ = LoadPhotosAsync(added);   // the cards render first; photos arrive afterwards
+            _ = LoadNetDevicesAsync(added);   // নেট কল button only for students whose guardian has the app
+        }
     }
 
     /// <summary>
@@ -429,9 +628,521 @@
         return false;
     }
 
+    // ------------------------------------------------------------------ মেসেজ (text / instant voice to the guardian's app)
+    // Reuses the push page pipeline: voice-recorder.js (WAV), api/push/admin/audio (saved in the DB) and
+    // api/push/admin/send with audience = this one student. Text = a plain notification (kept in the app's notice list);
+    // voice = the app's existing voice-call screen that plays the recording. Works on the current app; no new table.
+
+    private sealed class MsgView
+    {
+        public int StudentID { get; init; }
+        public string Name { get; init; } = "";
+        public string? Photo { get; init; }
+        public string Mode { get; set; } = "text";   // text / voice
+        public string Text { get; set; } = "";
+        public string Caption { get; set; } = "";
+        public byte[]? Audio { get; set; }
+        public string? AudioName { get; set; }
+        public string? AudioPreview { get; set; }
+        public string AudioSeconds { get; set; } = "";
+        public bool Sending { get; set; }
+        public bool Done { get; set; }
+        public string? Error { get; set; }
+        public bool MicHelp { get; set; }
+    }
+
+    private sealed class MsgRecordResult
+    {
+        public string? Error { get; set; }
+        public string? Data { get; set; }
+        public string? Ext { get; set; }
+        public double Seconds { get; set; }
+    }
+
+    private const int MsgMaxText = 300;
+    private const int MsgMaxSeconds = 60;
+    private const int MsgMaxBytes = 4_000_000;
+    private MsgView? msg;
+    private IJSObjectReference? msgRecorder;
+    private bool msgRecording, msgRecStarting;
+    private DateTime msgRecStartedAt;
+    private CancellationTokenSource? msgTick;
+
+    private bool CanSendMsg => msg is { Sending: false, Done: false } m && !msgRecording && !msgRecStarting
+        && (m.Mode == "voice" ? m.Audio is { Length: > 0 } : m.Text.Trim().Length > 0);
+
+    private string MsgClock
+    {
+        get
+        {
+            var t = DateTime.UtcNow - msgRecStartedAt;
+            if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+            return $"{(int)t.TotalMinutes}:{t.Seconds:00} / 1:00";
+        }
+    }
+
+    private string MsgRecordError(string? code) => code switch
+    {
+        "insecure" => Locale.T("gm.errInsecure"),
+        "unsupported" => Locale.T("gm.errUnsupported"),
+        "denied" => Locale.T("gm.errDenied"),
+        "nomic" => Locale.T("gm.errNoMic"),
+        "busy" => Locale.T("gm.errBusy"),
+        "silent" => Locale.T("gm.errSilent"),
+        "empty" => Locale.T("gm.errEmpty"),
+        "toolong" => Locale.T("gm.errTooLong"),
+        _ => Locale.T("gm.errOther")
+    };
+
+    private void OpenMsg(GuardianContactDto row)
+    {
+        if (NetBusy || msg is not null || !Online())
+            return;
+        msg = new MsgView
+        {
+            StudentID = row.StudentID,
+            Name = Clean(row.Name) ?? "-",
+            Photo = photos.GetValueOrDefault(row.StudentID)
+        };
+    }
+
+    private async Task SetMsgModeAsync(string mode)
+    {
+        if (msg is not { Sending: false } view)
+            return;
+        if (msgRecording)
+            await CancelMsgRecordAsync();
+        view.Mode = mode == "voice" ? "voice" : "text";
+        view.Error = null;
+        view.MicHelp = false;
+    }
+
+    private async Task CloseMsgAsync()
+    {
+        if (msg is { Sending: true })
+            return;
+        await CancelMsgRecordAsync();
+        msg = null;
+    }
+
+    private async Task CancelMsgRecordAsync()
+    {
+        msgTick?.Cancel();
+        if (!msgRecording)
+            return;
+        msgRecording = false;
+        try
+        {
+            if (msgRecorder is not null)
+                await msgRecorder.InvokeVoidAsync("cancel");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or TaskCanceledException)
+        {
+            // the microphone is released when the page closes
+        }
+    }
+
+    private async Task StartMsgRecordAsync()
+    {
+        var view = msg;
+        if (view is null || view.Sending || msgRecording || msgRecStarting)
+            return;
+        view.Error = null;
+        view.MicHelp = false;
+        msgRecStarting = true;
+        string code;
+        try
+        {
+            msgRecorder ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/voice-recorder.js?v=1");
+            code = await msgRecorder.InvokeAsync<string>("start");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or TaskCanceledException)
+        {
+            code = "unsupported";
+        }
+        finally
+        {
+            msgRecStarting = false;
+        }
+        if (msg != view)
+        {
+            if (code == "ok" && msgRecorder is not null)
+            {
+                try { await msgRecorder.InvokeVoidAsync("cancel"); } catch { }
+            }
+            return;
+        }
+        if (code != "ok")
+        {
+            view.Error = MsgRecordError(code);
+            view.MicHelp = code == "denied";
+            return;
+        }
+        view.Audio = null;
+        view.AudioName = null;
+        view.AudioPreview = null;
+        view.AudioSeconds = "";
+        msgRecording = true;
+        msgRecStartedAt = DateTime.UtcNow;
+        msgTick?.Cancel();
+        msgTick?.Dispose();
+        msgTick = new CancellationTokenSource();
+        _ = MsgTickAsync(msgTick.Token);
+    }
+
+    private async Task MsgTickAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (disposed)
+                    return;
+                if ((DateTime.UtcNow - msgRecStartedAt).TotalSeconds >= MsgMaxSeconds)
+                {
+                    await InvokeAsync(async () => { await StopMsgRecordAsync(); StateHasChanged(); });
+                    return;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task StopMsgRecordAsync()
+    {
+        var view = msg;
+        if (!msgRecording || msgRecorder is null)
+            return;
+        msgRecording = false;
+        msgTick?.Cancel();
+        MsgRecordResult? result;
+        try
+        {
+            result = await msgRecorder.InvokeAsync<MsgRecordResult>("stop");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or JSDisconnectedException or TaskCanceledException)
+        {
+            result = new MsgRecordResult { Error = "other" };
+        }
+        if (view is null || msg != view)
+            return;
+        if (result is null || !string.IsNullOrEmpty(result.Error) || string.IsNullOrEmpty(result.Data))
+        {
+            view.Error = MsgRecordError(result?.Error ?? "empty");
+            return;
+        }
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(result.Data);
+        }
+        catch (FormatException)
+        {
+            bytes = [];
+        }
+        if (bytes.Length == 0 || bytes.Length > MsgMaxBytes)
+        {
+            view.Error = MsgRecordError(bytes.Length == 0 ? "empty" : "toolong");
+            return;
+        }
+        var ext = result.Ext is "wav" or "webm" or "m4a" or "ogg" ? result.Ext : "wav";
+        var mime = ext switch { "webm" => "audio/webm", "m4a" => "audio/mp4", "ogg" => "audio/ogg", _ => "audio/wav" };
+        view.Audio = bytes;
+        view.AudioName = $"guardian-msg-{DateTime.Now:yyyyMMdd-HHmmss}.{ext}";
+        view.AudioPreview = $"data:{mime};base64,{result.Data}";
+        var s = (int)Math.Round(result.Seconds);
+        view.AudioSeconds = s > 0 ? $"{s / 60}:{s % 60:00}" : "";
+    }
+
+    private async Task SendMsgAsync()
+    {
+        var view = msg;
+        if (view is null || !CanSendMsg || !Online())
+            return;
+        view.Sending = true;
+        view.Error = null;
+        view.MicHelp = false;
+        StateHasChanged();
+        try
+        {
+            var token = Session.AccessToken!;
+            PushSendRequest request;
+            if (view.Mode == "voice")
+            {
+                var uploaded = await PushApi.UploadAudioAsync(token, view.Audio!, view.AudioName ?? "guardian-msg.wav");
+                if (msg != view)
+                    return;
+                if (!uploaded.Succeeded || string.IsNullOrWhiteSpace(uploaded.AudioUrl))
+                {
+                    view.Error = PushDeviceService.ErrorText(uploaded.Error ?? "push.badAudio");
+                    return;
+                }
+                var caption = view.Caption.Trim();
+                request = new PushSendRequest
+                {
+                    Audience = PushAudience.Student,
+                    StudentIds = [view.StudentID],
+                    Title = "ভয়েস মেসেজ",   // guardian side: always Bengali
+                    Body = caption.Length > 0 ? caption : "প্রতিষ্ঠান থেকে আপনার জন্য একটি ভয়েস মেসেজ",
+                    Voice = true,
+                    AudioUrl = uploaded.AudioUrl
+                };
+            }
+            else
+            {
+                request = new PushSendRequest
+                {
+                    Audience = PushAudience.Student,
+                    StudentIds = [view.StudentID],
+                    Body = view.Text.Trim()   // title = the school name (server)
+                };
+            }
+            var result = await PushApi.SendAsync(token, request);
+            if (msg != view)
+                return;
+            if (!result.Succeeded)
+            {
+                view.Error = PushDeviceService.ErrorText(result.Error);
+                return;
+            }
+            view.Done = true;
+        }
+        catch (Exception)
+        {
+            if (msg == view)
+                view.Error = Locale.T("gm.failed");
+        }
+        finally
+        {
+            view.Sending = false;
+        }
+    }
+
+    // ------------------------------------------------------------------ নেট কল (in-app internet call)
+
+    private sealed class NetCallView
+    {
+        public int StudentID { get; init; }
+        public string Name { get; init; } = "";
+        public string? Photo { get; init; }
+        public string State { get; set; } = "starting";   // starting / ringing / connecting / connected / ended
+        public string? Reason { get; set; }
+        public bool Muted { get; set; }
+        public DateTime? ConnectedAt { get; set; }
+        public DateTime? EndedAt { get; set; }
+        public string? Warn { get; set; }
+        public bool Live => State is "starting" or "ringing" or "connecting" or "connected";
+    }
+
+    private readonly HashSet<int> netDevices = [];
+    private bool netEnabled;
+    private NetCallView? net;
+    private IJSObjectReference? netModule;
+    private DotNetObjectReference<GuardianContactPage>? netRef;
+    private Timer? netClock;
+
+    private bool NetBusy => net is { Live: true };
+
+    private string NetTimer
+    {
+        get
+        {
+            if (net?.ConnectedAt is not { } at)
+                return "";
+            var span = (net.EndedAt ?? DateTime.UtcNow) - at;
+            if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+            return $"{(int)span.TotalMinutes:00}:{span.Seconds:00}";
+        }
+    }
+
+    private string NetStatusText => net is null ? "" : net.State switch
+    {
+        "starting" => Locale.T("nc.calling"),
+        "ringing" => Locale.T("nc.ringing"),
+        "connecting" => Locale.T("nc.connecting"),
+        "connected" => Locale.T("nc.connected"),
+        _ => net.Reason switch
+        {
+            "rejected" => Locale.T("nc.rejected"),
+            "missed" => Locale.T("nc.missed"),
+            "cancelled" => Locale.T("nc.cancelled"),
+            "mic" => Locale.T("nc.mic"),
+            "micDenied" => Locale.T("nc.micDenied"),
+            "micNone" => Locale.T("nc.micNone"),
+            "micBusy" => Locale.T("nc.micBusy"),
+            "insecure" => Locale.T("nc.insecure"),
+            "oldapp" => Locale.T("nc.oldApp"),
+            "guardian-mic" => Locale.T("nc.guardianMic"),
+            "nosupport" => Locale.T("nc.noSupport"),
+            "noDevice" => Locale.T("nc.noDevice"),
+            "notConfigured" or "off" => Locale.T("nc.notConfigured"),
+            "busy" => Locale.T("nc.busy"),
+            "failed" or "sendFailed" => Locale.T("nc.failed"),
+            "lost" or "caller-lost" or "guardian-lost" => Locale.T("nc.lost"),
+            "guardian" => Locale.T("nc.guardianEnded"),
+            _ => Locale.T("nc.ended")
+        }
+    };
+
+    private async Task LoadNetDevicesAsync(IReadOnlyList<GuardianContactDto> batch)
+    {
+        var token = Session.AccessToken;
+        var ids = batch.Select(x => x.StudentID).Where(id => id > 0).ToList();
+        if (string.IsNullOrWhiteSpace(token) || ids.Count == 0)
+            return;
+        try
+        {
+            var dto = await PushApi.GetNetCallDevicesAsync(token, ids);
+            if (disposed || !dto.Enabled)
+                return;   // older SyncApi, FCM not set up, or net call switched off: no button at all
+            netEnabled = true;
+            foreach (var id in dto.StudentIds)
+                netDevices.Add(id);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // the button is optional
+        }
+    }
+
+    private async Task StartNetCallAsync(GuardianContactDto row)
+    {
+        if (NetBusy || !Online())
+            return;
+        var view = net = new NetCallView
+        {
+            StudentID = row.StudentID,
+            Name = Clean(row.Name) ?? "-",
+            Photo = photos.GetValueOrDefault(row.StudentID)
+        };
+        StateHasChanged();
+        try
+        {
+            netModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/netcall/netcall.js?v=2");
+            var mic = await netModule.InvokeAsync<string>("prepare");
+            if (net != view) return;
+            if (!string.IsNullOrEmpty(mic))
+            {
+                EndNet(view, mic);
+                return;
+            }
+            var start = await PushApi.StartNetCallAsync(Session.AccessToken!, row.StudentID);
+            if (net != view || !view.Live)
+            {
+                await netModule.InvokeVoidAsync("hangup");
+                return;
+            }
+            if (!string.IsNullOrEmpty(start.Error) || string.IsNullOrEmpty(start.CallId))
+            {
+                await netModule.InvokeVoidAsync("hangup");   // releases the microphone
+                var code = (start.Error ?? "").StartsWith("netcall.", StringComparison.Ordinal) ? start.Error![8..] : "failed";
+                EndNet(view, code);
+                return;
+            }
+            if (!start.TurnConfigured)
+                view.Warn = Locale.T("nc.noTurn");
+            netRef ??= DotNetObjectReference.Create(this);
+            await netModule.InvokeVoidAsync("dial", start, netRef);
+        }
+        catch (Exception)
+        {
+            EndNet(view, "failed");
+        }
+    }
+
+    [JSInvokable]
+    public Task OnNetCallState(string state, string? reason) => InvokeAsync(() =>
+    {
+        var view = net;
+        if (view is null || !view.Live)
+            return;
+        if (state == "ended")
+        {
+            EndNet(view, reason ?? "ended");
+            return;
+        }
+        view.State = state;
+        if (state == "connected" && view.ConnectedAt is null)
+        {
+            view.ConnectedAt = DateTime.UtcNow;
+            netClock?.Dispose();
+            netClock = new Timer(_ => _ = InvokeAsync(StateHasChanged), null, 1000, 1000);
+        }
+        StateHasChanged();
+    });
+
+    private void EndNet(NetCallView view, string reason)
+    {
+        view.State = "ended";
+        view.Reason = reason;
+        view.EndedAt = DateTime.UtcNow;
+        netClock?.Dispose();
+        netClock = null;
+        StateHasChanged();
+    }
+
+    private async Task ToggleNetMuteAsync()
+    {
+        if (net is not { Live: true } view || netModule is null)
+            return;
+        view.Muted = await netModule.InvokeAsync<bool>("mute", !view.Muted);
+    }
+
+    private async Task HangUpNetAsync()
+    {
+        var view = net;
+        if (view is null)
+            return;
+        try
+        {
+            if (netModule is not null)
+                await netModule.InvokeVoidAsync("hangup");
+        }
+        catch
+        {
+            // the circuit is closing; SyncApi ends the call when this side stops polling
+        }
+        if (view.Live)
+            EndNet(view, "ended");
+    }
+
+    private void CloseNet()
+    {
+        if (net is { Live: true })
+            return;
+        net = null;
+    }
+
     public override void Dispose()
     {
         disposed = true;
+        netClock?.Dispose();
+        if (net is { Live: true } && netModule is not null)
+        {
+            var module = netModule;
+            _ = Task.Run(async () =>
+            {
+                try { await module.InvokeVoidAsync("hangup"); } catch { }
+            });
+        }
+        netRef?.Dispose();
+        msgTick?.Cancel();
+        if (msgRecording && msgRecorder is not null)
+        {
+            var recorder = msgRecorder;
+            _ = Task.Run(async () =>
+            {
+                try { await recorder.InvokeVoidAsync("cancel"); } catch { }
+            });
+        }
         debounce?.Cancel();
         debounce?.Dispose();
         base.Dispose();

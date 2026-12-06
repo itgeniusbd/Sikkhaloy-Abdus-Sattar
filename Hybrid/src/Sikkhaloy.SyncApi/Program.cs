@@ -93,6 +93,10 @@ builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Sikkhaloy.SyncApi.Services.Push.PushDispatcher>());
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.Push.PushNotifier>();
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Push.AutoDuePushWorker>();
+// Net call: in-app WebRTC voice call to the guardian's school app (FCM ring + polling signaling + own coturn TURN).
+// TURN settings only from config section NetCall (TurnUrls / TurnSecret in appsettings.Secrets.json).
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.NetCall.NetCallOptions>();
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.NetCall.NetCallService>();
 
 // Face + GPS attendance (gate tablet and teacher phone)
 // ElevenLabs voice is paid with the school's AI credits (AI_School_Wallet / AI_Credit_Ledger); needs AI_Voice_Credits_Migration.sql, without it ElevenLabs falls back to the normal voice

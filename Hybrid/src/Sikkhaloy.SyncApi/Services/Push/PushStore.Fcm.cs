@@ -24,6 +24,9 @@ IF @@ROWCOUNT = 0
     INSERT INTO dbo.Hybrid_Push_Fcm
         (SchoolID, UserType, RegistrationID, StudentID, TeacherID, Token, TokenHash)
     VALUES (@S, @T, @R, @St, @Te, @Token, @Hash);
+-- one phone shows one school: a sign-in of another school switches this token off for the old school
+UPDATE dbo.Hybrid_Push_Fcm SET IsActive = 0, LastError = N'other school signed in'
+WHERE TokenHash = @Hash AND SchoolID <> @S AND IsActive = 1;
 """;
         try
         {

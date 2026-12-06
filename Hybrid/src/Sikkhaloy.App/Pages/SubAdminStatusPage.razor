@@ -6,7 +6,7 @@
 <div class="card structure-page access-page subact-page">
     <h1>@Locale.T("subact.title")</h1>
 
-    @if (!isAdmin)
+    @if (!canManage)
     {
         <div class="error">@Locale.T("subact.adminOnly")</div>
     }
@@ -91,8 +91,10 @@
     private string? error;
     private string? message;
 
-    private bool isAdmin =>
-        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+    // Admin always; Sub-Admin when this page was granted (MainLayout already requires CanOpenRoute).
+    private bool canManage =>
+        string.Equals(Session.Current?.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Session.Current?.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
@@ -102,7 +104,7 @@
             return;
         }
 
-        if (!isAdmin)
+        if (!canManage)
             return;
 
         await LoadAsync();

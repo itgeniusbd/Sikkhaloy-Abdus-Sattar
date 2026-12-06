@@ -25,6 +25,10 @@ public interface IPushApiClient
     Task<PushResult> UploadAudioAsync(string accessToken, byte[] bytes, string fileName, CancellationToken ct = default);
     Task<PushPresetPageDto> GetPresetsAsync(string accessToken, CancellationToken ct = default);
     Task<PushResult> SavePresetAsync(string accessToken, PushPresetSaveRequest request, CancellationToken ct = default);
+    /// <summary>নেট কল: which of these students have an active app device (api/netcall/devices).</summary>
+    Task<NetCallDevicesDto> GetNetCallDevicesAsync(string accessToken, IReadOnlyCollection<int> studentIds, CancellationToken ct = default);
+    /// <summary>নেট কল: ring the student's app and get the caller's call id / key / ICE servers (api/netcall/start).</summary>
+    Task<NetCallStartResult> StartNetCallAsync(string accessToken, int studentId, CancellationToken ct = default);
 }
 
 public sealed class PushApiClient : IPushApiClient
@@ -114,6 +118,14 @@ public sealed class PushApiClient : IPushApiClient
 
     public Task<PushInboxPageDto> GetInboxAsync(string accessToken, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, "api/push/inbox", accessToken, null, e => new PushInboxPageDto { Error = e }, ct);
+
+    public Task<NetCallDevicesDto> GetNetCallDevicesAsync(string accessToken, IReadOnlyCollection<int> studentIds, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Get, "api/netcall/devices?ids=" + string.Join(",", studentIds.Where(x => x > 0).Distinct().Take(300)),
+            accessToken, null, e => new NetCallDevicesDto { Error = e }, ct);
+
+    public Task<NetCallStartResult> StartNetCallAsync(string accessToken, int studentId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "api/netcall/start", accessToken, new NetCallStartRequest { StudentID = studentId },
+            e => new NetCallStartResult { Error = e }, ct);
 
     public Task<PushResult> MarkInboxReadAsync(string accessToken, long id, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, $"api/push/inbox/{id}/read", accessToken, new { }, e => new PushResult { Error = e }, ct);

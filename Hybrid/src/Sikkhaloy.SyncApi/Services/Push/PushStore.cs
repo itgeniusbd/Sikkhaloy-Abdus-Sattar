@@ -72,7 +72,7 @@ public sealed partial class PushStore
     private readonly EduConnectionFactory _connections;
     private readonly ILogger<PushStore> _log;
     private readonly ConcurrentDictionary<int, (DateTime At, PushSettingsDto Value)> _settings = new();
-    private readonly ConcurrentDictionary<int, string> _schoolNames = new();
+    private readonly ConcurrentDictionary<int, (DateTime At, string Name)> _schoolNames = new();
     private bool _schemaReady;
     private DateTime _schemaCheckedAt = DateTime.MinValue;
 
@@ -334,12 +334,17 @@ IF @@ROWCOUNT = 0
         AttendanceMode = s.AttendanceMode, PaymentMode = s.PaymentMode, ResultMode = s.ResultMode, AutoDue = s.AutoDue
     };
 
+    /// <summary>
+    /// The school's current name from dbo.SchoolInfo.SchoolName (cached 2 minutes). <paramref name="known"/> (the login
+    /// session's name, which stays old after a rename until the user logs in again) is only a fallback when the read fails.
+    /// </summary>
     public async Task<string> SchoolNameAsync(int schoolId, string? known, CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(known))
-            return known.Trim();
-        if (_schoolNames.TryGetValue(schoolId, out var name))
-            return name;
+        if (schoolId <= 0)
+            return string.IsNullOrWhiteSpace(known) ? "SIKKHALOY" : known.Trim();
+        if (_schoolNames.TryGetValue(schoolId, out var cached) && DateTime.UtcNow - cached.At < TimeSpan.FromMinutes(2))
+            return cached.Name;
+        string name;
         try
         {
             await using var con = _connections.Create();
@@ -354,8 +359,9 @@ IF @@ROWCOUNT = 0
             name = "";
         }
         if (string.IsNullOrWhiteSpace(name))
-            return "SIKKHALOY";
-        _schoolNames[schoolId] = name;
+            return string.IsNullOrWhiteSpace(known) ? "SIKKHALOY" : known.Trim();
+        name = name.Trim();
+        _schoolNames[schoolId] = (DateTime.UtcNow, name);
         return name;
     }
 
@@ -385,6 +391,10 @@ IF @@ROWCOUNT = 0
     INSERT INTO dbo.Hybrid_Push_Subscription
         (SchoolID, UserType, RegistrationID, StudentID, TeacherID, Endpoint, EndpointHash, P256dh, Auth, UserAgent)
     VALUES (@S, @T, @R, @St, @Te, @E, @H, @P, @A, NULLIF(@UA, N''));
+
+-- one browser shows one school: a sign-in of another school switches this device off for the old school
+UPDATE dbo.Hybrid_Push_Subscription SET IsActive = 0, LastError = N'other school signed in'
+WHERE EndpointHash = @H AND SchoolID <> @S AND IsActive = 1;
 
 -- one device holds at most @Max users: switch off the ones not seen for the longest time
 ;WITH extra AS (

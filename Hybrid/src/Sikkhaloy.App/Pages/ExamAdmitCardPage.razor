@@ -87,6 +87,10 @@
             <button type="button" class="exam-mode-btn @(perPage == 6 ? "is-on" : null)" @onclick="() => perPage = 6">@Locale.T("exam.cards6")</button>
         </div>
         <input type="date" @bind="issueDate" disabled="@busy" />
+        <label class="rc-print-opt">
+            <input type="checkbox" @bind="showPhoto" />
+            @Locale.T("exam.showPhoto")
+        </label>
         <label class="exam-color-opt">@Locale.T("exam.headBg") <input type="color" @bind="headBg" /></label>
         <label class="exam-color-opt">@Locale.T("exam.headFg") <input type="color" @bind="headFg" /></label>
     </div>
@@ -97,16 +101,16 @@
         <div class="exam-admit-grid is-n-@perPage">
             @foreach (var student in sheet.Students)
             {
-                <div class="exam-admit-card @(bangla ? "is-bn" : null)" style="border-color:@headBg">
+                <div class="exam-admit-card @(bangla ? "is-bn" : null)" style="border-color:@headBg;--admit:@headBg;--admit-ink:@headFg">
                     @if (!string.IsNullOrWhiteSpace(nameLogoUrl))
                     {
-                        <div class="exam-admit-head is-custom" style="border-bottom-color:@headBg">
+                        <div class="exam-admit-head is-custom">
                             <img class="exam-admit-name-logo" src="@nameLogoUrl" alt="" />
                         </div>
                     }
                     else
                     {
-                        <div class="exam-admit-head" style="background:@headBg;color:@headFg">
+                        <div class="exam-admit-head">
                             @if (!string.IsNullOrWhiteSpace(logoUrl))
                             {
                                 <img src="@logoUrl" alt="" />
@@ -117,47 +121,59 @@
                             </div>
                         </div>
                     }
-                    @if (bangla)
-                    {
-                        <div class="exam-admit-main">
-                            <div class="exam-admit-title">@Locale.T("exam.admitBadge")</div>
+                    <div class="exam-admit-main">
+                        <div class="exam-admit-title">@Locale.T("exam.admitBadge")</div>
+                        @if (bangla)
+                        {
                             <p class="exam-admit-exam">@DisplayExam</p>
-                            <table class="exam-admit-info">
-                                <tr><td>@Locale.T("exam.idLbl")</td><td>:</td><td><b>@N(student.ID)</b></td></tr>
-                                <tr><td>@Locale.T("exam.nameLbl")</td><td>:</td><td>@student.StudentsName</td></tr>
-                                <tr><td>@Locale.T("exam.classLbl")</td><td>:</td><td>@N(student.ClassName)</td></tr>
-                                <tr><td>@Locale.T("exam.rollLbl")</td><td>:</td><td>@N(student.RollNo)</td></tr>
-                                @if (!string.IsNullOrWhiteSpace(student.SectionName)) { <tr><td>@Locale.T("exam.sectionLbl")</td><td>:</td><td>@N(student.SectionName)</td></tr> }
-                                @if (!string.IsNullOrWhiteSpace(student.GroupName)) { <tr><td>@Locale.T("exam.groupLbl")</td><td>:</td><td>@N(student.GroupName)</td></tr> }
-                                @if (!string.IsNullOrWhiteSpace(student.ShiftName)) { <tr><td>@Locale.T("exam.shiftLbl")</td><td>:</td><td>@N(student.ShiftName)</td></tr> }
-                                <tr><td>@Locale.T("exam.sessionLbl")</td><td>:</td><td>@N(student.EducationYear)</td></tr>
-                                <tr><td>@Locale.T("exam.issueLbl")</td><td>:</td><td>@N(IssueText)</td></tr>
-                                @if (showSeatNo)
-                                {
-                                    <tr class="is-seat">
-                                        <td>@Locale.T("exam.seatNo")</td>
-                                        <td>:</td>
-                                        <td><b>@(string.IsNullOrWhiteSpace(student.SeatNo) ? "-" : N(student.SeatNo))</b></td>
-                                    </tr>
-                                }
-                            </table>
-                        </div>
-                    }
-                    else
-                    {
-                        <div class="exam-admit-main">
-                            <div class="exam-admit-title">@Locale.T("exam.admitBadge")</div>
-                            <div class="exam-admit-body">
+                        }
+                        <div class="exam-admit-body @(showPhoto ? "has-photo" : "no-photo")">
+                            @if (showPhoto)
+                            {
                                 <div class="exam-admit-photo">
                                     @if (!string.IsNullOrWhiteSpace(PhotoOf(student)))
                                     {
-                                        <img src="@PhotoOf(student)" alt="" style="border-color:@headBg" />
+                                        <img src="@PhotoOf(student)" alt="" />
                                     }
-                                    <strong>ID: @student.ID</strong>
+                                    else
+                                    {
+                                        <span class="exam-admit-photo-ph"></span>
+                                    }
+                                    <strong>@Locale.T("exam.idLbl") @(bangla ? N(student.ID) : student.ID)</strong>
                                 </div>
-                                <table class="exam-admit-info">
+                            }
+                            <table class="exam-admit-info">
+                                @if (bangla)
+                                {
+                                    @if (!showPhoto)
+                                    {
+                                        <tr><td>@Locale.T("exam.idLbl")</td><td>:</td><td><b>@N(student.ID)</b></td></tr>
+                                    }
+                                    <tr><td>@Locale.T("exam.nameLbl")</td><td>:</td><td>@student.StudentsName</td></tr>
+                                    <tr><td>@Locale.T("exam.classLbl")</td><td>:</td><td>@N(student.ClassName)</td></tr>
+                                    <tr><td>@Locale.T("exam.rollLbl")</td><td>:</td><td>@N(student.RollNo)</td></tr>
+                                    @if (!string.IsNullOrWhiteSpace(student.SectionName)) { <tr><td>@Locale.T("exam.sectionLbl")</td><td>:</td><td>@N(student.SectionName)</td></tr> }
+                                    @if (!string.IsNullOrWhiteSpace(student.GroupName)) { <tr><td>@Locale.T("exam.groupLbl")</td><td>:</td><td>@N(student.GroupName)</td></tr> }
+                                    @if (!string.IsNullOrWhiteSpace(student.ShiftName)) { <tr><td>@Locale.T("exam.shiftLbl")</td><td>:</td><td>@N(student.ShiftName)</td></tr> }
+                                    <tr><td>@Locale.T("exam.sessionLbl")</td><td>:</td><td>@N(student.EducationYear)</td></tr>
+                                    <tr><td>@Locale.T("exam.issueLbl")</td><td>:</td><td>@N(IssueText)</td></tr>
+                                    @if (showSeatNo)
+                                    {
+                                        <tr class="is-seat">
+                                            <td>@Locale.T("exam.seatNo")</td>
+                                            <td>:</td>
+                                            <td><b>@(string.IsNullOrWhiteSpace(student.SeatNo) ? "-" : N(student.SeatNo))</b></td>
+                                        </tr>
+                                    }
+                                }
+                                else
+                                {
                                     <tr><td>@Locale.T("exam.examLbl")</td><td>:</td><td>@DisplayExam</td></tr>
                                     <tr><td>@Locale.T("exam.sessionLbl")</td><td>:</td><td>@student.EducationYear</td></tr>
+                                    @if (!showPhoto)
+                                    {
+                                        <tr><td>ID</td><td>:</td><td><b>@student.ID</b></td></tr>
+                                    }
                                     <tr><td>@Locale.T("exam.nameLbl")</td><td>:</td><td>@student.StudentsName</td></tr>
                                     <tr><td>@Locale.T("exam.classLbl")</td><td>:</td><td>@student.ClassName</td></tr>
                                     <tr><td>@Locale.T("exam.rollLbl")</td><td>:</td><td>@student.RollNo</td></tr>
@@ -173,10 +189,10 @@
                                             <td><b>@(string.IsNullOrWhiteSpace(student.SeatNo) ? "-" : student.SeatNo)</b></td>
                                         </tr>
                                     }
-                                </table>
-                            </div>
+                                }
+                            </table>
                         </div>
-                    }
+                    </div>
                     <div class="exam-admit-sign">
                         <div class="is-left">
                             @if (!string.IsNullOrWhiteSpace(TeacherSign)) { <img src="@TeacherSign" alt="" /> }
@@ -213,7 +229,7 @@
     private string teacherLabel = "", principalLabel = "", logoUrl = "", nameLogoUrl = "", headBg = "#0075d2", headFg = "#ffffff";
     private string? teacherSignUrl, principalSignUrl;
     private DateTime issueDate = DateTime.Today;
-    private bool busy, loaded, showSeatNo;
+    private bool busy, loaded, showSeatNo, showPhoto = true;
     private bool bangla => Locale.IsBengali;
     private string? popupText;
     private string DisplayExam => string.IsNullOrWhiteSpace(examName) ? sheet.ExamName : examName;
