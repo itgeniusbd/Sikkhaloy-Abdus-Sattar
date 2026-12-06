@@ -1,0 +1,26 @@
+দারুল হুদা মাদরাসা — অ্যাপ সেটআপ
+
+Package: com.sikkhaloy.darulhuda
+প্রজেক্ট: F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp
+স্কুল আইডি: 1224
+প্রতিষ্ঠাকাল: ২০২২ ইং
+
+১) Firebase (পুশ নোটিফিকেশন ও কলের জন্য লাগবে)
+   - Firebase Console-এ শেয়ার করা প্রজেক্ট "sikkhaloy"-এ Android অ্যাপ: com.sikkhaloy.darulhuda
+   - google-services.json রাখুন:
+     F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\Platforms\Android\google-services.json
+   - এই ফাইলটি কমিট করবেন না। ফাইলটা রাখলেই বিল্ড এটাকে ব্যবহার করবে।
+
+২) সাইন / টেস্ট APK
+   - পাসওয়ার্ড নিজে টাইপ করবেন, চ্যাটে লিখবেন না।
+   - প্রথমবার কিস্টোর না থাকলে নিচের কমান্ড নিজেই তৈরি করবে:
+     F:\Keystores\DarulHudaApp\darulhuda-upload.keystore  (alias: darulhuda)
+   - টেস্টের জন্য সাইন করা APK (একটা কমান্ড):
+     powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\PlayStore\DarulHuda-Build-SignedApk.ps1"
+   - আউটপুট:
+     F:\SIKKHALOY-maui-webview\MauiApps\DarulHudaApp\Output\DarulHuda-v1.0.4.apk
+   - APK + Play AAB একসাথে: PlayStore\DarulHuda-Build-Release.ps1
+   - শুধু কিস্টোর তৈরি: PlayStore\DarulHuda-Create-Keystore.ps1
+
+৩) ডিবাগ APK
+   Output\DarulHuda-v1.0.0-debug.apk  (প্রজেক্ট ফোল্ডারের ভিতরে)

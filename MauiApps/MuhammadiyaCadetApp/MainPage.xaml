@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="MuhammadiyaCadetApp.MainPage"
+    Title="মুহাম্মাদিয়া ক্যাডেট মাদ্রাসা"
+    BackgroundColor="#E8EEF8">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- Shared header for native pages -->
+        <Border
+            x:Name="SharedHeader"
+            Grid.Row="0"
+            StrokeThickness="0"
+            Padding="0"
+            Margin="0"
+            BackgroundColor="#0B3D91"
+            ZIndex="2">
+            <Grid RowDefinitions="Auto,Auto" BackgroundColor="#0B3D91">
+                <Grid x:Name="HeaderRow" Padding="6,4,6,0" ColumnDefinitions="96,*" ColumnSpacing="4" BackgroundColor="#0B3D91">
+                    <Grid Grid.Column="0" WidthRequest="96" HeightRequest="96" VerticalOptions="Center" HorizontalOptions="Center">
+                        <Border x:Name="WaveA" WidthRequest="76" HeightRequest="76" Padding="0" BackgroundColor="Transparent" Stroke="#1E88E5" StrokeThickness="2.5" Opacity="0" InputTransparent="True" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Border.StrokeShape><RoundRectangle CornerRadius="38" /></Border.StrokeShape>
+                        </Border>
+                        <Border x:Name="WaveB" WidthRequest="76" HeightRequest="76" Padding="0" BackgroundColor="Transparent" Stroke="#1E88E5" StrokeThickness="2.5" Opacity="0" InputTransparent="True" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Border.StrokeShape><RoundRectangle CornerRadius="38" /></Border.StrokeShape>
+                        </Border>
+                        <Border x:Name="WaveC" WidthRequest="76" HeightRequest="76" Padding="0" BackgroundColor="Transparent" Stroke="#64B5F6" StrokeThickness="2" Opacity="0" InputTransparent="True" HorizontalOptions="Center" VerticalOptions="Center">
+                            <Border.StrokeShape><RoundRectangle CornerRadius="38" /></Border.StrokeShape>
+                        </Border>
+                        <Border
+                            x:Name="LogoRing"
+                            WidthRequest="76"
+                            HeightRequest="76"
+                            Padding="0"
+                            BackgroundColor="#0B3D91"
+                            Stroke="#1E88E5"
+                            StrokeThickness="2"
+                            HorizontalOptions="Center"
+                            VerticalOptions="Center">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="38" />
+                            </Border.StrokeShape>
+                            <Image Source="logo.png" Aspect="AspectFit" Margin="5" />
+                        </Border>
+                    </Grid>
+                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="0" HorizontalOptions="Fill">
+                        <Label x:Name="HeaderNameBn" Text="মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="WordWrap" MaxLines="2" LineHeight="1" FontAutoScalingEnabled="False" HorizontalOptions="Fill" HorizontalTextAlignment="Start" Margin="0" Padding="0" />
+                        <Label x:Name="HeaderNameEn" Text="MUHAMMADIYA SHAMSUL ULOOM CADET MADRASHA" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" LineBreakMode="WordWrap" MaxLines="2" LineHeight="1" FontAutoScalingEnabled="False" Margin="0,-4,0,0" Padding="0" HorizontalOptions="Fill" HorizontalTextAlignment="Start" />
+                        <BoxView HeightRequest="2.5" Color="#1E88E5" Margin="0,3,0,0" HorizontalOptions="Fill" />
+                    </VerticalStackLayout>
+                </Grid>
+                <Border
+                    x:Name="TrustPill"
+                    Grid.Row="1"
+                    Margin="8,4,8,8"
+                    Padding="8,5"
+                    BackgroundColor="#1565C0"
+                    Stroke="#1E88E5"
+                    StrokeThickness="2.4"
+                    StrokeDashArray="12,3"
+                    StrokeLineCap="Round"
+                    HorizontalOptions="Fill">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="18" />
+                    </Border.StrokeShape>
+                    <Label
+                        x:Name="TrustPillLabel"
+                        Text="প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪  ·  কাঠি বাজার, গোপালগঞ্জ"
+                        TextColor="White"
+                        FontFamily="HindSiliguriBold"
+                        FontSize="13.5"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap" />
+                </Border>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" BackgroundColor="#E8EEF8">
+
+            <!-- HOME: about-mockup content (no school-icon cards) -->
+            <ScrollView x:Name="HomeView" BackgroundColor="#F0F5FC">
+                <Grid x:Name="HomeAlign" BackgroundColor="#F0F5FC">
+                <VerticalStackLayout Padding="0,6,0,16" Spacing="0" BackgroundColor="#F0F5FC" VerticalOptions="Center">
+                    <Border Margin="48,2,48,8" Padding="16,6" BackgroundColor="#0B3D91" Stroke="#1E88E5" StrokeThickness="1.4" HorizontalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="18" />
+                        </Border.StrokeShape>
+                        <Label Text="আমাদের সম্পর্কে" TextColor="White" FontFamily="HindSiliguriBold" FontSize="16" HorizontalTextAlignment="Center" />
+                    </Border>
+
+                    <Grid Margin="12,2,12,8" ColumnDefinitions="108,2,*" ColumnSpacing="8">
+                        <Grid WidthRequest="100" HeightRequest="100" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Image Source="about_icon.svg" Aspect="AspectFit" WidthRequest="100" HeightRequest="100" />
+                        </Grid>
+                        <BoxView Grid.Column="1" Color="#0B3D91" WidthRequest="2" Margin="0,6" />
+                        <Label x:Name="AboutBody" Grid.Column="2" FontFamily="HindSiliguri" FontSize="12.5" TextColor="#1A1A1A" LineHeight="1.28" VerticalOptions="Center" LineBreakMode="WordWrap" />
+                    </Grid>
+
+                    <Border Margin="14,2,14,6" Padding="8,7" BackgroundColor="#0B3D91" StrokeThickness="0">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Label x:Name="HomeFactsTitle" Text="প্রয়োজনীয় তথ্য" TextColor="White" FontFamily="HindSiliguriBold" FontSize="14.5" HorizontalTextAlignment="Center" />
+                    </Border>
+
+                    <VerticalStackLayout x:Name="HomeBranchesHost" Margin="12,4,10,6" Spacing="10" />
+
+                    <Border Margin="16,6,16,4" Padding="12,10" BackgroundColor="#0B3D91" Stroke="#1E88E5" StrokeThickness="1.4">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <Label
+                            x:Name="PledgeLabel"
+                            Text="দ্বীনি শিক্ষা, ক্যাডেট শৃঙ্খলা ও নৈতিক চরিত্র গঠনে আমরা প্রতিশ্রুতিবদ্ধ।"
+                            TextColor="White"
+                            FontFamily="HindSiliguriBold"
+                            FontSize="13.5"
+                            HorizontalTextAlignment="Center"
+                            LineBreakMode="WordWrap"
+                            LineHeight="1.35" />
+                    </Border>
+                </VerticalStackLayout>
+                </Grid>
+            </ScrollView>
+
+            <!-- যোগাযোগ: school-icon branch cards, tappable mobile -->
+            <ScrollView x:Name="ContactView" IsVisible="False" BackgroundColor="#E8EEF8">
+                <Grid x:Name="ContactAlign" BackgroundColor="#E8EEF8">
+                <VerticalStackLayout Padding="0,10,0,20" Spacing="0" VerticalOptions="Center">
+                    <Border Margin="48,0,48,12" Padding="3" BackgroundColor="#0B3D91" Stroke="#1E88E5" StrokeThickness="1.2" HorizontalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <Border Padding="28,6" BackgroundColor="#F0F5FC" StrokeThickness="0">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Label Text="যোগাযোগ" TextColor="#0B3D91" FontFamily="HindSiliguriBold" FontSize="18" HorizontalTextAlignment="Center" />
+                        </Border>
+                    </Border>
+
+                    <VerticalStackLayout x:Name="ContactHost" Padding="16,0,16,8" Spacing="14" />
+
+                    <Border
+                        Margin="28,8,28,8"
+                        Padding="16,10"
+                        BackgroundColor="#0B3D91"
+                        Stroke="#1E88E5"
+                        StrokeThickness="1.5"
+                        HorizontalOptions="Center"
+                        InputTransparent="True">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="22" />
+                        </Border.StrokeShape>
+                        <Label
+                            Text="পোর্টালে প্রবেশ করতে লগইন করুন।"
+                            TextColor="White"
+                            FontFamily="HindSiliguriBold"
+                            FontSize="14"
+                            HorizontalTextAlignment="Center"
+                            InputTransparent="True" />
+                    </Border>
+                </VerticalStackLayout>
+                </Grid>
+            </ScrollView>
+
+            <!-- FEATURES -->
+            <ScrollView x:Name="FeaturesView" IsVisible="False" BackgroundColor="#E8EEF8">
+                <VerticalStackLayout Padding="0,10,0,20" Spacing="0">
+                    <Border Margin="48,0,48,12" Padding="3" BackgroundColor="#0B3D91" Stroke="#1E88E5" StrokeThickness="1.2" HorizontalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="20" />
+                        </Border.StrokeShape>
+                        <Border Padding="24,6" BackgroundColor="#F0F5FC" StrokeThickness="0">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="16" />
+                            </Border.StrokeShape>
+                            <Label Text="ফিচারসমূহ" TextColor="#0B3D91" FontFamily="HindSiliguriBold" FontSize="18" HorizontalTextAlignment="Center" />
+                        </Border>
+                    </Border>
+                    <VerticalStackLayout x:Name="FeaturesHost" Padding="16,0,16,8" Spacing="12" />
+
+                    <Border Margin="36,20,36,8" Padding="1.2" BackgroundColor="Transparent" Stroke="#1E88E5" StrokeThickness="1.2" HorizontalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="16" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Padding="18,10" Spacing="2" BackgroundColor="#F0F5FC">
+                            <Label
+                                Text="কারিগরী সহায়তায়: শিক্ষালয় - আইটি জিনিয়াস"
+                                FontFamily="HindSiliguri"
+                                FontSize="12"
+                                TextColor="#0B3D91"
+                                HorizontalTextAlignment="Center" />
+                            <Label
+                                Text="01911943839"
+                                FontFamily="HindSiliguriSemiBold"
+                                FontSize="13"
+                                TextColor="#0B3D91"
+                                TextDecorations="Underline"
+                                HorizontalTextAlignment="Center">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnSupportPhoneTapped" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </ScrollView>
+
+            <!-- LOGIN / PORTAL -->
+            <Grid x:Name="WebHost" IsVisible="False" BackgroundColor="White">
+                <RefreshView x:Name="Refresher" Refreshing="OnRefreshing">
+                    <WebView x:Name="Browser" Navigating="OnNavigating" Navigated="OnNavigated" />
+                </RefreshView>
+                <ProgressBar x:Name="PageProgress" Progress="0" HeightRequest="3" VerticalOptions="Start" ProgressColor="#0B3D91" IsVisible="False" />
+                <ActivityIndicator x:Name="LoadingIndicator" IsVisible="False" IsRunning="False" Color="#0B3D91" HorizontalOptions="Center" VerticalOptions="Center" />
+                <Grid x:Name="OfflineView" IsVisible="False" BackgroundColor="#E8EEF8" Padding="24">
+                    <VerticalStackLayout VerticalOptions="Center" Spacing="12">
+                        <Label x:Name="OfflineTitle" FontFamily="HindSiliguriBold" FontSize="20" TextColor="#0B3D91" HorizontalTextAlignment="Center" Text="সংযোগ হয়নি" />
+                        <Label x:Name="OfflineMessage" FontFamily="HindSiliguri" FontSize="14" TextColor="#3D5A70" HorizontalTextAlignment="Center" Text="ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।" />
+                        <Button Text="আবার চেষ্টা" Clicked="OnRetryClicked" BackgroundColor="#0B3D91" TextColor="White" FontFamily="HindSiliguriBold" CornerRadius="22" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Bottom nav: হোম, যোগাযোগ, লগইন, ফিচারসমূহ -->
+        <Border x:Name="TabBarBorder" Grid.Row="2" Margin="10,6,10,10" Padding="4,6" BackgroundColor="#0B3D91" StrokeThickness="0">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="28" />
+            </Border.StrokeShape>
+            <Grid x:Name="TabBar" ColumnDefinitions="*,*,*,*" HeightRequest="58">
+                <Border x:Name="TabHome" Grid.Column="0" BackgroundColor="Transparent" StrokeThickness="0" Padding="2,4">
+                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2">
+                        <Image x:Name="IconHome" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" />
+                        <Label x:Name="LblHome" Text="হোম" FontFamily="HindSiliguriSemiBold" FontSize="11" TextColor="White" HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border x:Name="TabContact" Grid.Column="1" BackgroundColor="Transparent" StrokeThickness="0" Padding="2,4">
+                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2">
+                        <Image x:Name="IconContact" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" />
+                        <Label x:Name="LblContact" Text="যোগাযোগ" FontFamily="HindSiliguriSemiBold" FontSize="11" TextColor="White" HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border x:Name="TabLogin" Grid.Column="2" BackgroundColor="Transparent" StrokeThickness="0" Padding="2,4">
+                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2">
+                        <Image x:Name="IconLogin" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" />
+                        <Label x:Name="LblLogin" Text="লগইন" FontFamily="HindSiliguriSemiBold" FontSize="11" TextColor="White" HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+                <Border x:Name="TabFeatures" Grid.Column="3" BackgroundColor="Transparent" StrokeThickness="0" Padding="2,4">
+                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2">
+                        <Image x:Name="IconFeatures" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" />
+                        <Label x:Name="LblFeatures" Text="ফিচারসমূহ" FontFamily="HindSiliguriSemiBold" FontSize="11" TextColor="White" HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</ContentPage>

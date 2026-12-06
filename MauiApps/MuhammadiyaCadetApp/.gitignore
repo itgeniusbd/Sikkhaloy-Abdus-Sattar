@@ -1,0 +1,13 @@
+# local build / publish output
+bin/
+obj/
+Output/
+*.user
+*.suo
+
+# never commit secrets or signed packages
+Platforms/Android/google-services.json
+*.keystore
+*PASSWORD.txt
+PlayStore/*.apk
+PlayStore/*.aab

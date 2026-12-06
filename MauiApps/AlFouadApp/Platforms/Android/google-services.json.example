@@ -1,0 +1,15 @@
+{
+  "_comment": "PLACEHOLDER ONLY. Do not use this file as google-services.json. In Firebase Console add an Android app with package com.sikkhaloy.alfouad (or the new school's package), then download the real google-services.json and save it as Platforms/Android/google-services.json. See FCM-CALL-SETUP-BN.txt.",
+  "project_info": {
+    "project_number": "YOUR_PROJECT_NUMBER",
+    "project_id": "sikkhaloy"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:YOUR_PROJECT_NUMBER:android:YOUR_APP_ID",
+        "android_client_info": { "package_name": "com.sikkhaloy.alfouad" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+MSUCM অ্যাপ (মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদ্রাসা) — সংস্করণ 1.1.6 (versionCode 8)
+প্যাকেজ: com.sikkhaloy.muhammadiyacadet · শিক্ষালয় ID 1311
+ফোল্ডার: F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp
+=====================================================================
+
+এই সংস্করণে যা আছে
+---------------------
+- নেটিভ হোম / যোগাযোগ / ফিচার পেজ (দারুল হুদা 1.0.2-এর মতো লেআউট, এই প্রতিষ্ঠানের নাম-রঙ-ঠিকানা)
+- লগইন ট্যাব: https://hybrid.sikkhaloy.com/login
+- FCM নোটিফিকেশন ও WhatsApp-এর মতো ইনকামিং ভয়েস কল (লকস্ক্রিন + অ্যাপের ভেতর)
+- অ্যাপ খোলা থাকলে একটাই রিং; লক/বন্ধ থাকলে লকস্ক্রিনের রিং
+- লকস্ক্রিনে রিসিভ বা কেটে দিলে কল রিড হবে, পরে অ্যাপ খুললে আর কল স্ক্রিন আসবে না; মিস/ইগনোর করলে আনরিড থাকবে
+- ক্যামেরা, মাইক, প্রিন্ট, ডাউনলোড আগের মতোই আছে
+- প্রতিষ্ঠাকাল জানুয়ারি ২০২৪ (হেডার পিল, প্রয়োজনীয় তথ্য, আমাদের সম্পর্কে, স্টোর লিস্টিং)
+- আমাদের সম্পর্কে লেখা দারুল হুদার মতো আরও কয়েক লাইন (জেনারেল ও ইসলামিক শিক্ষার সমন্বয়, ক্যাডেট শৃঙ্খলা)
+- ছোট স্ক্রিনে ঠিকানা আর তথ্যের সারি কেটে যাবে না, লেখা নিচের লাইনে ভাগ হবে
+- যোগাযোগে দ্বিতীয় মোবাইল 01919710742 (আলাদা সারিতে চাপ দিলে কল যাবে)
+- হেডারের পুরো বাংলা ও ইংরেজি নাম সমান চওড়া; ছোট স্ক্রিনে দুই লাইনে ভাগ হতে পারে, কেটে যাবে না
+
+সাইন করা APK / AAB (পাসওয়ার্ড নিজে টাইপ করবেন, চ্যাটে দেবেন না, কোনো PASSWORD ফাইল খুলবেন না)
+--------------------------------------------------------------------------
+আপলোড কীস্টোর আগে থেকেই আছে:
+  F:\Keystores\MuhammadiyaCadetApp\muhammadiyacadet.keystore
+  alias: muhammadiyacadet
+নতুন কীস্টোর বানাবেন না — বানালে Play আপডেট যাবে না।
+
+যদি কখনো কীস্টোর না থাকে (এখন আছে, তাই এই ধাপ সাধারণত স্কিপ):
+  powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\PlayStore\MuhammadiyaCadet-Create-Keystore.ps1"
+
+টেস্টের জন্য সাইন করা APK (প্রজেক্টের Output ফোল্ডারে যাবে):
+  powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\PlayStore\MuhammadiyaCadet-Build-SignedApk.ps1"
+ফাইল: F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\Output\MSUCM-v1.1.6.apk
+
+Play-এর জন্য APK+AAB:
+  powershell -NoProfile -ExecutionPolicy Bypass -File "F:\SIKKHALOY-maui-webview\MauiApps\MuhammadiyaCadetApp\PlayStore\MuhammadiyaCadet-Build-Release.ps1"
+ফাইল: Output\MSUCM-v1.1.6.apk এবং Output\MSUCM-v1.1.6-play.aab
+
+প্রাইভেসি পলিসি (আগের মতো):
+  https://sikkhaloy.com/Home/MuhammadiyaCadetPrivacy.html
+
+স্টোর গ্রাফিক্স (আগের, এই অ্যাপের লোগো থেকে):
+  PlayStore\MSUCM_icon_512.png
+  PlayStore\MSUCM_feature_1024x500.png
+  লিস্টিং টেক্সট: PlayStore\MSUCM_StoreListing.txt
+
+ফোনে যা পরীক্ষা করবেন
+-----------------------
+- হোম/যোগাযোগ: হেডারে বাংলা ও ইংরেজি নাম দুটোই সাদা, মোটা ও সমান চওড়া; ছোট স্ক্রিনে দুই লাইন হতে পারে, কোনো অংশ কাটা পড়বে না; তথ্য পেইজের মাঝখানে।
+- হেডার পিলে «প্রতিষ্ঠাকাল : জানুয়ারি ২০২৪ · কাঠি বাজার, গোপালগঞ্জ» দেখা যায়, ছোট স্ক্রিনে ভাগ হয়েও পুরোটা পড়া যায়।
+- ছোট ডিসপ্লেতে ঠিকানার সারি ডানে কাটা পড়ে না।
+- যোগাযোগে দুটো মোবাইল (01631633831 ও 01919710742) আলাদা সারিতে, চাপ দিলে ডায়ালার খোলে; ইমেইলে চাপ দিলে মেইল খোলে।
+- লগইন করে পোর্টাল, ক্যামেরা, মাইক, প্রিন্ট, ডাউনলোড আগের মতো কাজ করে কিনা।
+- লকস্ক্রিনে ভয়েস কল রিসিভ করলে পরে অ্যাপ খুললে সেই কল স্ক্রিন আর আসে কি না; মিস করলে আসে কি না।
+
+Play Console-এ আপডেট
+-----------------------
+Test and release > Production (বা Closed testing) > Create new release
+- আগের upload keystore দিয়ে সাইন করা AAB দিন (উপরের কমান্ড)।
+- Release name: 1.1.6 (8)
+- Release notes (en-US): Native home and contact pages, push notifications, and incoming voice calls.
+  বাংলা: নেটিভ হোম ও যোগাযোগ পেজ, নোটিফিকেশন এবং ইনকামিং ভয়েস কল।
+নোট: ফোনে আগে নিজের সাইন করা APK থাকলে Play ভার্সন ইনস্টলের আগে আনইনস্টল করুন।
+
+বাকি Play Console ধাপ (স্টোর লিস্টিং, প্রাইভেসি, Data safety, কনটেন্ট রেটিং)
+আগের STEPS-এর মতোই; লিস্টিং টেক্সট এই ফোল্ডারের MSUCM_StoreListing.txt থেকে নিন।
+Data safety-এ নোটিফিকেশন ও ভয়েস কল যেন আপডেট থাকে।
+

@@ -1,0 +1,41 @@
+=== English (en-US) ===
+App name  (25/30):
+MSUCM - Muhammadiya Cadet
+
+Short description  (79/80):
+Results, attendance, fees, notices & AI assistant of Muhammadiya Cadet Madrasha
+
+Full description  (1965/4000):
+The official app of Muhammadiya Shamsul Uloom Cadet Madrasha (মুহাম্মাদিয়া শামসুল উলূম ক্যাডেট মাদরাসা), near Kathi Bazar on the Kathi–Teligati road, Gopalganj. Students, parents and teachers can sign in to the madrasha portal from one place and see the information they need.
+
+What you get
+• Home: a short introduction to the madrasha
+• Contact: head of institution, address, two phone numbers and email — tap to call or write
+• Features: a list of everything available after sign-in
+• Login: one tap opens the portal sign-in
+• After signing in, the portal offers:
+  – Dashboard: attendance, results, today's routine and recent notices at a glance
+  – Attendance: daily attendance and monthly history
+  – Accounts: fees, dues, payments and receipts; online fee payment
+  – Exams: marks and results for single and sequential exams, grades and GPA
+  – My Report, class routine and exam routine
+  – Notices and homework
+  – Notifications: messages about attendance, payments, notices and results
+  – Voice announcements sent by the madrasha
+  – SMS inbox, student profile, complaints and suggestions, password change
+  – Sikkhaloy AI assistant (for authorised staff): ask in Bangla or English by typing or by voice, or take a photo of a marks sheet or routine
+
+Good to know
+• Sign in with the username and password given by the madrasha. The app has no public sign-up.
+• The app shows no ads.
+• Data travels over secure HTTPS connections.
+• Allow notifications to receive notices and voice announcements. Camera may be used for photo upload and the AI assistant, the microphone for voice questions, and location for attendance verification, only if you grant permission and only while the app is in use.
+
+Institution: Muhammadiya Shamsul Uloom Cadet Madrasha
+Founded: January 2024
+Address: Kathi Bazar, Kathi–Teligati Road, Gopalganj
+Head: Mufti Ruhul Amin
+Phone: 01631633831, 01919710742
+Email: ruhulaminbdrahmani@gmail.com
+
+Technical support: Sikkhaloy — IT Genius

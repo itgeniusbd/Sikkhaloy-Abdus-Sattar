@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths: WebView camera uploads (AppWebChromeClient) and, on Android 9 and older, saved downloads (AppBridge). App cache only. -->
+<paths>
+	<cache-path name="camera_captures" path="camera/" />
+	<cache-path name="downloads" path="downloads/" />
+</paths>

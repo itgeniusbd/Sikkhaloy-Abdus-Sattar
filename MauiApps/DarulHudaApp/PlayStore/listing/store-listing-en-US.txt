@@ -1,0 +1,37 @@
+=== English (en-US) ===
+App name  (19/30): 
+Darul Huda Madrasah
+
+Short description  (71/80):
+Attendance, fees, results, routine and notices for Darul Huda Madrasah.
+
+Full description  (1511/4000):
+The official app of Darul Huda Madrasah, LGED Road, Lalmonirhat Sadar. Students, parents and teachers can sign in to the madrasah portal from one place and see the information they need.
+
+What you get
+• Home: a short introduction to the madrasah and one-tap sign in
+• Contact: head of institution, address, phone and email — tap to call or write
+• After signing in, the portal offers:
+  – Dashboard: attendance, results, today's routine and recent notices at a glance
+  – Attendance: daily attendance and monthly history
+  – Accounts: fees, dues, payments and receipts; online fee payment
+  – Exams: marks and results for single and sequential exams, grades and GPA
+  – Class routine and exam routine
+  – Notices and homework
+  – Notifications: messages about attendance, payments, notices and results
+  – Voice announcements sent by the madrasah
+  – SMS inbox, student profile, complaints and suggestions, password change
+
+Good to know
+• Sign in with the username and password given by the madrasah. The app has no public sign-up.
+• The app shows no ads.
+• Data travels over secure HTTPS connections.
+• Allow notifications to receive notices and voice announcements. Camera may be used for photo upload and location for attendance verification, only if you grant permission and only while the app is in use.
+
+Institution: Darul Huda Madrasah, LGED Road, Lalmonirhat Sadar
+Head: Mufti Abdur Razzaque
+Established: 2022
+Phone: 01711962740
+Email: abrazzaque1118@gmail.com
+
+Technical support: Sikkhaloy — IT Genius
