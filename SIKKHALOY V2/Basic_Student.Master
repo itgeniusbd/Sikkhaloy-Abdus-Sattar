@@ -200,7 +200,7 @@ WHERE        (Education_Year_User.SchoolID = @SchoolID) AND (Education_Year_User
                         </a>
                     </li>
                     <li class="list-inline-item">
-                        <a target="_blank" href="https://play.google.com/store/apps/details?id=com.loopsit.sikkhaloy&hl=en&pcampaignid=MKT-Other-global-all-co-prtnr-py-PartBadge-Mar2515-1">
+                        <a target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.sikkhaloy.hybrid">
                             <img style="width: 170px;" alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png' />
                         </a>
                     </li>
