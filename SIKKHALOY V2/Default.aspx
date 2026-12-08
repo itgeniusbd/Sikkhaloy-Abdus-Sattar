@@ -1,7 +1,7 @@
 ﻿<%@ Page Title="" Language="C#" MasterPageFile="~/Design.master" AutoEventWireup="true" CodeBehind="Default.aspx.cs" Inherits="EDUCATION.COM.Login" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
-    <link href="CSS/Default.css?v=1.8" rel="stylesheet" />
+    <link href="CSS/Default.css?v=2.0" rel="stylesheet" />
 </asp:Content>
 <asp:Content ID="Content2" ContentPlaceHolderID="body" runat="server">
     <div class="view" style="background-image: url('/Home/Features/bg.png'); background-repeat: no-repeat; background-position: center center; /*background-size: cover; */">
@@ -22,6 +22,9 @@
                             </a>
                             <a href="https://hybrid.sikkhaloy.com/" target="_blank" rel="noopener noreferrer" class="hero-btn hero-btn-hybrid">
                                 <i class="fa fa-external-link" aria-hidden="true"></i> Hybrid
+                            </a>
+                            <a href="https://tutor.sikkhaloy.com/" target="_blank" rel="noopener noreferrer" class="hero-btn hero-btn-tutor">
+                                <svg class="hero-svg-icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false" fill="currentColor"><path d="M12 3 1 9l11 6 9-4.91V17h2V9L12 3z"/><path d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/></svg> Shikkhaloy Tutor
                             </a>
                         </div>
                     </div>
@@ -287,9 +290,9 @@
                                                     </p>
                                                 </li>
                                                 <li>
-                                                    <a target="_blank" href='https://play.google.com/store/apps/details?id=com.loopsit.sikkhaloy&hl=en&pcampaignid=MKT-Other-global-all-co-prtnr-py-PartBadge-Mar2515-1'>
+                                                    <a target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.sikkhaloy.hybrid">
                                                         <img style="width: 165px;" alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png' />
-                                                        <img style="width: 165px;" src="CSS/Image/googlePlay.png" />
+                                                        <img style="width: 165px;" src="CSS/Image/googlePlay.png?v=2" />
                                                     </a>
                                                 </li>
                                             </ul>
