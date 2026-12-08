@@ -73,7 +73,8 @@
                     <asp:GridView ID="ExpenseGridView" runat="server" AutoGenerateColumns="False" DataSourceID="ExpenseSQL"
                         CssClass="mGrid" DataKeyNames="ExpenseID" AllowPaging="True" PageSize="80" AllowSorting="True"
                         OnRowDataBound="ExpenseGridView_RowDataBound" OnRowUpdating="ExpenseGridView_RowUpdating"
-                        OnRowDeleting="ExpenseGridView_RowDeleting">
+                        OnRowDeleting="ExpenseGridView_RowDeleting"
+                        OnRowUpdated="ExpenseGridView_RowUpdated">
                         <PagerStyle CssClass="pgr" />
                         <Columns>
                             <asp:TemplateField HeaderText="SN">

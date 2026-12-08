@@ -177,6 +177,7 @@ namespace EDUCATION.COM.ACCOUNTS.Expense
                 SelectedAccount();
                 LoadEntrySubCategories();
                 ExpenseGridView.DataBind();
+                Total_FormView.DataBind();
 
                 ScriptManager.RegisterStartupScript(this, GetType(), "Msg", "Success();", true);
             }

@@ -277,6 +277,12 @@ namespace EDUCATION.COM.Accounts.Edit_Expense
             e.NewValues["ExpenseSubCategoryID"] = subDdl != null ? subDdl.SelectedValue : "";
         }
 
+        // After inline edit (amount change) refresh the header total too
+        protected void ExpenseGridView_RowUpdated(object sender, GridViewUpdatedEventArgs e)
+        {
+            Total_FormView.DataBind();
+        }
+
         protected void SubmitButton_Click(object sender, EventArgs e)
         {
             try
@@ -291,6 +297,7 @@ namespace EDUCATION.COM.Accounts.Edit_Expense
                 SelectedAccount();
                 LoadEntrySubCategories();
                 ExpenseGridView.DataBind();
+                Total_FormView.DataBind();
 
                 ScriptManager.RegisterStartupScript(this, GetType(), "Msg", "Success();", true);
             }
