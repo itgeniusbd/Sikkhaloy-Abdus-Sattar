@@ -269,24 +269,24 @@
                                         <div class="col-md-4 col-xl-3">
                                             <ul class="contact-icons list-unstyled">
                                                 <li><i class="fa fa-building-o fa-2x green-text"></i>
-                                                    <p><b>Loops IT Ltd.</b></p>
+                                                    <p><b>IT Genius</b></p>
                                                 </li>
 
                                                 <li><i class="fa fa-map-marker fa-2x green-text"></i>
-                                                    <p>328, East Nakhal Para, Tejgaon, Dhaka 1215</p>
+                                                    <p>House # 328, Shohid Biplob Shoroni, East Nakhal Para, Tejgaon,<br />
+                                                        Cross: Shopno Super Shop, Dhaka - 1215, Bangladesh</p>
                                                 </li>
 
                                                 <li><i class="fa fa-phone fa-2x green-text"></i>
-                                                    <p class="mb-0">09638 66 99 66</p>
-                                                    <p>+88 01739144141</p>
+                                                    <p>+880 1739-144141</p>
                                                 </li>
 
                                                 <li><i class="fa fa-envelope fa-2x green-text"></i>
-                                                    <p>info@loopsit.com</p>
+                                                    <p>info.itgeniusbd@gmail.com</p>
                                                 </li>
                                                 <li><i class="fa fa-globe fa-2x green-text"></i>
                                                     <p>
-                                                        <a class="black-text" href="http://loopsit.com/" target="_blank">www.loopsit.com</a>
+                                                        <a class="black-text" href="https://itgenius.com.bd" target="_blank" rel="noopener">www.itgenius.com.bd</a>
                                                     </p>
                                                 </li>
                                                 <li>
