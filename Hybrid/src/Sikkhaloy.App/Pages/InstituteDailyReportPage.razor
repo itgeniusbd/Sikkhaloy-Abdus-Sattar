@@ -1,0 +1,212 @@
+@page "/student-mgmt/daily-amal"
+@page "/teacher/daily-amal"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="card sa-page hwk-inst-page @(IsTeacher ? "sp-page" : null)">
+    <header class="sa-head no-print">
+        <div>
+            <p class="sa-kicker">@Locale.T(IsTeacher ? "tch.kicker" : "sm.crumb")</p>
+            <h1>@Locale.T("hw.instTitle")</h1>
+            <p class="sa-lead">@Locale.T("hw.instLead")</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+
+    <div class="filter-row no-print">
+        <select @bind="classId" @bind:after="LoadSheetAsync" disabled="@busy">
+            <option value="0">@Locale.T("si.selectClass")</option>
+            @foreach (var c in classes)
+            {
+                <option value="@c.Id">@c.Name</option>
+            }
+        </select>
+        <input type="date" @bind="reportDate" @bind:after="LoadSheetAsync" disabled="@busy" />
+        <button type="button" class="acc-btn" disabled="@(busy || sheet.Students.Count == 0)" @onclick="MarkAllGood">@Locale.T("hw.markAllGood")</button>
+        <button type="button" class="acc-btn acc-btn-primary" disabled="@(busy || sheet.Students.Count == 0)" @onclick="SaveAsync">@Locale.T("att.submit")</button>
+    </div>
+
+    @if (sheet.Students.Count > 0)
+    {
+        <div class="sj-grid">
+            <table class="mgrid">
+                <thead>
+                    <tr>
+                        <th>@Locale.T("srp.colRoll")</th>
+                        <th>@Locale.T("srp.colId")</th>
+                        <th>@Locale.T("srp.colName")</th>
+                        <th>@Locale.T("hw.studyOk")</th>
+                        <th>@Locale.T("hw.akhlaq")</th>
+                        <th>@Locale.T("hw.note")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in sheet.Students)
+                    {
+                        <tr>
+                            <td>@row.RollNo</td>
+                            <td>@row.StudentCode</td>
+                            <td>@row.StudentsName</td>
+                            <td>
+                                <label class="rc-print-opt">
+                                    <input type="checkbox" checked="@row.StudyOk" @onchange="e => ToggleStudy(row, e)" />
+                                </label>
+                            </td>
+                            <td>
+                                <select value="@row.AkhlaqScore" @onchange="e => row.AkhlaqScore = ToInt(e.Value)">
+                                    @for (var i = 0; i <= 5; i++)
+                                    {
+                                        <option value="@i">@i</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>
+                                <input type="text" value="@row.Note" @onchange="e => row.Note = e.Value?.ToString()" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (classId > 0 && !busy)
+    {
+        <p class="muted">@Locale.T("stu.empty")</p>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" OnClose="() => popupText = null" />
+}
+
+@code {
+    private readonly List<IdName> classes = [];
+    private InstituteDailySheetDto sheet = new();
+    private int classId;
+    private DateTime reportDate = DateTime.Today;
+    private bool busy;
+    private bool popupError;
+    private string? error;
+    private string? popupText;
+    private bool IsTeacher => Session.IsTeacher;
+
+    private sealed class IdName
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.IsStudent || Session.IsAuthority || Session.IsDonor)
+        {
+            Nav.NavigateTo(Session.HomePath, replace: true);
+            return;
+        }
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+                return;
+            if (IsTeacher)
+            {
+                var rows = await Api.GetTeacherPortalClassesAsync(Session.AccessToken);
+                classes.AddRange(rows.Select(x => new IdName { Id = x.Id, Name = x.Name }));
+            }
+            else
+            {
+                var structure = await Api.GetClassStructureAsync(Session.AccessToken);
+                classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
+                    .Select(x => new IdName { Id = x.ClassID, Name = x.Name }));
+            }
+            if (classes.Count > 0)
+            {
+                classId = classes[0].Id;
+                await LoadSheetAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task LoadSheetAsync()
+    {
+        error = null;
+        sheet = new() { ClassID = classId, ReportDate = reportDate };
+        if (classId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        busy = true;
+        try
+        {
+            sheet = await Api.GetInstituteDailySheetAsync(Session.AccessToken, classId, reportDate);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void MarkAllGood()
+    {
+        foreach (var row in sheet.Students)
+        {
+            row.StudyOk = true;
+            if (row.AkhlaqScore < 4)
+                row.AkhlaqScore = 4;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            var result = await Api.SaveInstituteDailySheetAsync(Session.AccessToken!, new SaveInstituteDailyRequest
+            {
+                ClassID = classId,
+                ReportDate = reportDate,
+                Entries = sheet.Students.Select(x => new InstituteDailyEntryDto
+                {
+                    StudentID = x.StudentID,
+                    StudentClassID = x.StudentClassID,
+                    StudyOk = x.StudyOk,
+                    AkhlaqScore = x.AkhlaqScore,
+                    Note = x.Note
+                }).ToList()
+            });
+            popupError = !result.Succeeded;
+            popupText = result.Succeeded ? Locale.T("hw.instSaved") : Locale.T(result.Error ?? "si.failed");
+            if (result.Succeeded)
+                await LoadSheetAsync();
+        }
+        catch (Exception ex)
+        {
+            popupError = true;
+            popupText = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static void ToggleStudy(InstituteDailyRowDto row, ChangeEventArgs e) =>
+        row.StudyOk = e.Value is true or "true";
+
+    private static int ToInt(object? value) =>
+        int.TryParse(value?.ToString(), out var n) ? n : 0;
+}

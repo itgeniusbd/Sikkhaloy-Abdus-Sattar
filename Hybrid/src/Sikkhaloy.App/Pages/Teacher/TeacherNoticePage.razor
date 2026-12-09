@@ -60,19 +60,38 @@
         </div>
     </article>
 
+    @if (homework)
+    {
+        <article class="tch-nt-card">
+            <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TitleIco</span> @Locale.T("hw.subject")</h2>
+            <label class="tch-nt-field">
+                <select data-agent="nt-subject" @bind="subjectId" disabled="@(busy || subjects.Count == 0)">
+                    <option value="0">@Locale.T("hw.pickSubject")</option>
+                    @foreach (var s in subjects)
+                    {
+                        <option value="@s.SubjectID">@s.SubjectName</option>
+                    }
+                </select>
+            </label>
+            <label class="tch-nt-field" style="margin-top:.6rem">
+                <input type="date" @bind="assignDate" disabled="@busy" />
+            </label>
+        </article>
+    }
+
     <article class="tch-nt-card">
-        <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TitleIco</span> @Locale.T(homework ? "tch.subject" : "tch.noticeTitle")</h2>
+        <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TitleIco</span> @Locale.T(homework ? "hw.shortTitle" : "tch.noticeTitle")</h2>
         <label class="tch-nt-field">
             <span class="tch-nt-pen" aria-hidden="true">@PenIco</span>
-            <input data-agent="nt-title" @bind="title" disabled="@busy" placeholder="@Locale.T(homework ? "tch.subject" : "tch.noticeTitlePh")" />
+            <input data-agent="nt-title" @bind="title" disabled="@busy" placeholder="@Locale.T(homework ? "hw.shortTitlePh" : "tch.noticeTitlePh")" />
         </label>
     </article>
 
     <article class="tch-nt-card">
-        <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TextIco</span> @Locale.T(homework ? "tch.homework" : "tch.noticeBody")</h2>
+        <h2 class="tch-nt-sec"><span class="tch-nt-dot">@TextIco</span> @Locale.T(homework ? "hw.work" : "tch.noticeBody")</h2>
         <label class="tch-nt-field is-area">
             <span class="tch-nt-pen" aria-hidden="true">@PenIco</span>
-            <textarea data-agent="nt-body" rows="4" @bind="body" disabled="@busy" placeholder="@Locale.T(homework ? "tch.hwBodyPh" : "tch.noticeBodyPh")"></textarea>
+            <textarea data-agent="nt-body" rows="4" @bind="body" disabled="@busy" placeholder="@Locale.T(homework ? "hw.workPh" : "tch.noticeBodyPh")"></textarea>
         </label>
     </article>
 
@@ -103,24 +122,32 @@
     {
         <article class="tch-nt-card">
             <h2 class="hwk-section-h">@HistIco @Locale.T("hwk.old")</h2>
-            @if (HomeworkRows.Count == 0)
+            @if (subjectHomework.Count == 0 && HomeworkRows.Count == 0)
             {
                 <p class="sp-empty">@Locale.T("stu.empty")</p>
             }
             else
             {
+                @foreach (var row in subjectHomework)
+                {
+                    <div class="hwk-card is-read">
+                        <span class="hwk-ico" aria-hidden="true">@WorkIco(row.SubjectName)</span>
+                        <div>
+                            <p><b>@Locale.T("hw.subject") :</b> @row.SubjectName</p>
+                            <p><b>@Locale.T("hw.shortTitle") :</b> @row.Title</p>
+                            <p><b>@Locale.T("hw.work") :</b> @row.Body</p>
+                            <p><b>@Locale.T("hwk.date") :</b> @row.AssignDate.ToString("d MMM yyyy") · @row.ClassName</p>
+                        </div>
+                    </div>
+                }
                 @foreach (var row in HomeworkRows)
                 {
                     <div class="hwk-card is-read">
                         <span class="hwk-ico" aria-hidden="true">@WorkIco(row.NoticeTitle)</span>
                         <div>
-                            <p><b>@Locale.T("hwk.subject") :</b> @row.NoticeTitle</p>
-                            <p><b>@Locale.T("hwk.work") :</b> @row.Notice</p>
+                            <p><b>@Locale.T("hw.archiveOld") :</b> @row.NoticeTitle</p>
+                            <p><b>@Locale.T("hw.work") :</b> @row.Notice</p>
                             <p><b>@Locale.T("hwk.date") :</b> @(row.InsertDate?.ToString("d MMM yyyy") ?? "—")</p>
-                            @if (!string.IsNullOrWhiteSpace(row.Classes))
-                            {
-                                <p><b>@Locale.T("stu.class") :</b> @row.Classes</p>
-                            }
                         </div>
                     </div>
                 }
@@ -181,8 +208,12 @@
     private readonly List<TeacherPortalOptionDto> classes = [];
     private readonly HashSet<int> selected = [];
     private readonly List<NoticeDto> notices = [];
+    private readonly List<HomeworkSubjectOptionDto> subjects = [];
+    private readonly List<HomeworkAssignmentDto> subjectHomework = [];
     private string title = "";
     private string body = "";
+    private int subjectId;
+    private DateTime assignDate = DateTime.Today;
     private bool homework;
     private bool showOld;
     private bool showHwOk;
@@ -195,11 +226,26 @@
     private IReadOnlyList<NoticeDto> HomeworkRows =>
         notices.Where(x => x.IsHomeWork).OrderByDescending(x => x.InsertDate).ToList();
 
-    private void SetHomework(bool value)
+    private async Task SetHomework(bool value)
     {
         homework = value;
         if (!value)
             showOld = false;
+        else
+            await RefreshSubjectsAsync();
+    }
+
+    private async Task RefreshSubjectsAsync()
+    {
+        subjects.Clear();
+        subjectId = 0;
+        if (selected.Count == 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            subjects.AddRange(await Api.GetHomeworkSubjectsAsync(Session.AccessToken, selected.First()));
+        }
+        catch { }
     }
 
     protected override async Task OnInitializedAsync()
@@ -212,19 +258,22 @@
             {
                 classes.AddRange(await Api.GetTeacherPortalClassesAsync(Session.AccessToken));
                 notices.AddRange(await Api.GetTeacherPortalNoticesAsync(Session.AccessToken));
+                subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken));
             }
         }
         catch { }
         finally { booted = true; }
     }
 
-    private void Toggle(int id)
+    private async Task Toggle(int id)
     {
         if (!selected.Add(id))
             selected.Remove(id);
+        if (homework)
+            await RefreshSubjectsAsync();
     }
 
-    private void ToggleAll(ChangeEventArgs e)
+    private async Task ToggleAll(ChangeEventArgs e)
     {
         selected.Clear();
         if (e.Value is true or "true")
@@ -232,6 +281,8 @@
             foreach (var cls in classes)
                 selected.Add(cls.Id);
         }
+        if (homework)
+            await RefreshSubjectsAsync();
     }
 
     private async Task SaveAsync()
@@ -243,12 +294,57 @@
         await InvokeAsync(StateHasChanged);
         try
         {
+            if (selected.Count == 0)
+            {
+                ShowPopup(Locale.T("sm.needClass"), true);
+                return;
+            }
+
             var wasHomework = homework;
+            if (homework)
+            {
+                if (subjectId <= 0)
+                {
+                    ShowPopup(Locale.T("hw.needSubject"), true);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(body))
+                {
+                    ShowPopup(Locale.T("hw.needBody"), true);
+                    return;
+                }
+                foreach (var classId in selected.ToList())
+                {
+                    var hw = await Api.SaveHomeworkAssignmentAsync(Session.AccessToken!, new SaveHomeworkAssignmentRequest
+                    {
+                        ClassID = classId,
+                        SubjectID = subjectId,
+                        Title = string.IsNullOrWhiteSpace(title) ? "Homework" : title.Trim(),
+                        Body = body.Trim(),
+                        AssignDate = assignDate
+                    });
+                    if (!hw.Succeeded)
+                    {
+                        ShowPopup(Locale.T(hw.Error ?? "si.failed"), true);
+                        return;
+                    }
+                }
+                saved = true;
+                title = body = "";
+                subjectId = 0;
+                subjectHomework.Clear();
+                subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken!));
+                homework = true;
+                showHwOk = true;
+                ShowPopup(Locale.T("tch.hwSaved"), false);
+                return;
+            }
+
             var result = await Api.SaveTeacherPortalNoticeAsync(Session.AccessToken, new SaveNoticeRequest
             {
                 NoticeTitle = title,
                 Notice = body,
-                IsHomeWork = homework,
+                IsHomeWork = false,
                 ClassIDs = selected.ToList()
             });
             if (!result.Succeeded)
@@ -331,7 +427,11 @@
         switch (step.Op)
         {
             case "select" when step.Field == "type":
-                SetHomework(step.Flag);
+                homework = step.Flag;
+                if (!homework)
+                    showOld = false;
+                else
+                    _ = RefreshSubjectsAsync();
                 break;
             case "clear":
                 selected.Clear();

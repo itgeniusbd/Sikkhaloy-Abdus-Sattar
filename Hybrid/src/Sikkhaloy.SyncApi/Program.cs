@@ -34,6 +34,7 @@ builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<SalaryService>();
 builder.Services.AddScoped<StudentInfoService>();
 builder.Services.AddScoped<StudentManagementService>();
+builder.Services.AddScoped<HomeworkAmalService>();
 builder.Services.AddScoped<AttendanceService>();
 builder.Services.AddScoped<OfficeSmsGateway>();
 builder.Services.AddScoped<PaymentSmsService>();

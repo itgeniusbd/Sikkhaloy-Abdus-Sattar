@@ -251,6 +251,25 @@ public interface ISyncApiClient
     Task<StudentInfoResult> DeleteNoticesAsync(
         string accessToken, DeleteNoticesRequest request, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<HomeworkSubjectOptionDto>> GetHomeworkSubjectsAsync(
+        string accessToken, int classId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HomeworkAssignmentDto>> GetHomeworkAssignmentsAsync(
+        string accessToken, int classId = 0, DateTime? from = null, DateTime? to = null, CancellationToken cancellationToken = default);
+    Task<HomeworkAmalResult> SaveHomeworkAssignmentAsync(
+        string accessToken, SaveHomeworkAssignmentRequest request, CancellationToken cancellationToken = default);
+    Task<StudentHomeworkHomeDto> GetStudentHomeworkHomeAsync(
+        string accessToken, DateTime? day = null, CancellationToken cancellationToken = default);
+    Task<HomeworkAmalResult> SaveHomeworkDoneAsync(
+        string accessToken, HomeworkDoneRequest request, CancellationToken cancellationToken = default);
+    Task<HomeworkAmalResult> SaveGuardianAmalAsync(
+        string accessToken, SaveGuardianAmalRequest request, CancellationToken cancellationToken = default);
+    Task<InstituteDailySheetDto> GetInstituteDailySheetAsync(
+        string accessToken, int classId, DateTime? day = null, CancellationToken cancellationToken = default);
+    Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
+        string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default);
+    Task<RankingBoardDto> GetHomeworkRankingAsync(
+        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AttendanceScheduleDto>> GetAttendanceSchedulesAsync(
         string accessToken, CancellationToken cancellationToken = default);
     Task<AttendanceResult> CreateAttendanceScheduleAsync(
@@ -2764,6 +2783,70 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<StudentInfoResult> DeleteNoticesAsync(
         string accessToken, DeleteNoticesRequest request, CancellationToken cancellationToken = default) =>
         PostStudentInfoAsync(accessToken, "api/sync/student-mgmt/notices/delete", request, cancellationToken);
+
+    public Task<IReadOnlyList<HomeworkSubjectOptionDto>> GetHomeworkSubjectsAsync(
+        string accessToken, int classId, CancellationToken cancellationToken = default) =>
+        GetListAsync<HomeworkSubjectOptionDto>(accessToken, $"api/sync/homework-amal/subjects?classId={classId}", cancellationToken);
+
+    public Task<IReadOnlyList<HomeworkAssignmentDto>> GetHomeworkAssignmentsAsync(
+        string accessToken, int classId = 0, DateTime? from = null, DateTime? to = null, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/homework-amal/assignments?classId={classId}";
+        if (from is DateTime f) url += $"&from={f:yyyy-MM-dd}";
+        if (to is DateTime t) url += $"&to={t:yyyy-MM-dd}";
+        return GetListAsync<HomeworkAssignmentDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HomeworkAmalResult> SaveHomeworkAssignmentAsync(
+        string accessToken, SaveHomeworkAssignmentRequest request, CancellationToken cancellationToken = default) =>
+        PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/assignments", request, cancellationToken);
+
+    public Task<StudentHomeworkHomeDto> GetStudentHomeworkHomeAsync(
+        string accessToken, DateTime? day = null, CancellationToken cancellationToken = default)
+    {
+        var url = "api/sync/homework-amal/student-home";
+        if (day is DateTime d) url += $"?day={d:yyyy-MM-dd}";
+        return GetItemAsync<StudentHomeworkHomeDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HomeworkAmalResult> SaveHomeworkDoneAsync(
+        string accessToken, HomeworkDoneRequest request, CancellationToken cancellationToken = default) =>
+        PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/done", request, cancellationToken);
+
+    public Task<HomeworkAmalResult> SaveGuardianAmalAsync(
+        string accessToken, SaveGuardianAmalRequest request, CancellationToken cancellationToken = default) =>
+        PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/amal", request, cancellationToken);
+
+    public Task<InstituteDailySheetDto> GetInstituteDailySheetAsync(
+        string accessToken, int classId, DateTime? day = null, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/homework-amal/institute-sheet?classId={classId}";
+        if (day is DateTime d) url += $"&day={d:yyyy-MM-dd}";
+        return GetItemAsync<InstituteDailySheetDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
+        string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default) =>
+        PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/institute-sheet", request, cancellationToken);
+
+    public Task<RankingBoardDto> GetHomeworkRankingAsync(
+        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default) =>
+        GetItemAsync<RankingBoardDto>(accessToken, $"api/sync/homework-amal/ranking?scope={Uri.EscapeDataString(scope)}&period={Uri.EscapeDataString(period)}&classId={classId}", cancellationToken);
+
+    private async Task<HomeworkAmalResult> PostHomeworkAmalAsync(
+        string accessToken, string url, object request, CancellationToken cancellationToken)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(request, options: JsonOptions)
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            return HomeworkAmalResult.Fail("hw.failed");
+        return await response.Content.ReadFromJsonAsync<HomeworkAmalResult>(JsonOptions, cancellationToken)
+               ?? HomeworkAmalResult.Fail("hw.failed");
+    }
 
     public Task<IReadOnlyList<AttendanceScheduleDto>> GetAttendanceSchedulesAsync(
         string accessToken, CancellationToken cancellationToken = default) =>

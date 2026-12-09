@@ -1,0 +1,151 @@
+@page "/students/ranking"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+
+<div class="card sa-page hwk-rank-page">
+    <header class="sa-head no-print">
+        <div>
+            <p class="sa-kicker">@Locale.T("sm.crumb")</p>
+            <h1>@Locale.T("hw.rankTitle")</h1>
+            <p class="sa-lead">@Locale.T("hw.rankLead")</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+
+    <div class="filter-row no-print">
+        <div class="exam-print-toggles">
+            <button type="button" class="exam-mode-btn @(scope == "class" ? "is-on" : null)" @onclick='() => SetScope("class")'>@Locale.T("hw.rankClass")</button>
+            <button type="button" class="exam-mode-btn @(scope == "school" ? "is-on" : null)" @onclick='() => SetScope("school")'>@Locale.T("hw.rankSchool")</button>
+        </div>
+        <div class="exam-print-toggles">
+            <button type="button" class="exam-mode-btn @(period == "day" ? "is-on" : null)" @onclick='() => SetPeriod("day")'>@Locale.T("hw.periodDay")</button>
+            <button type="button" class="exam-mode-btn @(period == "week" ? "is-on" : null)" @onclick='() => SetPeriod("week")'>@Locale.T("hw.periodWeek")</button>
+            <button type="button" class="exam-mode-btn @(period == "month" ? "is-on" : null)" @onclick='() => SetPeriod("month")'>@Locale.T("hw.periodMonth")</button>
+            <button type="button" class="exam-mode-btn @(period == "year" ? "is-on" : null)" @onclick='() => SetPeriod("year")'>@Locale.T("hw.periodYear")</button>
+        </div>
+        @if (scope == "class")
+        {
+            <select @bind="classId" @bind:after="LoadAsync" disabled="@busy">
+                <option value="0">@Locale.T("si.selectClass")</option>
+                @foreach (var c in classes)
+                {
+                    <option value="@c.ClassID">@c.Name</option>
+                }
+            </select>
+        }
+        <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="LoadAsync">@Locale.T("srp.show")</button>
+    </div>
+
+    @if (board.Rows.Count > 0)
+    {
+        <p class="muted">@board.FromDate.ToString("d MMM") – @board.ToDate.ToString("d MMM yyyy") · @Locale.T("hw.weightHint")</p>
+        <div class="sj-grid">
+            <table class="mgrid">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>@Locale.T("srp.colId")</th>
+                        <th>@Locale.T("srp.colName")</th>
+                        @if (scope == "school") { <th>@Locale.T("srp.colClass")</th> }
+                        <th>@Locale.T("hw.scoreGuardian")</th>
+                        <th>@Locale.T("hw.scoreInstitute")</th>
+                        <th>@Locale.T("hw.scoreCombined")</th>
+                        <th>@Locale.T("stu.homework")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in board.Rows)
+                    {
+                        <tr class="@(row.IsMe ? "is-me" : null)">
+                            <td><b>@row.Rank</b></td>
+                            <td>@row.StudentCode</td>
+                            <td>@row.StudentsName</td>
+                            @if (scope == "school") { <td>@row.ClassName</td> }
+                            <td>@row.GuardianScore.ToString("0.##")</td>
+                            <td>@row.InstituteScore.ToString("0.##")</td>
+                            <td><b>@row.CombinedScore.ToString("0.##")</b></td>
+                            <td>@row.HomeworkDone / @row.HomeworkTotal</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (loaded && !busy)
+    {
+        <p class="muted">@Locale.T("hw.rankEmpty")</p>
+    }
+</div>
+
+@code {
+    private readonly List<SchoolClassDto> classes = [];
+    private RankingBoardDto board = new();
+    private string scope = "class";
+    private string period = "week";
+    private int classId;
+    private bool busy, loaded;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                var structure = await Api.GetClassStructureAsync(Session.AccessToken);
+                classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+                if (classes.Count > 0)
+                    classId = classes[0].ClassID;
+            }
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private Task SetScope(string value)
+    {
+        scope = value;
+        return LoadAsync();
+    }
+
+    private Task SetPeriod(string value)
+    {
+        period = value;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+                return;
+            if (scope == "class" && classId <= 0)
+            {
+                board = new();
+                loaded = true;
+                return;
+            }
+            board = await Api.GetHomeworkRankingAsync(Session.AccessToken, scope, period, classId);
+            loaded = true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

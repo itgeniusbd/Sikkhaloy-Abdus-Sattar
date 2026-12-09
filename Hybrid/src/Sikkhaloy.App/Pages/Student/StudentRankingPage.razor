@@ -1,0 +1,88 @@
+@page "/student/ranking"
+@layout StudentLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="sp-page hwk-page">
+    <div class="hwk-head">
+        <h1 class="hwk-title">@Locale.T("hw.rankTitle")</h1>
+    </div>
+
+    <div class="hwk-filters">
+        <div class="exam-print-toggles">
+            <button type="button" class="exam-mode-btn @(scope == "class" ? "is-on" : null)" @onclick='() => SetScope("class")'>@Locale.T("hw.rankClass")</button>
+            <button type="button" class="exam-mode-btn @(scope == "school" ? "is-on" : null)" @onclick='() => SetScope("school")'>@Locale.T("hw.rankSchool")</button>
+        </div>
+        <div class="exam-print-toggles">
+            <button type="button" class="exam-mode-btn @(period == "day" ? "is-on" : null)" @onclick='() => SetPeriod("day")'>@Locale.T("hw.periodDay")</button>
+            <button type="button" class="exam-mode-btn @(period == "week" ? "is-on" : null)" @onclick='() => SetPeriod("week")'>@Locale.T("hw.periodWeek")</button>
+            <button type="button" class="exam-mode-btn @(period == "month" ? "is-on" : null)" @onclick='() => SetPeriod("month")'>@Locale.T("hw.periodMonth")</button>
+            <button type="button" class="exam-mode-btn @(period == "year" ? "is-on" : null)" @onclick='() => SetPeriod("year")'>@Locale.T("hw.periodYear")</button>
+        </div>
+    </div>
+
+    @if (board.MyRank is int mine)
+    {
+        <div class="hwk-ok">@Locale.T("hw.myRankLine", mine, board.MyScore ?? 0, board.Rows.Count)</div>
+    }
+
+    @foreach (var row in board.Rows.Take(scope == "school" ? 50 : 100))
+    {
+        <article class="hwk-card @(row.IsMe ? "is-me" : "is-read")">
+            <div>
+                <p><b>#@row.Rank</b> — @row.StudentsName @if (scope == "school") { <span>(@row.ClassName)</span> }</p>
+                <small>@Locale.T("hw.scoreCombined"): @row.CombinedScore.ToString("0.##") · HW @row.HomeworkDone/@row.HomeworkTotal</small>
+            </div>
+        </article>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="sp-empty" style="color:#b91c1c">@error</p>
+    }
+</div>
+
+@code {
+    private RankingBoardDto board = new();
+    private string scope = "class";
+    private string period = "week";
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsStudent)
+        {
+            Nav.NavigateTo(Session.HomePath, replace: true);
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private Task SetScope(string value)
+    {
+        scope = value;
+        return LoadAsync();
+    }
+
+    private Task SetPeriod(string value)
+    {
+        period = value;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        try
+        {
+            var classId = Session.Current?.ClassID ?? 0;
+            board = await Api.GetHomeworkRankingAsync(Session.AccessToken!, scope, period, classId);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

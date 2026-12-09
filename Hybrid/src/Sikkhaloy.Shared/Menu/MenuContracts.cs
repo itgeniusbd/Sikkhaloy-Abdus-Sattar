@@ -398,6 +398,8 @@ public static class HybridMenuRoutes
         new("/inventory/stock", "Stock Report", "Inventory", ""),
         new("/ai/billing", "AI Balance & Packs", "SMS", ""),
         new("/students/reports", "Student Reports", "Student Management", ""),
+        new("/students/ranking", "Homework Ranking", "Student Management", ""),
+        new("/student-mgmt/daily-amal", "Daily Amal Report", "Student Management", ""),
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
         new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
         new("/accounts/sync-conflicts", "Sync Conflicts", "Accounts", "Income"),
@@ -1741,6 +1743,8 @@ public static class HybridMenuRoutes
         EnsureGuardianContact(tree);
         EnsureAiBilling(tree);
         EnsureStudentReports(tree);
+        EnsureHomeworkRanking(tree);
+        EnsureDailyAmalReport(tree);
         EnsureUserAccountsSummary(tree);
         EnsureSyncConflicts(tree);
         EnsurePushNotification(tree);
@@ -1901,6 +1905,10 @@ public static class HybridMenuRoutes
 
     public const string StudentReportsRoute = "/students/reports";
     private const int StudentReportsLinkId = -9601;
+    public const string HomeworkRankingRoute = "/students/ranking";
+    private const int HomeworkRankingLinkId = -9602;
+    public const string DailyAmalReportRoute = "/student-mgmt/daily-amal";
+    private const int DailyAmalReportLinkId = -9603;
 
     /// <summary>
     /// Hybrid-only page "Student Reports" (শিক্ষার্থীর রিপোর্ট, dbo.Student_Fault; before only a tab on the student
@@ -1941,6 +1949,42 @@ public static class HybridMenuRoutes
         if (list is null)
             return;
         list.Insert(list.FindIndex(x => RouteIs(x, "/students")) + 1, link);
+    }
+
+    private static void EnsureHomeworkRanking(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(HomeworkRankingRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, HomeworkRankingRoute))))
+            return;
+        var link = Link(HomeworkRankingLinkId, "Homework Ranking", HomeworkRankingRoute);
+        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, StudentReportsRoute) || RouteIs(x, "/student-mgmt/notice")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(x => RouteIs(x, StudentReportsRoute));
+        if (at < 0)
+            at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
+        target.Insert(at + 1, link);
+    }
+
+    private static void EnsureDailyAmalReport(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(DailyAmalReportRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, DailyAmalReportRoute))))
+            return;
+        var link = Link(DailyAmalReportLinkId, "Daily Amal Report", DailyAmalReportRoute);
+        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, HomeworkRankingRoute) || RouteIs(x, "/student-mgmt/notice")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(x => RouteIs(x, HomeworkRankingRoute));
+        if (at < 0)
+            at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
+        target.Insert(at + 1, link);
     }
 
     public const string PushNotificationRoute = "/sms/push";
