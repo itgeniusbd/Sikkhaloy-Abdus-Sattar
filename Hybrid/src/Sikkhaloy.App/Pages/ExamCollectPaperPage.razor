@@ -76,21 +76,36 @@
     @if (paper.HasMarks && paper.Students.Count > 0)
     {
         <div class="exam-col-panel no-print">
-            <strong>@Locale.T("exam.hideCols")</strong>
-            @foreach (var col in cols)
-            {
-                if (twoCol && (col.Key == "father" || col.Key == "code")) continue;
-                <label>
-                    <input type="checkbox" checked="@col.On" @onchange="e => ToggleCol(col, e)" />
-                    @ColLabel(col)
-                </label>
-            }
-            <span class="exam-col-opt" role="radiogroup" aria-label="@Locale.T("exam.printCols")">
-                <strong>@Locale.T("exam.printCols")</strong>
-                <label><input type="radio" name="collect-print-cols" checked="@(!twoCol)" @onchange="() => SetTwoColAsync(false)" /> @Locale.T("exam.cols1")</label>
-                <label><input type="radio" name="collect-print-cols" checked="@twoCol" @onchange="() => SetTwoColAsync(true)" /> @Locale.T("exam.cols2")</label>
-            </span>
-            <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="PrintAsync">@Locale.T("exam.print")</button>
+            <div class="ecp-row ecp-cols">
+                <span class="ecp-title" title="@Locale.T("exam.hideCols")">@Locale.T("exam.colsShort")</span>
+                <div class="ecp-chips">
+                    @foreach (var col in cols)
+                    {
+                        if (twoCol && (col.Key == "father" || col.Key == "code")) continue;
+                        <label class="ecp-chip @(col.On ? "is-on" : null)">
+                            <input type="checkbox" checked="@col.On" @onchange="e => ToggleCol(col, e)" />
+                            <span>@ColLabel(col)</span>
+                        </label>
+                    }
+                </div>
+            </div>
+            <div class="ecp-row ecp-layout">
+                <span class="ecp-title">@Locale.T("exam.printCols")</span>
+                <div class="ecp-seg" role="radiogroup" aria-label="@Locale.T("exam.printCols")">
+                    <label class="ecp-seg-item @(!twoCol ? "is-on" : null)">
+                        <input type="radio" name="collect-print-cols" checked="@(!twoCol)" @onchange="() => SetTwoColAsync(false)" />
+                        <span>@Locale.T("exam.cols1")</span>
+                    </label>
+                    <label class="ecp-seg-item @(twoCol ? "is-on" : null)">
+                        <input type="radio" name="collect-print-cols" checked="@twoCol" @onchange="() => SetTwoColAsync(true)" />
+                        <span>@Locale.T("exam.cols2")</span>
+                    </label>
+                </div>
+                <button type="button" class="acc-btn acc-btn-primary ecp-print" disabled="@busy" @onclick="PrintAsync">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+                    <span>@Locale.T("exam.print")</span>
+                </button>
+            </div>
         </div>
     }
 
