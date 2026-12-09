@@ -79,66 +79,97 @@
             <strong>@Locale.T("exam.hideCols")</strong>
             @foreach (var col in cols)
             {
+                if (twoCol && (col.Key == "father" || col.Key == "code")) continue;
                 <label>
                     <input type="checkbox" checked="@col.On" @onchange="e => ToggleCol(col, e)" />
                     @ColLabel(col)
                 </label>
             }
-            <button type="button" class="exam-mode-btn @(printLandscape ? null : "is-on")" @onclick="() => printLandscape = false">@Locale.T("exam.orientPortrait")</button>
-            <button type="button" class="exam-mode-btn @(printLandscape ? "is-on" : null)" @onclick="() => printLandscape = true">@Locale.T("exam.orientLandscape")</button>
+            <span class="exam-col-opt" role="radiogroup" aria-label="@Locale.T("exam.printCols")">
+                <strong>@Locale.T("exam.printCols")</strong>
+                <label><input type="radio" name="collect-print-cols" checked="@(!twoCol)" @onchange="() => SetTwoColAsync(false)" /> @Locale.T("exam.cols1")</label>
+                <label><input type="radio" name="collect-print-cols" checked="@twoCol" @onchange="() => SetTwoColAsync(true)" /> @Locale.T("exam.cols2")</label>
+            </span>
             <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="PrintAsync">@Locale.T("exam.print")</button>
         </div>
     }
 
     @if (paper.HasMarks)
     {
-        <div id="exam-collect-word">
+        <div id="exam-collect-word" class="@(twoCol ? "is-two-col" : null)">
             <PrintHeader Centered="true" ShowDate="false" ShowInstitutionId="false" />
             <div class="exam-collect-meta print-only exam-print-line">
-                <span>@Locale.T("exam.collectTitle")</span>
                 @if (!string.IsNullOrWhiteSpace(ExamName))
                 {
-                    <span>@ExamName</span>
+                    <div>@ExamName</div>
                 }
                 @if (!string.IsNullOrWhiteSpace(ClassGssLine))
                 {
-                    <span>@ClassGssLine</span>
+                    <div>@ClassGssLine</div>
                 }
             </div>
             <div class="exam-class-gss print-only exam-print-line">
                 <span>@Locale.T("exam.subjectLine", SubjectName)</span>
                 <span>@Locale.T("exam.totalStuLine", paper.Students.Count)</span>
             </div>
+            @{
+                RenderFragment headCells = @<text>
+                    <th class="@Off("id")">@Locale.T("exam.id")</th>
+                    <th class="@Off("name")">@Locale.T("exam.name")</th>
+                    <th class="@Off("father")">@Locale.T("exam.father")</th>
+                    <th class="@Off("roll")">@Locale.T("exam.roll")</th>
+                    @for (var i = 0; i < paper.Columns.Count; i++)
+                    {
+                        <th class="@Off("m" + i)">@MarkHeader(paper.Columns[i])</th>
+                    }
+                    <th class="@Off("sign")">@Locale.T("exam.signature")</th>
+                    <th class="@Off("code")">@Locale.T("exam.code")</th>
+                </text>;
+                RenderFragment<CollectStudentDto?> rowCells = row => @<text>
+                    <td class="@Off("id")">@row?.ID</td>
+                    <td class="is-name @Off("name")">@row?.Name</td>
+                    <td class="is-name @Off("father")">@row?.FathersName</td>
+                    <td class="@Off("roll")">@row?.RollNo</td>
+                    @for (var i = 0; i < paper.Columns.Count; i++)
+                    {
+                        <td class="blank @Off("m" + i)"></td>
+                    }
+                    <td class="blank @Off("sign")"></td>
+                    <td class="blank @Off("code")"></td>
+                </text>;
+                var half = (paper.Students.Count + 1) / 2;
+            }
             <table class="mgrid exam-collect-table">
                 <thead>
                     <tr>
-                        <th class="@Off("id")">@Locale.T("exam.id")</th>
-                        <th class="@Off("name")">@Locale.T("exam.name")</th>
-                        <th class="@Off("father")">@Locale.T("exam.father")</th>
-                        <th class="@Off("roll")">@Locale.T("exam.roll")</th>
-                        @for (var i = 0; i < paper.Columns.Count; i++)
+                        @headCells
+                        @if (twoCol)
                         {
-                            <th class="@Off("m" + i)">@MarkHeader(paper.Columns[i])</th>
+                            <th class="exam-gap" style="border:0;background:none;width:12px;padding:0"></th>
+                            @headCells
                         }
-                        <th class="@Off("sign")">@Locale.T("exam.signature")</th>
-                        <th class="@Off("code")">@Locale.T("exam.code")</th>
                     </tr>
                 </thead>
                 <tbody>
-                @foreach (var row in paper.Students)
+                @if (!twoCol)
                 {
-                    <tr>
-                        <td class="@Off("id")">@row.ID</td>
-                        <td class="is-name @Off("name")">@row.Name</td>
-                        <td class="is-name @Off("father")">@row.FathersName</td>
-                        <td class="@Off("roll")">@row.RollNo</td>
-                        @for (var i = 0; i < paper.Columns.Count; i++)
-                        {
-                            <td class="blank @Off("m" + i)"></td>
-                        }
-                        <td class="blank @Off("sign")"></td>
-                        <td class="blank @Off("code")"></td>
-                    </tr>
+                    foreach (var row in paper.Students)
+                    {
+                        <tr>@rowCells(row)</tr>
+                    }
+                }
+                else
+                {
+                    for (var r = 0; r < half; r++)
+                    {
+                        var left = paper.Students[r];
+                        var right = r + half < paper.Students.Count ? paper.Students[r + half] : null;
+                        <tr>
+                            @rowCells(left)
+                            <td class="exam-gap" style="border:0;background:none;width:12px;padding:0"></td>
+                            @rowCells(right)
+                        </tr>
+                    }
                 }
                 </tbody>
             </table>
@@ -170,7 +201,8 @@
     private CollectPaperDto paper = new();
     private readonly List<ColOpt> cols = [];
     private int examId, classId, subjectId, groupId, sectionId, shiftId;
-    private bool busy, popupError, loaded, printLandscape;
+    private bool busy, popupError, loaded, twoCol;
+    private const string TwoColKey = "sikkhaloy.collectPaper.cols";
     private string? popupText;
     private string ExamName => filters.Exams.FirstOrDefault(x => x.Id == examId)?.Name ?? "";
     private string ClassName => filters.Classes.FirstOrDefault(x => x.Id == classId)?.Name ?? "";
@@ -192,6 +224,28 @@
     }
 
     protected override Task OnInitializedAsync() => LoadFiltersAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", TwoColKey);
+            if (saved == "2")
+            {
+                twoCol = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception) { /* storage not available: stay on 1 column */ }
+    }
+
+    private async Task SetTwoColAsync(bool two)
+    {
+        twoCol = two;
+        try { await JS.InvokeVoidAsync("localStorage.setItem", TwoColKey, two ? "2" : "1"); }
+        catch (Exception) { /* not remembered */ }
+    }
 
     private async Task LoadFiltersAsync()
     {
@@ -321,7 +375,7 @@
         };
     }
 
-    private string Off(string key) => ColOn(key) ? "" : "exam-col-off";
+    private string Off(string key) => ColOn(key) && !(twoCol && (key == "father" || key == "code")) ? "" : "exam-col-off";
     private bool ColOn(string key) => cols.FirstOrDefault(x => x.Key == key)?.On != false;
     private static void ToggleCol(ColOpt col, ChangeEventArgs e)
     {
@@ -330,11 +384,8 @@
             : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Task PrintAsync() => JS.InvokeVoidAsync(
-        "sikkhaloyPrint",
-        printLandscape ? "landscape" : "portrait",
-        false,
-        printLandscape ? "8mm" : "8mm 8mm 10mm 8mm").AsTask();
+    // No @page size: the browser print dialog keeps its own Portrait / Landscape choice (same 0.5cm margin as V2).
+    private Task PrintAsync() => JS.InvokeVoidAsync("sikkhaloyPrint", "", false, "5mm").AsTask();
     private Task ExportWordAsync()
     {
         var file = "CLASS-" + (string.IsNullOrWhiteSpace(ClassName) ? "Collect" : ClassName) + ".doc";

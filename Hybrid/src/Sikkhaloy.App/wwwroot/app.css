@@ -17250,69 +17250,97 @@ a.sess-tile:hover {
     width: 78px;
     height: 78px;
 }
-.exam-collect-page .exam-collect-meta {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: baseline;
-    gap: 0.15rem 0.55rem;
-    font-size: 1.05rem;
-    font-weight: 800;
-    text-align: center;
-    margin: 0.15rem 0 0.45rem;
-    padding-bottom: 0.35rem;
-    border-bottom: 1px solid #000;
+.exam-collect-page .exam-collect-meta,
+.exam-collect-page .exam-class-gss,
+.exam-collect-page table.exam-collect-table,
+.exam-collect-page .exam-sign {
+    font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Bengali", "Nirmala UI", sans-serif;
+    line-height: 1.5;
     color: #000;
 }
-.exam-collect-page .exam-collect-meta span + span::before {
-    content: " | ";
+/* Header block: same as the V2 page (Ex_Cls 18px bold + border, Class_GSS 16px bold) */
+.exam-collect-page .exam-collect-meta {
+    display: block;
+    font-size: 18px;
     font-weight: 700;
-    color: #334155;
+    text-align: center;
+    margin: 0 0 8px;
+    padding: 0;
+    border-bottom: 1px solid #000;
 }
+.exam-collect-page .exam-collect-meta > div { display: block; margin: 0; }
+.exam-collect-page .exam-collect-meta > div:first-child { margin-top: 4px; }
+.exam-collect-page .exam-collect-meta > div:last-child { margin-bottom: 8px; }
 .exam-collect-page .exam-class-gss {
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 700;
     text-align: center;
-    color: #000;
+    margin: 0 0 8px;
 }
+.exam-collect-page .exam-class-gss span + span { margin-left: 0.3em; }
+/* Table: same as V2 .mGrid (th .9rem/400, td .75rem/300, th padding .3rem .1rem, td padding .3rem .2rem) */
 .exam-collect-page table.exam-collect-table {
     width: 100%;
-    border-collapse: separate;
+    border-collapse: collapse;
     border-spacing: 0;
+    border: 0;
+    margin: 0;
+    text-align: center;
 }
 .exam-collect-page table.exam-collect-table thead { display: table-header-group; }
 .exam-collect-page table.exam-collect-table tbody tr {
     break-inside: avoid;
     page-break-inside: avoid;
 }
-.exam-collect-page table.exam-collect-table th,
+.exam-collect-page table.exam-collect-table th {
+    border: 1px solid #717783;
+    padding: 4.8px 1.6px;
+    font-size: 14.4px;
+    font-weight: 400;
+    background: #4b515d;
+    color: #fff;
+    text-align: center;
+    vertical-align: middle;
+    white-space: normal;
+}
 .exam-collect-page table.exam-collect-table td {
-    border: 0;
-    border-right: 1px solid #000;
-    border-bottom: 1px solid #000;
-    padding: 6px 8px;
+    border: 1px solid #dee2e6;
+    padding: 4.8px 3.2px;
+    font-size: 12px;
+    font-weight: 300;
+    color: #000;
     background: #fff;
     text-align: center;
     vertical-align: middle;
 }
-.exam-collect-page table.exam-collect-table tr > :first-child { border-left: 1px solid #000; }
-.exam-collect-page table.exam-collect-table thead th { border-top: 1px solid #000; }
-.exam-collect-page table.exam-collect-table thead th {
-    background: #333;
-    color: #fff;
-    white-space: nowrap;
-}
-.exam-collect-page table.exam-collect-table tbody tr:nth-child(even) td { background: #f7f7f7; }
 .exam-collect-page table.exam-collect-table td.is-name { text-align: left; }
-.exam-collect-page table.exam-collect-table td.blank {
-    height: 32px;
-    min-width: 88px;
+.exam-collect-page table.exam-collect-table td.blank { height: auto; min-width: 0; }
+.exam-collect-page .exam-sign {
+    margin-top: 24px;
+    font-size: 16px;
+    font-weight: 300;
+    text-align: left;
+}
+/* 2-column mode: one row holds two students, the father and code columns are dropped */
+.exam-collect-page .is-two-col table.exam-collect-table th { font-size: 12px; padding: 4px 2px; }
+.exam-collect-page .is-two-col table.exam-collect-table td { font-size: 11px; padding: 5px 3px; }
+.exam-collect-page table.exam-collect-table th.exam-gap,
+.exam-collect-page table.exam-collect-table td.exam-gap {
+    width: 12px;
+    min-width: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 .exam-col-off { display: none !important; }
+.exam-col-opt { display: inline-flex; align-items: center; gap: 0.35rem 0.65rem; flex-wrap: wrap; }
+.exam-col-opt strong { margin-right: 4px; font-size: 13px; }
+.exam-col-opt label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.exam-col-opt input[type="radio"] { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: #2563eb; }
 @media print {
     .exam-page .filter-row, .exam-page .no-print, .exam-page .exam-link, .exam-page .inline-add, .exam-page .acc-btn, .exam-hub, .exam-col-panel { display: none !important; }
     .exam-print-line { display: block !important; }
-    .exam-collect-page .exam-collect-meta { display: flex !important; }
+    .exam-collect-page .exam-collect-meta { display: block !important; }
     .exam-collect-page.card {
         padding: 0 !important;
         margin: 0 !important;
@@ -17335,9 +17363,11 @@ a.sess-tile:hover {
     }
     .exam-collect-page .print-id { display: none !important; }
     .exam-collect-page .exam-collect-meta {
-        font-size: 13pt !important;
-        margin: 0.1rem 0 0.35rem !important;
-        white-space: nowrap !important;
+        font-size: 18px !important;
+        font-weight: 700 !important;
+        margin: 0 0 8px !important;
+        padding: 0 !important;
+        white-space: normal !important;
     }
     .exam-collect-page .print-header-banner {
         display: block !important;
@@ -17360,7 +17390,7 @@ a.sess-tile:hover {
         margin: 0.3rem 0 0.2rem !important;
     }
     .exam-collect-page table.exam-collect-table {
-        border-collapse: separate !important;
+        border-collapse: collapse !important;
         border-spacing: 0 !important;
     }
     .exam-collect-page table.exam-collect-table thead { display: table-header-group !important; }
@@ -17368,19 +17398,31 @@ a.sess-tile:hover {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
     }
-    .exam-collect-page table.exam-collect-table th,
-    .exam-collect-page table.exam-collect-table td {
-        border: 0 !important;
-        border-right: 1px solid #000 !important;
-        border-bottom: 1px solid #000 !important;
-    }
-    .exam-collect-page table.exam-collect-table tr > :first-child { border-left: 1px solid #000 !important; }
-    .exam-collect-page table.exam-collect-table thead th {
-        border-top: 1px solid #000 !important;
-        background: #333 !important;
+    .exam-collect-page table.exam-collect-table th {
+        border: 1px solid #666 !important;
+        padding: 4.8px 1.6px !important;
+        font-size: 14.4px !important;
+        font-weight: 400 !important;
+        background: #4b515d !important;
         color: #fff !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+    }
+    .exam-collect-page table.exam-collect-table td {
+        border: 1px solid #666 !important;
+        padding: 4.8px 3.2px !important;
+        font-size: 12px !important;
+        font-weight: 300 !important;
+        color: #000 !important;
+        background: #fff !important;
+    }
+    .exam-collect-page .is-two-col table.exam-collect-table th { font-size: 12px !important; padding: 4px 2px !important; }
+    .exam-collect-page .is-two-col table.exam-collect-table td { font-size: 11px !important; padding: 5px 3px !important; }
+    .exam-collect-page table.exam-collect-table th.exam-gap,
+    .exam-collect-page table.exam-collect-table td.exam-gap {
+        border: 0 !important;
+        padding: 0 !important;
+        background: transparent !important;
     }
 }
 
