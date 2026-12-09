@@ -461,6 +461,27 @@ public static class HybridMenuRoutes
             return;
         }
 
+        // Legacy ranking path / injected LinkID before Student Management move (cached menus).
+        if (link.LinkID == HomeworkRankingLinkId
+            || lower.TrimStart('/') is "students/ranking" or "student-mgmt/ranking")
+        {
+            link.Route = HomeworkRankingRoute;
+            link.PageUrl = HomeworkRankingRoute;
+            link.Title = string.IsNullOrWhiteSpace(link.Title) ? "Homework Ranking" : link.Title;
+            link.Ready = true;
+            return;
+        }
+
+        if (link.LinkID == DailyAmalReportLinkId
+            || lower.TrimStart('/') is "student-mgmt/daily-amal")
+        {
+            link.Route = DailyAmalReportRoute;
+            link.PageUrl = DailyAmalReportRoute;
+            link.Title = string.IsNullOrWhiteSpace(link.Title) ? "Daily Amal Report" : link.Title;
+            link.Ready = true;
+            return;
+        }
+
         if (lower.TrimStart('/') == "sms/push")
         {
             link.Route = PushNotificationRoute;
@@ -1923,6 +1944,7 @@ public static class HybridMenuRoutes
     public const string SubjectHomeworkRoute = "/student-mgmt/homework";
     private const int SubjectHomeworkLinkId = -9604;
     public const string HomeworkRankingRoute = "/student-mgmt/ranking";
+    private const string HomeworkRankingLegacyRoute = "/students/ranking";
     private const int HomeworkRankingLinkId = -9602;
     public const string DailyAmalReportRoute = "/student-mgmt/daily-amal";
     private const int DailyAmalReportLinkId = -9603;
@@ -1996,8 +2018,40 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
+
+        // Upgrade cached legacy /students/ranking rows, then keep a single ranking link.
+        foreach (var links in lists)
+        {
+            foreach (var row in links.Where(IsHomeworkRankingLink))
+            {
+                row.Title = "Homework Ranking";
+                row.Route = HomeworkRankingRoute;
+                row.PageUrl = HomeworkRankingRoute;
+                row.Ready = true;
+            }
+
+            var keep = true;
+            for (var i = 0; i < links.Count;)
+            {
+                if (!IsHomeworkRankingLink(links[i]))
+                {
+                    i++;
+                    continue;
+                }
+
+                if (keep)
+                {
+                    keep = false;
+                    i++;
+                    continue;
+                }
+
+                links.RemoveAt(i);
+            }
+        }
+
         if (tree.IsRegistered(HomeworkRankingRoute)
-            || lists.Any(links => links.Any(link => RouteIs(link, HomeworkRankingRoute))))
+            || lists.Any(links => links.Any(IsHomeworkRankingLink)))
             return;
         var link = Link(HomeworkRankingLinkId, "Homework Ranking", HomeworkRankingRoute);
         var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, SubjectHomeworkRoute) || RouteIs(x, StudentReportsRoute) || RouteIs(x, "/student-mgmt/notice")));
@@ -2010,6 +2064,12 @@ public static class HybridMenuRoutes
             at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
         target.Insert(at + 1, link);
     }
+
+    private static bool IsHomeworkRankingLink(MenuLinkDto link) =>
+        RouteIs(link, HomeworkRankingRoute)
+        || RouteIs(link, HomeworkRankingLegacyRoute)
+        || link.LinkID == HomeworkRankingLinkId
+        || string.Equals((link.Title ?? "").Trim(), "Homework Ranking", StringComparison.OrdinalIgnoreCase);
 
     private static void EnsureDailyAmalReport(MenuTreeDto tree)
     {
