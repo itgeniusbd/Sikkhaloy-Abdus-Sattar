@@ -57,7 +57,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="acc-btn acc-btn-primary" disabled="@busy"
+                                    <button type="button" class="hwk-finish-btn" disabled="@busy"
                                             @onclick="() => SubmitDoneAsync(row)">
                                         @Locale.T("hw.submitDone")
                                     </button>
@@ -73,6 +73,9 @@
     <article class="attm-card hwk-amal-card">
         <h2 class="hwk-section-h">@Locale.T("hw.amalTitle")</h2>
         <p class="muted">@Locale.T("hw.amalHint")</p>
+        <div class="hwk-waqt-bar">
+            <button type="button" class="hwk-waqt-all" disabled="@busy" @onclick="MarkAllWaqt">@Locale.T("hw.waqtAll")</button>
+        </div>
         <div class="hwk-waqt">
             <label><input type="checkbox" @bind="amal.Fajr" /> @Locale.T("hw.fajr")</label>
             <label><input type="checkbox" @bind="amal.Zuhr" /> @Locale.T("hw.zuhr")</label>
@@ -80,20 +83,26 @@
             <label><input type="checkbox" @bind="amal.Maghrib" /> @Locale.T("hw.maghrib")</label>
             <label><input type="checkbox" @bind="amal.Isha" /> @Locale.T("hw.isha")</label>
         </div>
-        <label class="hwk-field">
-            <span>@Locale.T("hw.akhlaq") (0–5)</span>
-            <select @bind="amal.AkhlaqScore">
-                @for (var i = 0; i <= 5; i++)
+        <div class="hwk-field">
+            <span>@Locale.T("hw.akhlaq")</span>
+            <div class="hwk-akhlaq-cards" role="group" aria-label="@Locale.T("hw.akhlaq")">
+                @foreach (var level in AkhlaqLevels)
                 {
-                    <option value="@i">@i</option>
+                    <button type="button"
+                            class="hwk-akhlaq-card @LevelClass(level) @(amal.AkhlaqScore == level ? "is-on" : null)"
+                            disabled="@busy"
+                            @onclick="() => amal.AkhlaqScore = level">
+                        <strong>@Locale.T(LevelKey(level))</strong>
+                        <small>@Locale.T(LevelHintKey(level))</small>
+                    </button>
                 }
-            </select>
-        </label>
+            </div>
+        </div>
         <label class="hwk-field">
             <span>@Locale.T("hw.note")</span>
             <input type="text" @bind="amal.Note" />
         </label>
-        <button type="button" class="tch-nt-go" disabled="@busy" @onclick="SaveAmalAsync">@Locale.T("att.submit")</button>
+        <button type="button" class="tch-nt-go" disabled="@busy" @onclick="SaveAmalAsync">@Locale.T("hw.saveAmal")</button>
     </article>
 
     @if (OldRows.Count > 0)
@@ -123,7 +132,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="acc-btn acc-btn-primary" disabled="@busy"
+                                    <button type="button" class="hwk-finish-btn" disabled="@busy"
                                             @onclick="() => SubmitDoneAsync(row)">
                                         @Locale.T("hw.submitDone")
                                     </button>
@@ -153,6 +162,8 @@
 </div>
 
 @code {
+    private static readonly int[] AkhlaqLevels = [1, 2, 3, 4];
+
     private StudentHomeworkHomeDto home = new();
     private GuardianAmalDto amal = new() { LogDate = DateTime.Today };
     private readonly DateTime day = DateTime.Today;
@@ -186,6 +197,8 @@
             home = await Api.GetStudentHomeworkHomeAsync(Session.AccessToken!, day);
             amal = home.Amal ?? new GuardianAmalDto { LogDate = day };
             amal.LogDate = day;
+            if (amal.AkhlaqScore >= 5)
+                amal.AkhlaqScore = 4;
         }
         catch (Exception ex)
         {
@@ -239,7 +252,7 @@
                 Asr = amal.Asr,
                 Maghrib = amal.Maghrib,
                 Isha = amal.Isha,
-                AkhlaqScore = amal.AkhlaqScore,
+                AkhlaqScore = Math.Clamp(amal.AkhlaqScore, 0, 5),
                 Note = amal.Note
             });
             if (!result.Succeeded)
@@ -256,4 +269,37 @@
             busy = false;
         }
     }
+
+    private void MarkAllWaqt()
+    {
+        amal.Fajr = true;
+        amal.Zuhr = true;
+        amal.Asr = true;
+        amal.Maghrib = true;
+        amal.Isha = true;
+    }
+
+    private static string LevelKey(int level) => level switch
+    {
+        1 => "hw.lvlVeryBad",
+        2 => "hw.lvlBad",
+        3 => "hw.lvlAvg",
+        _ => "hw.lvlGood"
+    };
+
+    private static string LevelHintKey(int level) => level switch
+    {
+        1 => "hw.akhHintVeryBad",
+        2 => "hw.akhHintBad",
+        3 => "hw.akhHintAvg",
+        _ => "hw.akhHintGood"
+    };
+
+    private static string LevelClass(int level) => level switch
+    {
+        1 => "is-vbad",
+        2 => "is-bad",
+        3 => "is-avg",
+        _ => "is-good"
+    };
 }
