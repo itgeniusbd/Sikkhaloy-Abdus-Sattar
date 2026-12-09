@@ -73,10 +73,19 @@ public sealed class InstituteDailyRowDto
     public string StudentCode { get; set; } = "";
     public string StudentsName { get; set; } = "";
     public string RollNo { get; set; } = "";
+    /// <summary>0 unset; 1 very bad; 2 bad; 3 average; 4 good.</summary>
+    public int StudyScore { get; set; }
+    /// <summary>Kept for older clients; true when <see cref="StudyScore"/> is good (4).</summary>
     public bool StudyOk { get; set; }
+    /// <summary>0 unset; 1 very bad; 2 bad; 3 average; 4 good.</summary>
     public int AkhlaqScore { get; set; }
     public string? Note { get; set; }
     public bool HasEntry { get; set; }
+    /// <summary>Attendance status from হাজিরা for this date (Pre/Abs/Late/Leave/…).</summary>
+    public string Attendance { get; set; } = "";
+    public bool IsAbsent { get; set; }
+    /// <summary>0–4 mark derived from attendance (absent 0, leave 1, late 2, present 4).</summary>
+    public int AttendanceMark { get; set; }
 }
 
 public sealed class InstituteDailySheetDto
@@ -98,6 +107,7 @@ public sealed class InstituteDailyEntryDto
 {
     public int StudentID { get; set; }
     public int StudentClassID { get; set; }
+    public int StudyScore { get; set; }
     public bool StudyOk { get; set; }
     public int AkhlaqScore { get; set; }
     public string? Note { get; set; }

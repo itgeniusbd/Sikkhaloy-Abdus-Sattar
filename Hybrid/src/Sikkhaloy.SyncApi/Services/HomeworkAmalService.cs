@@ -15,8 +15,10 @@ public sealed class HomeworkAmalService
     private const decimal InstituteWeight = 0.60m;
     private const int PointsPerHomework = 2;
     private const int PointsPerWaqt = 1;
-    private const int PointsStudyOk = 3;
-    private const int MaxAkhlaq = 5;
+    private const int MaxStudyScore = 4;
+    private const int MaxInstituteAkhlaq = 4;
+    private const int MaxAttendanceMark = 4;
+    private const int MaxAkhlaq = 5; // guardian namaz/amal scale (0–5)
 
     private readonly EduConnectionFactory _connections;
     private readonly PushNotifier? _push;
@@ -448,12 +450,22 @@ SELECT sc.StudentID, sc.StudentClassID,
        ISNULL(CONVERT(nvarchar(20), sc.RollNo), N'') AS RollNo,
        CAST(CASE WHEN r.ReportID IS NULL THEN 0 ELSE 1 END AS bit) AS HasEntry,
        CAST(ISNULL(r.StudyOk, 0) AS bit) AS StudyOk,
+       ISNULL(r.StudyScore, CASE WHEN ISNULL(r.StudyOk, 0) = 1 THEN 4 ELSE 0 END) AS StudyScore,
        ISNULL(r.AkhlaqScore, 0) AS AkhlaqScore,
-       r.Note
+       r.Note,
+       ISNULL(att.Attendance, N'') AS Attendance
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.Hybrid_Daily_Institute_Report AS r
     ON r.SchoolID = sc.SchoolID AND r.StudentID = sc.StudentID AND r.ReportDate = @ReportDate
+OUTER APPLY (
+    SELECT TOP (1) LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
+    FROM dbo.Attendance_Record AS ar
+    WHERE ar.SchoolID = sc.SchoolID
+      AND ar.StudentClassID = sc.StudentClassID
+      AND CAST(ar.AttendanceDate AS date) = @ReportDate
+    ORDER BY ar.AttendanceDate DESC
+) AS att
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID
   AND sc.ClassID = @ClassID AND st.Status = N'Active'
 ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
@@ -465,6 +477,16 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
+            var attendance = Text(reader["Attendance"]);
+            var isAbsent = IsAbsentStatus(attendance);
+            var study = Math.Clamp(ToInt(reader["StudyScore"]), 0, MaxStudyScore);
+            var akhlaq = Math.Clamp(ToInt(reader["AkhlaqScore"]), 0, MaxInstituteAkhlaq);
+            if (isAbsent)
+            {
+                study = 0;
+                akhlaq = 0;
+            }
+
             dto.Students.Add(new InstituteDailyRowDto
             {
                 StudentID = ToInt(reader["StudentID"]),
@@ -473,9 +495,13 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
                 StudentsName = Text(reader["StudentsName"]),
                 RollNo = Text(reader["RollNo"]),
                 HasEntry = reader["HasEntry"] is true or 1,
-                StudyOk = reader["StudyOk"] is true or 1,
-                AkhlaqScore = ToInt(reader["AkhlaqScore"]),
-                Note = reader["Note"] is DBNull ? null : Text(reader["Note"])
+                StudyScore = study,
+                StudyOk = study >= MaxStudyScore,
+                AkhlaqScore = akhlaq,
+                Note = reader["Note"] is DBNull ? null : Text(reader["Note"]),
+                Attendance = attendance,
+                IsAbsent = isAbsent,
+                AttendanceMark = AttendanceMarkOf(attendance)
             });
         }
         return dto;
@@ -503,21 +529,22 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
         {
             if (entry.StudentID <= 0)
                 continue;
-            var akhlaq = Math.Clamp(entry.AkhlaqScore, 0, MaxAkhlaq);
+            var study = ResolveStudyScore(entry);
+            var akhlaq = Math.Clamp(entry.AkhlaqScore, 0, MaxInstituteAkhlaq);
             await using var cmd = new SqlCommand("""
 MERGE dbo.Hybrid_Daily_Institute_Report AS t
 USING (SELECT @SchoolID AS SchoolID, @StudentID AS StudentID, @ReportDate AS ReportDate) AS s
 ON t.SchoolID = s.SchoolID AND t.StudentID = s.StudentID AND t.ReportDate = s.ReportDate
 WHEN MATCHED THEN UPDATE SET
     EducationYearID = @EducationYearID, StudentClassID = @StudentClassID, ClassID = @ClassID,
-    StudyOk = @StudyOk, AkhlaqScore = @Akhlaq, Note = @Note,
+    StudyOk = @StudyOk, StudyScore = @StudyScore, AkhlaqScore = @Akhlaq, Note = @Note,
     EnteredByRegistrationID = @RegId, EnteredByName = @ByName, EnteredAt = GETDATE()
 WHEN NOT MATCHED THEN INSERT
     (SchoolID, EducationYearID, StudentID, StudentClassID, ClassID, ReportDate,
-     StudyOk, AkhlaqScore, Note, EnteredByRegistrationID, EnteredByName)
+     StudyOk, StudyScore, AkhlaqScore, Note, EnteredByRegistrationID, EnteredByName)
 VALUES
     (@SchoolID, @EducationYearID, @StudentID, @StudentClassID, @ClassID, @ReportDate,
-     @StudyOk, @Akhlaq, @Note, @RegId, @ByName);
+     @StudyOk, @StudyScore, @Akhlaq, @Note, @RegId, @ByName);
 """, con);
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
             cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
@@ -525,7 +552,8 @@ VALUES
             cmd.Parameters.AddWithValue("@StudentClassID", entry.StudentClassID);
             cmd.Parameters.AddWithValue("@ClassID", request.ClassID);
             cmd.Parameters.AddWithValue("@ReportDate", date);
-            cmd.Parameters.AddWithValue("@StudyOk", entry.StudyOk ? 1 : 0);
+            cmd.Parameters.AddWithValue("@StudyOk", study >= MaxStudyScore ? 1 : 0);
+            cmd.Parameters.AddWithValue("@StudyScore", study);
             cmd.Parameters.AddWithValue("@Akhlaq", akhlaq);
             cmd.Parameters.AddWithValue("@Note", (object?)entry.Note?.Trim() ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@RegId", session.RegistrationID);
@@ -535,6 +563,13 @@ VALUES
         }
 
         return HomeworkAmalResult.Ok(saved);
+    }
+
+    private static int ResolveStudyScore(InstituteDailyEntryDto entry)
+    {
+        if (entry.StudyScore > 0)
+            return Math.Clamp(entry.StudyScore, 0, MaxStudyScore);
+        return entry.StudyOk ? MaxStudyScore : 0;
     }
 
     public async Task<RankingBoardDto> GetRankingAsync(
@@ -689,7 +724,7 @@ GROUP BY StudentID
         var instPts = new Dictionary<int, (int Study, int Akhlaq, int Days)>();
         await using (var cmd = new SqlCommand("""
 SELECT StudentID,
-       SUM(CASE WHEN StudyOk = 1 THEN 1 ELSE 0 END) AS StudyDays,
+       SUM(ISNULL(StudyScore, CASE WHEN StudyOk = 1 THEN 4 ELSE 0 END)) AS StudyPts,
        SUM(AkhlaqScore) AS Akhlaq,
        COUNT(*) AS Days
 FROM dbo.Hybrid_Daily_Institute_Report
@@ -706,9 +741,33 @@ GROUP BY StudentID
             while (await reader.ReadAsync(ct))
             {
                 instPts[ToInt(reader["StudentID"])] = (
-                    ToInt(reader["StudyDays"]),
+                    ToInt(reader["StudyPts"]),
                     ToInt(reader["Akhlaq"]),
                     ToInt(reader["Days"]));
+            }
+        }
+
+        var attPts = new Dictionary<int, int>();
+        await using (var cmd = new SqlCommand("""
+SELECT sc.StudentID, LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
+FROM dbo.Attendance_Record AS ar
+INNER JOIN dbo.StudentsClass AS sc
+    ON sc.StudentClassID = ar.StudentClassID AND sc.SchoolID = ar.SchoolID
+WHERE ar.SchoolID = @SchoolID
+  AND sc.EducationYearID = @EducationYearID
+  AND CAST(ar.AttendanceDate AS date) >= @FromDate
+  AND CAST(ar.AttendanceDate AS date) <= @ToDate
+""", con))
+        {
+            cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
+            cmd.Parameters.AddWithValue("@FromDate", from);
+            cmd.Parameters.AddWithValue("@ToDate", to);
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var sid = ToInt(reader["StudentID"]);
+                attPts[sid] = attPts.GetValueOrDefault(sid) + AttendanceMarkOf(Text(reader["Attendance"]));
             }
         }
 
@@ -720,6 +779,7 @@ GROUP BY StudentID
             var doneHw = hwDone.GetValueOrDefault(s.StudentID);
             amalPts.TryGetValue(s.StudentID, out var amal);
             instPts.TryGetValue(s.StudentID, out var inst);
+            var attendance = attPts.GetValueOrDefault(s.StudentID);
 
             var gRaw = doneHw * PointsPerHomework
                        + amal.Namaz * PointsPerWaqt
@@ -729,8 +789,8 @@ GROUP BY StudentID
                        + dayCount * MaxAkhlaq;
             var gScore = gMax > 0 ? Math.Round(100m * gRaw / gMax, 2) : 0m;
 
-            var iRaw = inst.Study * PointsStudyOk + inst.Akhlaq;
-            var iMax = dayCount * PointsStudyOk + dayCount * MaxAkhlaq;
+            var iRaw = inst.Study + inst.Akhlaq + attendance;
+            var iMax = dayCount * (MaxStudyScore + MaxInstituteAkhlaq + MaxAttendanceMark);
             var iScore = iMax > 0 ? Math.Round(100m * iRaw / iMax, 2) : 0m;
 
             var combined = Math.Round(gScore * GuardianWeight + iScore * InstituteWeight, 2);
@@ -831,6 +891,7 @@ CREATE TABLE dbo.Hybrid_Daily_Institute_Report (
     ClassID int NOT NULL,
     ReportDate date NOT NULL,
     StudyOk bit NOT NULL CONSTRAINT DF_HybridInst_Study2 DEFAULT (0),
+    StudyScore tinyint NOT NULL CONSTRAINT DF_HybridInst_StudyScore2 DEFAULT (0),
     AkhlaqScore tinyint NOT NULL CONSTRAINT DF_HybridInst_Akhlaq2 DEFAULT (0),
     Note nvarchar(500) NULL,
     EnteredByRegistrationID int NOT NULL CONSTRAINT DF_HybridInst_Reg2 DEFAULT (0),
@@ -838,9 +899,45 @@ CREATE TABLE dbo.Hybrid_Daily_Institute_Report (
     EnteredAt datetime NOT NULL CONSTRAINT DF_HybridInst_At2 DEFAULT (GETDATE()),
     CONSTRAINT UQ_Hybrid_Daily_Institute_Report2 UNIQUE (SchoolID, StudentID, ReportDate)
 );
+IF COL_LENGTH(N'dbo.Hybrid_Daily_Institute_Report', N'StudyScore') IS NULL
+    ALTER TABLE dbo.Hybrid_Daily_Institute_Report ADD StudyScore tinyint NOT NULL
+        CONSTRAINT DF_HybridInst_StudyScore_Add DEFAULT (0);
 """;
         await using var cmd = new SqlCommand(sql, con);
         await cmd.ExecuteNonQueryAsync(ct);
+
+        // Backfill StudyScore from legacy StudyOk once.
+        await using var backfill = new SqlCommand("""
+UPDATE dbo.Hybrid_Daily_Institute_Report
+SET StudyScore = 4
+WHERE StudyOk = 1 AND ISNULL(StudyScore, 0) = 0
+""", con);
+        await backfill.ExecuteNonQueryAsync(ct);
+    }
+
+    private static bool IsAbsentStatus(string? status)
+    {
+        var key = (status ?? "").Trim();
+        return key.Equals("Abs", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("Late Abs", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("LateAbs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int AttendanceMarkOf(string? status)
+    {
+        var key = (status ?? "").Trim();
+        if (key.Length == 0)
+            return 0;
+        if (IsAbsentStatus(key) || key.Equals("Bunk", StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return 1;
+        if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return 2;
+        if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return MaxAttendanceMark;
+        return 0;
     }
 
     private static async Task<GuardianAmalDto?> ReadAmalAsync(

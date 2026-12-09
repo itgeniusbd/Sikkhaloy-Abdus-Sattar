@@ -28758,3 +28758,35 @@ article.sid-card {
 .hwk-card.is-me { border-color:#0d9488; box-shadow:0 0 0 1px #99f6e4; }
 .hwk-rank-page .mgrid tr.is-me td { background:#ecfdf5; }
 .hwk-inst-page .mgrid select, .hwk-inst-page .mgrid input[type=text] { min-width:4rem; max-width:12rem; }
+.hwk-inst-page .hwk-bulk {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .55rem;
+  margin:0 0 .85rem; padding:.55rem .7rem; border:1px solid #e2e8f0; border-radius:.65rem; background:#f8fafc;
+}
+.hwk-inst-page .hwk-bulk-gap { margin-left:.55rem; }
+.hwk-inst-page .hwk-rate {
+  display:flex; flex-wrap:wrap; gap:.28rem;
+}
+.hwk-inst-page .hwk-rate-btn {
+  border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:.45rem;
+  padding:.22rem .45rem; font-size:.72rem; font-weight:700; line-height:1.2; cursor:pointer;
+}
+.hwk-inst-page .hwk-rate-btn:disabled { opacity:.45; cursor:not-allowed; }
+.hwk-inst-page .hwk-rate-btn.is-vbad.is-on { background:#fef2f2; border-color:#ef4444; color:#b91c1c; }
+.hwk-inst-page .hwk-rate-btn.is-bad.is-on { background:#fff7ed; border-color:#f97316; color:#c2410c; }
+.hwk-inst-page .hwk-rate-btn.is-avg.is-on { background:#fffbeb; border-color:#f59e0b; color:#b45309; }
+.hwk-inst-page .hwk-rate-btn.is-good.is-on { background:#ecfdf5; border-color:#10b981; color:#047857; }
+.hwk-inst-page .hwk-att {
+  display:inline-flex; flex-direction:column; align-items:flex-start; gap:.1rem;
+  min-width:4.5rem; font-size:.78rem; font-weight:700;
+}
+.hwk-inst-page .hwk-att em { font-style:normal; font-size:.7rem; font-weight:800; opacity:.85; }
+.hwk-inst-page .hwk-att.is-pre { color:#047857; }
+.hwk-inst-page .hwk-att.is-late { color:#b45309; }
+.hwk-inst-page .hwk-att.is-leave { color:#1d4ed8; }
+.hwk-inst-page .hwk-att.is-abs { color:#b91c1c; }
+.hwk-inst-page .hwk-att.is-none { color:#64748b; }
+.hwk-inst-page .mgrid tr.is-absent td { background:#fef2f2; }
+.hwk-inst-page .hwk-inst-grid th:nth-child(5),
+.hwk-inst-page .hwk-inst-grid th:nth-child(6),
+.hwk-inst-page .hwk-inst-grid td:nth-child(5),
+.hwk-inst-page .hwk-inst-grid td:nth-child(6) { min-width:11rem; }

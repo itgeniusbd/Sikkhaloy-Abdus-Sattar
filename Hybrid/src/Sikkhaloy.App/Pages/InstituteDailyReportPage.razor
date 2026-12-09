@@ -28,19 +28,33 @@
             }
         </select>
         <input type="date" @bind="reportDate" @bind:after="LoadSheetAsync" disabled="@busy" />
-        <button type="button" class="acc-btn" disabled="@(busy || sheet.Students.Count == 0)" @onclick="MarkAllGood">@Locale.T("hw.markAllGood")</button>
+        <button type="button" class="acc-btn" disabled="@(busy || sheet.Students.Count == 0)" @onclick="() => MarkAllLevel(4)">@Locale.T("hw.markAllGood")</button>
         <button type="button" class="acc-btn acc-btn-primary" disabled="@(busy || sheet.Students.Count == 0)" @onclick="SaveAsync">@Locale.T("att.submit")</button>
     </div>
 
     @if (sheet.Students.Count > 0)
     {
+        <div class="hwk-bulk no-print">
+            <span class="muted">@Locale.T("hw.bulkStudy")</span>
+            @foreach (var level in Levels)
+            {
+                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllStudy(level)">@Locale.T(LevelKey(level))</button>
+            }
+            <span class="muted hwk-bulk-gap">@Locale.T("hw.bulkAkhlaq")</span>
+            @foreach (var level in Levels)
+            {
+                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllAkhlaq(level)">@Locale.T(LevelKey(level))</button>
+            }
+        </div>
+
         <div class="sj-grid">
-            <table class="mgrid">
+            <table class="mgrid hwk-inst-grid">
                 <thead>
                     <tr>
                         <th>@Locale.T("srp.colRoll")</th>
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
+                        <th>@Locale.T("hw.attCol")</th>
                         <th>@Locale.T("hw.studyOk")</th>
                         <th>@Locale.T("hw.akhlaq")</th>
                         <th>@Locale.T("hw.note")</th>
@@ -49,25 +63,44 @@
                 <tbody>
                     @foreach (var row in sheet.Students)
                     {
-                        <tr>
+                        <tr class="@(row.IsAbsent ? "is-absent" : null)">
                             <td>@row.RollNo</td>
                             <td>@row.StudentCode</td>
                             <td>@row.StudentsName</td>
                             <td>
-                                <label class="rc-print-opt">
-                                    <input type="checkbox" checked="@row.StudyOk" @onchange="e => ToggleStudy(row, e)" />
-                                </label>
+                                <span class="hwk-att @AttClass(row)" title="@Locale.T("hw.attMarkHint", row.AttendanceMark)">
+                                    @AttLabel(row)
+                                    <em>@row.AttendanceMark/@MaxLevel</em>
+                                </span>
                             </td>
                             <td>
-                                <select value="@row.AkhlaqScore" @onchange="e => row.AkhlaqScore = ToInt(e.Value)">
-                                    @for (var i = 0; i <= 5; i++)
+                                <div class="hwk-rate" role="group" aria-label="@Locale.T("hw.studyOk")">
+                                    @foreach (var level in Levels)
                                     {
-                                        <option value="@i">@i</option>
+                                        <button type="button"
+                                                class="hwk-rate-btn @LevelClass(level) @(row.StudyScore == level ? "is-on" : null)"
+                                                disabled="@(busy || row.IsAbsent)"
+                                                @onclick="() => SetStudy(row, level)">
+                                            @Locale.T(LevelKey(level))
+                                        </button>
                                     }
-                                </select>
+                                </div>
                             </td>
                             <td>
-                                <input type="text" value="@row.Note" @onchange="e => row.Note = e.Value?.ToString()" />
+                                <div class="hwk-rate" role="group" aria-label="@Locale.T("hw.akhlaq")">
+                                    @foreach (var level in Levels)
+                                    {
+                                        <button type="button"
+                                                class="hwk-rate-btn @LevelClass(level) @(row.AkhlaqScore == level ? "is-on" : null)"
+                                                disabled="@(busy || row.IsAbsent)"
+                                                @onclick="() => SetAkhlaq(row, level)">
+                                            @Locale.T(LevelKey(level))
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                <input type="text" value="@row.Note" disabled="@busy" @onchange="e => row.Note = e.Value?.ToString()" />
                             </td>
                         </tr>
                     }
@@ -87,6 +120,9 @@
 }
 
 @code {
+    private static readonly int[] Levels = [1, 2, 3, 4];
+    private const int MaxLevel = 4;
+
     private readonly List<IdName> classes = [];
     private InstituteDailySheetDto sheet = new();
     private int classId;
@@ -159,14 +195,37 @@
         }
     }
 
-    private void MarkAllGood()
+    private void MarkAllLevel(int level)
     {
-        foreach (var row in sheet.Students)
-        {
-            row.StudyOk = true;
-            if (row.AkhlaqScore < 4)
-                row.AkhlaqScore = 4;
-        }
+        MarkAllStudy(level);
+        MarkAllAkhlaq(level);
+    }
+
+    private void MarkAllStudy(int level)
+    {
+        foreach (var row in sheet.Students.Where(x => !x.IsAbsent))
+            SetStudy(row, level);
+    }
+
+    private void MarkAllAkhlaq(int level)
+    {
+        foreach (var row in sheet.Students.Where(x => !x.IsAbsent))
+            SetAkhlaq(row, level);
+    }
+
+    private static void SetStudy(InstituteDailyRowDto row, int level)
+    {
+        if (row.IsAbsent)
+            return;
+        row.StudyScore = level;
+        row.StudyOk = level >= MaxLevel;
+    }
+
+    private static void SetAkhlaq(InstituteDailyRowDto row, int level)
+    {
+        if (row.IsAbsent)
+            return;
+        row.AkhlaqScore = level;
     }
 
     private async Task SaveAsync()
@@ -183,8 +242,9 @@
                 {
                     StudentID = x.StudentID,
                     StudentClassID = x.StudentClassID,
-                    StudyOk = x.StudyOk,
-                    AkhlaqScore = x.AkhlaqScore,
+                    StudyScore = x.IsAbsent ? 0 : x.StudyScore,
+                    StudyOk = !x.IsAbsent && x.StudyScore >= MaxLevel,
+                    AkhlaqScore = x.IsAbsent ? 0 : x.AkhlaqScore,
                     Note = x.Note
                 }).ToList()
             });
@@ -204,9 +264,48 @@
         }
     }
 
-    private static void ToggleStudy(InstituteDailyRowDto row, ChangeEventArgs e) =>
-        row.StudyOk = e.Value is true or "true";
+    private static string LevelKey(int level) => level switch
+    {
+        1 => "hw.lvlVeryBad",
+        2 => "hw.lvlBad",
+        3 => "hw.lvlAvg",
+        _ => "hw.lvlGood"
+    };
 
-    private static int ToInt(object? value) =>
-        int.TryParse(value?.ToString(), out var n) ? n : 0;
+    private static string LevelClass(int level) => level switch
+    {
+        1 => "is-vbad",
+        2 => "is-bad",
+        3 => "is-avg",
+        _ => "is-good"
+    };
+
+    private string AttLabel(InstituteDailyRowDto row)
+    {
+        if (string.IsNullOrWhiteSpace(row.Attendance))
+            return Locale.T("hw.attNone");
+        if (row.IsAbsent)
+            return Locale.T("hw.attAbs");
+        if (row.Attendance.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attLeave");
+        if (row.Attendance.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attLate");
+        if (row.Attendance.Equals("Pre", StringComparison.OrdinalIgnoreCase)
+            || row.Attendance.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attPre");
+        return row.Attendance;
+    }
+
+    private static string AttClass(InstituteDailyRowDto row)
+    {
+        if (string.IsNullOrWhiteSpace(row.Attendance))
+            return "is-none";
+        if (row.IsAbsent)
+            return "is-abs";
+        if (row.Attendance.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return "is-leave";
+        if (row.Attendance.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return "is-late";
+        return "is-pre";
+    }
 }
