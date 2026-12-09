@@ -45,40 +45,47 @@ public sealed class HomeworkAmalService
         await EnsureSchemaAsync(con, ct);
 
         var items = new List<HomeworkSubjectOptionDto>();
-        if (IsTeacher(session))
+        if (IsTeacher(session) && session.TeacherID > 0)
         {
-            await using var cmd = new SqlCommand("""
+            try
+            {
+                await using var cmd = new SqlCommand("""
 SELECT DISTINCT s.SubjectID, ISNULL(s.SubjectName, N'') AS SubjectName
 FROM dbo.TecherSubject AS t
 INNER JOIN dbo.Subject AS s ON s.SubjectID = t.SubjectID AND s.SchoolID = t.SchoolID
 WHERE t.SchoolID = @SchoolID AND t.TeacherID = @TeacherID AND t.ClassID = @ClassID
 ORDER BY SubjectName
 """, con);
-            cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
-            cmd.Parameters.AddWithValue("@TeacherID", session.TeacherID);
-            cmd.Parameters.AddWithValue("@ClassID", classId);
-            await using var reader = await cmd.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                items.Add(new HomeworkSubjectOptionDto
+                cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+                cmd.Parameters.AddWithValue("@TeacherID", session.TeacherID);
+                cmd.Parameters.AddWithValue("@ClassID", classId);
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
                 {
-                    SubjectID = ToInt(reader["SubjectID"]),
-                    SubjectName = Text(reader["SubjectName"])
-                });
+                    items.Add(new HomeworkSubjectOptionDto
+                    {
+                        SubjectID = ToInt(reader["SubjectID"]),
+                        SubjectName = Text(reader["SubjectName"])
+                    });
+                }
+                if (items.Count > 0)
+                    return items;
             }
-            if (items.Count > 0)
-                return items;
+            catch (SqlException)
+            {
+            }
         }
 
-        await using (var cmd = new SqlCommand("""
+        try
+        {
+            await using var cmd = new SqlCommand("""
 SELECT DISTINCT s.SubjectID, ISNULL(s.SubjectName, N'') AS SubjectName
 FROM dbo.Subject AS s
 INNER JOIN dbo.SubjectForGroup AS g
     ON g.SubjectID = s.SubjectID AND g.SchoolID = s.SchoolID AND g.ClassID = @ClassID
 WHERE s.SchoolID = @SchoolID
 ORDER BY SubjectName
-""", con))
-        {
+""", con);
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
             cmd.Parameters.AddWithValue("@ClassID", classId);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -91,15 +98,19 @@ ORDER BY SubjectName
                 });
             }
         }
+        catch (SqlException)
+        {
+        }
 
         if (items.Count > 0)
             return items;
 
+        // Whole-school subject list (class may have no SubjectForGroup rows yet)
         await using (var cmd = new SqlCommand("""
 SELECT SubjectID, ISNULL(SubjectName, N'') AS SubjectName
 FROM dbo.Subject
 WHERE SchoolID = @SchoolID
-ORDER BY ISNULL(SN, 9999), SubjectName
+ORDER BY SubjectName
 """, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);

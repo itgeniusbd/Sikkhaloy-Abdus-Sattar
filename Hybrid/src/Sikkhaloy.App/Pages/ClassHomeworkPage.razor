@@ -1,0 +1,333 @@
+@page "/student-mgmt/homework"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject AgentPageDriver Driver
+@implements IAgentPageTarget
+
+<div class="card sa-page si-info-page si-signup-page sm-cc-page sm-notice-page students-card notice-page">
+    <header class="sa-head no-print">
+        <div>
+            <p class="sa-kicker">@Locale.T("sm.crumb")</p>
+            <h1>@Locale.T("sm.homework")</h1>
+            <p class="sa-lead">@Locale.T("hw.pageHint")</p>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(error) && string.IsNullOrWhiteSpace(popupText))
+    {
+        <NetBanner Text="@error" />
+    }
+
+    <section class="notice-compose">
+        <div class="notice-classes">
+            <div class="notice-class-head">
+                <b>@Locale.T("sm.classes")</b>
+                <span class="muted">@Locale.T("sm.classPicked", classChecks.Count, classes.Count)</span>
+                <label class="choice-inline">
+                    <input type="checkbox" checked="@AllClassesSelected" disabled="@(busy || classes.Count == 0)"
+                           @onchange="ToggleAllClasses" />
+                    <span>@Locale.T("sm.selectAll")</span>
+                </label>
+                <button type="button" class="link-btn" disabled="@(busy || classChecks.Count == 0)" @onclick="ClearClasses">
+                    @Locale.T("sm.clearAll")
+                </button>
+            </div>
+            <div class="notice-class-grid" data-agent="hw-classes">
+                @foreach (var item in classes)
+                {
+                    var on = classChecks.Contains(item.ClassID);
+                    <label class="notice-chip @(on ? "on" : null)" data-agent="@($"hw-c-{item.ClassID}")">
+                        <input type="checkbox" checked="@on" disabled="@busy"
+                               @onchange="e => ToggleClass(item.ClassID, e)" />
+                        <span>@item.Name</span>
+                    </label>
+                }
+            </div>
+        </div>
+
+        <div class="notice-fields">
+            <label>@Locale.T("hw.subject")
+                <select data-agent="hw-subject" @bind="subjectId" disabled="@busy">
+                    <option value="0">@Locale.T("hw.pickSubject")</option>
+                    @foreach (var s in subjects)
+                    {
+                        <option value="@s.SubjectID">@s.SubjectName</option>
+                    }
+                </select>
+            </label>
+            @if (subjects.Count == 0 && classChecks.Count > 0)
+            {
+                <p class="muted">@Locale.T("hw.noSubjects")</p>
+            }
+            <label>@Locale.T("hw.assignDate")
+                <input type="date" @bind="assignDate" disabled="@busy" />
+            </label>
+            <label>@Locale.T("hw.shortTitle")
+                <input type="text" data-agent="hw-title" @bind="title" disabled="@busy" placeholder="@Locale.T("hw.shortTitlePh")" />
+            </label>
+            <label>@Locale.T("hw.work")
+                <textarea data-agent="hw-body" @bind="body" disabled="@busy" placeholder="@Locale.T("hw.workPh")"></textarea>
+            </label>
+            <div class="si-signup-foot">
+                <div class="sal-actions">
+                    <button type="button" class="sal-gen" data-agent="hw-save" disabled="@busy" @onclick="PublishAsync">@Locale.T("sm.publish")</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="notice-history-head">
+        <h2 class="emp-list-title">@Locale.T("hw.listTitle")</h2>
+        <span class="el-count">@homeworkRows.Count</span>
+    </div>
+    <div class="sj-grid">
+        <table class="mgrid">
+            <thead>
+                <tr>
+                    <th>@Locale.T("sm.date")</th>
+                    <th>@Locale.T("hw.subject")</th>
+                    <th>@Locale.T("hw.shortTitle")</th>
+                    <th>@Locale.T("sm.classes")</th>
+                    <th>@Locale.T("sm.user")</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (homeworkRows.Count == 0)
+                {
+                    <tr><td colspan="5" class="muted">@Locale.T("stu.empty")</td></tr>
+                }
+                else
+                {
+                    @foreach (var row in homeworkRows)
+                    {
+                        <tr>
+                            <td>@row.AssignDate.ToString("d MMM yyyy")</td>
+                            <td>@row.SubjectName</td>
+                            <td>@row.Title <small class="muted">@row.Body</small></td>
+                            <td>@row.ClassName</td>
+                            <td>@row.CreatedByName</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="sms.errorTitle" OnClose="ClosePopup" />
+}
+<ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@Locale.T("emp.wait")" />
+
+@code {
+    private readonly List<SchoolClassDto> classes = [];
+    private readonly HashSet<int> classChecks = [];
+    private readonly List<HomeworkAssignmentDto> homeworkRows = [];
+    private readonly List<HomeworkSubjectOptionDto> subjects = [];
+    private string title = "", body = "", busyTitle = "", popupText = "";
+    private int subjectId;
+    private DateTime assignDate = DateTime.Today;
+    private bool busy, popupError, booted, published;
+    private string? error;
+    private bool AllClassesSelected => classes.Count > 0 && classChecks.Count == classes.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Driver.Attach(this);
+        await SetBusyAsync("si.loading");
+        try
+        {
+            if (!await EnsureOnlineAsync())
+                return;
+            var structure = await Api.GetClassStructureAsync(Session.AccessToken);
+            classes.Clear();
+            classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+            await LoadAsync();
+        }
+        catch (HttpRequestException)
+        {
+            Show(Locale.T("subj.needOnline"), true);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            busy = false;
+            booted = true;
+        }
+    }
+
+    private async Task ToggleClass(int classId, ChangeEventArgs e)
+    {
+        if (e.Value is true or "true")
+            classChecks.Add(classId);
+        else
+            classChecks.Remove(classId);
+        await LoadSubjectsAsync();
+    }
+
+    private async Task ToggleAllClasses(ChangeEventArgs e)
+    {
+        classChecks.Clear();
+        if (e.Value is true or "true")
+        {
+            foreach (var item in classes)
+                classChecks.Add(item.ClassID);
+        }
+        await LoadSubjectsAsync();
+    }
+
+    private async Task ClearClasses()
+    {
+        classChecks.Clear();
+        await LoadSubjectsAsync();
+    }
+
+    private async Task LoadSubjectsAsync()
+    {
+        subjects.Clear();
+        subjectId = 0;
+        var classId = classChecks.FirstOrDefault();
+        if (classId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        try
+        {
+            subjects.AddRange(await Api.GetHomeworkSubjectsAsync(Session.AccessToken, classId));
+            if (subjects.Count == 0)
+            {
+                var all = await Api.GetSubjectsAsync(Session.AccessToken);
+                subjects.AddRange(all.Select(x => new HomeworkSubjectOptionDto
+                {
+                    SubjectID = x.SubjectID,
+                    SubjectName = x.SubjectName
+                }));
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadAsync()
+    {
+        homeworkRows.Clear();
+        homeworkRows.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken));
+    }
+
+    private async Task PublishAsync()
+    {
+        error = null;
+        popupText = "";
+        if (classChecks.Count == 0)
+        {
+            Show(Locale.T("sm.needClass"), true);
+            return;
+        }
+        if (subjectId <= 0)
+        {
+            Show(Locale.T("hw.needSubject"), true);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            Show(Locale.T("hw.needBody"), true);
+            return;
+        }
+
+        await SetBusyAsync("si.saving");
+        try
+        {
+            if (!await EnsureOnlineAsync())
+                return;
+            foreach (var classId in classChecks.ToList())
+            {
+                var result = await Api.SaveHomeworkAssignmentAsync(Session.AccessToken, new SaveHomeworkAssignmentRequest
+                {
+                    ClassID = classId,
+                    SubjectID = subjectId,
+                    Title = string.IsNullOrWhiteSpace(title) ? "Homework" : title.Trim(),
+                    Body = body.Trim(),
+                    AssignDate = assignDate
+                });
+                if (!result.Succeeded)
+                {
+                    Show(Translate(result.Error), true);
+                    return;
+                }
+            }
+            title = body = "";
+            subjectId = 0;
+            published = true;
+            await LoadAsync();
+            Show(Locale.T("tch.hwSaved"), false);
+        }
+        catch (HttpRequestException)
+        {
+            Show(Locale.T("subj.needOnline"), true);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SetBusyAsync(string key)
+    {
+        busyTitle = Locale.T(key);
+        busy = true;
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(40);
+    }
+
+    private async Task<bool> EnsureOnlineAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken) || !await Api.PingAsync())
+        {
+            Show(Locale.T("subj.needOnline"), true);
+            return false;
+        }
+        return true;
+    }
+
+    private string Translate(string? key) =>
+        string.IsNullOrWhiteSpace(key) ? Locale.T("si.failed") : Locale.T(key);
+
+    private void Show(string text, bool isError)
+    {
+        popupText = text;
+        popupError = isError;
+        if (isError)
+            error = text;
+    }
+
+    private void ClosePopup() => popupText = "";
+
+    public string AgentRoute => "/student-mgmt/homework";
+    public bool AgentReady => booted && !busy;
+    public Task<AgentStepResult> AgentApplyAsync(AgentPageStep step) =>
+        AgentCallAsync(() => Task.FromResult(AgentStepResult.Done), ex => AgentStepResult.Stop(ex.Message));
+    public Task AgentRefreshAsync() => LoadAsync();
+    public Task<AgentSubmitResult> AgentSubmitAsync() => PublishAsync().ContinueWith(_ =>
+        published
+            ? new AgentSubmitResult { Ok = true, Message = Locale.T("tch.hwSaved") }
+            : new AgentSubmitResult { Message = string.IsNullOrWhiteSpace(popupText) ? Locale.T("att.failed") : popupText });
+
+    public override void Dispose()
+    {
+        Driver.Detach(this);
+        base.Dispose();
+    }
+}

@@ -398,6 +398,7 @@ public static class HybridMenuRoutes
         new("/inventory/stock", "Stock Report", "Inventory", ""),
         new("/ai/billing", "AI Balance & Packs", "SMS", ""),
         new("/students/reports", "Student Reports", "Student Management", ""),
+        new("/student-mgmt/homework", "Homework", "Student Management", ""),
         new("/students/ranking", "Homework Ranking", "Student Management", ""),
         new("/student-mgmt/daily-amal", "Daily Amal Report", "Student Management", ""),
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
@@ -802,10 +803,23 @@ public static class HybridMenuRoutes
             return;
         }
 
+        if (title.Equals("Homework", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Home Work", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Subject Homework", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("হোমওয়ার্ক", StringComparison.OrdinalIgnoreCase))
+        {
+            link.Route = "/student-mgmt/homework";
+            link.Ready = true;
+            return;
+        }
+
         if (lower.Contains("classbasednotice.aspx")
             || title.Equals("HW/Notice", StringComparison.OrdinalIgnoreCase)
             || title.Equals("HW / Notice", StringComparison.OrdinalIgnoreCase)
-            || title.Equals("Class Based Notice", StringComparison.OrdinalIgnoreCase))
+            || title.Equals("Class Based Notice", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("Notice", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("General Notice", StringComparison.OrdinalIgnoreCase)
+            || title.Equals("নোটিশ", StringComparison.OrdinalIgnoreCase))
         {
             link.Route = "/student-mgmt/notice";
             link.Ready = true;
@@ -1743,6 +1757,7 @@ public static class HybridMenuRoutes
         EnsureGuardianContact(tree);
         EnsureAiBilling(tree);
         EnsureStudentReports(tree);
+        EnsureSubjectHomework(tree);
         EnsureHomeworkRanking(tree);
         EnsureDailyAmalReport(tree);
         EnsureUserAccountsSummary(tree);
@@ -1905,6 +1920,8 @@ public static class HybridMenuRoutes
 
     public const string StudentReportsRoute = "/students/reports";
     private const int StudentReportsLinkId = -9601;
+    public const string SubjectHomeworkRoute = "/student-mgmt/homework";
+    private const int SubjectHomeworkLinkId = -9604;
     public const string HomeworkRankingRoute = "/students/ranking";
     private const int HomeworkRankingLinkId = -9602;
     public const string DailyAmalReportRoute = "/student-mgmt/daily-amal";
@@ -1951,6 +1968,29 @@ public static class HybridMenuRoutes
         list.Insert(list.FindIndex(x => RouteIs(x, "/students")) + 1, link);
     }
 
+    private static void EnsureSubjectHomework(MenuTreeDto tree)
+    {
+        var lists = tree.Categories
+            .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
+            .ToList();
+        if (tree.IsRegistered(SubjectHomeworkRoute)
+            || lists.Any(links => links.Any(link => RouteIs(link, SubjectHomeworkRoute))))
+            return;
+        var link = Link(SubjectHomeworkLinkId, "Homework", SubjectHomeworkRoute);
+        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, "/student-mgmt/notice")));
+        if (target is null)
+            return;
+        var at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
+        target.Insert(at + 1, link);
+        // Old combined menu title → notice-only label when still present
+        foreach (var row in target.Where(x => RouteIs(x, "/student-mgmt/notice")))
+        {
+            if (string.Equals(row.Title, "HW/Notice", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(row.Title, "HW / Notice", StringComparison.OrdinalIgnoreCase))
+                row.Title = "Notice";
+        }
+    }
+
     private static void EnsureHomeworkRanking(MenuTreeDto tree)
     {
         var lists = tree.Categories
@@ -1960,10 +2000,12 @@ public static class HybridMenuRoutes
             || lists.Any(links => links.Any(link => RouteIs(link, HomeworkRankingRoute))))
             return;
         var link = Link(HomeworkRankingLinkId, "Homework Ranking", HomeworkRankingRoute);
-        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, StudentReportsRoute) || RouteIs(x, "/student-mgmt/notice")));
+        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, SubjectHomeworkRoute) || RouteIs(x, StudentReportsRoute) || RouteIs(x, "/student-mgmt/notice")));
         if (target is null)
             return;
-        var at = target.FindIndex(x => RouteIs(x, StudentReportsRoute));
+        var at = target.FindIndex(x => RouteIs(x, SubjectHomeworkRoute));
+        if (at < 0)
+            at = target.FindIndex(x => RouteIs(x, StudentReportsRoute));
         if (at < 0)
             at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
         target.Insert(at + 1, link);

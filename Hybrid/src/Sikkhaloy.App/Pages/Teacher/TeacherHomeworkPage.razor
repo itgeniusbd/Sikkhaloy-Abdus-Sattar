@@ -1,0 +1,221 @@
+@page "/teacher/homework"
+@layout TeacherLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+
+<div class="sp-page tch-nt-page hwk-page">
+    <div class="hwk-head">
+        <h1 class="hwk-title">@Locale.T("stu.homework")</h1>
+        <button type="button" class="hwk-old @(showOld ? "is-on" : null)" @onclick="() => showOld = !showOld">
+            <span>@Locale.T("hwk.old")</span>
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="sp-empty" style="color:#b91c1c">@error</p>
+    }
+
+    <article class="tch-nt-card">
+        <h2 class="tch-nt-sec">@Locale.T("stu.class")</h2>
+        <div class="tch-nt-classes">
+            @foreach (var cls in classes)
+            {
+                var on = selected.Contains(cls.Id);
+                <label class="@(on ? "is-on" : null)">
+                    <input type="checkbox" checked="@on" @onchange="() => Toggle(cls.Id)" disabled="@busy" />
+                    <span>@cls.Name</span>
+                </label>
+            }
+        </div>
+    </article>
+
+    <article class="tch-nt-card">
+        <h2 class="tch-nt-sec">@Locale.T("hw.subject")</h2>
+        <label class="tch-nt-field">
+            <select @bind="subjectId" disabled="@busy">
+                <option value="0">@Locale.T("hw.pickSubject")</option>
+                @foreach (var s in subjects)
+                {
+                    <option value="@s.SubjectID">@s.SubjectName</option>
+                }
+            </select>
+        </label>
+        @if (subjects.Count == 0 && selected.Count > 0)
+        {
+            <p class="sp-empty">@Locale.T("hw.noSubjects")</p>
+        }
+        <label class="tch-nt-field" style="margin-top:.6rem">
+            <input type="date" @bind="assignDate" disabled="@busy" />
+        </label>
+    </article>
+
+    <article class="tch-nt-card">
+        <h2 class="tch-nt-sec">@Locale.T("hw.shortTitle")</h2>
+        <label class="tch-nt-field">
+            <input @bind="title" disabled="@busy" placeholder="@Locale.T("hw.shortTitlePh")" />
+        </label>
+    </article>
+
+    <article class="tch-nt-card">
+        <h2 class="tch-nt-sec">@Locale.T("hw.work")</h2>
+        <label class="tch-nt-field is-area">
+            <textarea rows="4" @bind="body" disabled="@busy" placeholder="@Locale.T("hw.workPh")"></textarea>
+        </label>
+    </article>
+
+    <div class="tch-nt-submit">
+        <button type="button" class="tch-nt-go" disabled="@busy" @onclick="SaveAsync">
+            @(busy ? Locale.T("stu.loading") : Locale.T("att.submit"))
+        </button>
+    </div>
+
+    @if (showHwOk)
+    {
+        <div class="hwk-ok"><span>@Locale.T("tch.hwSaved")</span></div>
+    }
+
+    @if (showOld)
+    {
+        <article class="tch-nt-card">
+            <h2 class="hwk-section-h">@Locale.T("hw.listTitle")</h2>
+            @if (subjectHomework.Count == 0)
+            {
+                <p class="sp-empty">@Locale.T("stu.empty")</p>
+            }
+            else
+            {
+                @foreach (var row in subjectHomework)
+                {
+                    <div class="hwk-card is-read">
+                        <div>
+                            <p><b>@Locale.T("hw.subject") :</b> @row.SubjectName</p>
+                            <p><b>@Locale.T("hw.shortTitle") :</b> @row.Title</p>
+                            <p><b>@Locale.T("hw.work") :</b> @row.Body</p>
+                            <p><b>@Locale.T("hwk.date") :</b> @row.AssignDate.ToString("d MMM yyyy") · @row.ClassName</p>
+                        </div>
+                    </div>
+                }
+            }
+        </article>
+    }
+</div>
+
+@if (!string.IsNullOrWhiteSpace(popupText))
+{
+    <ResultPopup Text="@popupText" Error="popupError" ErrorTitle="att.failed" OnClose="() => popupText = null" />
+}
+
+@code {
+    private readonly List<TeacherPortalOptionDto> classes = [];
+    private readonly HashSet<int> selected = [];
+    private readonly List<HomeworkSubjectOptionDto> subjects = [];
+    private readonly List<HomeworkAssignmentDto> subjectHomework = [];
+    private string title = "", body = "";
+    private int subjectId;
+    private DateTime assignDate = DateTime.Today;
+    private bool showOld, showHwOk, busy, popupError;
+    private string? error, popupText;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsTeacher) { Nav.NavigateTo(Session.HomePath, replace: true); return; }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                classes.AddRange(await Api.GetTeacherPortalClassesAsync(Session.AccessToken));
+                subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken));
+            }
+        }
+        catch { }
+    }
+
+    private async Task Toggle(int id)
+    {
+        if (!selected.Add(id))
+            selected.Remove(id);
+        await RefreshSubjectsAsync();
+    }
+
+    private async Task RefreshSubjectsAsync()
+    {
+        subjects.Clear();
+        subjectId = 0;
+        if (selected.Count == 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        try
+        {
+            subjects.AddRange(await Api.GetHomeworkSubjectsAsync(Session.AccessToken, selected.First()));
+            if (subjects.Count == 0)
+            {
+                var all = await Api.GetSubjectsAsync(Session.AccessToken);
+                subjects.AddRange(all.Select(x => new HomeworkSubjectOptionDto
+                {
+                    SubjectID = x.SubjectID,
+                    SubjectName = x.SubjectName
+                }));
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SaveAsync()
+    {
+        showHwOk = false;
+        error = popupText = null;
+        if (selected.Count == 0) { Show(Locale.T("sm.needClass"), true); return; }
+        if (subjectId <= 0) { Show(Locale.T("hw.needSubject"), true); return; }
+        if (string.IsNullOrWhiteSpace(body)) { Show(Locale.T("hw.needBody"), true); return; }
+        busy = true;
+        try
+        {
+            foreach (var classId in selected.ToList())
+            {
+                var hw = await Api.SaveHomeworkAssignmentAsync(Session.AccessToken!, new SaveHomeworkAssignmentRequest
+                {
+                    ClassID = classId,
+                    SubjectID = subjectId,
+                    Title = string.IsNullOrWhiteSpace(title) ? "Homework" : title.Trim(),
+                    Body = body.Trim(),
+                    AssignDate = assignDate
+                });
+                if (!hw.Succeeded)
+                {
+                    Show(Locale.T(hw.Error ?? "si.failed"), true);
+                    return;
+                }
+            }
+            title = body = "";
+            subjectId = 0;
+            subjectHomework.Clear();
+            subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken!));
+            showHwOk = true;
+            Show(Locale.T("tch.hwSaved"), false);
+        }
+        catch (Exception ex)
+        {
+            Show(ex.Message, true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Show(string text, bool isError)
+    {
+        popupText = text;
+        popupError = isError;
+        if (isError) error = text;
+    }
+}
