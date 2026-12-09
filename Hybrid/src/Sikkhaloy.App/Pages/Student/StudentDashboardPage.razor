@@ -57,6 +57,7 @@
         @* ── 3. Quick-action icons (unique from bottom nav) ── *@
         <div class="sp-actions">
             <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
+            <a class="sp-act" href="student/homework"><i class="is-amber">@BookIco</i><span>@Locale.T("stu.homework")</span></a>
             <a class="sp-act" href="student/notice">
                 <span class="sp-act-ico">
                     <i class="is-amber">@BellIco</i>
@@ -65,7 +66,7 @@
                         <em class="sp-nbadge">@Inbox.NoticeBadgeText</em>
                     }
                 </span>
-                <span>@Locale.T("stu.hwNotice")</span>
+                <span>@Locale.T("stu.notice")</span>
             </a>
             @if (hifzOn)
             {
@@ -88,7 +89,38 @@
             <TutorLaunchButton Student="true" NextPath="/tutors" />
         </div>
 
-        @* ── 4. Last exam ── *@
+        @* ── 4. Homework ranking ── *@
+        <article class="sp-card sp-hw-rank-card">
+            <div class="sp-card-h">
+                <h3>@TrophyIco @Locale.T("hw.rankTitle")</h3>
+                <a href="student/ranking">@Locale.T("stu.viewAll")</a>
+            </div>
+            @if (hwHome is null)
+            {
+                <p class="sp-empty">@Locale.T("stu.loading")</p>
+            }
+            else
+            {
+                <div class="sp-hw-rank-row">
+                    <a class="sp-hw-rank-pill" href="student/ranking">
+                        <small>@Locale.T("hw.rankClass")</small>
+                        <strong>@(hwHome.ClassRank is int cr ? $"#{cr}" : "—")</strong>
+                        <span>@(hwHome.ClassSize > 0 ? Locale.T("stu.outOf", hwHome.ClassSize) : "")</span>
+                    </a>
+                    <a class="sp-hw-rank-pill is-school" href="student/ranking">
+                        <small>@Locale.T("hw.rankSchool")</small>
+                        <strong>@(hwHome.SchoolRank is int sr ? $"#{sr}" : "—")</strong>
+                        <span>@(hwHome.SchoolSize > 0 ? Locale.T("stu.outOf", hwHome.SchoolSize) : "")</span>
+                    </a>
+                    <div class="sp-hw-rank-score">
+                        <small>@Locale.T("hw.scoreCombined")</small>
+                        <strong>@(hwHome.CombinedScore?.ToString("0.##") ?? "—")</strong>
+                    </div>
+                </div>
+            }
+        </article>
+
+        @* ── 5. Last exam ── *@
         <article class="sp-card">
             <div class="sp-card-h">
                 <h3>@SubIco @Locale.T("stu.lastExam")</h3>
@@ -118,7 +150,7 @@
             }
         </article>
 
-        @* ── 5. Attendance donut (left) + 4 KPI tiles (right 2×2) ── *@
+        @* ── 6. Attendance donut (left) + 4 KPI tiles (right 2×2) ── *@
         <div class="sp-att-kpi">
             <article class="sp-card sp-att-card">
                 <div class="sp-card-h">
@@ -172,7 +204,7 @@
             </div>
         </div>
 
-        @* ── 6. Today's Routine ── *@
+        @* ── 7. Today's Routine ── *@
         <article class="sp-card" style="margin-top:0.85rem">
             <div class="sp-card-h">
                 <h3>@Locale.T("stu.routine")</h3>
@@ -196,7 +228,7 @@
             }
         </article>
 
-        @* ── 7. Upcoming Exams ── *@
+        @* ── 8. Upcoming Exams ── *@
         <article class="sp-card" style="margin-top:0.85rem">
             <div class="sp-card-h">
                 <h3>@Locale.T("stu.upcoming")</h3>
@@ -260,6 +292,7 @@
     private StudentPortalDashboardDto? dash;
     private StudentPortalAccountsBundleDto? accounts;
     private StudentPortalExamDto? lastExam;
+    private StudentHomeworkHomeDto? hwHome;
     private bool loading = true;
     private bool hifzOn;
 
@@ -297,7 +330,9 @@
             var accountsTask = Api.GetStudentPortalAccountsAsync(Session.AccessToken);
             var examTask = Api.GetStudentPortalExamsAsync(Session.AccessToken);
             var upcomingTask = Api.GetStudentPortalUpcomingExamsAsync(Session.AccessToken);
+            var hwTask = Api.GetStudentHomeworkHomeAsync(Session.AccessToken);
             dash = await dashTask;
+            try { hwHome = await hwTask; } catch { hwHome = null; }
             try
             {
                 var upcoming = await upcomingTask;

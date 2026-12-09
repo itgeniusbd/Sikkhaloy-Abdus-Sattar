@@ -28798,6 +28798,23 @@ article.sid-card {
 .hwk-akhlaq-card.is-avg.is-on strong { color:#b45309; }
 .hwk-akhlaq-card.is-good.is-on { border-color:#10b981; background:#ecfdf5; }
 .hwk-akhlaq-card.is-good.is-on strong { color:#047857; }
+.sp-hw-rank-card { margin-bottom:.85rem; }
+.sp-hw-rank-row {
+  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.55rem;
+}
+.sp-hw-rank-pill, .sp-hw-rank-score {
+  display:flex; flex-direction:column; gap:.15rem; text-decoration:none;
+  border:1px solid #e2e8f0; border-radius:.85rem; padding:.7rem .75rem; background:#f8fafc;
+}
+.sp-hw-rank-pill { color:inherit; }
+.sp-hw-rank-pill.is-school { background:#eff6ff; border-color:#bfdbfe; }
+.sp-hw-rank-pill small, .sp-hw-rank-score small { font-size:.68rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.02em; }
+.sp-hw-rank-pill strong, .sp-hw-rank-score strong { font-size:1.15rem; font-weight:800; color:#0f766e; }
+.sp-hw-rank-pill.is-school strong { color:#1d4ed8; }
+.sp-hw-rank-pill span, .sp-hw-rank-score span { font-size:.72rem; color:#64748b; }
+@media (max-width:560px) {
+  .sp-hw-rank-row { grid-template-columns:1fr; }
+}
 .hwk-inst-page .hwk-bulk {
   display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .55rem;
   margin:0 0 .85rem; padding:.55rem .7rem; border:1px solid #e2e8f0; border-radius:.65rem; background:#f8fafc;
