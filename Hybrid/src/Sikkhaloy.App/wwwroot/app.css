@@ -28758,6 +28758,12 @@ article.sid-card {
 .hwk-card.is-me { border-color:#0d9488; box-shadow:0 0 0 1px #99f6e4; }
 .hwk-rank-page .mgrid tr.is-me td { background:#ecfdf5; }
 .hwk-inst-page .mgrid select, .hwk-inst-page .mgrid input[type=text] { min-width:4rem; max-width:12rem; }
+.hwk-stu-grid td.hwk-body-cell { white-space:pre-wrap; max-width:22rem; }
+.hwk-stu-grid tr.is-done td { background:#f0fdf4; }
+.hwk-done-pill {
+  display:inline-flex; align-items:center; padding:.28rem .65rem; border-radius:.5rem;
+  background:#ecfdf5; color:#047857; font-size:.78rem; font-weight:800;
+}
 .hwk-inst-page .hwk-bulk {
   display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .55rem;
   margin:0 0 .85rem; padding:.55rem .7rem; border:1px solid #e2e8f0; border-radius:.65rem; background:#f8fafc;

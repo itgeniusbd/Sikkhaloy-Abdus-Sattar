@@ -16,20 +16,59 @@
         {
             <span class="hwk-rank-pill is-school">@Locale.T("hw.mySchoolRank", sr, home.SchoolSize)</span>
         }
+        <a class="hwk-old" href="student/ranking">@Locale.T("hw.rankTitle")</a>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(error))
     {
-        <p class="sp-empty" style="color:#b91c1c">@error</p>
+        <p class="sp-empty" style="color:#b91c1c">@Locale.T(error)</p>
     }
 
-    <div class="hwk-filters">
-        <label class="hwk-field">
-            <span>@Locale.T("hwk.date")</span>
-            <input type="date" @bind="day" @bind:after="LoadAsync" />
-        </label>
-        <a class="hwk-old" href="student/ranking">@Locale.T("hw.rankTitle")</a>
-    </div>
+    <h2 class="hwk-section-h">@Locale.T("hw.todayList")</h2>
+    @if (TodayRows.Count == 0)
+    {
+        <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
+    }
+    else
+    {
+        <div class="sj-grid">
+            <table class="mgrid hwk-stu-grid">
+                <thead>
+                    <tr>
+                        <th>@Locale.T("hw.subject")</th>
+                        <th>@Locale.T("hw.shortTitle")</th>
+                        <th>@Locale.T("hw.work")</th>
+                        <th>@Locale.T("hwk.date")</th>
+                        <th>@Locale.T("hw.action")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in TodayRows)
+                    {
+                        <tr class="@(row.IsDone ? "is-done" : null)">
+                            <td>@row.SubjectName</td>
+                            <td>@row.Title</td>
+                            <td class="hwk-body-cell">@row.Body</td>
+                            <td>@row.AssignDate.ToString("d MMM")</td>
+                            <td>
+                                @if (row.IsDone)
+                                {
+                                    <span class="hwk-done-pill">@Locale.T("hw.done")</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="acc-btn acc-btn-primary" disabled="@busy"
+                                            @onclick="() => SubmitDoneAsync(row)">
+                                        @Locale.T("hw.submitDone")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 
     <article class="attm-card hwk-amal-card">
         <h2 class="hwk-section-h">@Locale.T("hw.amalTitle")</h2>
@@ -57,41 +96,46 @@
         <button type="button" class="tch-nt-go" disabled="@busy" @onclick="SaveAmalAsync">@Locale.T("att.submit")</button>
     </article>
 
-    <h2 class="hwk-section-h">@Locale.T("hw.todayList")</h2>
-    @if (TodayRows.Count == 0)
+    @if (OldRows.Count > 0)
     {
-        <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
-    }
-    else
-    {
-        @foreach (var row in TodayRows)
-        {
-            <article class="hwk-card @(row.IsDone ? "is-read" : null)">
-                <div>
-                    <p><b>@Locale.T("hw.subject") :</b> @row.SubjectName</p>
-                    <p><b>@Locale.T("hw.shortTitle") :</b> @row.Title</p>
-                    <p><b>@Locale.T("hw.work") :</b> @row.Body</p>
-                </div>
-                <label class="rc-print-opt">
-                    <input type="checkbox" checked="@row.IsDone" disabled="@busy"
-                           @onchange="e => ToggleDoneAsync(row, e)" />
-                    <span>@Locale.T("hw.done")</span>
-                </label>
-            </article>
-        }
+        <h2 class="hwk-section-h">@Locale.T("hwk.old")</h2>
+        <div class="sj-grid">
+            <table class="mgrid hwk-stu-grid">
+                <thead>
+                    <tr>
+                        <th>@Locale.T("hw.subject")</th>
+                        <th>@Locale.T("hw.work")</th>
+                        <th>@Locale.T("hwk.date")</th>
+                        <th>@Locale.T("hw.action")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in OldRows.Take(30))
+                    {
+                        <tr class="@(row.IsDone ? "is-done" : null)">
+                            <td>@row.SubjectName</td>
+                            <td class="hwk-body-cell">@row.Title — @row.Body</td>
+                            <td>@row.AssignDate.ToString("d MMM yyyy")</td>
+                            <td>
+                                @if (row.IsDone)
+                                {
+                                    <span class="hwk-done-pill">@Locale.T("hw.done")</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="acc-btn acc-btn-primary" disabled="@busy"
+                                            @onclick="() => SubmitDoneAsync(row)">
+                                        @Locale.T("hw.submitDone")
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     }
 
-    <h2 class="hwk-section-h">@Locale.T("hwk.old")</h2>
-    @foreach (var row in OldRows.Take(20))
-    {
-        <article class="hwk-card is-read">
-            <div>
-                <p><b>@row.SubjectName</b> · @row.AssignDate.ToString("d MMM")</p>
-                <p>@row.Title — @row.Body</p>
-                <small>@(row.IsDone ? Locale.T("hw.done") : Locale.T("hw.pending"))</small>
-            </div>
-        </article>
-    }
     @if (home.ArchiveNotices.Count > 0)
     {
         <h2 class="hwk-section-h">@Locale.T("hw.archiveOld")</h2>
@@ -111,12 +155,13 @@
 @code {
     private StudentHomeworkHomeDto home = new();
     private GuardianAmalDto amal = new() { LogDate = DateTime.Today };
-    private DateTime day = DateTime.Today;
+    private readonly DateTime day = DateTime.Today;
     private bool busy;
     private string? error;
 
     private IReadOnlyList<HomeworkAssignmentDto> TodayRows =>
-        home.Assignments.Where(x => x.AssignDate.Date == day.Date).ToList();
+        home.Assignments.Where(x => x.AssignDate.Date == day.Date)
+            .OrderBy(x => x.SubjectName).ThenBy(x => x.Title).ToList();
 
     private IReadOnlyList<HomeworkAssignmentDto> OldRows =>
         home.Assignments.Where(x => x.AssignDate.Date < day.Date)
@@ -152,21 +197,23 @@
         }
     }
 
-    private async Task ToggleDoneAsync(HomeworkAssignmentDto row, ChangeEventArgs e)
+    private async Task SubmitDoneAsync(HomeworkAssignmentDto row)
     {
-        var done = e.Value is true or "true";
+        if (row.IsDone || busy)
+            return;
         busy = true;
+        error = null;
         try
         {
             var result = await Api.SaveHomeworkDoneAsync(Session.AccessToken!, new HomeworkDoneRequest
             {
                 AssignmentID = row.AssignmentID,
-                IsDone = done
+                IsDone = true
             });
             if (result.Succeeded)
-                row.IsDone = done;
+                row.IsDone = true;
             else
-                error = Locale.T(result.Error ?? "si.failed");
+                error = result.Error ?? "si.failed";
         }
         catch (Exception ex)
         {
@@ -196,7 +243,7 @@
                 Note = amal.Note
             });
             if (!result.Succeeded)
-                error = Locale.T(result.Error ?? "si.failed");
+                error = result.Error ?? "si.failed";
             else
                 await LoadAsync();
         }
