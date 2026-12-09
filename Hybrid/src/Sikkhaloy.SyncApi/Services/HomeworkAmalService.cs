@@ -444,7 +444,7 @@ INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.Hybrid_Daily_Institute_Report AS r
     ON r.SchoolID = sc.SchoolID AND r.StudentID = sc.StudentID AND r.ReportDate = @ReportDate
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID
-  AND sc.ClassID = @ClassID AND ISNULL(sc.IsActive, 1) = 1
+  AND sc.ClassID = @ClassID AND st.Status = N'Active'
 ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
 """, con);
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -581,7 +581,7 @@ SELECT sc.StudentID, sc.StudentClassID, sc.ClassID,
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
-WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND ISNULL(sc.IsActive, 1) = 1
+WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND st.Status = N'Active'
 """;
         if (scope == "class")
             studentSql += " AND sc.ClassID = @ClassID";
@@ -864,9 +864,11 @@ WHERE SchoolID = @SchoolID AND StudentID = @StudentID AND LogDate = @LogDate
         SqlConnection con, SessionSnapshot session, CancellationToken ct)
     {
         await using var cmd = new SqlCommand("""
-SELECT TOP 1 ClassID FROM dbo.StudentsClass
-WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID AND StudentID = @StudentID
-ORDER BY CASE WHEN ISNULL(IsActive, 1) = 1 THEN 0 ELSE 1 END, StudentClassID DESC
+SELECT TOP 1 sc.ClassID
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
+WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND sc.StudentID = @StudentID
+ORDER BY CASE WHEN st.Status = N'Active' THEN 0 ELSE 1 END, sc.StudentClassID DESC
 """, con);
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
         cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
