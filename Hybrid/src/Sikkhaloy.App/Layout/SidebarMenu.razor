@@ -131,14 +131,26 @@
 
     private void FollowCurrentPath()
     {
-        var match = (Menu.Categories ?? []).FirstOrDefault(ContainsPath);
+        // Prefer the longest matching menu href so /students/ranking opens Student Management
+        // (which owns that leaf), not Student Information which only has the parent /students.
+        var match = (Menu.Categories ?? [])
+            .Select(c => (Category: c, Score: BestMatchLength(c)))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .Select(x => x.Category)
+            .FirstOrDefault();
         openGroup = match?.Name;
         if (match is null)
         {
             openSubKey = null;
             return;
         }
-        var sub = (match.Subs ?? []).FirstOrDefault(s => ContainsPath(s.Links ?? []));
+        var sub = (match.Subs ?? [])
+            .Select(s => (Sub: s, Score: MatchLength(s.Links ?? [])))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .Select(x => x.Sub)
+            .FirstOrDefault();
         openSubKey = sub is null ? null : SubKey(match, sub);
     }
 
@@ -174,16 +186,33 @@
 
     private static string? LinkClass(MenuLinkDto link) => link.Ready ? null : "soon-link";
 
-    private bool ContainsPath(MenuCategoryDto category) =>
-        ContainsPath(category.Links ?? []) || (category.Subs ?? []).Any(sub => ContainsPath(sub.Links ?? []));
+    private bool ContainsPath(MenuCategoryDto category) => BestMatchLength(category) > 0;
 
-    private bool ContainsPath(IEnumerable<MenuLinkDto> links)
+    private bool ContainsPath(IEnumerable<MenuLinkDto> links) => MatchLength(links) > 0;
+
+    private int BestMatchLength(MenuCategoryDto category)
+    {
+        var direct = MatchLength(category.Links ?? []);
+        var nested = (category.Subs ?? []).Select(s => MatchLength(s.Links ?? [])).DefaultIfEmpty(0).Max();
+        return Math.Max(direct, nested);
+    }
+
+    private int MatchLength(IEnumerable<MenuLinkDto> links)
     {
         var path = CurrentPath;
         if (string.IsNullOrWhiteSpace(path))
-            return false;
-        return links.Any(link => Href(link).Equals(path, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(Href(link) + "/", StringComparison.OrdinalIgnoreCase));
+            return 0;
+        var best = 0;
+        foreach (var link in links)
+        {
+            var href = Href(link);
+            if (string.IsNullOrWhiteSpace(href))
+                continue;
+            if (href.Equals(path, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(href + "/", StringComparison.OrdinalIgnoreCase))
+                best = Math.Max(best, href.Length);
+        }
+        return best;
     }
 
     private static MarkupString Icon(string name)

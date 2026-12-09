@@ -399,7 +399,7 @@ public static class HybridMenuRoutes
         new("/ai/billing", "AI Balance & Packs", "SMS", ""),
         new("/students/reports", "Student Reports", "Student Management", ""),
         new("/student-mgmt/homework", "Homework", "Student Management", ""),
-        new("/students/ranking", "Homework Ranking", "Student Management", ""),
+        new("/student-mgmt/ranking", "Homework Ranking", "Student Management", ""),
         new("/student-mgmt/daily-amal", "Daily Amal Report", "Student Management", ""),
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
         new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
@@ -1922,7 +1922,7 @@ public static class HybridMenuRoutes
     private const int StudentReportsLinkId = -9601;
     public const string SubjectHomeworkRoute = "/student-mgmt/homework";
     private const int SubjectHomeworkLinkId = -9604;
-    public const string HomeworkRankingRoute = "/students/ranking";
+    public const string HomeworkRankingRoute = "/student-mgmt/ranking";
     private const int HomeworkRankingLinkId = -9602;
     public const string DailyAmalReportRoute = "/student-mgmt/daily-amal";
     private const int DailyAmalReportLinkId = -9603;
