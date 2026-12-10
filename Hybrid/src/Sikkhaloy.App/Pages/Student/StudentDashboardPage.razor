@@ -1,10 +1,13 @@
 @page "/student"
 @layout StudentLayout
 @inherits LocaleAwareComponent
+@implements IAsyncDisposable
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
 @inject StudentNoticeInbox Inbox
+@inject PushInbox PushInbox
+@inject IJSRuntime JS
 
 <div class="sp-dash">
     <InstallAppButton Variant="card" />
@@ -78,36 +81,16 @@
             <span class="sp-hero-badge">@ShortClass(dash)</span>
         </section>
 
-        @* ── 3. Quick-action icons (unique from bottom nav) ── *@
-        <div class="sp-actions">
-            <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
-            <a class="sp-act" href="student/homework"><i class="is-amber">@BookIco</i><span>@Locale.T("stu.homework")</span></a>
-            <a class="sp-act" href="student/notifications?tab=notice">
-                <span class="sp-act-ico">
-                    <i class="is-amber">@BellIco</i>
-                    @if (Inbox.NoticeUnread > 0)
-                    {
-                        <em class="sp-nbadge">@Inbox.NoticeBadgeText</em>
-                    }
-                </span>
-                <span>@Locale.T("stu.notice")</span>
-            </a>
-            @if (hifzOn)
-            {
-                <a class="sp-act" href="student/hifz"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.dashTitle")</span></a>
-            }
-            <a class="sp-act" href="student/report">
-                <span class="sp-act-ico">
-                    <i class="is-purple">@ReportIco</i>
-                    @if (Inbox.ReportUnread > 0)
-                    {
-                        <em class="sp-nbadge">@Inbox.ReportBadgeText</em>
-                    }
-                </span>
-                <span>@Locale.T("stu.report")</span>
-            </a>
-            <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.menuFeedback")</span></a>
-            <a class="sp-act" href="student/results"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
+        @* ── 3. Quick-link marquee: every student menu link (sidebar order, no logout), seamless loop ── *@
+        <div class="sp-marquee" @ref="marqueeEl" role="region" aria-label="@Locale.T("stu.navDash")">
+            <div class="sp-mq-track">
+                <div class="sp-mq-set">
+                    @QuickTiles(false)
+                </div>
+                <div class="sp-mq-set" data-copy="1" aria-hidden="true">
+                    @QuickTiles(true)
+                </div>
+            </div>
         </div>
         <div class="sp-tutor-banner">
             <TutorLaunchButton Student="true" NextPath="/tutors" />
@@ -313,6 +296,7 @@
         if (!Session.IsStudent) { Nav.NavigateTo(Session.HomePath, replace: true); return; }
 
         Inbox.Changed += OnInboxChanged;
+        PushInbox.Changed += OnPushInboxChanged;
         if (ChildPicker is not null)
             ChildPicker.Changed += OnChildPickerChanged;
         dash = await Api.PeekStudentPortalDashboardAsync();
@@ -413,9 +397,90 @@
 
     private void OnChildPickerChanged() => _ = InvokeAsync(StateHasChanged);
 
-    public override void Dispose()
+    private RenderFragment QuickTiles(bool copy) => @<text>
+        <a class="sp-act sp-mq-tile" href="student" tabindex="@(copy ? -1 : null)"><i class="is-indigo">@MqDashIco</i><span>@Locale.T("stu.navDash")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/attendance" tabindex="@(copy ? -1 : null)"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/homework" tabindex="@(copy ? -1 : null)"><i class="is-amber">@BookIco</i><span>@Locale.T("stu.homework")</span></a>
+        @if (hifzOn)
+        {
+            <a class="sp-act sp-mq-tile" href="student/hifz" tabindex="@(copy ? -1 : null)"><i class="is-green">@HifzIco</i><span>@Locale.T("hifz.dashTitle")</span></a>
+        }
+        <a class="sp-act sp-mq-tile" href="student/accounts" tabindex="@(copy ? -1 : null)"><i class="is-teal">@MqAccIco</i><span>@Locale.T("stu.accounts")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/notifications" tabindex="@(copy ? -1 : null)">
+            <span class="sp-act-ico">
+                <i class="is-amber">@BellIco</i>
+                @if (PushInbox.UnreadCount > 0)
+                {
+                    <em class="sp-nbadge">@PushInbox.BadgeText</em>
+                }
+            </span>
+            <span>@Locale.T("ntf.title")</span>
+        </a>
+        <a class="sp-act sp-mq-tile" href="student/profile" tabindex="@(copy ? -1 : null)"><i class="is-blue">@MqUserIco</i><span>@Locale.T("stu.menuProfile")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/results" tabindex="@(copy ? -1 : null)"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/report" tabindex="@(copy ? -1 : null)">
+            <span class="sp-act-ico">
+                <i class="is-purple">@ReportIco</i>
+                @if (Inbox.ReportUnread > 0)
+                {
+                    <em class="sp-nbadge">@Inbox.ReportBadgeText</em>
+                }
+            </span>
+            <span>@Locale.T("stu.report")</span>
+        </a>
+        <a class="sp-act sp-mq-tile" href="student/routine" tabindex="@(copy ? -1 : null)"><i class="is-orange">@MqTimeIco</i><span>@Locale.T("stu.classRoutine")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/exam-routine" tabindex="@(copy ? -1 : null)"><i class="is-indigo">@MqExamIco</i><span>@Locale.T("stu.examRoutine")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/sms" tabindex="@(copy ? -1 : null)"><i class="is-teal">@MqMailIco</i><span>@Locale.T("stu.sms")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/ranking" tabindex="@(copy ? -1 : null)"><i class="is-amber">@TrophyIco</i><span>@Locale.T("stu.rankTitle")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/feedback" tabindex="@(copy ? -1 : null)"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.menuFeedback")</span></a>
+        <a class="sp-act sp-mq-tile" href="student/password" tabindex="@(copy ? -1 : null)"><i class="is-purple">@MqLockIco</i><span>@Locale.T("stu.password")</span></a>
+    </text>;
+
+    private static readonly MarkupString MqDashIco = ActIcon("""<rect x="3.2" y="3.2" width="7.6" height="7.6" rx="2" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="3.2" width="7.6" height="7.6" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="3.2" y="13.2" width="7.6" height="7.6" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.2" y="13.2" width="7.6" height="7.6" rx="2" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.8"/>""");
+    private static readonly MarkupString MqAccIco = ActIcon("""<circle cx="12" cy="12" r="8.6" fill="currentColor" opacity=".2"/><circle cx="12" cy="12" r="8.6" stroke="currentColor" stroke-width="1.8"/><path d="M12 6.8v10.4M14.8 8.8h-4.2a1.9 1.9 0 0 0 0 3.8h2.8a1.9 1.9 0 1 1 0 3.8H9.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>""");
+    private static readonly MarkupString MqUserIco = ActIcon("""<circle cx="12" cy="8.4" r="3.6" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.8"/><path d="M5 19.6a7 7 0 0 1 14 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>""");
+    private static readonly MarkupString MqTimeIco = ActIcon("""<circle cx="12" cy="12.2" r="8.2" fill="currentColor" opacity=".2" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2v4.3l3 1.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
+    private static readonly MarkupString MqExamIco = ActIcon("""<rect x="5" y="3.5" width="14" height="17" rx="2.2" fill="currentColor" opacity=".2" stroke="currentColor" stroke-width="1.8"/><path d="M9 3.5v2.6h6V3.5M8.4 11h7.2M8.4 14.6h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
+    private static readonly MarkupString MqMailIco = ActIcon("""<rect x="3.4" y="5.4" width="17.2" height="13.2" rx="2.2" fill="currentColor" opacity=".2" stroke="currentColor" stroke-width="1.8"/><path d="m5 8 7 5 7-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>""");
+    private static readonly MarkupString MqLockIco = ActIcon("""<rect x="5.2" y="10.5" width="13.6" height="9.3" rx="2" fill="currentColor" opacity=".2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>""");
+
+    private ElementReference marqueeEl;
+    private IJSObjectReference? marqueeModule;
+    private bool marqueeStarted;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (dash is null || marqueeStarted)
+            return;
+        try
+        {
+            marqueeModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/student-marquee.js?v=1");
+            await marqueeModule.InvokeVoidAsync("start", marqueeEl);
+            marqueeStarted = true;
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void OnPushInboxChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
     {
         Inbox.Changed -= OnInboxChanged;
+        PushInbox.Changed -= OnPushInboxChanged;
+        if (marqueeModule is not null)
+        {
+            try
+            {
+                await marqueeModule.InvokeVoidAsync("dispose", marqueeEl);
+                await marqueeModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+            catch (ObjectDisposedException) { }
+            marqueeModule = null;
+        }
         if (ChildPicker is not null)
             ChildPicker.Changed -= OnChildPickerChanged;
         base.Dispose();

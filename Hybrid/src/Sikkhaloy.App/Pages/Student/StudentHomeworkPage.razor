@@ -27,7 +27,12 @@
     <h2 class="hwk-section-h">@Locale.T("hw.todayList")</h2>
     @if (TodayRows.Count == 0)
     {
-        <article class="attm-card"><p class="sp-empty">@Locale.T("stu.empty")</p></article>
+        <article class="attm-card hwk-empty-card">
+            <div class="hwk-empty">
+                <span class="hwk-empty-ico" aria-hidden="true">@EmptyBookIco</span>
+                <p>@Locale.T("stu.empty")</p>
+            </div>
+        </article>
     }
     else
     {
@@ -70,39 +75,81 @@
         </div>
     }
 
-    <article class="attm-card hwk-amal-card">
-        <h2 class="hwk-section-h">@Locale.T("hw.amalTitle")</h2>
-        <p class="muted">@Locale.T("hw.amalHint")</p>
-        <div class="hwk-waqt-bar">
-            <button type="button" class="hwk-waqt-all" disabled="@busy" @onclick="MarkAllWaqt">@Locale.T("hw.waqtAll")</button>
+    <article class="attm-card hwk-amal-card hwk-amal-premium">
+        <header class="hwk-amal-head">
+            <span class="hwk-amal-head-ico" aria-hidden="true">@MosqueIco</span>
+            <div class="hwk-amal-head-txt">
+                <h2 class="hwk-section-h">@Locale.T("hw.amalTitle")</h2>
+                <p class="hwk-amal-sub">@Locale.T("hw.amalHint")</p>
+            </div>
+            <button type="button"
+                    class="hwk-waqt-chip @(AllWaqtChecked ? "is-on" : null)"
+                    disabled="@busy"
+                    aria-pressed="@(AllWaqtChecked ? "true" : "false")"
+                    @onclick="ToggleAllWaqt">
+                <span class="hwk-waqt-chip-tick" aria-hidden="true">@CheckSmallIco</span>
+                <span>@Locale.T("hw.waqtAll")</span>
+            </button>
+        </header>
+
+        <div class="hwk-waqt hwk-waqt-grid" role="group">
+            <label class="hwk-waqt-pill @(amal.Fajr ? "is-on" : null)">
+                <input type="checkbox" @bind="amal.Fajr" disabled="@busy" />
+                <span class="hwk-waqt-dot" aria-hidden="true">@CheckSmallIco</span>
+                <span class="hwk-waqt-name">@Locale.T("hw.fajr")</span>
+            </label>
+            <label class="hwk-waqt-pill @(amal.Zuhr ? "is-on" : null)">
+                <input type="checkbox" @bind="amal.Zuhr" disabled="@busy" />
+                <span class="hwk-waqt-dot" aria-hidden="true">@CheckSmallIco</span>
+                <span class="hwk-waqt-name">@Locale.T("hw.zuhr")</span>
+            </label>
+            <label class="hwk-waqt-pill @(amal.Asr ? "is-on" : null)">
+                <input type="checkbox" @bind="amal.Asr" disabled="@busy" />
+                <span class="hwk-waqt-dot" aria-hidden="true">@CheckSmallIco</span>
+                <span class="hwk-waqt-name">@Locale.T("hw.asr")</span>
+            </label>
+            <label class="hwk-waqt-pill @(amal.Maghrib ? "is-on" : null)">
+                <input type="checkbox" @bind="amal.Maghrib" disabled="@busy" />
+                <span class="hwk-waqt-dot" aria-hidden="true">@CheckSmallIco</span>
+                <span class="hwk-waqt-name">@Locale.T("hw.maghrib")</span>
+            </label>
+            <label class="hwk-waqt-pill @(amal.Isha ? "is-on" : null)">
+                <input type="checkbox" @bind="amal.Isha" disabled="@busy" />
+                <span class="hwk-waqt-dot" aria-hidden="true">@CheckSmallIco</span>
+                <span class="hwk-waqt-name">@Locale.T("hw.isha")</span>
+            </label>
         </div>
-        <div class="hwk-waqt">
-            <label><input type="checkbox" @bind="amal.Fajr" /> @Locale.T("hw.fajr")</label>
-            <label><input type="checkbox" @bind="amal.Zuhr" /> @Locale.T("hw.zuhr")</label>
-            <label><input type="checkbox" @bind="amal.Asr" /> @Locale.T("hw.asr")</label>
-            <label><input type="checkbox" @bind="amal.Maghrib" /> @Locale.T("hw.maghrib")</label>
-            <label><input type="checkbox" @bind="amal.Isha" /> @Locale.T("hw.isha")</label>
-        </div>
-        <div class="hwk-field">
-            <span>@Locale.T("hw.akhlaq")</span>
-            <div class="hwk-akhlaq-cards" role="group" aria-label="@Locale.T("hw.akhlaq")">
+
+        <div class="hwk-field hwk-akhlaq-field">
+            <span class="hwk-field-label">@LevelIco @Locale.T("hw.akhlaq")</span>
+            <div class="hwk-akhlaq-cards hwk-akhlaq-premium" role="group" aria-label="@Locale.T("hw.akhlaq")">
                 @foreach (var level in AkhlaqLevels)
                 {
+                    var on = amal.AkhlaqScore == level;
                     <button type="button"
-                            class="hwk-akhlaq-card @LevelClass(level) @(amal.AkhlaqScore == level ? "is-on" : null)"
+                            class="hwk-akhlaq-card @LevelClass(level) @(on ? "is-on" : null)"
                             disabled="@busy"
+                            aria-pressed="@(on ? "true" : "false")"
                             @onclick="() => amal.AkhlaqScore = level">
-                        <strong>@Locale.T(LevelKey(level))</strong>
-                        <small>@Locale.T(LevelHintKey(level))</small>
+                        <span class="hwk-akhlaq-ico" aria-hidden="true">@AkhlaqIco(level)</span>
+                        <span class="hwk-akhlaq-txt">
+                            <strong>@Locale.T(LevelKey(level))</strong>
+                            <small>@Locale.T(LevelHintKey(level))</small>
+                        </span>
+                        <span class="hwk-akhlaq-check" aria-hidden="true">@CheckSmallIco</span>
                     </button>
                 }
             </div>
         </div>
-        <label class="hwk-field">
-            <span>@Locale.T("hw.note")</span>
-            <input type="text" @bind="amal.Note" />
+
+        <label class="hwk-field hwk-note-field">
+            <span class="hwk-field-label">@NoteIco @Locale.T("hw.note")</span>
+            <textarea rows="3" @bind="amal.Note" disabled="@busy"></textarea>
         </label>
-        <button type="button" class="tch-nt-go" disabled="@busy" @onclick="SaveAmalAsync">@Locale.T("hw.saveAmal")</button>
+
+        <button type="button" class="tch-nt-go hwk-amal-save" disabled="@busy" @onclick="SaveAmalAsync">
+            @SaveIco <span>@Locale.T("hw.saveAmal")</span>
+        </button>
     </article>
 
     @if (OldRows.Count > 0)
@@ -270,14 +317,41 @@
         }
     }
 
-    private void MarkAllWaqt()
+    private bool AllWaqtChecked => amal.Fajr && amal.Zuhr && amal.Asr && amal.Maghrib && amal.Isha;
+
+    // «সব ওয়াক্ত» chip: tick all five; tap again when all are ticked to clear them.
+    private void ToggleAllWaqt()
     {
-        amal.Fajr = true;
-        amal.Zuhr = true;
-        amal.Asr = true;
-        amal.Maghrib = true;
-        amal.Isha = true;
+        var next = !AllWaqtChecked;
+        amal.Fajr = next;
+        amal.Zuhr = next;
+        amal.Asr = next;
+        amal.Maghrib = next;
+        amal.Isha = next;
     }
+
+    private static MarkupString SvgIcon24(string inner) =>
+        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private static readonly MarkupString CheckSmallIco = SvgIcon24("""<path d="m5 12.5 4.5 4.5L19 7.5" stroke-width="2.4"/>""");
+    private static readonly MarkupString MosqueIco = SvgIcon24("""<path d="M12 2.8c1.8 1.6 4.6 3 4.6 5.6a4.6 4.6 0 0 1-9.2 0c0-2.6 2.8-4 4.6-5.6Z"/><path d="M4.5 21v-7.2a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2V21M3 21h18M10 21v-3.5a2 2 0 0 1 4 0V21"/>""");
+    private static readonly MarkupString LevelIco = SvgIcon24("""<path d="M12 3.5 14.6 9h5.9l-4.8 3.6 1.8 5.9L12 15l-5.5 3.5 1.8-5.9L3.5 9h5.9Z"/>""");
+    private static readonly MarkupString NoteIco = SvgIcon24("""<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m14 8 3 3"/>""");
+    private static readonly MarkupString SaveIco = SvgIcon24("""<path d="M5 3.5h11l3 3V20a.5.5 0 0 1-.5.5h-13A.5.5 0 0 1 5 20V3.5Z"/><path d="M8 3.5v5h7v-5M8 20v-6h8v6"/>""");
+    private static readonly MarkupString EmptyBookIco = SvgIcon24("""<path d="M12 6.5C10.2 5.2 7.8 4.6 4 4.6v13c3.8 0 6.2.6 8 1.9 1.8-1.3 4.2-1.9 8-1.9v-13c-3.8 0-6.2.6-8 1.9Z"/><path d="M12 6.5v13"/>""");
+
+    private static readonly MarkupString AkhlaqVeryBadIco = SvgIcon24("""<circle cx="12" cy="12" r="8.5"/><path d="M9 9.5h.01M15 9.5h.01M8.8 15.8a4 4 0 0 1 6.4 0"/>""");
+    private static readonly MarkupString AkhlaqBadIco = SvgIcon24("""<path d="M4 16.5a8.5 8.5 0 0 1 16 0"/><path d="M12 16.5 16 10.5"/><path d="M3 19.5h18"/>""");
+    private static readonly MarkupString AkhlaqAvgIco = SvgIcon24("""<circle cx="12" cy="12" r="8.5"/><path d="M9 9.5h.01M15 9.5h.01M9 15h6"/>""");
+    private static readonly MarkupString AkhlaqGoodIco = SvgIcon24("""<circle cx="12" cy="12" r="8.5"/><path d="M9 9.5h.01M15 9.5h.01M8.5 13.8a4 4 0 0 0 7 0"/>""");
+
+    private static MarkupString AkhlaqIco(int level) => level switch
+    {
+        1 => AkhlaqVeryBadIco,
+        2 => AkhlaqBadIco,
+        3 => AkhlaqAvgIco,
+        _ => AkhlaqGoodIco
+    };
 
     private static string LevelKey(int level) => level switch
     {
