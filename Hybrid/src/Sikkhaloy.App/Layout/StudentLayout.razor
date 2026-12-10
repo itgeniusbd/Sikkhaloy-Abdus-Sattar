@@ -19,6 +19,7 @@
 else
 {
 <CascadingValue Name="AppLang" Value="@Locale.Code" IsFixed="false">
+<CascadingValue TValue="StudentChildPicker" Value="childPicker" IsFixed="true">
 <div class="sp-app @(menuOpen ? "is-open" : null) @(sidebarHidden ? "hide-sidebar" : null)">
     <header class="sp-top">
         <button type="button" class="sp-menu-btn is-mobile" aria-label="@Locale.T("nav.menu")" @onclick="ToggleMenu">
@@ -53,16 +54,33 @@ else
                 }
             </a>
             <LanguageSwitch />
-            <a class="sp-avatar" href="student/profile" title="@Locale.T("stu.profile")">
-                @if (!string.IsNullOrWhiteSpace(photoUrl))
-                {
-                    <img src="@photoUrl" alt="" />
-                }
-                else
-                {
-                    @Initials
-                }
-            </a>
+            @if (siblings.Count > 0)
+            {
+                <button type="button" class="sp-avatar is-switch" title="@Locale.T("stu.switchChild")" aria-label="@Locale.T("stu.switchChild")" aria-haspopup="dialog" @onclick="OpenChildPickerAsync">
+                    @if (!string.IsNullOrWhiteSpace(photoUrl))
+                    {
+                        <img src="@photoUrl" alt="" />
+                    }
+                    else
+                    {
+                        @Initials
+                    }
+                    <span class="sp-avatar-swap" aria-hidden="true">@SwapIco</span>
+                </button>
+            }
+            else
+            {
+                <a class="sp-avatar" href="student/profile" title="@Locale.T("stu.profile")">
+                    @if (!string.IsNullOrWhiteSpace(photoUrl))
+                    {
+                        <img src="@photoUrl" alt="" />
+                    }
+                    else
+                    {
+                        @Initials
+                    }
+                </a>
+            }
         </div>
     </header>
     <div class="sp-body">
@@ -84,19 +102,6 @@ else
                     }
                 </select>
             </label>
-            @if (siblings.Count > 0)
-            {
-                <label class="sp-year-side">
-                    <span>@Locale.T("stu.switchChild")</span>
-                    <select value="@ChildValue" @onchange="OnChildSelected" disabled="@childBusy">
-                        <option value="@ChildValue">@ChildLabel(Session.Current?.DisplayName, Session.Current?.ClassName, Session.Current?.SectionName)</option>
-                        @foreach (var sib in siblings)
-                        {
-                            <option value="@sib.StudentID">@ChildLabel(sib.Name, sib.ClassName, sib.SectionName)</option>
-                        }
-                    </select>
-                </label>
-            }
             <NavLink href="student" Match="NavLinkMatch.All" @onclick="CloseMenu">@DashIco @Locale.T("stu.navDash")</NavLink>
             <NavLink href="student/attendance" @onclick="CloseMenu">@CalIco @Locale.T("stu.attendance")</NavLink>
             <NavLink href="student/homework" @onclick="CloseMenu">@AcadIco @Locale.T("stu.homework")</NavLink>
@@ -144,6 +149,59 @@ else
         <NavLink href="student/more">@MoreIco @Locale.T("stu.navMore")</NavLink>
     </nav>
 </div>
+@if (childPickerOpen)
+{
+    <div class="sp-sheet-back" @onclick="CloseChildPickerAsync">
+        <div class="sp-sheet sp-child-sheet" role="dialog" aria-modal="true" aria-label="@Locale.T("stu.switchChild")" @onclick:stopPropagation="true">
+            <div class="sp-sheet-grip" aria-hidden="true"></div>
+            <div class="sp-sheet-head">
+                <strong class="sp-sheet-title">
+                    @PeopleIco
+                    <span>@Locale.T("stu.switchChild")</span>
+                </strong>
+                <button type="button" class="sp-sheet-x" @onclick="CloseChildPickerAsync" aria-label="@Locale.T("stu.close")">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="sp-child-grid">
+                <button type="button" class="sp-child-card is-current" disabled="@childBusy" @onclick="CloseChildPickerAsync">
+                    <span class="sp-child-photo">
+                        @if (!string.IsNullOrWhiteSpace(photoUrl))
+                        {
+                            <img src="@photoUrl" alt="" />
+                        }
+                        else
+                        {
+                            @Initials
+                        }
+                        <span class="sp-child-check" aria-hidden="true">@CheckIco</span>
+                    </span>
+                    <strong class="sp-child-name">@Session.Current?.DisplayName</strong>
+                    <small class="sp-child-meta">@ChildMeta(Session.Current?.StudentCode, Session.Current?.ClassName, Session.Current?.SectionName)</small>
+                    <em class="sp-child-tag">@Locale.T("stu.childCurrent")</em>
+                </button>
+                @foreach (var sib in siblings)
+                {
+                    <button type="button" class="sp-child-card" disabled="@childBusy" @onclick="() => SwitchChildAsync(sib.StudentID)">
+                        <span class="sp-child-photo">
+                            @if (!string.IsNullOrWhiteSpace(sib.PhotoDataUrl))
+                            {
+                                <img src="@sib.PhotoDataUrl" alt="" />
+                            }
+                            else
+                            {
+                                @NameInitials(sib.Name)
+                            }
+                        </span>
+                        <strong class="sp-child-name">@sib.Name</strong>
+                        <small class="sp-child-meta">@ChildMeta(sib.StudentCode, sib.ClassName, sib.SectionName)</small>
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+</CascadingValue>
 </CascadingValue>
 }
 
@@ -164,13 +222,28 @@ else
     private IReadOnlyList<StudentSiblingDto> siblings = [];
     private bool childBusy;
 
-    private int ChildValue => Session.Current?.StudentID ?? 0;
+    private readonly StudentChildPicker childPicker = new();
+    private bool childPickerOpen;
+    private IJSObjectReference? overlayModule;
+    private DotNetObjectReference<StudentLayout>? overlayRef;
+    private const string ChildOverlayKey = "child-picker";
 
-    private static string ChildLabel(string? name, string? className, string? sectionName)
+    private static string ChildMeta(string? code, string? className, string? sectionName)
     {
-        var detail = string.Join(" ", new[] { className, sectionName }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
-        var who = string.IsNullOrWhiteSpace(name) ? "-" : name.Trim();
-        return detail.Length == 0 ? who : $"{who} ({detail})";
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(code)) parts.Add(code.Trim());
+        var cls = string.Join(" ", new[] { className, sectionName }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+        if (cls.Length > 0) parts.Add(cls);
+        return string.Join(" • ", parts);
+    }
+
+    private static string NameInitials(string? name)
+    {
+        var text = (name ?? "").Trim();
+        if (text.Length == 0) return "S";
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) return parts[0][..1].ToUpperInvariant();
+        return (parts[0][..1] + parts[^1][..1]).ToUpperInvariant();
     }
 
     private async Task LoadSiblingsAsync()
@@ -179,6 +252,7 @@ else
         {
             var list = await Api.GetStudentSiblingsAsync(Session.AccessToken);
             siblings = list;
+            childPicker.SetAvailable(siblings.Count > 0);
             await InvokeAsync(StateHasChanged);
         }
         catch
@@ -187,11 +261,59 @@ else
         }
     }
 
-    private async Task OnChildSelected(ChangeEventArgs e)
+    private async Task<IJSObjectReference?> OverlayModuleAsync()
+    {
+        try
+        {
+            overlayModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/student-overlay.js");
+            return overlayModule;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task OpenChildPickerAsync()
+    {
+        if (childPickerOpen || siblings.Count == 0)
+            return;
+        childPickerOpen = true;
+        var m = await OverlayModuleAsync();
+        if (m is not null)
+        {
+            try
+            {
+                overlayRef ??= DotNetObjectReference.Create(this);
+                await m.InvokeVoidAsync("push", ChildOverlayKey, overlayRef);
+            }
+            catch { }
+        }
+    }
+
+    private async Task CloseChildPickerAsync()
+    {
+        if (!childPickerOpen)
+            return;
+        childPickerOpen = false;
+        if (overlayModule is not null)
+        {
+            try { await overlayModule.InvokeVoidAsync("release", ChildOverlayKey); } catch { }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnOverlayBack()
+    {
+        childPickerOpen = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SwitchChildAsync(int studentId)
     {
         if (childBusy || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
             return;
-        if (!int.TryParse(Convert.ToString(e.Value), out var studentId) || studentId <= 0 || studentId == Session.Current.StudentID)
+        if (studentId <= 0 || studentId == Session.Current.StudentID)
             return;
 
         childBusy = true;
@@ -234,6 +356,9 @@ else
     private static readonly MarkupString MoreIco = SvgIcon("""<circle cx="6.2" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="6.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="6.2" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="6.2" cy="17.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="17.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="17.8" cy="17.8" r="1.7" fill="currentColor" stroke="none"/>""");
     private static readonly MarkupString OutIco = SvgIcon("""<path d="M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M16 16l4-4-4-4M20 12H10"/>""");
     private static readonly MarkupString HifzIco = SvgIcon("""<path d="M5 4.5h11.2A2.8 2.8 0 0 1 19 7.3v12.2H7.2A2.2 2.2 0 0 0 5 16.3V4.5Z"/><path d="M5 16.3h11.5"/>""");
+    private static readonly MarkupString SwapIco = SvgIcon("""<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a3.5 3.5 0 0 1 3.5 3.5"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7A3.5 3.5 0 0 1 3.5 13"/>""");
+    private static readonly MarkupString PeopleIco = SvgIcon("""<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.5-3.4 3-5.3 6-5.3s5.5 1.9 6 5.3"/><path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 14.6c2 .7 3.2 2.4 3.5 4.9"/>""");
+    private static readonly MarkupString CheckIco = SvgIcon("""<path d="m5 12.5 4.5 4.5L19 7.5"/>""");
 
     private string SchoolName
     {
@@ -298,6 +423,7 @@ else
             _ = LoadPhotoAsync();
             _ = LoadYearsAsync();
             _ = LoadHifzAsync();
+            childPicker.SetOpenHandler(OpenChildPickerAsync);
             _ = LoadSiblingsAsync();
         }
     }
@@ -519,6 +645,8 @@ else
         Inbox.Changed -= OnChanged;
         PushInbox.Changed -= OnChanged;
         _voiceWatch?.Cancel();
+        childPicker.SetOpenHandler(null);
+        overlayRef?.Dispose();
     }
 
     private static MarkupString SvgIcon(string inner) =>

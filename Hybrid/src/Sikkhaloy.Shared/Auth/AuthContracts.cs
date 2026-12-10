@@ -66,6 +66,8 @@ public sealed class StudentSiblingDto
     public string StudentCode { get; set; } = "";
     public string ClassName { get; set; } = "";
     public string SectionName { get; set; } = "";
+    /// <summary>Photo as a data URL (same source as the dashboard photo); null when the student has none.</summary>
+    public string? PhotoDataUrl { get; set; }
 }
 
 public sealed class SwitchStudentRequest

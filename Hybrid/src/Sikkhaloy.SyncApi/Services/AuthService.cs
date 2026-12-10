@@ -794,6 +794,47 @@ WHERE SchoolID = @SchoolID AND RegistrationID = @RegistrationID";
         };
     }
 
+    /// <summary>Adds each sibling's photo (data URL). Photos are optional: any failure leaves them empty.</summary>
+    private static async Task LoadSiblingPhotosAsync(SqlConnection con, List<SiblingRow> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+            return;
+        try
+        {
+            var ids = rows.Select(x => x.Dto.StudentID).Distinct().ToList();
+            var names = ids.Select((_, i) => "@P" + i).ToList();
+            var sql = $"""
+SELECT s.StudentID, si.Image
+FROM dbo.Student AS s
+INNER JOIN dbo.Student_Image AS si ON si.StudentImageID = s.StudentImageID
+WHERE s.StudentID IN ({string.Join(", ", names)})
+""";
+            await using var cmd = new SqlCommand(sql, con);
+            for (var i = 0; i < ids.Count; i++)
+                cmd.Parameters.AddWithValue(names[i], ids[i]);
+            var photos = new Dictionary<int, string?>();
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+                photos[Int(reader, "StudentID")] = SiblingPhotoDataUrl(reader.IsDBNull(1) ? null : reader[1] as byte[]);
+            foreach (var row in rows)
+                if (photos.TryGetValue(row.Dto.StudentID, out var url))
+                    row.Dto.PhotoDataUrl = url;
+        }
+        catch (SqlException)
+        {
+        }
+    }
+
+    private static string? SiblingPhotoDataUrl(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0)
+            return null;
+        var mime = bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 ? "image/png"
+            : bytes.Length >= 6 && bytes[0] == 0x47 && bytes[1] == 0x49 ? "image/gif"
+            : "image/jpeg";
+        return $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+    }
+
     private sealed record SiblingRow(string UserName, StudentSiblingDto Dto);
 
     /// <summary>Other active students of the same school who share this student's guardian SMS phone (last 10 digits).</summary>
@@ -804,6 +845,7 @@ WHERE SchoolID = @SchoolID AND RegistrationID = @RegistrationID";
         await using var con = _connections.Create();
         await con.OpenAsync(cancellationToken);
         var rows = await ReadSiblingRowsAsync(con, session.UserName, cancellationToken);
+        await LoadSiblingPhotosAsync(con, rows, cancellationToken);
         return rows.Select(x => x.Dto).ToList();
     }
 

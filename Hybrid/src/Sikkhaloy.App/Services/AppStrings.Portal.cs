@@ -13,13 +13,17 @@ public static partial class AppStrings
     {
         ["stu.menuProfile"] = "Student Profile",
         ["stu.menuFeedback"] = "Feedback & suggestion",
-        ["stu.switchChild"] = "Switch child"
+        ["stu.switchChild"] = "Switch child",
+        ["stu.childCurrent"] = "Current",
+        ["stu.rankSchoolShort"] = "School"
     };
 
     private static readonly Dictionary<string, string> PortalMenuBn = new(StringComparer.OrdinalIgnoreCase)
     {
         ["stu.menuProfile"] = "শিক্ষার্থীর প্রোফাইল",
         ["stu.menuFeedback"] = "মতামত ও পরামর্শ",
-        ["stu.switchChild"] = "সন্তান পরিবর্তন"
+        ["stu.switchChild"] = "সন্তান পরিবর্তন",
+        ["stu.childCurrent"] = "বর্তমান",
+        ["stu.rankSchoolShort"] = "প্রতিষ্ঠান"
     };
 }

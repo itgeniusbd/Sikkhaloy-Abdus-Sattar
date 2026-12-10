@@ -35,21 +35,41 @@
 
         @* ── 2. Hero: photo + info side-by-side ── *@
         <section class="sp-hero">
-            <div class="sp-hero-photo">
-                @if (!string.IsNullOrWhiteSpace(dash.PhotoDataUrl))
-                {
-                    <img src="@dash.PhotoDataUrl" alt="" />
-                }
-                else
-                {
-                    @Initials(dash.StudentsName)
-                }
-            </div>
+            @if (ChildPicker?.Available == true)
+            {
+                <button type="button" class="sp-hero-photo is-switch" title="@Locale.T("stu.switchChild")" aria-label="@Locale.T("stu.switchChild")" aria-haspopup="dialog" @onclick="OpenChildPickerAsync">
+                    @if (!string.IsNullOrWhiteSpace(dash.PhotoDataUrl))
+                    {
+                        <img src="@dash.PhotoDataUrl" alt="" />
+                    }
+                    else
+                    {
+                        @Initials(dash.StudentsName)
+                    }
+                    <span class="sp-hero-swap" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17a3.5 3.5 0 0 1 3.5 3.5"/><path d="m17 20 3.5-3.5L17 13"/><path d="M20.5 16.5H7A3.5 3.5 0 0 1 3.5 13"/></svg>
+                    </span>
+                </button>
+            }
+            else
+            {
+                <div class="sp-hero-photo">
+                    @if (!string.IsNullOrWhiteSpace(dash.PhotoDataUrl))
+                    {
+                        <img src="@dash.PhotoDataUrl" alt="" />
+                    }
+                    else
+                    {
+                        @Initials(dash.StudentsName)
+                    }
+                </div>
+            }
             <div class="sp-hero-info">
-                <small class="sp-hero-hi">@Locale.T("stu.welcome", FirstName(dash.StudentsName)) 👋</small>
+                <small class="sp-hero-hi">@Locale.T("stu.welcome", FirstName(dash.StudentsName))</small>
                 <p class="sp-hero-name">@dash.StudentsName</p>
                 <p class="sp-hero-meta">@Locale.T("stu.id"): @dash.StudentCode • @Locale.T("stu.class"): @ClassLine(dash)</p>
                 <p class="sp-hero-motto">@Locale.T("stu.motto")</p>
+                <StudentRankChips Home="hwHome" />
             </div>
             <span class="sp-hero-badge">@ShortClass(dash)</span>
         </section>
@@ -88,37 +108,6 @@
         <div class="sp-tutor-banner">
             <TutorLaunchButton Student="true" NextPath="/tutors" />
         </div>
-
-        @* ── 4. Homework ranking ── *@
-        <article class="sp-card sp-hw-rank-card">
-            <div class="sp-card-h">
-                <h3>@TrophyIco @Locale.T("hw.rankTitle")</h3>
-                <a href="student/ranking">@Locale.T("stu.viewAll")</a>
-            </div>
-            @if (hwHome is null)
-            {
-                <p class="sp-empty">@Locale.T("stu.loading")</p>
-            }
-            else
-            {
-                <div class="sp-hw-rank-row">
-                    <a class="sp-hw-rank-pill" href="student/ranking">
-                        <small>@Locale.T("hw.rankClass")</small>
-                        <strong>@(hwHome.ClassRank is int cr ? $"#{cr}" : "—")</strong>
-                        <span>@(hwHome.ClassSize > 0 ? Locale.T("stu.outOf", hwHome.ClassSize) : "")</span>
-                    </a>
-                    <a class="sp-hw-rank-pill is-school" href="student/ranking">
-                        <small>@Locale.T("hw.rankSchool")</small>
-                        <strong>@(hwHome.SchoolRank is int sr ? $"#{sr}" : "—")</strong>
-                        <span>@(hwHome.SchoolSize > 0 ? Locale.T("stu.outOf", hwHome.SchoolSize) : "")</span>
-                    </a>
-                    <div class="sp-hw-rank-score">
-                        <small>@Locale.T("hw.scoreCombined")</small>
-                        <strong>@(hwHome.CombinedScore?.ToString("0.##") ?? "—")</strong>
-                    </div>
-                </div>
-            }
-        </article>
 
         @* ── 5. Last exam ── *@
         <article class="sp-card">
@@ -289,6 +278,7 @@
 </div>
 
 @code {
+    [CascadingParameter] private StudentChildPicker? ChildPicker { get; set; }
     private StudentPortalDashboardDto? dash;
     private StudentPortalAccountsBundleDto? accounts;
     private StudentPortalExamDto? lastExam;
@@ -319,6 +309,8 @@
         if (!Session.IsStudent) { Nav.NavigateTo(Session.HomePath, replace: true); return; }
 
         Inbox.Changed += OnInboxChanged;
+        if (ChildPicker is not null)
+            ChildPicker.Changed += OnChildPickerChanged;
         dash = await Api.PeekStudentPortalDashboardAsync();
         if (dash is not null) loading = false;
 
@@ -413,9 +405,15 @@
 
     private void OnInboxChanged() => _ = InvokeAsync(StateHasChanged);
 
+    private Task OpenChildPickerAsync() => ChildPicker?.OpenAsync() ?? Task.CompletedTask;
+
+    private void OnChildPickerChanged() => _ = InvokeAsync(StateHasChanged);
+
     public override void Dispose()
     {
         Inbox.Changed -= OnInboxChanged;
+        if (ChildPicker is not null)
+            ChildPicker.Changed -= OnChildPickerChanged;
         base.Dispose();
     }
 

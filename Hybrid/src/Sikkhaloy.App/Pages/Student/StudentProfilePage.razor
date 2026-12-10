@@ -30,6 +30,7 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5.2" width="16" height="13.6" rx="2"/><circle cx="9.2" cy="12" r="2"/><path d="M13.2 10.4h4.2M13.2 13.6h3.2"/></svg>
                     @Locale.T("stu.id"): @row.StudentCode
                 </span>
+                <StudentRankChips Home="hwHome" />
             </div>
         </article>
 
@@ -37,34 +38,6 @@
             <p>শিক্ষালয় টিউটরে এক ক্লিকে যুক্ত হোন — নাম, ছবি ও স্কুলের তথ্য নিজে থেকেই যাবে</p>
             <TutorLaunchButton Student="true" />
         </div>
-
-        <article class="tch-prof-card sp-hw-rank-card">
-            <h2>@Locale.T("hw.rankTitle")</h2>
-            @if (hwHome is null)
-            {
-                <p class="sp-empty">@Locale.T("stu.loading")</p>
-            }
-            else
-            {
-                <div class="sp-hw-rank-row">
-                    <a class="sp-hw-rank-pill" href="student/ranking">
-                        <small>@Locale.T("hw.rankClass")</small>
-                        <strong>@(hwHome.ClassRank is int cr ? $"#{cr}" : "—")</strong>
-                        <span>@(hwHome.ClassSize > 0 ? Locale.T("stu.outOf", hwHome.ClassSize) : "")</span>
-                    </a>
-                    <a class="sp-hw-rank-pill is-school" href="student/ranking">
-                        <small>@Locale.T("hw.rankSchool")</small>
-                        <strong>@(hwHome.SchoolRank is int sr ? $"#{sr}" : "—")</strong>
-                        <span>@(hwHome.SchoolSize > 0 ? Locale.T("stu.outOf", hwHome.SchoolSize) : "")</span>
-                    </a>
-                    <div class="sp-hw-rank-score">
-                        <small>@Locale.T("hw.scoreCombined")</small>
-                        <strong>@(hwHome.CombinedScore?.ToString("0.##") ?? "—")</strong>
-                    </div>
-                </div>
-                <a class="sp-card-go" href="student/homework" style="margin-top:0.75rem">@Locale.T("stu.homework") →</a>
-            }
-        </article>
 
         <article class="tch-prof-card">
             <h2>

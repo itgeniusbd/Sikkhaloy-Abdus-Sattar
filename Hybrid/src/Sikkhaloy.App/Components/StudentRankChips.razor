@@ -1,0 +1,148 @@
+@implements IAsyncDisposable
+@inject AppLocale Locale
+@inject IJSRuntime JS
+
+@if (Home is not null)
+{
+    <div class="sp-rank-chips" role="group" aria-label="@Locale.T("hw.rankTitle")">
+        <button type="button" class="sp-rank-chip is-class" @onclick="OpenAsync" title="@Locale.T("hw.rankClass")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
+            <span>@Locale.T("hw.rankClass") @(Home.ClassRank is int cr ? $"#{cr}" : "—")</span>
+        </button>
+        <button type="button" class="sp-rank-chip is-school" @onclick="OpenAsync" title="@Locale.T("hw.rankSchool")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21"/><path d="M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21"/><path d="M2.8 21h18.4M7.2 8h4.6M7.2 11.5h4.6M7.2 15h4.6"/></svg>
+            <span>@SchoolShort @(Home.SchoolRank is int sr ? $"#{sr}" : "—")</span>
+        </button>
+        <button type="button" class="sp-rank-chip is-total" @onclick="OpenAsync" title="@Locale.T("hw.scoreCombined")">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg>
+            <span>@Locale.T("hw.scoreCombined") @(Home.CombinedScore?.ToString("0.##") ?? "—")</span>
+        </button>
+    </div>
+}
+
+@if (open && Home is not null)
+{
+    <div class="sp-sheet-back" @onclick="CloseAsync">
+        <div class="sp-sheet sp-rank-sheet" role="dialog" aria-modal="true" aria-label="@Locale.T("hw.rankTitle")" @onclick:stopPropagation="true">
+            <div class="sp-sheet-grip" aria-hidden="true"></div>
+            <div class="sp-sheet-head">
+                <strong class="sp-sheet-title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
+                    <span>@Locale.T("hw.rankTitle")</span>
+                </strong>
+                <button type="button" class="sp-sheet-x" @onclick="CloseAsync" aria-label="@Locale.T("stu.close")">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </div>
+            <div class="sp-rank-detail">
+                <div class="sp-rank-detail-row is-class">
+                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg></span>
+                    <span class="sp-rank-detail-label">@Locale.T("hw.rankClass")</span>
+                    <span class="sp-rank-detail-val">
+                        <b>@(Home.ClassRank is int dcr ? $"#{dcr}" : "—")</b>
+                        @if (Home.ClassSize > 0)
+                        {
+                            <small>@Locale.T("stu.outOf", Home.ClassSize)</small>
+                        }
+                    </span>
+                </div>
+                <div class="sp-rank-detail-row is-school">
+                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21"/><path d="M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21"/><path d="M2.8 21h18.4M7.2 8h4.6M7.2 11.5h4.6M7.2 15h4.6"/></svg></span>
+                    <span class="sp-rank-detail-label">@Locale.T("hw.rankSchool")</span>
+                    <span class="sp-rank-detail-val">
+                        <b>@(Home.SchoolRank is int dsr ? $"#{dsr}" : "—")</b>
+                        @if (Home.SchoolSize > 0)
+                        {
+                            <small>@Locale.T("stu.outOf", Home.SchoolSize)</small>
+                        }
+                    </span>
+                </div>
+                <div class="sp-rank-detail-row is-total">
+                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg></span>
+                    <span class="sp-rank-detail-label">@Locale.T("hw.scoreCombined")</span>
+                    <span class="sp-rank-detail-val">
+                        <b>@(Home.CombinedScore?.ToString("0.##") ?? "—")</b>
+                    </span>
+                </div>
+            </div>
+            <a class="sp-rank-detail-go" href="student/ranking">
+                <span>@Locale.T("stu.viewAll")</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </a>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public StudentHomeworkHomeDto? Home { get; set; }
+
+    private readonly string overlayKey = "rank-" + Guid.NewGuid().ToString("N");
+    private bool open;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<StudentRankChips>? selfRef;
+
+    private string SchoolShort => Locale.T("stu.rankSchoolShort");
+
+    private async Task<IJSObjectReference?> ModuleAsync()
+    {
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/student-overlay.js");
+            return module;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task OpenAsync()
+    {
+        if (open || Home is null)
+            return;
+        open = true;
+        var m = await ModuleAsync();
+        if (m is not null)
+        {
+            try
+            {
+                selfRef ??= DotNetObjectReference.Create(this);
+                await m.InvokeVoidAsync("push", overlayKey, selfRef);
+            }
+            catch { }
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (!open)
+            return;
+        open = false;
+        if (module is not null)
+        {
+            try { await module.InvokeVoidAsync("release", overlayKey); } catch { }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnOverlayBack()
+    {
+        open = false;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try
+            {
+                if (open)
+                    await module.InvokeVoidAsync("release", overlayKey);
+                await module.DisposeAsync();
+            }
+            catch { }
+        }
+        selfRef?.Dispose();
+    }
+}
