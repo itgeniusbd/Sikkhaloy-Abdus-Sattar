@@ -123,18 +123,34 @@ public sealed class HifzController : ControllerBase
         return Ok(await _hifz.GetProgressAsync(session, studentId, year, month, from, to, bangla, ct));
     }
 
-    private async Task<ActionResult?> OfficeAsync(SessionSnapshot session, string route, CancellationToken ct, bool alreadyAssigned = false)
+    [HttpGet("daily-report")]
+    public async Task<ActionResult<HifzDailyReportDto>> DailyReport(
+        [FromQuery] int classId, [FromQuery] int sectionId, [FromQuery] int shiftId, [FromQuery] int groupId,
+        [FromQuery] DateTime? date, [FromQuery] string? lang, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (session.IsTeacher)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "auth.forbidden" });
+        // Admin always; Sub-Admin only when "Daily Hifz Report" was granted in Manage Page Access.
+        var gate = await OfficeAsync(session, HifzRoutes.DailyReportPath, ct, strictPage: true);
+        if (gate is not null) return gate;
+        var day = date ?? DateTime.UtcNow.AddHours(6).Date;
+        var bangla = !string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+        return Ok(await _hifz.GetDailyReportAsync(session, classId, sectionId, shiftId, groupId, day, bangla, ct));
+    }
+
+    private async Task<ActionResult?> OfficeAsync(SessionSnapshot session, string route, CancellationToken ct, bool alreadyAssigned = false, bool strictPage = false)
     {
         if (session.SchoolID <= 0 || session.IsStudent || session.IsAuthority)
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "auth.forbidden" });
         if (!alreadyAssigned && !await _hifz.IsAssignedAsync(session.SchoolID, ct))
             return StatusCode(StatusCodes.Status403Forbidden, new { error = SchoolLinkFilter.ClosedMessage });
-        if (!await HoldsPageAsync(session, route, ct))
+        if (!await HoldsPageAsync(session, route, ct, strictPage))
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "auth.forbidden" });
         return null;
     }
 
-    private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken ct)
+    private async Task<bool> HoldsPageAsync(SessionSnapshot session, string route, CancellationToken ct, bool strictPage = false)
     {
         if (string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase))
             return true;
@@ -145,7 +161,7 @@ public sealed class HifzController : ControllerBase
         try
         {
             var menu = await _masters.GetMenuAsync(session, ct);
-            return menu.ContainsRoute(route) || menu.ContainsRoute(HifzRoutes.SettingsPath);
+            return menu.ContainsRoute(route) || (!strictPage && menu.ContainsRoute(HifzRoutes.SettingsPath));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

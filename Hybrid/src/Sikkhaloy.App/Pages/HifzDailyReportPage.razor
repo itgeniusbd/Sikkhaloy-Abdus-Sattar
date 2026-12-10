@@ -1,0 +1,361 @@
+@page "/hifz/daily-report"
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<div class="hifz-page hifz-daily">
+    <header class="hifz-head hifz-noprint">
+        <div>
+            <p class="hifz-kicker">@Locale.Menu("Hifz")</p>
+            <h1>@ReportIco @Locale.T("hifz.dailyTitle")</h1>
+        </div>
+        <div class="hifz-head-actions">
+            <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
+            <a class="hifz-btn" href="hifz/progress">@Locale.T("hifz.progressTitle")</a>
+        </div>
+    </header>
+
+    <section class="hifz-toolbar hifz-noprint hifz-daily-toolbar">
+        <label class="hifz-field">
+            <span>@Locale.T("hifz.dailyClass")</span>
+            <select @bind="classId" @bind:after="OnClassAsync" disabled="@busy">
+                <option value="0">@Locale.T("si.selectClass")</option>
+                @foreach (var c in classes)
+                {
+                    <option value="@c.ClassID">@c.Name</option>
+                }
+            </select>
+        </label>
+        <label class="hifz-field">
+            <span>@Locale.T("hifz.dailySection")</span>
+            <select @bind="sectionId" @bind:after="LoadAsync" disabled="@(busy || classId == 0)">
+                <option value="0">@Locale.T("hifz.dailyAllSections")</option>
+                @foreach (var s in sections)
+                {
+                    <option value="@s.ServerId">@s.Name</option>
+                }
+            </select>
+        </label>
+        @if (shifts.Count > 0)
+        {
+            <label class="hifz-field">
+                <span>@Locale.T("hifz.dailyShift")</span>
+                <select @bind="shiftId" @bind:after="LoadAsync" disabled="@busy">
+                    <option value="0">@Locale.T("hifz.dailyAllShifts")</option>
+                    @foreach (var s in shifts)
+                    {
+                        <option value="@s.ServerId">@s.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (groups.Count > 0)
+        {
+            <label class="hifz-field">
+                <span>@Locale.T("hifz.dailyGroup")</span>
+                <select @bind="groupId" @bind:after="LoadAsync" disabled="@busy">
+                    <option value="0">@Locale.T("hifz.dailyAllGroups")</option>
+                    @foreach (var g in groups)
+                    {
+                        <option value="@g.ServerId">@g.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <div class="hifz-daily-date">
+            <button type="button" class="hifz-btn" @onclick="PrevDay" disabled="@busy" title="@Locale.T("hifz.dailyPrev")" aria-label="@Locale.T("hifz.dailyPrev")">@PrevIco<span class="hifz-daily-btn-txt">@Locale.T("hifz.dailyPrev")</span></button>
+            <label class="hifz-field is-inline hifz-date-field">
+                <span>@Locale.T("hifz.date")</span>
+                <span class="hifz-date-ctrl">
+                    <span class="hifz-date-text">@DateBox(date)</span>
+                    <svg class="hifz-date-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M8 3v4M16 3v4M3 10h18"/></svg>
+                    <input type="date" lang="en-GB" value="@date.ToString("yyyy-MM-dd")" @onchange="OnDateChanged" aria-label="@Locale.T("hifz.date")" />
+                </span>
+            </label>
+            <button type="button" class="hifz-btn" @onclick="NextDay" disabled="@busy" title="@Locale.T("hifz.dailyNext")" aria-label="@Locale.T("hifz.dailyNext")"><span class="hifz-daily-btn-txt">@Locale.T("hifz.dailyNext")</span>@NextIco</button>
+            <button type="button" class="hifz-btn is-setup" @onclick="GoToday" disabled="@busy">@TodayIco<span>@Locale.T("hifz.dailyToday")</span></button>
+            <button type="button" class="hifz-btn" @onclick="PrintAsync" disabled="@(report is null || report.Rows.Count == 0)">@PrintIco<span>@Locale.T("hifz.print")</span></button>
+        </div>
+    </section>
+
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error hifz-noprint">@error</p>
+    }
+
+    @if (classId == 0)
+    {
+        <div class="hifz-empty">
+            @ReportBigIco
+            <p>@Locale.T("hifz.dailyPickClass")</p>
+        </div>
+    }
+    else if (report is null)
+    {
+        <div class="hifz-empty">
+            <p>@(busy ? Locale.T("hifz.dailyLoading") : Locale.T("hifz.dailyEmpty"))</p>
+        </div>
+    }
+    else
+    {
+        <h2 class="hifz-print-name">@PrintTitle</h2>
+
+        <section class="hifz-daily-summary" aria-live="polite">
+            <p class="hifz-daily-when">
+                <strong>@HifzFormat.FormatDay(report.Date, Locale.IsBengali)</strong>
+                @if (!string.IsNullOrWhiteSpace(report.Weekday))
+                {
+                    <span>· @report.Weekday</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(report.ClassName))
+                {
+                    <span>· @(report.ClassName + (SectionLabel.Length > 0 ? " · " + SectionLabel : ""))</span>
+                }
+            </p>
+            <div class="hifz-daily-kpis">
+                <span class="hifz-daily-kpi"><b>@N(report.TotalStudents)</b><i>@Locale.T("hifz.dailyTotal")</i></span>
+                <span class="hifz-daily-kpi is-ok"><b>@N(report.EnteredStudents)</b><i>@Locale.T("hifz.dailyEntered")</i></span>
+                <span class="hifz-daily-kpi @(report.MissingStudents > 0 ? "is-miss" : null)"><b>@N(report.MissingStudents)</b><i>@Locale.T("hifz.dailyMissing")</i></span>
+            </div>
+            @if (report.Teachers.Count > 0)
+            {
+                <div class="hifz-daily-teachers">
+                    <span class="hifz-daily-teachers-lbl">@Locale.T("hifz.dailyTeachers")</span>
+                    @foreach (var t in report.Teachers)
+                    {
+                        <span class="hifz-badge is-soft hifz-daily-tchip">@TeacherName(t.Name, t.Role) · @N(t.Count)</span>
+                    }
+                </div>
+            }
+        </section>
+
+        @if (report.Rows.Count == 0)
+        {
+            <div class="hifz-empty">
+                @ReportBigIco
+                <p>@Locale.T("hifz.dailyNoStudents")</p>
+            </div>
+        }
+        else
+        {
+            <div class="hifz-table-wrap hifz-daily-wrap">
+                <table class="hifz-table hifz-daily-table">
+                    <thead>
+                        <tr>
+                            <th class="hd-student">@Locale.T("hifz.dailyStudent")</th>
+                            <th>@Locale.T("hifz.sabak")</th>
+                            <th>@Locale.T("hifz.satSabak")</th>
+                            <th>@Locale.T("hifz.amukhta")</th>
+                            <th>@Locale.T("hifz.tilawat")</th>
+                            <th>@Locale.T("hifz.sabina")</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in report.Rows)
+                        {
+                            <tr class="@(row.HasEntry ? null : "is-missing")">
+                                <td class="hd-student">
+                                    <span class="hd-roll">@RollText(row)</span>
+                                    <span class="hd-who">
+                                        <b>@row.Name</b>
+                                        <small>@StudentSub(row)</small>
+                                    </span>
+                                </td>
+                                @if (!row.HasEntry)
+                                {
+                                    <td colspan="5" class="hd-none">@Locale.T("hifz.dailyNoEntry")</td>
+                                }
+                                else
+                                {
+                                    @CellView(row.Sabak, row)
+                                    @CellView(row.SatSabak, row)
+                                    @CellView(row.Amukhta, row)
+                                    @CellView(row.Tilawat, row)
+                                    @CellView(row.Sabina, row)
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <p class="hifz-daily-note">@Locale.T("hifz.dailyNote")</p>
+        }
+    }
+</div>
+
+@code {
+    private readonly List<SchoolClassDto> classes = [];
+    private ClassStructureDto structure = new();
+    private List<ClassPartDto> sections = [];
+    private List<ClassPartDto> shifts = [];
+    private List<ClassPartDto> groups = [];
+    private int classId, sectionId, shiftId, groupId;
+    private DateTime date = Today();
+    private HifzDailyReportDto? report;
+    private bool busy;
+    private string? error;
+    private int loadSeq;
+
+    private static DateTime Today() => DateTime.UtcNow.AddHours(6).Date;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated)
+        {
+            Nav.NavigateTo("/login", replace: true);
+            return;
+        }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                structure = await Api.GetClassStructureAsync(Session.AccessToken);
+                classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+                var hifz = classes.FirstOrDefault(c => HifzFormat.IsHifzClassName(c.Name)) ?? classes.FirstOrDefault();
+                if (hifz is not null)
+                {
+                    classId = hifz.ClassID;
+                    LoadParts();
+                }
+            }
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void LoadParts()
+    {
+        var parts = structure.AssignedParts(classId);
+        groups = parts.Groups;
+        sections = parts.Sections;
+        shifts = parts.Shifts;
+    }
+
+    private async Task OnClassAsync()
+    {
+        sectionId = shiftId = groupId = 0;
+        LoadParts();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        error = null;
+        if (classId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            report = null;
+            return;
+        }
+        var seq = ++loadSeq;
+        busy = true;
+        StateHasChanged();
+        try
+        {
+            var data = await Api.GetHifzDailyReportAsync(
+                Session.AccessToken, date, classId, sectionId, shiftId, groupId, Locale.IsBengali ? "bn" : "en");
+            if (seq == loadSeq)
+                report = data;
+        }
+        catch (Exception ex)
+        {
+            if (seq == loadSeq)
+            {
+                report = null;
+                error = ex.Message;
+            }
+        }
+        finally
+        {
+            if (seq == loadSeq)
+                busy = false;
+        }
+    }
+
+    private Task PrevDay() => SetDate(date.AddDays(-1));
+    private Task NextDay() => SetDate(date.AddDays(1));
+    private Task GoToday() => SetDate(Today());
+
+    private Task OnDateChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString() ?? "";
+        return DateTime.TryParseExact(raw, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var d)
+            ? SetDate(d.Date)
+            : Task.CompletedTask;
+    }
+
+    private Task SetDate(DateTime d)
+    {
+        date = d.Date;
+        return LoadAsync();
+    }
+
+    private Task PrintAsync() => JS.InvokeVoidAsync("window.print").AsTask();
+
+    private static string DateBox(DateTime d) => d.ToString("dd/MM/yyyy");
+
+    private string N(int n) => Locale.IsBengali ? HifzFormat.ToBn(n) : n.ToString();
+
+    private string SectionLabel =>
+        sectionId > 0 ? sections.FirstOrDefault(x => x.ServerId == sectionId)?.Name ?? "" : Locale.T("hifz.dailyAllSections");
+
+    private string PrintTitle =>
+        $"{Locale.T("hifz.dailyTitle")} · {report?.ClassName} · {SectionLabel} · {HifzFormat.FormatDay(date, Locale.IsBengali)}";
+
+    private string RollText(HifzDailyStudentRowDto row) =>
+        string.IsNullOrWhiteSpace(row.RollNo) ? "–" : row.RollNo;
+
+    private static string StudentSub(HifzDailyStudentRowDto row)
+    {
+        var parts = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(row.Code))
+            parts.Add(row.Code);
+        if (!string.IsNullOrWhiteSpace(row.Section))
+            parts.Add(row.Section);
+        return string.Join(" · ", parts);
+    }
+
+    private string TeacherName(string? name, string? role)
+    {
+        var text = string.IsNullOrWhiteSpace(name) ? Locale.T("hifz.dailyUnknownTeacher") : name.Trim();
+        if (string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+            return text + " (" + Locale.T("hifz.dailyRoleAdmin") + ")";
+        if (string.Equals(role, "Sub-Admin", StringComparison.OrdinalIgnoreCase))
+            return text + " (" + Locale.T("hifz.dailyRoleSub") + ")";
+        return text;
+    }
+
+    private RenderFragment CellView(HifzDailyCellDto cell, HifzDailyStudentRowDto row) => __builder =>
+    {
+        if (cell.Kind == "none")
+        {
+            <td class="hd-cell"><span class="hifz-dash">—</span></td>
+        }
+        else
+        {
+            <td class="hd-cell @(cell.Kind == "skip" ? "is-skip" : "is-ok")">
+                <span class="hd-text">@cell.Text</span>
+                @if (!string.IsNullOrWhiteSpace(cell.Note))
+                {
+                    <em class="hd-q">@cell.Note</em>
+                }
+                <small class="hd-teacher">@TeacherName(row.TeacherName, row.TeacherRole)</small>
+            </td>
+        }
+    };
+
+    private static readonly MarkupString ReportIco = Ico("""<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>""");
+    private static readonly MarkupString ReportBigIco = Ico("""<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/>""", 36);
+    private static readonly MarkupString PrintIco = Ico("""<path d="M6 9V4h12v5M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="6" rx="1"/>""");
+    private static readonly MarkupString PrevIco = Ico("""<path d="M15 5l-7 7 7 7"/>""");
+    private static readonly MarkupString NextIco = Ico("""<path d="M9 5l7 7-7 7"/>""");
+    private static readonly MarkupString TodayIco = Ico("""<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><circle cx="12" cy="15" r="1.4"/>""");
+
+    private static MarkupString Ico(string inner, int size = 18) =>
+        (MarkupString)$"""<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+}

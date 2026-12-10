@@ -15,6 +15,10 @@
                 <a class="hifz-btn" href="hifz/settings">@Locale.T("hifz.settings")</a>
             }
             <a class="hifz-btn" href="@HifzRoutes.EntryHref(Session.IsTeacher)">@Locale.T("hifz.entryTitle")</a>
+            @if (CanManageTeachers)
+            {
+                <a class="hifz-btn" href="hifz/daily-report">@Locale.T("hifz.dailyTitle")</a>
+            }
         </div>
     </header>
 

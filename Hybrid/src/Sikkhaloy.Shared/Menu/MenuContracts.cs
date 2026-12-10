@@ -408,7 +408,8 @@ public static class HybridMenuRoutes
         new("/sms/push", "Push Notification", "SMS", ""),
         // Hifz module (Hybrid\Database\Hifz_Pages_Register.sql). Default-hidden; Authority assigns per school.
         new("/hifz/entry", "Daily Entry", "Hifz", ""),
-        new("/hifz/progress", "Progress & Reports", "Hifz", "")
+        new("/hifz/progress", "Progress & Reports", "Hifz", ""),
+        new("/hifz/daily-report", "Daily Hifz Report", "Hifz", "")
     ];
 
     /// <summary>

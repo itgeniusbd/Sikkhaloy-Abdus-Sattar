@@ -1224,6 +1224,367 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         dto.RollNo = r.GetString(3);
     }
 
+    private sealed class DailyEntryRec
+    {
+        public int EntryId;
+        public int StudentId;
+        public int Reg;
+        public string? NoSabak, NoAmukhta, NoTilawat, NoSat;
+        public HifzSabakDto? Sabak;
+        public int SatPara;
+        public string SatQuality = "";
+        public bool HasSat;
+        public List<int> SatPages = [];
+        public List<HifzRevisionDto> Revisions = [];
+    }
+
+    /// <summary>
+    /// Read-only: every active student of a class (optionally one section/shift/group) with what was entered on one day
+    /// and who saved the entry. The teacher is Hifz_Daily_Entry.RegistrationID, the person who first saved that
+    /// student's entry for the day (later edits keep it); the table stores no per-field teacher or updater.
+    /// </summary>
+    public async Task<HifzDailyReportDto> GetDailyReportAsync(
+        SessionSnapshot session, int classId, int sectionId, int shiftId, int groupId, DateTime date, bool bangla, CancellationToken ct)
+    {
+        var day = date.Date;
+        var dto = new HifzDailyReportDto
+        {
+            Date = day,
+            Weekday = Weekday(day, bangla),
+            ClassID = classId,
+            SectionID = sectionId,
+            ShiftID = shiftId,
+            GroupID = groupId
+        };
+        if (session.SchoolID <= 0 || classId <= 0)
+            return dto;
+
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+
+        var rows = new List<HifzDailyStudentRowDto>();
+        var seenStudents = new HashSet<int>();
+        await using (var cmd = new SqlCommand(
+            """
+            SELECT TOP (1500) sc.StudentID,
+                   LTRIM(RTRIM(ISNULL(s.ID, N''))) AS Code,
+                   LTRIM(RTRIM(ISNULL(s.StudentsName, N''))) AS Name,
+                   LTRIM(RTRIM(ISNULL(sc.RollNo, N''))) AS RollNo,
+                   LTRIM(RTRIM(ISNULL(c.Class, N''))) AS ClassName,
+                   LTRIM(RTRIM(ISNULL(sec.Section, N''))) AS Section
+            FROM dbo.StudentsClass AS sc
+            INNER JOIN dbo.Student AS s ON s.StudentID = sc.StudentID
+            INNER JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
+            LEFT JOIN dbo.CreateSection AS sec ON sec.SectionID = TRY_CONVERT(int, sc.SectionID)
+            WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
+              AND s.Status = N'Active'
+              AND sc.ClassID = @ClassID
+              AND (@SectionID = 0 OR ISNULL(TRY_CONVERT(int, sc.SectionID), 0) = @SectionID)
+              AND (@ShiftID = 0 OR ISNULL(sc.ShiftID, 0) = @ShiftID)
+              AND (@GroupID = 0 OR ISNULL(sc.SubjectGroupID, 0) = @GroupID)
+            ORDER BY ISNULL(sec.Section, N''), ISNULL(TRY_CONVERT(int, sc.RollNo), 2147483647), sc.RollNo, s.StudentsName, sc.StudentID
+            """, con))
+        {
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
+            cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+            cmd.Parameters.Add("@SectionID", SqlDbType.Int).Value = Math.Max(sectionId, 0);
+            cmd.Parameters.Add("@ShiftID", SqlDbType.Int).Value = Math.Max(shiftId, 0);
+            cmd.Parameters.Add("@GroupID", SqlDbType.Int).Value = Math.Max(groupId, 0);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var id = r.GetInt32(0);
+                if (!seenStudents.Add(id))
+                    continue;
+                dto.ClassName = r["ClassName"]?.ToString() ?? "";
+                rows.Add(new HifzDailyStudentRowDto
+                {
+                    StudentID = id,
+                    Code = r["Code"]?.ToString() ?? "",
+                    Name = r["Name"]?.ToString() ?? "",
+                    RollNo = r["RollNo"]?.ToString() ?? "",
+                    Section = r["Section"]?.ToString() ?? ""
+                });
+            }
+        }
+
+        if (string.IsNullOrEmpty(dto.ClassName))
+        {
+            await using var cn = new SqlCommand("SELECT LTRIM(RTRIM(ISNULL(Class, N''))) FROM dbo.CreateClass WHERE ClassID = @ClassID AND SchoolID = @SchoolID", con);
+            cn.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+            cn.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            dto.ClassName = (await cn.ExecuteScalarAsync(ct))?.ToString() ?? "";
+        }
+
+        var byStudent = new Dictionary<int, DailyEntryRec>();
+        if (rows.Count > 0)
+        {
+            var studentIds = string.Join(",", rows.Select(x => x.StudentID));
+            await using (var cmd = new SqlCommand(
+                """
+                SELECT e.HifzEntryID, e.StudentID, e.RegistrationID{reason}
+                FROM dbo.Hifz_Daily_Entry AS e
+                WHERE e.SchoolID = @SchoolID AND e.EntryDate = @Date AND e.StudentID IN ({ids})
+                ORDER BY e.HifzEntryID
+                """.Replace("{reason}", await ReasonColumnsSql(con, null, "e", ct)).Replace("{ids}", studentIds), con))
+            {
+                cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                cmd.Parameters.Add("@Date", SqlDbType.Date).Value = day;
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    var sid = Convert.ToInt32(r["StudentID"]);
+                    if (byStudent.ContainsKey(sid))
+                        continue;
+                    byStudent[sid] = new DailyEntryRec
+                    {
+                        EntryId = Convert.ToInt32(r["HifzEntryID"]),
+                        StudentId = sid,
+                        Reg = r["RegistrationID"] is DBNull or null ? 0 : Convert.ToInt32(r["RegistrationID"]),
+                        NoSabak = ReadReason(r, "NoSabakReason"),
+                        NoAmukhta = ReadReason(r, "NoAmukhtaReason"),
+                        NoTilawat = ReadReason(r, "NoTilawatReason"),
+                        NoSat = ReadReason(r, "NoSatReason")
+                    };
+                }
+            }
+        }
+
+        if (byStudent.Count > 0)
+        {
+            var byEntry = byStudent.Values.ToDictionary(x => x.EntryId);
+            var entryIds = string.Join(",", byEntry.Keys);
+
+            var sabakEntry = new Dictionary<int, int>();
+            await using (var cmd = new SqlCommand(
+                "SELECT HifzEntryID, SabakID, StartPara, StartPage, StartLine, EndPara, EndPage, EndLine, TotalLines, Quality FROM dbo.Hifz_Sabak WHERE HifzEntryID IN (" + entryIds + ")", con))
+            {
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    var entryId = Convert.ToInt32(r[0]);
+                    if (!byEntry.TryGetValue(entryId, out var rec) || rec.Sabak is not null)
+                        continue;
+                    rec.Sabak = ReadSabak(r, 2);
+                    rec.Sabak.ParaNo = rec.Sabak.StartPara is >= 1 and <= 30 ? rec.Sabak.StartPara : rec.Sabak.EndPara;
+                    sabakEntry[Convert.ToInt32(r[1])] = entryId;
+                }
+            }
+            if (sabakEntry.Count > 0 && await HasSabakPagesAsync(con, null, ct))
+            {
+                await using var cmd = new SqlCommand(
+                    "SELECT SabakID, PageNo, Portion FROM dbo.Hifz_Sabak_Page WHERE SabakID IN (" + string.Join(",", sabakEntry.Keys) + ")", con);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    if (!sabakEntry.TryGetValue(Convert.ToInt32(r[0]), out var entryId) || byEntry[entryId].Sabak is not { } sabak)
+                        continue;
+                    sabak.Pages.Add(new HifzSabakPageDto { PageNo = Convert.ToInt32(r[1]), Portion = r[2]?.ToString() ?? "Full" });
+                }
+            }
+            foreach (var rec in byEntry.Values)
+            {
+                if (rec.Sabak is not { } s)
+                    continue;
+                s.Pages = HifzFormat.NormalizePages(s.Pages);
+                if (s.Pages.Count == 0)
+                    s.Pages = HifzFormat.PagesFromRange(s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine);
+            }
+
+            var satEntry = new Dictionary<int, int>();
+            await using (var cmd = new SqlCommand(
+                "SELECT HifzEntryID, SatSabakID, ParaNo, Quality FROM dbo.Hifz_SatSabak WHERE HifzEntryID IN (" + entryIds + ")", con))
+            {
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    var entryId = Convert.ToInt32(r[0]);
+                    if (!byEntry.TryGetValue(entryId, out var rec) || rec.HasSat)
+                        continue;
+                    rec.HasSat = true;
+                    rec.SatPara = Convert.ToInt32(r[2]);
+                    rec.SatQuality = r[3]?.ToString() ?? "";
+                    satEntry[Convert.ToInt32(r[1])] = entryId;
+                }
+            }
+            if (satEntry.Count > 0)
+            {
+                await using var cmd = new SqlCommand(
+                    "SELECT SatSabakID, PageNo FROM dbo.Hifz_SatSabak_Page WHERE SatSabakID IN (" + string.Join(",", satEntry.Keys) + ") ORDER BY PageNo", con);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    if (satEntry.TryGetValue(Convert.ToInt32(r[0]), out var entryId))
+                        byEntry[entryId].SatPages.Add(Convert.ToInt32(r[1]));
+                }
+            }
+
+            await using (var cmd = new SqlCommand(
+                "SELECT HifzEntryID, Kind, ParaNo, Portion FROM dbo.Hifz_ParaRevision WHERE HifzEntryID IN (" + entryIds + ") ORDER BY ParaNo", con))
+            {
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                {
+                    if (!byEntry.TryGetValue(Convert.ToInt32(r[0]), out var rec))
+                        continue;
+                    rec.Revisions.Add(new HifzRevisionDto
+                    {
+                        Kind = r[1]?.ToString() ?? "",
+                        ParaNo = Convert.ToInt32(r[2]),
+                        Portion = r[3]?.ToString() ?? "Full"
+                    });
+                }
+            }
+        }
+
+        var teachers = await ResolveEntryTeachersAsync(con, session.SchoolID, byStudent.Values.Select(x => x.Reg), ct);
+        foreach (var row in rows)
+        {
+            if (!byStudent.TryGetValue(row.StudentID, out var rec))
+                continue;
+            row.HasEntry = true;
+            row.EntryRegistrationID = rec.Reg;
+            if (teachers.TryGetValue(rec.Reg, out var who))
+            {
+                row.TeacherName = who.Name;
+                row.TeacherRole = who.Role;
+            }
+            row.Sabak = DailySabakCell(rec, bangla);
+            row.SatSabak = DailySatCell(rec, bangla);
+            row.Amukhta = DailyRevisionCell(rec.Revisions.Where(x => x.Kind == "Amukhta").ToList(), rec.NoAmukhta, bangla);
+            row.Tilawat = DailyRevisionCell(rec.Revisions.Where(x => x.Kind == "Tilawat").ToList(), rec.NoTilawat, bangla);
+            row.Sabina = DailyRevisionCell(rec.Revisions.Where(x => x.Kind == "Sabina").ToList(), null, bangla);
+        }
+
+        dto.Rows = rows;
+        dto.TotalStudents = rows.Count;
+        dto.EnteredStudents = rows.Count(x => x.HasEntry);
+        dto.MissingStudents = dto.TotalStudents - dto.EnteredStudents;
+        dto.Teachers = rows
+            .Where(x => x.HasEntry)
+            .GroupBy(x => x.EntryRegistrationID)
+            .Select(g => new HifzDailyTeacherCountDto
+            {
+                RegistrationID = g.Key,
+                Name = g.First().TeacherName,
+                Role = g.First().TeacherRole,
+                Count = g.Count()
+            })
+            .OrderByDescending(x => x.Count)
+            .ThenBy(x => x.Name)
+            .ToList();
+        return dto;
+    }
+
+    /// <summary>Registration -> display name. Teacher: dbo.Teacher name (login link TeacherRegistrationID); Admin / Sub-Admin: the user name.</summary>
+    private static async Task<Dictionary<int, (string Name, string Role)>> ResolveEntryTeachersAsync(
+        SqlConnection con, int schoolId, IEnumerable<int> registrationIds, CancellationToken ct)
+    {
+        var map = new Dictionary<int, (string Name, string Role)>();
+        var ids = registrationIds.Where(x => x > 0).Distinct().ToList();
+        if (ids.Count == 0)
+            return map;
+        await using var cmd = new SqlCommand(
+            """
+            SELECT r.RegistrationID,
+                   LTRIM(RTRIM(ISNULL(r.UserName, N''))) AS UserName,
+                   LTRIM(RTRIM(ISNULL(r.Category, N''))) AS Category,
+                   ISNULL(
+                       (SELECT TOP (1) LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N'')))
+                        FROM dbo.Teacher AS t
+                        WHERE t.SchoolID = r.SchoolID AND t.TeacherRegistrationID = r.RegistrationID
+                        ORDER BY t.TeacherID),
+                       CASE WHEN r.Category = N'Teacher' THEN
+                           (SELECT TOP (1) LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N'')))
+                            FROM dbo.Teacher AS t
+                            WHERE t.SchoolID = r.SchoolID AND t.RegistrationID = r.RegistrationID
+                            ORDER BY t.TeacherID)
+                       END) AS TeacherName
+            FROM dbo.Registration AS r
+            WHERE r.SchoolID = @SchoolID AND r.RegistrationID IN (
+            """ + string.Join(",", ids) + ")", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        await using var rd = await cmd.ExecuteReaderAsync(ct);
+        while (await rd.ReadAsync(ct))
+        {
+            var teacher = rd["TeacherName"] is DBNull or null ? "" : rd["TeacherName"].ToString()!.Trim();
+            var user = rd["UserName"]?.ToString() ?? "";
+            map[Convert.ToInt32(rd["RegistrationID"])] = (
+                teacher.Length > 0 ? teacher : user,
+                rd["Category"]?.ToString() ?? "");
+        }
+        return map;
+    }
+
+    private static HifzDailyCellDto DailySabakCell(DailyEntryRec rec, bool bangla)
+    {
+        if (!string.IsNullOrWhiteSpace(rec.NoSabak))
+            return new HifzDailyCellDto { Kind = "skip", Text = HifzFormat.NoSabakLabel(rec.NoSabak, bangla) };
+        if (rec.Sabak is not { } s)
+            return new HifzDailyCellDto();
+        return new HifzDailyCellDto
+        {
+            Kind = "ok",
+            Text = s.Pages.Count > 0
+                ? HifzFormat.FormatSabakPages(s.ParaNo, s.Pages, bangla)
+                : HifzFormat.FormatParaPageLine(s.TotalLines, bangla),
+            Note = HifzFormat.IsQuality(s.Quality) ? HifzFormat.QualityLabel(s.Quality, bangla) : null
+        };
+    }
+
+    private static HifzDailyCellDto DailySatCell(DailyEntryRec rec, bool bangla)
+    {
+        if (!string.IsNullOrWhiteSpace(rec.NoSat))
+            return new HifzDailyCellDto { Kind = "skip", Text = HifzFormat.NoSabakLabel(rec.NoSat, bangla) };
+        if (!rec.HasSat)
+            return new HifzDailyCellDto();
+        var head = bangla ? "পারা " + HifzFormat.ToBn(rec.SatPara) : "Para " + rec.SatPara;
+        var text = rec.SatPages.Count == 0
+            ? head
+            : head + ", " + (bangla ? "পৃষ্ঠা " : rec.SatPages.Count > 1 ? "pages " : "page ") + PageRanges(rec.SatPages, bangla);
+        return new HifzDailyCellDto
+        {
+            Kind = "ok",
+            Text = text,
+            Note = HifzFormat.IsQuality(rec.SatQuality) ? HifzFormat.QualityLabel(rec.SatQuality, bangla) : null
+        };
+    }
+
+    private static HifzDailyCellDto DailyRevisionCell(IReadOnlyList<HifzRevisionDto> items, string? reason, bool bangla)
+    {
+        if (!string.IsNullOrWhiteSpace(reason))
+            return new HifzDailyCellDto { Kind = "skip", Text = HifzFormat.NoSabakLabel(reason, bangla) };
+        if (items.Count == 0)
+            return new HifzDailyCellDto();
+        var parts = new List<string>(2);
+        var full = items.Where(x => x.Portion is not ("FirstHalf" or "SecondHalf")).Select(x => x.ParaNo).ToList();
+        if (full.Count > 0)
+            parts.Add(HifzFormat.FormatParaList(full, bangla));
+        foreach (var half in items.Where(x => x.Portion is "FirstHalf" or "SecondHalf").OrderBy(x => x.ParaNo))
+        {
+            var no = bangla ? HifzFormat.ToBn(half.ParaNo) : half.ParaNo.ToString();
+            parts.Add((bangla ? "পারা " : "Para ") + no + " (" + HifzFormat.PagePortionLabel(half.Portion, bangla) + ")");
+        }
+        return new HifzDailyCellDto { Kind = "ok", Text = string.Join(", ", parts) };
+    }
+
+    private static string PageRanges(IEnumerable<int> pages, bool bangla)
+    {
+        var list = pages.Distinct().OrderBy(x => x).ToList();
+        string F(int n) => bangla ? HifzFormat.ToBn(n) : n.ToString();
+        var parts = new List<string>();
+        for (var i = 0; i < list.Count; )
+        {
+            var j = i;
+            while (j + 1 < list.Count && list[j + 1] == list[j] + 1)
+                j++;
+            parts.Add(i == j ? F(list[i]) : F(list[i]) + "–" + F(list[j]));
+            i = j + 1;
+        }
+        return string.Join(", ", parts);
+    }
+
     private async Task<bool> StudentInSchoolAsync(SessionSnapshot session, int studentId, CancellationToken ct)
     {
         await using var con = _connections.Create();

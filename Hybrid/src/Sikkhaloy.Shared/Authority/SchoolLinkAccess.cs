@@ -103,7 +103,7 @@ public sealed class SchoolLinkPageDto
     public List<SchoolLinkAuditDto> Audit { get; set; } = [];
     /// <summary>True when the Hifz pages are registered and shown for this school.</summary>
     public bool HifzAssigned { get; set; }
-    /// <summary>True when /hifz/entry and /hifz/progress exist in Link_Pages.</summary>
+    /// <summary>True when /hifz/entry, /hifz/progress and /hifz/daily-report exist in Link_Pages.</summary>
     public bool HifzReady { get; set; }
     public List<int> HifzLinkIds { get; set; } = [];
 }

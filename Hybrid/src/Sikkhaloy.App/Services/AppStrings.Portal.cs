@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryPortalMenu(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? PortalMenuBn : PortalMenuEn;
-        return table.TryGetValue(key, out value!) || PortalMenuEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || PortalMenuEn.TryGetValue(key, out value!) || TryHifzDaily(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> PortalMenuEn = new(StringComparer.OrdinalIgnoreCase)

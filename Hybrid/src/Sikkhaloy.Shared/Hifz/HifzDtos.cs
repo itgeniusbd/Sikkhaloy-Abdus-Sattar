@@ -8,6 +8,8 @@ public static class HifzRoutes
     public const string EntryPath = "/hifz/entry";
     public const string ProgressPath = "/hifz/progress";
     public const string SettingsPath = "/hifz/settings";
+    public const string DailyReport = "hifz/daily-report";
+    public const string DailyReportPath = "/hifz/daily-report";
     public const string TeacherEntry = "teacher/hifz/entry";
     public const string TeacherProgress = "teacher/hifz/progress";
     public const string StudentPath = "/student/hifz";
@@ -258,4 +260,58 @@ public sealed class HifzProgressDto
     public List<HifzDayPointDto> Daily { get; set; } = [];
     public List<HifzWeekPointDto> WeeklyAmukhta { get; set; } = [];
     public List<HifzDayRowDto> LastDays { get; set; } = [];
+}
+
+/// <summary>One class/section/date view for Admin and Sub-Admin: every student with what was entered and who entered it.</summary>
+public sealed class HifzDailyReportDto
+{
+    public DateTime Date { get; set; }
+    public string Weekday { get; set; } = "";
+    public int ClassID { get; set; }
+    public int SectionID { get; set; }
+    public int ShiftID { get; set; }
+    public int GroupID { get; set; }
+    public string ClassName { get; set; } = "";
+    public int TotalStudents { get; set; }
+    public int EnteredStudents { get; set; }
+    public int MissingStudents { get; set; }
+    public List<HifzDailyTeacherCountDto> Teachers { get; set; } = [];
+    public List<HifzDailyStudentRowDto> Rows { get; set; } = [];
+}
+
+public sealed class HifzDailyTeacherCountDto
+{
+    public int RegistrationID { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Registration.Category: Teacher, Admin or Sub-Admin.</summary>
+    public string Role { get; set; } = "";
+    public int Count { get; set; }
+}
+
+public sealed class HifzDailyStudentRowDto
+{
+    public int StudentID { get; set; }
+    public string Code { get; set; } = "";
+    public string RollNo { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Section { get; set; } = "";
+    public bool HasEntry { get; set; }
+    /// <summary>Who saved this student's entry for the day (Hifz_Daily_Entry.RegistrationID). One person per entry, not per field.</summary>
+    public int EntryRegistrationID { get; set; }
+    public string TeacherName { get; set; } = "";
+    public string TeacherRole { get; set; } = "";
+    public HifzDailyCellDto Sabak { get; set; } = new();
+    public HifzDailyCellDto SatSabak { get; set; } = new();
+    public HifzDailyCellDto Amukhta { get; set; } = new();
+    public HifzDailyCellDto Tilawat { get; set; } = new();
+    public HifzDailyCellDto Sabina { get; set; } = new();
+}
+
+public sealed class HifzDailyCellDto
+{
+    /// <summary>"ok" (something was entered), "skip" (a reason such as absent / on leave) or "none" (nothing entered for this type).</summary>
+    public string Kind { get; set; } = "none";
+    public string Text { get; set; } = "";
+    /// <summary>Small second line, e.g. the quality (উত্তম / মধ্যম / পুনরাবৃত্তি).</summary>
+    public string? Note { get; set; }
 }

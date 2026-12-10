@@ -1,0 +1,71 @@
+namespace Sikkhaloy.App.Services;
+
+/// <summary>Strings of the admin Daily Hifz Report (/hifz/daily-report). Chained from <see cref="TryPortalMenu"/>.</summary>
+public static partial class AppStrings
+{
+    private static bool TryHifzDaily(string language, string key, out string value)
+    {
+        var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? HifzDailyBn : HifzDailyEn;
+        return table.TryGetValue(key, out value!) || HifzDailyEn.TryGetValue(key, out value!);
+    }
+
+    private static readonly Dictionary<string, string> HifzDailyEn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["menu.Daily Hifz Report"] = "Daily Hifz Report",
+        ["hifz.dailyTitle"] = "Daily Hifz Report",
+        ["hifz.dailyClass"] = "Class",
+        ["hifz.dailySection"] = "Section",
+        ["hifz.dailyShift"] = "Shift",
+        ["hifz.dailyGroup"] = "Group",
+        ["hifz.dailyAllSections"] = "All sections",
+        ["hifz.dailyAllShifts"] = "All shifts",
+        ["hifz.dailyAllGroups"] = "All groups",
+        ["hifz.dailyPrev"] = "Previous day",
+        ["hifz.dailyNext"] = "Next day",
+        ["hifz.dailyToday"] = "Today",
+        ["hifz.dailyPickClass"] = "Select a class to see its daily Hifz report.",
+        ["hifz.dailyEmpty"] = "No report to show.",
+        ["hifz.dailyLoading"] = "Loading...",
+        ["hifz.dailyNoStudents"] = "No active students in this selection.",
+        ["hifz.dailyStudent"] = "Student",
+        ["hifz.dailyTotal"] = "Students",
+        ["hifz.dailyEntered"] = "With entry",
+        ["hifz.dailyMissing"] = "Entry pending",
+        ["hifz.dailyTeachers"] = "Entries by teacher",
+        ["hifz.dailyNoEntry"] = "No entry",
+        ["hifz.dailyUnknownTeacher"] = "Unknown",
+        ["hifz.dailyRoleAdmin"] = "Admin",
+        ["hifz.dailyRoleSub"] = "Sub-Admin",
+        ["hifz.dailyNote"] = "The name under each entry is the person who first saved that student's entry for the day. One name is stored per student per day, so a later edit by someone else does not change it."
+    };
+
+    private static readonly Dictionary<string, string> HifzDailyBn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["menu.Daily Hifz Report"] = "দৈনিক হিফজ রিপোর্ট",
+        ["hifz.dailyTitle"] = "দৈনিক হিফজ রিপোর্ট",
+        ["hifz.dailyClass"] = "শ্রেণি",
+        ["hifz.dailySection"] = "সেকশন",
+        ["hifz.dailyShift"] = "শিফট",
+        ["hifz.dailyGroup"] = "গ্রুপ",
+        ["hifz.dailyAllSections"] = "সকল সেকশন",
+        ["hifz.dailyAllShifts"] = "সকল শিফট",
+        ["hifz.dailyAllGroups"] = "সকল গ্রুপ",
+        ["hifz.dailyPrev"] = "আগের দিন",
+        ["hifz.dailyNext"] = "পরের দিন",
+        ["hifz.dailyToday"] = "আজ",
+        ["hifz.dailyPickClass"] = "দৈনিক হিফজ রিপোর্ট দেখতে একটি শ্রেণি নির্বাচন করুন।",
+        ["hifz.dailyEmpty"] = "দেখানোর মতো কোনো রিপোর্ট নেই।",
+        ["hifz.dailyLoading"] = "লোড হচ্ছে...",
+        ["hifz.dailyNoStudents"] = "এই নির্বাচনে কোনো সক্রিয় শিক্ষার্থী নেই।",
+        ["hifz.dailyStudent"] = "শিক্ষার্থী",
+        ["hifz.dailyTotal"] = "মোট শিক্ষার্থী",
+        ["hifz.dailyEntered"] = "এন্ট্রি আছে",
+        ["hifz.dailyMissing"] = "এন্ট্রি বাকি",
+        ["hifz.dailyTeachers"] = "শিক্ষক অনুযায়ী এন্ট্রি",
+        ["hifz.dailyNoEntry"] = "এন্ট্রি নেই",
+        ["hifz.dailyUnknownTeacher"] = "অজানা",
+        ["hifz.dailyRoleAdmin"] = "অ্যাডমিন",
+        ["hifz.dailyRoleSub"] = "সাব-অ্যাডমিন",
+        ["hifz.dailyNote"] = "প্রতিটি এন্ট্রির নিচের নামটি তাঁর, যিনি ওই শিক্ষার্থীর সেদিনের এন্ট্রিটি প্রথম সংরক্ষণ করেছেন। প্রতি শিক্ষার্থীর প্রতিদিনের জন্য একজনের নামই সংরক্ষিত থাকে, তাই পরে অন্য কেউ সম্পাদনা করলেও নাম বদলায় না।"
+    };
+}

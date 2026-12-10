@@ -154,8 +154,10 @@ FROM dbo.Link_Pages
             var url = r.GetString(1).Replace('\\', '/');
             if (url.Contains("/hifz/entry", StringComparison.OrdinalIgnoreCase)
                 || url.Contains("/hifz/progress", StringComparison.OrdinalIgnoreCase)
+                || url.Contains("/hifz/daily-report", StringComparison.OrdinalIgnoreCase)
                 || url.Equals("hifz/entry", StringComparison.OrdinalIgnoreCase)
-                || url.Equals("hifz/progress", StringComparison.OrdinalIgnoreCase))
+                || url.Equals("hifz/progress", StringComparison.OrdinalIgnoreCase)
+                || url.Equals("hifz/daily-report", StringComparison.OrdinalIgnoreCase))
                 ids.Add(r.GetInt32(0));
         }
         return ids;

@@ -795,6 +795,7 @@ public interface ISyncApiClient
     Task<HifzEntryDto> GetHifzEntryAsync(string accessToken, int studentId, DateTime date, CancellationToken cancellationToken = default);
     Task<HifzResult> SaveHifzEntryAsync(string accessToken, SaveHifzEntryRequest request, CancellationToken cancellationToken = default);
     Task<HifzProgressDto> GetHifzProgressAsync(string accessToken, int studentId, DateTime from, DateTime to, string? lang = null, CancellationToken cancellationToken = default);
+    Task<HifzDailyReportDto> GetHifzDailyReportAsync(string accessToken, DateTime date, int classId, int sectionId = 0, int shiftId = 0, int groupId = 0, string? lang = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class SyncApiClient : ISyncApiClient
@@ -5573,6 +5574,14 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
         if (!string.IsNullOrWhiteSpace(lang))
             url += "&lang=" + Uri.EscapeDataString(lang);
         return GetItemAsync<HifzProgressDto>(accessToken, url, cancellationToken);
+    }
+
+    public Task<HifzDailyReportDto> GetHifzDailyReportAsync(string accessToken, DateTime date, int classId, int sectionId = 0, int shiftId = 0, int groupId = 0, string? lang = null, CancellationToken cancellationToken = default)
+    {
+        var url = $"api/sync/hifz/daily-report?date={date:yyyy-MM-dd}&classId={classId}&sectionId={sectionId}&shiftId={shiftId}&groupId={groupId}";
+        if (!string.IsNullOrWhiteSpace(lang))
+            url += "&lang=" + Uri.EscapeDataString(lang);
+        return GetItemAsync<HifzDailyReportDto>(accessToken, url, cancellationToken);
     }
 
     private async Task<TRes> PostForAsync<TReq, TRes>(string accessToken, string url, TReq request, CancellationToken cancellationToken)
