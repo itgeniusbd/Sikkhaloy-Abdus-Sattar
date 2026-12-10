@@ -1,20 +1,70 @@
 @page "/student/notifications"
+@page "/student/notice"
 @layout StudentLayout
+@inherits LocaleAwareComponent
 @inject AppSession Session
 @inject NavigationManager Nav
+@inject PushInbox PushInbox
+@inject StudentNoticeInbox NoticeInbox
 
 @if (allowed)
 {
-    <NotificationInboxView ListHref="student/notifications" />
+    <div class="sp-page">
+        <div class="sp-tabs">
+            <button type="button" class="@(tab == 0 ? "is-on" : null)" @onclick="() => tab = 0">@Locale.T("ntf.title")@Count(PushInbox.UnreadCount)</button>
+            <button type="button" class="@(tab == 1 ? "is-on" : null)" @onclick="() => tab = 1">@Locale.T("stu.notice")@Count(NoticeInbox.NoticeUnread)</button>
+        </div>
+    </div>
+    @if (tab == 0)
+    {
+        <NotificationInboxView ListHref="student/notifications" />
+    }
+    else
+    {
+        <StudentNoticePage Embedded="true" />
+    }
 }
 
 @code {
     private bool allowed;
+    private int tab;
+    private string? lastUri;
+
+    private static string Count(int n) => n > 0 ? $" ({n})" : "";
 
     protected override void OnInitialized()
     {
+        base.OnInitialized();
         allowed = Session.IsAuthenticated && Session.IsStudent;
         if (!allowed)
+        {
             Nav.NavigateTo(Session.IsAuthenticated ? Session.HomePath : "/login", replace: true);
+            return;
+        }
+        PushInbox.Changed += OnInboxChanged;
+        NoticeInbox.Changed += OnInboxChanged;
+    }
+
+    // Old links and push taps (/student/notice) land here on the Notice tab.
+    protected override void OnParametersSet()
+    {
+        if (!allowed || lastUri == Nav.Uri)
+            return;
+        lastUri = Nav.Uri;
+        var uri = Nav.ToAbsoluteUri(Nav.Uri);
+        var notice = uri.AbsolutePath.EndsWith("/student/notice", StringComparison.OrdinalIgnoreCase)
+            || uri.Query.Contains("tab=notice", StringComparison.OrdinalIgnoreCase);
+        tab = notice ? 1 : 0;
+        if (uri.AbsolutePath.EndsWith("/student/notice", StringComparison.OrdinalIgnoreCase))
+            Nav.NavigateTo("student/notifications?tab=notice", replace: true);
+    }
+
+    private void OnInboxChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public override void Dispose()
+    {
+        PushInbox.Changed -= OnInboxChanged;
+        NoticeInbox.Changed -= OnInboxChanged;
+        base.Dispose();
     }
 }

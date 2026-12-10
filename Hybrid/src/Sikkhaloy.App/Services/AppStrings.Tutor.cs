@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryTutorLaunch(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? TutorLaunchBn : TutorLaunchEn;
-        return table.TryGetValue(key, out value!) || TutorLaunchEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || TutorLaunchEn.TryGetValue(key, out value!) || TryPortalMenu(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> TutorLaunchEn = new(StringComparer.OrdinalIgnoreCase)

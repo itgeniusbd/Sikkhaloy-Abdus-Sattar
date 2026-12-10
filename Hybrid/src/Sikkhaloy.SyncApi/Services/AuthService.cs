@@ -794,6 +794,125 @@ WHERE SchoolID = @SchoolID AND RegistrationID = @RegistrationID";
         };
     }
 
+    private sealed record SiblingRow(string UserName, StudentSiblingDto Dto);
+
+    /// <summary>Other active students of the same school who share this student's guardian SMS phone (last 10 digits).</summary>
+    public async Task<IReadOnlyList<StudentSiblingDto>> GetSiblingsAsync(SessionSnapshot session, CancellationToken cancellationToken)
+    {
+        if (!session.IsStudent || string.IsNullOrWhiteSpace(session.UserName))
+            return [];
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+        var rows = await ReadSiblingRowsAsync(con, session.UserName, cancellationToken);
+        return rows.Select(x => x.Dto).ToList();
+    }
+
+    /// <summary>
+    /// Signs the guardian in as a sibling without a password, only when that student is in the caller's own sibling list
+    /// (re-checked here; the client-supplied id alone is never trusted).
+    /// </summary>
+    public async Task<LoginResponse> SwitchStudentAsync(SessionSnapshot session, int studentId, CancellationToken cancellationToken)
+    {
+        if (!session.IsStudent || string.IsNullOrWhiteSpace(session.UserName) || studentId <= 0)
+            return Fail("login.role");
+
+        await using var con = _connections.Create();
+        await con.OpenAsync(cancellationToken);
+
+        var target = (await ReadSiblingRowsAsync(con, session.UserName, cancellationToken))
+            .FirstOrDefault(x => x.Dto.StudentID == studentId);
+        if (target is null)
+            return Fail("login.userNotFound");
+
+        var membership = await ReadMembershipAsync(con, target.UserName, cancellationToken);
+        if (membership is null)
+            return Fail("login.userNotFound");
+        if (!membership.Value.IsApproved)
+            return Fail("login.notApproved");
+        if (membership.Value.IsLockedOut)
+            return Fail("login.locked");
+
+        var student = await ReadStudentProfileAsync(con, target.UserName, cancellationToken);
+        if (student is null || student.Value.StudentID != studentId)
+            return Fail("login.noYear");
+
+        return new LoginResponse
+        {
+            Succeeded = true,
+            Session = new SessionSnapshot
+            {
+                UserName = target.UserName,
+                Role = session.Role,
+                SchoolID = student.Value.SchoolID,
+                SchoolName = student.Value.SchoolName,
+                RegistrationID = student.Value.RegistrationID,
+                EducationYearID = student.Value.EducationYearID,
+                DeviceId = session.DeviceId,
+                DisplayName = string.IsNullOrWhiteSpace(student.Value.DisplayName)
+                    ? target.UserName
+                    : student.Value.DisplayName,
+                StudentID = student.Value.StudentID,
+                StudentClassID = student.Value.StudentClassID,
+                ClassID = student.Value.ClassID,
+                StudentCode = student.Value.StudentCode,
+                ClassName = student.Value.ClassName,
+                SectionName = student.Value.SectionName
+            }
+        };
+    }
+
+    private static string PhoneDigits(string column) =>
+        $"REPLACE(REPLACE(REPLACE(REPLACE(ISNULL({column}, N''), N' ', N''), N'-', N''), N'+', N''), N'.', N'')";
+
+    private static async Task<List<SiblingRow>> ReadSiblingRowsAsync(SqlConnection con, string userName, CancellationToken cancellationToken)
+    {
+        var sql = $"""
+SELECT DISTINCT
+    sib.StudentID,
+    sib.StudentsName,
+    sib.ID,
+    r.UserName,
+    ISNULL(c.Class, N'') AS ClassName,
+    ISNULL(c.Section, N'') AS SectionName
+FROM dbo.Registration AS meReg
+INNER JOIN dbo.Student AS me ON me.StudentRegistrationID = meReg.RegistrationID
+INNER JOIN dbo.Student AS sib ON sib.SchoolID = me.SchoolID AND sib.StudentID <> me.StudentID
+INNER JOIN dbo.Registration AS r ON r.RegistrationID = sib.StudentRegistrationID AND r.Validation = N'Valid'
+OUTER APPLY (
+    SELECT TOP 1 CreateClass.Class, CreateSection.Section
+    FROM dbo.StudentsClass AS sc
+    LEFT JOIN dbo.CreateClass ON CreateClass.ClassID = sc.ClassID
+    LEFT JOIN dbo.CreateSection ON CreateSection.SectionID = sc.SectionID
+    WHERE sc.StudentID = sib.StudentID
+    ORDER BY sc.EducationYearID DESC, sc.StudentClassID DESC
+) AS c
+WHERE meReg.UserName = @UserName
+  AND meReg.Validation = N'Valid'
+  AND sib.Status = N'Active'
+  AND LEN({PhoneDigits("me.SMSPhoneNo")}) >= 10
+  AND RIGHT({PhoneDigits("sib.SMSPhoneNo")}, 10) = RIGHT({PhoneDigits("me.SMSPhoneNo")}, 10)
+ORDER BY sib.StudentsName
+""";
+        await using var cmd = new SqlCommand(sql, con);
+        cmd.Parameters.AddWithValue("@UserName", userName);
+        var list = new List<SiblingRow>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(new SiblingRow(
+                Str(reader, "UserName"),
+                new StudentSiblingDto
+                {
+                    StudentID = Int(reader, "StudentID"),
+                    Name = Str(reader, "StudentsName"),
+                    StudentCode = Str(reader, "ID"),
+                    ClassName = Str(reader, "ClassName"),
+                    SectionName = Str(reader, "SectionName")
+                }));
+        }
+        return list;
+    }
+
     private static (int SchoolID, string SchoolName, int RegistrationID, int EducationYearID, string DisplayName, int StudentID, int StudentClassID, int ClassID, string StudentCode, string ClassName, string SectionName) ReadStudentRow(SqlDataReader reader) =>
     (
         Int(reader, "SchoolID"),

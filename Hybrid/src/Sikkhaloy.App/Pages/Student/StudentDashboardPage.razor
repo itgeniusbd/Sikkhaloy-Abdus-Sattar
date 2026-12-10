@@ -58,7 +58,7 @@
         <div class="sp-actions">
             <a class="sp-act" href="student/attendance"><i class="is-blue">@CalIco</i><span>@Locale.T("stu.attendance")</span></a>
             <a class="sp-act" href="student/homework"><i class="is-amber">@BookIco</i><span>@Locale.T("stu.homework")</span></a>
-            <a class="sp-act" href="student/notice">
+            <a class="sp-act" href="student/notifications?tab=notice">
                 <span class="sp-act-ico">
                     <i class="is-amber">@BellIco</i>
                     @if (Inbox.NoticeUnread > 0)
@@ -82,8 +82,8 @@
                 </span>
                 <span>@Locale.T("stu.report")</span>
             </a>
-            <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.feedback")</span></a>
-            <a class="sp-act" href="student/exam"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
+            <a class="sp-act" href="student/feedback"><i class="is-slate">@ChatIco</i><span>@Locale.T("stu.menuFeedback")</span></a>
+            <a class="sp-act" href="student/results"><i class="is-pink">@ResultIco</i><span>@Locale.T("stu.result")</span></a>
         </div>
         <div class="sp-tutor-banner">
             <TutorLaunchButton Student="true" NextPath="/tutors" />
@@ -124,7 +124,7 @@
         <article class="sp-card">
             <div class="sp-card-h">
                 <h3>@SubIco @Locale.T("stu.lastExam")</h3>
-                <a href="student/exam">@Locale.T("stu.viewAll")</a>
+                <a href="student/results">@Locale.T("stu.viewAll")</a>
             </div>
             @if (lastExam is null)
             {
@@ -132,7 +132,7 @@
             }
             else
             {
-                <a class="sp-last" href="student/exam">
+                <a class="sp-last" href="student/results">
                     <b>@lastExam.Name</b>
                     <small>@(lastExam.Date?.ToString("d MMM yyyy") ?? "")</small>
                 </a>
@@ -145,7 +145,7 @@
                     {
                         <span>@lastExam.PositionClass</span>
                     }
-                    <a href="student/exam">@Locale.T("stu.fullResult") →</a>
+                    <a href="student/results">@Locale.T("stu.fullResult") →</a>
                 </div>
             }
         </article>
@@ -267,7 +267,7 @@
         <article class="sp-card" style="margin-top:0.85rem">
             <div class="sp-card-h">
                 <h3>@Locale.T("stu.notices")</h3>
-                <a href="student/notice">@Locale.T("stu.viewAll")</a>
+                <a href="student/notifications?tab=notice">@Locale.T("stu.viewAll")</a>
             </div>
             @if (dash.Notices.Count == 0)
             {

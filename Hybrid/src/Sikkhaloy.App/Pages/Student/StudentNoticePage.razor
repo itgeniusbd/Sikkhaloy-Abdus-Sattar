@@ -1,5 +1,3 @@
-@page "/student/notice"
-@layout StudentLayout
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject NavigationManager Nav
@@ -7,7 +5,10 @@
 
 <div class="sp-page hwk-page">
     <div class="hwk-head">
-        <h1 class="hwk-title">@Locale.T("stu.notice")</h1>
+        @if (!Embedded)
+        {
+            <h1 class="hwk-title">@Locale.T("stu.notice")</h1>
+        }
         @if (HasUnread)
         {
             <button type="button" class="hwk-old" disabled="@(!HasUnread)" @onclick="MarkAllAsync">
@@ -41,6 +42,9 @@
 </div>
 
 @code {
+    /// <summary>True when shown as a tab of the Notifications page (the hub draws the tabs).</summary>
+    [Parameter] public bool Embedded { get; set; }
+
     private bool loading = true;
 
     private IReadOnlyList<StudentPortalNoticeDto> NoticeRows =>

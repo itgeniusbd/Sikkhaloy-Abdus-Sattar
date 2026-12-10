@@ -10,6 +10,7 @@
 @inject SyncEngine Sync
 @inject IJSRuntime JS
 @inject PushDeviceService PushDevice
+@inject IServiceProvider Services
 
 @if (!ready)
 {
@@ -44,7 +45,7 @@ else
                     <option value="@year.EducationYearID">@Locale.T("sidebar.session", year.Name)</option>
                 }
             </select>
-            <a class="sp-bell" href="student/notice" title="@Locale.T("stu.hwNotice")">
+            <a class="sp-bell" href="student/notifications?tab=notice" title="@Locale.T("stu.notice")">
                 @BellIco
                 @if (Inbox.UnreadCount > 0)
                 {
@@ -83,7 +84,27 @@ else
                     }
                 </select>
             </label>
+            @if (siblings.Count > 0)
+            {
+                <label class="sp-year-side">
+                    <span>@Locale.T("stu.switchChild")</span>
+                    <select value="@ChildValue" @onchange="OnChildSelected" disabled="@childBusy">
+                        <option value="@ChildValue">@ChildLabel(Session.Current?.DisplayName, Session.Current?.ClassName, Session.Current?.SectionName)</option>
+                        @foreach (var sib in siblings)
+                        {
+                            <option value="@sib.StudentID">@ChildLabel(sib.Name, sib.ClassName, sib.SectionName)</option>
+                        }
+                    </select>
+                </label>
+            }
             <NavLink href="student" Match="NavLinkMatch.All" @onclick="CloseMenu">@DashIco @Locale.T("stu.navDash")</NavLink>
+            <NavLink href="student/attendance" @onclick="CloseMenu">@CalIco @Locale.T("stu.attendance")</NavLink>
+            <NavLink href="student/homework" @onclick="CloseMenu">@AcadIco @Locale.T("stu.homework")</NavLink>
+            @if (hifzOn)
+            {
+                <NavLink href="student/hifz" @onclick="CloseMenu">@HifzIco @Locale.T("hifz.dashTitle")</NavLink>
+            }
+            <NavLink href="student/accounts" @onclick="CloseMenu">@AccIco @Locale.T("stu.accounts")</NavLink>
             <NavLink href="student/notifications" @onclick="CloseMenu" class="sp-side-fb">
                 @BellIco @Locale.T("ntf.title")
                 @if (PushInbox.UnreadCount > 0)
@@ -91,23 +112,14 @@ else
                     <em class="sp-nbadge sp-side-badge">@PushInbox.BadgeText</em>
                 }
             </NavLink>
-            <NavLink href="student/profile" @onclick="CloseMenu">@UserIco @Locale.T("stu.details")</NavLink>
-            <NavLink href="student/exam" @onclick="CloseMenu">@ExamIco @Locale.T("stu.individual")</NavLink>
-            <NavLink href="student/result" @onclick="CloseMenu">@ResultIco @Locale.T("stu.cumulative")</NavLink>
+            <NavLink href="student/profile" @onclick="CloseMenu">@UserIco @Locale.T("stu.menuProfile")</NavLink>
+            <NavLink href="student/results" @onclick="CloseMenu">@ResultIco @Locale.T("stu.result")</NavLink>
             <NavLink href="student/report" @onclick="CloseMenu">@AcadIco @Locale.T("stu.report")</NavLink>
-            <NavLink href="student/accounts" @onclick="CloseMenu">@AccIco @Locale.T("stu.accounts")</NavLink>
-            <NavLink href="student/attendance" @onclick="CloseMenu">@CalIco @Locale.T("stu.attendance")</NavLink>
-            @if (hifzOn)
-            {
-                <NavLink href="student/hifz" @onclick="CloseMenu">@HifzIco @Locale.T("hifz.dashTitle")</NavLink>
-            }
             <NavLink href="student/routine" @onclick="CloseMenu">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
             <NavLink href="student/exam-routine" @onclick="CloseMenu">@ExamIco @Locale.T("stu.examRoutine")</NavLink>
             <NavLink href="student/sms" @onclick="CloseMenu">@MailIco @Locale.T("stu.sms")</NavLink>
-            <NavLink href="student/notice" @onclick="CloseMenu">@BellIco @Locale.T("stu.notice")</NavLink>
-            <NavLink href="student/homework" @onclick="CloseMenu">@AcadIco @Locale.T("stu.homework")</NavLink>
             <NavLink href="student/ranking" @onclick="CloseMenu">@ResultIco @Locale.T("hw.rankTitle")</NavLink>
-            <NavLink href="student/feedback" @onclick="CloseMenu">@ChatIco @Locale.T("stu.feedback")</NavLink>
+            <NavLink href="student/feedback" @onclick="CloseMenu">@ChatIco @Locale.T("stu.menuFeedback")</NavLink>
             <NavLink href="student/password" @onclick="CloseMenu">@LockIco @Locale.T("stu.password")</NavLink>
             <button type="button" class="sp-side-out" @onclick="Logout">@OutIco @Locale.T("stu.logout")</button>
         </aside>
@@ -149,6 +161,63 @@ else
     private string schoolAddress = "";
     private IReadOnlyList<EducationYearDto> years = [];
     private bool hifzOn;
+    private IReadOnlyList<StudentSiblingDto> siblings = [];
+    private bool childBusy;
+
+    private int ChildValue => Session.Current?.StudentID ?? 0;
+
+    private static string ChildLabel(string? name, string? className, string? sectionName)
+    {
+        var detail = string.Join(" ", new[] { className, sectionName }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+        var who = string.IsNullOrWhiteSpace(name) ? "-" : name.Trim();
+        return detail.Length == 0 ? who : $"{who} ({detail})";
+    }
+
+    private async Task LoadSiblingsAsync()
+    {
+        try
+        {
+            var list = await Api.GetStudentSiblingsAsync(Session.AccessToken);
+            siblings = list;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            siblings = [];
+        }
+    }
+
+    private async Task OnChildSelected(ChangeEventArgs e)
+    {
+        if (childBusy || Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        if (!int.TryParse(Convert.ToString(e.Value), out var studentId) || studentId <= 0 || studentId == Session.Current.StudentID)
+            return;
+
+        childBusy = true;
+        try
+        {
+            var result = await Api.SwitchStudentAsync(Session.AccessToken, studentId);
+            if (!result.Succeeded || result.Session is null)
+                return;
+
+            result.Session.DeviceId = Session.Current.DeviceId;
+            Session.Set(result, notify: false);
+            await OfflineAuth.UpdateCachedSessionAsync(result);
+            var persist = Services.GetService(typeof(SessionPersist)) as SessionPersist;
+            if (persist is not null)
+                await persist.SaveAsync();
+            Nav.NavigateTo("/student", forceLoad: true);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            childBusy = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
 
     private static readonly MarkupString DashIco = SvgIcon("""<rect x="3.2" y="3.2" width="7.6" height="7.6" rx="2"/><rect x="13.2" y="3.2" width="7.6" height="7.6" rx="2"/><rect x="3.2" y="13.2" width="7.6" height="7.6" rx="2"/><rect x="13.2" y="13.2" width="7.6" height="7.6" rx="2"/>""");
     private static readonly MarkupString UserIco = SvgIcon("""<circle cx="12" cy="8" r="3.4"/><path d="M5 19.4a7 7 0 0 1 14 0"/>""");
@@ -229,6 +298,7 @@ else
             _ = LoadPhotoAsync();
             _ = LoadYearsAsync();
             _ = LoadHifzAsync();
+            _ = LoadSiblingsAsync();
         }
     }
 

@@ -1,12 +1,13 @@
-@page "/student/result"
-@layout StudentLayout
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
 
 <div class="sp-page">
-    <h1>@Locale.T("stu.cumulative")</h1>
+    @if (!Embedded)
+    {
+        <h1>@Locale.T("stu.cumulative")</h1>
+    }
     @if (loading)
     {
         <article class="sp-card"><p class="sp-empty">@Locale.T("stu.loading")</p></article>
@@ -126,6 +127,9 @@
 </div>
 
 @code {
+    /// <summary>True when shown as a tab of the Result page (the hub draws the heading).</summary>
+    [Parameter] public bool Embedded { get; set; }
+
     private StudentPortalDashboardDto? dash;
     private IReadOnlyList<StudentPortalExamDto> rows = [];
     private IReadOnlyList<StudentPortalExamSubjectDto> subjects = [];

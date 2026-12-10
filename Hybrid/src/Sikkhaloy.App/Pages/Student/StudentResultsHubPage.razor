@@ -1,0 +1,51 @@
+@page "/student/results"
+@page "/student/exam"
+@page "/student/result"
+@layout StudentLayout
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject NavigationManager Nav
+
+@if (Session.IsStudent)
+{
+    <div class="sp-page">
+        <h1>@Locale.T("stu.result")</h1>
+        <div class="sp-tabs">
+            <button type="button" class="@(tab == 0 ? "is-on" : null)" @onclick="() => tab = 0">@Locale.T("stu.individual")</button>
+            <button type="button" class="@(tab == 1 ? "is-on" : null)" @onclick="OpenCumulative">@Locale.T("stu.cumulative")</button>
+        </div>
+    </div>
+    <div style="@(tab == 0 ? null : "display:none")"><StudentExamPage Embedded="true" /></div>
+    @if (cumulativeSeen)
+    {
+        <div style="@(tab == 1 ? null : "display:none")"><StudentResultPage Embedded="true" /></div>
+    }
+}
+
+@code {
+    private int tab;
+    private bool cumulativeSeen;
+    private string? lastUri;
+
+    private void OpenCumulative()
+    {
+        tab = 1;
+        cumulativeSeen = true;
+    }
+
+    // Old links and push taps (/student/exam, /student/result) land here on the matching tab.
+    protected override void OnParametersSet()
+    {
+        if (lastUri == Nav.Uri)
+            return;
+        lastUri = Nav.Uri;
+        var uri = Nav.ToAbsoluteUri(Nav.Uri);
+        var cumulative = uri.AbsolutePath.EndsWith("/student/result", StringComparison.OrdinalIgnoreCase)
+            || uri.Query.Contains("tab=cumulative", StringComparison.OrdinalIgnoreCase);
+        tab = cumulative ? 1 : 0;
+        if (cumulative)
+            cumulativeSeen = true;
+        if (!uri.AbsolutePath.EndsWith("/student/results", StringComparison.OrdinalIgnoreCase))
+            Nav.NavigateTo(cumulative ? "student/results?tab=cumulative" : "student/results", replace: true);
+    }
+}

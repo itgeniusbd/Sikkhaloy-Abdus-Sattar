@@ -157,6 +157,29 @@ public sealed class AuthController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Brothers / sisters of the signed-in student (same school, same guardian SMS phone).</summary>
+    [HttpGet("siblings")]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    public async Task<ActionResult<IReadOnlyList<StudentSiblingDto>>> Siblings(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _auth.GetSiblingsAsync(session, cancellationToken));
+    }
+
+    /// <summary>Switches a student session to one of the caller's siblings without a password (list re-checked on the server).</summary>
+    [HttpPost("switch-student")]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    public async Task<ActionResult<LoginResponse>> SwitchStudent([FromBody] SwitchStudentRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        var result = await _auth.SwitchStudentAsync(session, request.StudentID, cancellationToken);
+        if (!result.Succeeded || result.Session is null)
+            return Ok(result);
+
+        await AttachTokensAsync(result, JwtTokenService.AuthTimeOf(User), existingRefresh: null, cancellationToken);
+        return Ok(result);
+    }
+
     private async Task AttachTokensAsync(
         LoginResponse result,
         DateTimeOffset? authTime,

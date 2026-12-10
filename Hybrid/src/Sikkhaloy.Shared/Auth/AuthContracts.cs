@@ -57,3 +57,18 @@ public sealed class RefreshRequest
 {
     public string? RefreshToken { get; set; }
 }
+
+/// <summary>A brother or sister of the signed-in student (same school, same guardian SMS phone) the guardian can switch to.</summary>
+public sealed class StudentSiblingDto
+{
+    public int StudentID { get; set; }
+    public string Name { get; set; } = "";
+    public string StudentCode { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public string SectionName { get; set; } = "";
+}
+
+public sealed class SwitchStudentRequest
+{
+    public int StudentID { get; set; }
+}

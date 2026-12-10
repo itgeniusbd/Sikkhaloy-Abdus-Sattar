@@ -71,6 +71,9 @@ public interface ISyncApiClient
     Task<ProfileResult> ChangePasswordAsync(string accessToken, ChangePasswordRequest request, CancellationToken cancellationToken = default);
     Task<MenuTreeDto> GetMenuAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<LoginResponse> SwitchYearAsync(string accessToken, int educationYearId, CancellationToken cancellationToken = default);
+    /// <summary>Brothers / sisters of the signed-in student (api/auth/siblings); empty when none or the server is older.</summary>
+    Task<IReadOnlyList<StudentSiblingDto>> GetStudentSiblingsAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<LoginResponse> SwitchStudentAsync(string accessToken, int studentId, CancellationToken cancellationToken = default);
     /// <summary>
     /// Renews a still-valid token (api/auth/refresh; the server re-checks that the user is approved, not locked and
     /// valid). Null when the server does not offer it (older server); a failed LoginResponse when it refused.
@@ -1525,6 +1528,28 @@ public sealed class SyncApiClient : ISyncApiClient
         using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/switch-year")
         {
             Content = JsonContent.Create(new SwitchYearRequest { EducationYearID = educationYearId })
+        };
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        var payload = await response.Content.ReadFromJsonAsync<LoginResponse>(JsonOptions, cancellationToken);
+        return payload ?? new LoginResponse { Succeeded = false, Error = "login.failed" };
+    }
+
+    public async Task<IReadOnlyList<StudentSiblingDto>> GetStudentSiblingsAsync(string accessToken, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Get, "api/auth/siblings");
+        message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await Http().SendAsync(message, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            return [];
+        return await response.Content.ReadFromJsonAsync<List<StudentSiblingDto>>(JsonOptions, cancellationToken) ?? [];
+    }
+
+    public async Task<LoginResponse> SwitchStudentAsync(string accessToken, int studentId, CancellationToken cancellationToken = default)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "api/auth/switch-student")
+        {
+            Content = JsonContent.Create(new SwitchStudentRequest { StudentID = studentId })
         };
         message.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
         using var response = await Http().SendAsync(message, cancellationToken);
