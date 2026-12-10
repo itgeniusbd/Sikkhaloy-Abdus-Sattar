@@ -165,3 +165,18 @@ public sealed class HomeworkAmalResult
     public static HomeworkAmalResult Ok(int id = 0) => new() { Succeeded = true, Id = id };
     public static HomeworkAmalResult Fail(string error) => new() { Succeeded = false, Error = error };
 }
+
+/// <summary>The logged-in student's own rank (student portal "Student Rank"): no other students' data.</summary>
+public sealed class StudentMyRankDto
+{
+    public string Period { get; set; } = "week";
+    public string StudentName { get; set; } = "";
+    public string ClassName { get; set; } = "";
+    public int? ClassRank { get; set; }
+    public int ClassSize { get; set; }
+    public int? SchoolRank { get; set; }
+    public int SchoolSize { get; set; }
+    public decimal? CombinedScore { get; set; }
+    public decimal? GuardianScore { get; set; }
+    public decimal? InstituteScore { get; set; }
+}

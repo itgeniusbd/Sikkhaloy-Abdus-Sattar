@@ -82,6 +82,19 @@ public sealed class HomeworkAmalController : ControllerBase
         string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        return Ok(await _service.GetRankingAsync(session, scope, period, classId, cancellationToken));
+        var board = await _service.GetRankingAsync(session, scope, period, classId, cancellationToken);
+        if (session.IsStudent || string.Equals(session.Role, "Guardian", StringComparison.OrdinalIgnoreCase))
+        {
+            // Students only ever see their own row (MyRank / MyScore); the other students' rows are not sent.
+            board.Rows = board.Rows.Where(r => r.IsMe).ToList();
+        }
+        return Ok(board);
+    }
+
+    [HttpGet("my-rank")]
+    public async Task<ActionResult<StudentMyRankDto>> MyRank(string period = "week", CancellationToken cancellationToken = default)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _service.GetStudentMyRankAsync(session, period, cancellationToken));
     }
 }

@@ -572,6 +572,41 @@ VALUES
         return entry.StudyOk ? MaxStudyScore : 0;
     }
 
+    /// <summary>Own class rank, institution rank and scores for one period. Only the caller's own numbers are returned.</summary>
+    public async Task<StudentMyRankDto> GetStudentMyRankAsync(SessionSnapshot session, string period, CancellationToken ct)
+    {
+        var dto = new StudentMyRankDto();
+        if (!IsStudent(session) || session.StudentID <= 0)
+            return dto;
+
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await EnsureSchemaAsync(con, ct);
+
+        var classId = session.ClassID;
+        if (classId <= 0)
+            classId = await ResolveStudentClassIdAsync(con, session, ct);
+
+        var classBoard = await BuildRankingAsync(con, session, "class", period, classId, ct);
+        var schoolBoard = await BuildRankingAsync(con, session, "school", period, 0, ct);
+        dto.Period = classBoard.Period;
+        dto.ClassRank = classBoard.MyRank;
+        dto.ClassSize = classBoard.Rows.Count;
+        dto.SchoolRank = schoolBoard.MyRank;
+        dto.SchoolSize = schoolBoard.Rows.Count;
+
+        var me = classBoard.Rows.FirstOrDefault(x => x.IsMe) ?? schoolBoard.Rows.FirstOrDefault(x => x.IsMe);
+        if (me is not null)
+        {
+            dto.StudentName = me.StudentsName;
+            dto.ClassName = me.ClassName;
+            dto.CombinedScore = me.CombinedScore;
+            dto.GuardianScore = me.GuardianScore;
+            dto.InstituteScore = me.InstituteScore;
+        }
+        return dto;
+    }
+
     public async Task<RankingBoardDto> GetRankingAsync(
         SessionSnapshot session, string scope, string period, int classId, CancellationToken ct)
     {

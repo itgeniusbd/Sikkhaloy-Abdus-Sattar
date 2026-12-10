@@ -5,50 +5,105 @@
 @inject ISyncApiClient Api
 @inject NavigationManager Nav
 
-<div class="sp-page hwk-page">
-    <div class="hwk-head">
-        <h1 class="hwk-title">@Locale.T("hw.rankTitle")</h1>
+<div class="sp-page srk-page">
+    <div class="srk-head">
+        <h1 class="srk-title">@TrophyIco <span>@Locale.T("stu.rankTitle")</span></h1>
     </div>
 
-    <div class="hwk-filters">
-        <div class="exam-print-toggles">
-            <button type="button" class="exam-mode-btn @(scope == "class" ? "is-on" : null)" @onclick='() => SetScope("class")'>@Locale.T("hw.rankClass")</button>
-            <button type="button" class="exam-mode-btn @(scope == "school" ? "is-on" : null)" @onclick='() => SetScope("school")'>@Locale.T("hw.rankSchool")</button>
-        </div>
-        <div class="exam-print-toggles">
-            <button type="button" class="exam-mode-btn @(period == "day" ? "is-on" : null)" @onclick='() => SetPeriod("day")'>@Locale.T("hw.periodDay")</button>
-            <button type="button" class="exam-mode-btn @(period == "week" ? "is-on" : null)" @onclick='() => SetPeriod("week")'>@Locale.T("hw.periodWeek")</button>
-            <button type="button" class="exam-mode-btn @(period == "month" ? "is-on" : null)" @onclick='() => SetPeriod("month")'>@Locale.T("hw.periodMonth")</button>
-            <button type="button" class="exam-mode-btn @(period == "year" ? "is-on" : null)" @onclick='() => SetPeriod("year")'>@Locale.T("hw.periodYear")</button>
-        </div>
+    <div class="srk-periods" role="tablist" aria-label="@Locale.T("stu.rankTitle")">
+        <button type="button" role="tab" class="srk-period @(period == "day" ? "is-on" : null)" @onclick='() => SetPeriod("day")'>@Locale.T("hw.periodDay")</button>
+        <button type="button" role="tab" class="srk-period @(period == "week" ? "is-on" : null)" @onclick='() => SetPeriod("week")'>@Locale.T("hw.periodWeek")</button>
+        <button type="button" role="tab" class="srk-period @(period == "month" ? "is-on" : null)" @onclick='() => SetPeriod("month")'>@Locale.T("hw.periodMonth")</button>
+        <button type="button" role="tab" class="srk-period @(period == "year" ? "is-on" : null)" @onclick='() => SetPeriod("year")'>@Locale.T("hw.periodYear")</button>
     </div>
-
-    @if (board.MyRank is int mine)
-    {
-        <div class="hwk-ok">@Locale.T("hw.myRankLine", mine, board.MyScore ?? 0, board.Rows.Count)</div>
-    }
-
-    @foreach (var row in board.Rows.Take(scope == "school" ? 50 : 100))
-    {
-        <article class="hwk-card @(row.IsMe ? "is-me" : "is-read")">
-            <div>
-                <p><b>#@row.Rank</b> — @row.StudentsName @if (scope == "school") { <span>(@row.ClassName)</span> }</p>
-                <small>@Locale.T("hw.scoreCombined"): @row.CombinedScore.ToString("0.##") · HW @row.HomeworkDone/@row.HomeworkTotal</small>
-            </div>
-        </article>
-    }
 
     @if (!string.IsNullOrWhiteSpace(error))
     {
-        <p class="sp-empty" style="color:#b91c1c">@Locale.T(error)</p>
+        <p class="sp-empty" style="color:#b91c1c">@error</p>
+    }
+
+    @if (mine is null)
+    {
+        @if (loading)
+        {
+            <p class="sp-empty">@Locale.T("stu.loading")</p>
+        }
+    }
+    else
+    {
+        <section class="srk-hero">
+            <div class="srk-hero-top">
+                <div class="srk-photo">
+                    <span class="sp-photo-clip">
+                        @if (!string.IsNullOrWhiteSpace(photoUrl))
+                        {
+                            <img src="@photoUrl" alt="" />
+                        }
+                        else
+                        {
+                            @Initials(mine.StudentName)
+                        }
+                    </span>
+                </div>
+                <div class="srk-who">
+                    <p class="srk-name">@mine.StudentName</p>
+                    @if (!string.IsNullOrWhiteSpace(mine.ClassName))
+                    {
+                        <p class="srk-class">@mine.ClassName</p>
+                    }
+                    <span class="srk-period-tag">@PeriodLabel</span>
+                </div>
+            </div>
+
+            <div class="srk-ranks">
+                <div class="srk-rank is-class">
+                    <span class="srk-rank-ico">@TrophyIco</span>
+                    <span class="srk-rank-label">@Locale.T("stu.rankClass")</span>
+                    <b class="srk-rank-val">@RankText(mine.ClassRank)</b>
+                    @if (mine.ClassSize > 0)
+                    {
+                        <small class="srk-rank-of">@Locale.T("stu.outOf", mine.ClassSize)</small>
+                    }
+                </div>
+                <div class="srk-rank is-school">
+                    <span class="srk-rank-ico">@MedalIco</span>
+                    <span class="srk-rank-label">@Locale.T("stu.rankSchool")</span>
+                    <b class="srk-rank-val">@RankText(mine.SchoolRank)</b>
+                    @if (mine.SchoolSize > 0)
+                    {
+                        <small class="srk-rank-of">@Locale.T("stu.outOf", mine.SchoolSize)</small>
+                    }
+                </div>
+            </div>
+        </section>
+
+        <div class="srk-stats">
+            <div class="srk-stat is-total">
+                <span class="srk-stat-ico">@StarIco</span>
+                <b>@ScoreText(mine.CombinedScore)</b>
+                <span class="srk-stat-label">@Locale.T("hw.scoreCombined")</span>
+            </div>
+            <div class="srk-stat is-guardian">
+                <span class="srk-stat-ico">@HomeIco</span>
+                <b>@ScoreText(mine.GuardianScore)</b>
+                <span class="srk-stat-label">@Locale.T("hw.scoreGuardian")</span>
+            </div>
+            <div class="srk-stat is-inst">
+                <span class="srk-stat-ico">@BuildingIco</span>
+                <b>@ScoreText(mine.InstituteScore)</b>
+                <span class="srk-stat-label">@Locale.T("hw.scoreInstitute")</span>
+            </div>
+        </div>
     }
 </div>
 
 @code {
-    private RankingBoardDto board = new();
-    private string scope = "class";
+    private StudentMyRankDto? mine;
     private string period = "week";
+    private string? photoUrl;
     private string? error;
+    private bool loading = true;
+    private int loadSeq;
 
     protected override async Task OnInitializedAsync()
     {
@@ -57,17 +112,28 @@
             Nav.NavigateTo(Session.HomePath, replace: true);
             return;
         }
+        var photoTask = LoadPhotoAsync();
         await LoadAsync();
+        await photoTask;
     }
 
-    private Task SetScope(string value)
+    private async Task LoadPhotoAsync()
     {
-        scope = value;
-        return LoadAsync();
+        try
+        {
+            var dash = await Api.GetStudentPortalDashboardAsync(Session.AccessToken!);
+            photoUrl = dash?.PhotoDataUrl;
+        }
+        catch
+        {
+            photoUrl = null;
+        }
     }
 
     private Task SetPeriod(string value)
     {
+        if (period == value)
+            return Task.CompletedTask;
         period = value;
         return LoadAsync();
     }
@@ -75,14 +141,52 @@
     private async Task LoadAsync()
     {
         error = null;
+        var seq = ++loadSeq;
+        loading = true;
         try
         {
-            var classId = Session.Current?.ClassID ?? 0;
-            board = await Api.GetHomeworkRankingAsync(Session.AccessToken!, scope, period, classId);
+            var data = await Api.GetStudentMyRankAsync(Session.AccessToken!, period);
+            if (seq == loadSeq)
+                mine = data;
         }
         catch (Exception ex)
         {
-            error = ex.Message;
+            if (seq == loadSeq)
+                error = ex.Message;
+        }
+        finally
+        {
+            if (seq == loadSeq)
+                loading = false;
         }
     }
+
+    private string PeriodLabel => period switch
+    {
+        "day" => Locale.T("hw.periodDay"),
+        "month" => Locale.T("hw.periodMonth"),
+        "year" => Locale.T("hw.periodYear"),
+        _ => Locale.T("hw.periodWeek")
+    };
+
+    private static string RankText(int? rank) => rank is int r ? $"#{r}" : "—";
+
+    private static string ScoreText(decimal? score) => score is decimal s ? s.ToString("0.##") : "—";
+
+    private static string Initials(string? name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return "?";
+        return parts.Length == 1 ? parts[0][..1] : parts[0][..1] + parts[^1][..1];
+    }
+
+    private static readonly MarkupString TrophyIco = Ico("""<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/>""");
+    private static readonly MarkupString MedalIco = Ico("""<circle cx="12" cy="14" r="5.5"/><path d="m8.5 9.5-3-6h4l2.5 5 2.5-5h4l-3 6"/><path d="m12 12 .8 1.6 1.7.2-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.2L12 12Z"/>""");
+    private static readonly MarkupString StarIco = Ico("""<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/>""");
+    private static readonly MarkupString HomeIco = Ico("""<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/>""");
+    private static readonly MarkupString BuildingIco = Ico("""<path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21"/><path d="M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21"/><path d="M2.8 21h18.4M7.2 8h4.6M7.2 11.5h4.6M7.2 15h4.6"/>""");
+
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{inner}</svg>""";
 }

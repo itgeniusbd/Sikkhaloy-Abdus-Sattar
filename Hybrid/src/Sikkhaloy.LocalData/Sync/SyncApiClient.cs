@@ -272,6 +272,7 @@ public interface ISyncApiClient
         string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default);
     Task<RankingBoardDto> GetHomeworkRankingAsync(
         string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default);
+    Task<StudentMyRankDto> GetStudentMyRankAsync(string accessToken, string period = "week", CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AttendanceScheduleDto>> GetAttendanceSchedulesAsync(
         string accessToken, CancellationToken cancellationToken = default);
@@ -2858,6 +2859,10 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<RankingBoardDto> GetHomeworkRankingAsync(
         string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default) =>
         GetItemAsync<RankingBoardDto>(accessToken, $"api/sync/homework-amal/ranking?scope={Uri.EscapeDataString(scope)}&period={Uri.EscapeDataString(period)}&classId={classId}", cancellationToken);
+
+    public Task<StudentMyRankDto> GetStudentMyRankAsync(
+        string accessToken, string period = "week", CancellationToken cancellationToken = default) =>
+        GetItemAsync<StudentMyRankDto>(accessToken, $"api/sync/homework-amal/my-rank?period={Uri.EscapeDataString(period)}", cancellationToken);
 
     private async Task<HomeworkAmalResult> PostHomeworkAmalAsync(
         string accessToken, string url, object request, CancellationToken cancellationToken)

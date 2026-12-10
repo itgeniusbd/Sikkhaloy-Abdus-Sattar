@@ -40,7 +40,9 @@
                 <button type="button" class="sp-hero-photo is-switch" title="@Locale.T("stu.switchChild")" aria-label="@Locale.T("stu.switchChild")" aria-haspopup="dialog" @onclick="OpenChildPickerAsync">
                     @if (!string.IsNullOrWhiteSpace(dash.PhotoDataUrl))
                     {
-                        <img src="@dash.PhotoDataUrl" alt="" />
+                        <span class="sp-photo-clip">
+                            <img src="@dash.PhotoDataUrl" alt="" />
+                        </span>
                     }
                     else
                     {
@@ -56,7 +58,9 @@
                 <div class="sp-hero-photo">
                     @if (!string.IsNullOrWhiteSpace(dash.PhotoDataUrl))
                     {
-                        <img src="@dash.PhotoDataUrl" alt="" />
+                        <span class="sp-photo-clip">
+                            <img src="@dash.PhotoDataUrl" alt="" />
+                        </span>
                     }
                     else
                     {

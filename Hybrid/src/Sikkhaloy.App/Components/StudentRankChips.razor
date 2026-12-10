@@ -4,7 +4,7 @@
 
 @if (Home is not null)
 {
-    <div class="sp-rank-chips" role="group" aria-label="@Locale.T("hw.rankTitle")">
+    <div class="sp-rank-chips" role="group" aria-label="@Locale.T("stu.rankTitle")">
         <button type="button" class="sp-rank-chip is-class" @onclick="OpenAsync" title="@Locale.T("hw.rankClass")">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
             <span>@Locale.T("hw.rankClass") @(Home.ClassRank is int cr ? $"#{cr}" : "—")</span>
@@ -23,12 +23,12 @@
 @if (open && Home is not null)
 {
     <div class="sp-sheet-back" @onclick="CloseAsync">
-        <div class="sp-sheet sp-rank-sheet" role="dialog" aria-modal="true" aria-label="@Locale.T("hw.rankTitle")" @onclick:stopPropagation="true">
+        <div class="sp-sheet sp-rank-sheet" role="dialog" aria-modal="true" aria-label="@Locale.T("stu.rankTitle")" @onclick:stopPropagation="true">
             <div class="sp-sheet-grip" aria-hidden="true"></div>
             <div class="sp-sheet-head">
                 <strong class="sp-sheet-title">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
-                    <span>@Locale.T("hw.rankTitle")</span>
+                    <span>@Locale.T("stu.rankTitle")</span>
                 </strong>
                 <button type="button" class="sp-sheet-x" @onclick="CloseAsync" aria-label="@Locale.T("stu.close")">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -66,7 +66,7 @@
                 </div>
             </div>
             <a class="sp-rank-detail-go" href="student/ranking">
-                <span>@Locale.T("stu.viewAll")</span>
+                <span>@Locale.T("stu.rankTitle")</span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
             </a>
         </div>

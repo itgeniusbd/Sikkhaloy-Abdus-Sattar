@@ -59,7 +59,9 @@ else
                 <button type="button" class="sp-avatar is-switch" title="@Locale.T("stu.switchChild")" aria-label="@Locale.T("stu.switchChild")" aria-haspopup="dialog" @onclick="OpenChildPickerAsync">
                     @if (!string.IsNullOrWhiteSpace(photoUrl))
                     {
-                        <img src="@photoUrl" alt="" />
+                        <span class="sp-photo-clip">
+                            <img src="@photoUrl" alt="" />
+                        </span>
                     }
                     else
                     {
@@ -73,7 +75,9 @@ else
                 <a class="sp-avatar" href="student/profile" title="@Locale.T("stu.profile")">
                     @if (!string.IsNullOrWhiteSpace(photoUrl))
                     {
-                        <img src="@photoUrl" alt="" />
+                        <span class="sp-photo-clip">
+                            <img src="@photoUrl" alt="" />
+                        </span>
                     }
                     else
                     {
@@ -123,7 +127,7 @@ else
             <NavLink href="student/routine" @onclick="CloseMenu">@TimeIco @Locale.T("stu.classRoutine")</NavLink>
             <NavLink href="student/exam-routine" @onclick="CloseMenu">@ExamIco @Locale.T("stu.examRoutine")</NavLink>
             <NavLink href="student/sms" @onclick="CloseMenu">@MailIco @Locale.T("stu.sms")</NavLink>
-            <NavLink href="student/ranking" @onclick="CloseMenu">@ResultIco @Locale.T("hw.rankTitle")</NavLink>
+            <NavLink href="student/ranking" @onclick="CloseMenu">@ResultIco @Locale.T("stu.rankTitle")</NavLink>
             <NavLink href="student/feedback" @onclick="CloseMenu">@ChatIco @Locale.T("stu.menuFeedback")</NavLink>
             <NavLink href="student/password" @onclick="CloseMenu">@LockIco @Locale.T("stu.password")</NavLink>
             <button type="button" class="sp-side-out" @onclick="Logout">@OutIco @Locale.T("stu.logout")</button>
@@ -168,7 +172,9 @@ else
                     <span class="sp-child-photo">
                         @if (!string.IsNullOrWhiteSpace(photoUrl))
                         {
-                            <img src="@photoUrl" alt="" />
+                            <span class="sp-photo-clip">
+                                <img src="@photoUrl" alt="" />
+                            </span>
                         }
                         else
                         {
@@ -186,7 +192,9 @@ else
                         <span class="sp-child-photo">
                             @if (!string.IsNullOrWhiteSpace(sib.PhotoDataUrl))
                             {
-                                <img src="@sib.PhotoDataUrl" alt="" />
+                                <span class="sp-photo-clip">
+                                    <img src="@sib.PhotoDataUrl" alt="" />
+                                </span>
                             }
                             else
                             {

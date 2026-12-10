@@ -15,7 +15,10 @@ public static partial class AppStrings
         ["stu.menuFeedback"] = "Feedback & suggestion",
         ["stu.switchChild"] = "Switch child",
         ["stu.childCurrent"] = "Current",
-        ["stu.rankSchoolShort"] = "School"
+        ["stu.rankSchoolShort"] = "School",
+        ["stu.rankTitle"] = "Student Rank",
+        ["stu.rankClass"] = "Class rank",
+        ["stu.rankSchool"] = "Institution rank"
     };
 
     private static readonly Dictionary<string, string> PortalMenuBn = new(StringComparer.OrdinalIgnoreCase)
@@ -24,6 +27,9 @@ public static partial class AppStrings
         ["stu.menuFeedback"] = "মতামত ও পরামর্শ",
         ["stu.switchChild"] = "সন্তান পরিবর্তন",
         ["stu.childCurrent"] = "বর্তমান",
-        ["stu.rankSchoolShort"] = "প্রতিষ্ঠান"
+        ["stu.rankSchoolShort"] = "প্রতিষ্ঠান",
+        ["stu.rankTitle"] = "শিক্ষার্থী র‍্যাংক",
+        ["stu.rankClass"] = "ক্লাস র‍্যাংক",
+        ["stu.rankSchool"] = "প্রতিষ্ঠান র‍্যাংক"
     };
 }

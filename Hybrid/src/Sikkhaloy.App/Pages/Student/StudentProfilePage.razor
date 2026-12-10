@@ -17,7 +17,9 @@
             <div class="tch-prof-photo">
                 @if (!string.IsNullOrWhiteSpace(row.PhotoDataUrl))
                 {
-                    <img src="@row.PhotoDataUrl" alt="" />
+                    <span class="sp-photo-clip">
+                        <img src="@row.PhotoDataUrl" alt="" />
+                    </span>
                 }
                 else
                 {
