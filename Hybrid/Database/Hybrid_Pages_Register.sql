@@ -69,11 +69,14 @@ VALUES ( 1, N'/inventory/items',               N'Item Add',                     
        ( 7, N'/inventory/stock',               N'Stock Report',                   N'Inventory',           NULL,                  NULL,                              N'ALL'),
        ( 8, N'/ai/billing',                    N'AI Balance & Packs',             N'SMS',                 NULL,                  N'%/SMS_Recharge.aspx',            N'SMS_RECHARGE'),
        ( 9, N'/students/reports',              N'Student Reports',                N'Student Management',  NULL,                  NULL,                              N'STUDENT_MGMT'),
-       (10, N'/student-info/guardian-contact', N'Guardian Contact',               N'Student Information', NULL,                  N'%/Students_List.aspx',           N'STUDENT_LIST'),
-       (11, N'/attendance/guideline',          N'Punch Guideline',                N'Attendances',         N'Student',            NULL,                              N'STUDENT_ATT'),
-       (12, N'/accounts/sync-conflicts',       N'Sync Conflicts',                 N'Accounts',            N'Income',             N'%/Payment_Collection_By_Date.aspx', N'COLLECT'),
-       (13, N'/accounts/reports/user-summary', N'Income Expense Summary by user', N'Accounts',            N'All Session Report', N'%/Final_Reports.aspx',           N'SUMMARY'),
-       (14, N'/sms/push',                      N'Push Notification',              N'SMS',                 NULL,                  N'%/SMS/Send_SMS.aspx',            N'SEND_SMS');
+       (10, N'/student-mgmt/homework',         N'Homework',                       N'Student Management',  NULL,                  N'%/students/reports',             N'STUDENT_MGMT'),
+       (11, N'/student-mgmt/ranking',          N'Homework Ranking',               N'Student Management',  NULL,                  N'%/student-mgmt/homework',        N'STUDENT_MGMT'),
+       (12, N'/student-mgmt/daily-amal',       N'Daily Amal Report',              N'Student Management',  NULL,                  N'%/student-mgmt/ranking',         N'STUDENT_MGMT'),
+       (13, N'/student-info/guardian-contact', N'Guardian Contact',               N'Student Information', NULL,                  N'%/Students_List.aspx',           N'STUDENT_LIST'),
+       (14, N'/attendance/guideline',          N'Punch Guideline',                N'Attendances',         N'Student',            NULL,                              N'STUDENT_ATT'),
+       (15, N'/accounts/sync-conflicts',       N'Sync Conflicts',                 N'Accounts',            N'Income',             N'%/Payment_Collection_By_Date.aspx', N'COLLECT'),
+       (16, N'/accounts/reports/user-summary', N'Income Expense Summary by user', N'Accounts',            N'All Session Report', N'%/Final_Reports.aspx',           N'SUMMARY'),
+       (17, N'/sms/push',                      N'Push Notification',              N'SMS',                 NULL,                  N'%/SMS/Send_SMS.aspx',            N'SEND_SMS');
 
 -- category / sub category / existing row per page
 DECLARE @Plan TABLE (
