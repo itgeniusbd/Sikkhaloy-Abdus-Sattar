@@ -6,7 +6,7 @@
 @inject NavigationManager Nav
 
 <div class="sp-page tch-prof-page">
-    <h1>@Locale.T("stu.details")</h1>
+    <h1>@Locale.T("stu.menuProfile")</h1>
     @if (row is null)
     {
         <p class="sp-empty">@(loading ? Locale.T("stu.loading") : Locale.T("stu.empty"))</p>
@@ -38,6 +38,34 @@
             <TutorLaunchButton Student="true" />
         </div>
 
+        <article class="tch-prof-card sp-hw-rank-card">
+            <h2>@Locale.T("hw.rankTitle")</h2>
+            @if (hwHome is null)
+            {
+                <p class="sp-empty">@Locale.T("stu.loading")</p>
+            }
+            else
+            {
+                <div class="sp-hw-rank-row">
+                    <a class="sp-hw-rank-pill" href="student/ranking">
+                        <small>@Locale.T("hw.rankClass")</small>
+                        <strong>@(hwHome.ClassRank is int cr ? $"#{cr}" : "—")</strong>
+                        <span>@(hwHome.ClassSize > 0 ? Locale.T("stu.outOf", hwHome.ClassSize) : "")</span>
+                    </a>
+                    <a class="sp-hw-rank-pill is-school" href="student/ranking">
+                        <small>@Locale.T("hw.rankSchool")</small>
+                        <strong>@(hwHome.SchoolRank is int sr ? $"#{sr}" : "—")</strong>
+                        <span>@(hwHome.SchoolSize > 0 ? Locale.T("stu.outOf", hwHome.SchoolSize) : "")</span>
+                    </a>
+                    <div class="sp-hw-rank-score">
+                        <small>@Locale.T("hw.scoreCombined")</small>
+                        <strong>@(hwHome.CombinedScore?.ToString("0.##") ?? "—")</strong>
+                    </div>
+                </div>
+                <a class="sp-card-go" href="student/homework" style="margin-top:0.75rem">@Locale.T("stu.homework") →</a>
+            }
+        </article>
+
         <article class="tch-prof-card">
             <h2>
                 <span class="tch-prof-sec" aria-hidden="true">
@@ -59,7 +87,7 @@
         </article>
 
         <article class="tch-prof-card">
-            <h2>@Locale.T("stu.feedback")</h2>
+            <h2>@Locale.T("stu.menuFeedback")</h2>
             @if (feedback.Count == 0)
             {
                 <p class="sp-empty">@Locale.T("stu.feedbackEmpty")</p>
@@ -79,7 +107,7 @@
                     }
                 </div>
             }
-            <a class="sp-card-go sp-fb-profile" href="student/feedback" style="margin-top:0.75rem">@Locale.T("stu.feedback") →</a>
+            <a class="sp-card-go sp-fb-profile" href="student/feedback" style="margin-top:0.75rem">@Locale.T("stu.menuFeedback") →</a>
         </article>
     }
 </div>
@@ -98,6 +126,7 @@
     private static readonly RenderFragment IcoHome = @<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11.2 12 4.4l8 6.8V20a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 20z"/><path d="M10 21.4V14h4v7.4"/></svg>;
 
     private StudentPortalDetailsDto? row;
+    private StudentHomeworkHomeDto? hwHome;
     private bool loading = true;
     private IReadOnlyList<StudentFeedbackItemDto> feedback = [];
 
@@ -108,8 +137,12 @@
         {
             if (!string.IsNullOrWhiteSpace(Session.AccessToken))
             {
-                row = await Api.GetStudentPortalDetailsAsync(Session.AccessToken);
-                feedback = await Api.GetStudentFeedbackAsync(Session.AccessToken);
+                var detailsTask = Api.GetStudentPortalDetailsAsync(Session.AccessToken);
+                var feedbackTask = Api.GetStudentFeedbackAsync(Session.AccessToken);
+                var hwTask = Api.GetStudentHomeworkHomeAsync(Session.AccessToken);
+                row = await detailsTask;
+                try { feedback = await feedbackTask; } catch { feedback = []; }
+                try { hwHome = await hwTask; } catch { hwHome = null; }
             }
         }
         catch { }
