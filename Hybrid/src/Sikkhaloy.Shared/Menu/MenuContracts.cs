@@ -1996,6 +1996,18 @@ public static class HybridMenuRoutes
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
+        // Old combined menu title -> notice-only label ("Notice"), whether or not the separate Homework link exists.
+        foreach (var links in lists)
+        {
+            foreach (var row in links.Where(x => RouteIs(x, "/student-mgmt/notice")))
+            {
+                if (string.Equals(row.Title?.Trim(), "HW/Notice", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(row.Title?.Trim(), "HW / Notice", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(row.Title?.Trim(), "হোমওয়ার্ক/নোটিশ", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(row.Title?.Trim(), "হোমওয়ার্ক / নোটিশ", StringComparison.OrdinalIgnoreCase))
+                    row.Title = "Notice";
+            }
+        }
         if (tree.IsRegistered(SubjectHomeworkRoute)
             || lists.Any(links => links.Any(link => RouteIs(link, SubjectHomeworkRoute))))
             return;
@@ -2005,13 +2017,6 @@ public static class HybridMenuRoutes
             return;
         var at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
         target.Insert(at + 1, link);
-        // Old combined menu title → notice-only label when still present
-        foreach (var row in target.Where(x => RouteIs(x, "/student-mgmt/notice")))
-        {
-            if (string.Equals(row.Title, "HW/Notice", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(row.Title, "HW / Notice", StringComparison.OrdinalIgnoreCase))
-                row.Title = "Notice";
-        }
     }
 
     private static void EnsureHomeworkRanking(MenuTreeDto tree)
