@@ -268,7 +268,7 @@
             </span>
             <span class="rank-pill is-weight">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z" /></svg>
-                <span>@Locale.T("hw.weightHint")</span>
+                <span>@WeightText</span>
             </span>
             <span class="rank-pill is-count">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2.1.8 3.5 2.8 3.5 5.6" /></svg>
@@ -297,9 +297,9 @@
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
                         @if (classId <= 0) { <th>@Locale.T("srp.colClass")</th> }
-                        <th class="num">@Locale.T("hw.scoreGuardian")</th>
-                        <th class="num">@Locale.T("hw.scoreInstitute")</th>
-                        <th class="num">@Locale.T("hw.scoreCombined")</th>
+                        <th class="num">@Locale.T("hw.scoreGuardian") (@Fmt(board.MaxGuardianScore))</th>
+                        <th class="num">@Locale.T("hw.scoreInstitute") (@Fmt(board.MaxInstituteScore))</th>
+                        <th class="num">@Locale.T("hw.scoreCombined") (@Fmt(board.MaxTotalScore))</th>
                         <th class="num">@Locale.T("stu.homework")</th>
                     </tr>
                 </thead>
@@ -311,9 +311,9 @@
                             <td><span class="rank-code">@row.StudentCode</span></td>
                             <td><span class="rank-name">@row.StudentsName</span></td>
                             @if (classId <= 0) { <td><span class="rank-class">@row.ClassName</span></td> }
-                            <td class="num"><span class="score-pill @ScoreClass(row.GuardianScore)">@row.GuardianScore.ToString("0.##")</span></td>
-                            <td class="num"><span class="score-pill @ScoreClass(row.InstituteScore)">@row.InstituteScore.ToString("0.##")</span></td>
-                            <td class="num"><span class="score-pill is-total @ScoreClass(row.CombinedScore)">@row.CombinedScore.ToString("0.##")</span></td>
+                            <td class="num"><span class="score-pill @ScoreClass(row.GuardianScore, board.MaxGuardianScore)">@Fmt(row.GuardianScore)</span></td>
+                            <td class="num"><span class="score-pill @ScoreClass(row.InstituteScore, board.MaxInstituteScore)">@Fmt(row.InstituteScore)</span></td>
+                            <td class="num"><span class="score-pill is-total @ScoreClass(row.CombinedScore, board.MaxTotalScore)">@Fmt(row.CombinedScore)</span></td>
                             <td class="num"><span class="hw-pill">@row.HomeworkDone / @row.HomeworkTotal</span></td>
                         </tr>
                     }
@@ -455,8 +455,27 @@
         }
     }
 
-    private static string ScoreClass(decimal score) =>
-        score <= 0 ? "is-zero" : score >= 80 ? "is-high" : score >= 50 ? "is-mid" : "is-low";
+    /// <summary>Colour by share of the maximum marks: 80%+ green, 50%+ amber, above 0 red, 0 grey (no % is shown).</summary>
+    private static string ScoreClass(decimal score, decimal max)
+    {
+        if (score <= 0 || max <= 0)
+            return "is-zero";
+        var ratio = score / max;
+        return ratio >= 0.80m ? "is-high" : ratio >= 0.50m ? "is-mid" : "is-low";
+    }
+
+    /// <summary>Direct marks without a trailing .0 (40, 100, 38.5), Bengali digits in Bengali.</summary>
+    private string Fmt(decimal n)
+    {
+        var s = n.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return Locale.IsBengali
+            ? new string(s.Select(ch => ch is >= '0' and <= '9' ? (char)('০' + (ch - '0')) : ch).ToArray())
+            : s;
+    }
+
+    private string WeightText => board.MaxTotalScore > 100
+        ? $"{Locale.T("hw.weightHint")} · {Locale.T("hw.maxTotalHint", Fmt(board.MaxTotalScore))}"
+        : Locale.T("hw.weightHint");
 
     private static string ToBn(int n)
     {

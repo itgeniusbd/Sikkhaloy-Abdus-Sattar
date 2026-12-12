@@ -80,20 +80,21 @@
         <div class="srk-stats">
             <div class="srk-stat is-total">
                 <span class="srk-stat-ico">@StarIco</span>
-                <b>@ScoreText(mine.CombinedScore)</b>
+                <b>@ScoreText(mine.CombinedScore, mine.MaxTotalScore)</b>
                 <span class="srk-stat-label">@Locale.T("hw.scoreCombined")</span>
             </div>
             <div class="srk-stat is-guardian">
                 <span class="srk-stat-ico">@HomeIco</span>
-                <b>@ScoreText(mine.GuardianScore)</b>
+                <b>@ScoreText(mine.GuardianScore, mine.MaxGuardianScore)</b>
                 <span class="srk-stat-label">@Locale.T("hw.scoreGuardian")</span>
             </div>
             <div class="srk-stat is-inst">
                 <span class="srk-stat-ico">@BuildingIco</span>
-                <b>@ScoreText(mine.InstituteScore)</b>
+                <b>@ScoreText(mine.InstituteScore, mine.MaxInstituteScore)</b>
                 <span class="srk-stat-label">@Locale.T("hw.scoreInstitute")</span>
             </div>
         </div>
+        <p class="srk-hint" style="text-align:center;color:#64748b;font-size:.85rem;margin:.6rem 0 0">@Locale.T("hw.weightHintStu")@(mine.MaxTotalScore > 100 ? " · " + Locale.T("hw.maxTotalHint", mine.MaxTotalScore.ToString("0.#")) : null)</p>
     }
 </div>
 
@@ -171,7 +172,8 @@
 
     private static string RankText(int? rank) => rank is int r ? $"#{r}" : "—";
 
-    private static string ScoreText(decimal? score) => score is decimal s ? s.ToString("0.##") : "—";
+    private static string ScoreText(decimal? score, decimal max) =>
+        score is decimal s ? (max > 0 ? $"{s:0.#}/{max:0.#}" : s.ToString("0.#")) : "—";
 
     private static string Initials(string? name)
     {

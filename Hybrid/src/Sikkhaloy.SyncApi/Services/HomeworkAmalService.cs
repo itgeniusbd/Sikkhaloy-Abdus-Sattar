@@ -7,19 +7,20 @@ namespace Sikkhaloy.SyncApi.Services;
 
 /// <summary>
 /// Subject homework, guardian namaz/amal, institute daily report, class + school ranking.
-/// Weight: institute 60%, guardian 40%. Periods: day / week / month / year.
+/// Direct marks, no percentages: institute 60 marks/day (attendance 20 + studies 20 + amal 20) and guardian
+/// 40 marks/day, 100 marks/day in total, summed over the chosen date range. The database keeps the 1–4 levels
+/// (StudyScore / AkhlaqScore); marks are computed here.
 /// </summary>
 public sealed class HomeworkAmalService
 {
-    private const decimal GuardianWeight = 0.40m;
-    private const decimal InstituteWeight = 0.60m;
-    private const int PointsPerHomework = 2;
-    private const int PointsPerWaqt = 1;
+    private const decimal InstituteMarksPerDay = 60m;
+    private const decimal GuardianMarksPerDay = 40m;
     private const int MaxStudyScore = 4;
     private const int MaxInstituteAkhlaq = 4;
-    private const int MaxAttendanceMark = 4;
+    private const decimal MarksPerLevel = 5m; // study / institute amal: level 1..4 = 5 / 10 / 15 / 20 marks
+    private const decimal MaxAttendanceMark = 20m;
     private const int MaxAkhlaq = 5; // stored guardian namaz/amal scale (0–5)
-    private const int MaxGuardianAkhlaq = 4; // «ভালো» (the best guardian আমল/আখলাক card) = 4, so 4 counts as 100%
+    private const int MaxGuardianAkhlaq = 4; // «ভালো» (the best guardian আমল/আখলাক card) = 4
 
     private readonly EduConnectionFactory _connections;
     private readonly PushNotifier? _push;
@@ -321,6 +322,7 @@ ORDER BY StudentNotice.InsertDate DESC
         var weekBoard = await BuildRankingAsync(con, session, "class", "week", classId, ct);
         dto.ClassRank = weekBoard.MyRank;
         dto.CombinedScore = weekBoard.MyScore;
+        dto.MaxTotalScore = weekBoard.MaxTotalScore;
         dto.ClassSize = weekBoard.Rows.Count;
         var schoolBoard = await BuildRankingAsync(con, session, "school", "week", 0, ct);
         dto.SchoolRank = schoolBoard.MyRank;
@@ -625,6 +627,9 @@ VALUES
             dto.GuardianScore = me.GuardianScore;
             dto.InstituteScore = me.InstituteScore;
         }
+        dto.MaxGuardianScore = classBoard.MaxGuardianScore;
+        dto.MaxInstituteScore = classBoard.MaxInstituteScore;
+        dto.MaxTotalScore = classBoard.MaxTotalScore;
         return dto;
     }
 
@@ -670,6 +675,10 @@ VALUES
             ClassID = scope == "class" ? classId : null,
             MyStudentID = session.StudentID
         };
+        var dayCount = Math.Max(1, (to - from).Days + 1);
+        board.MaxGuardianScore = dayCount * GuardianMarksPerDay;
+        board.MaxInstituteScore = dayCount * InstituteMarksPerDay;
+        board.MaxTotalScore = board.MaxGuardianScore + board.MaxInstituteScore;
 
         if (scope == "class" && classId <= 0 && IsStudent(session))
             classId = session.ClassID > 0 ? session.ClassID : await ResolveStudentClassIdAsync(con, session, ct);
@@ -725,13 +734,15 @@ WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND st.S
         if (students.Count == 0)
             return board;
 
+        // Guardian marks are worked out per day (40 marks/day): homework assigned that day, prayers and akhlaq.
+        var hwAssigned = new Dictionary<(int ClassID, DateTime Day), int>();
         var hwTotals = new Dictionary<int, int>(); // classId -> assignment count in period
         await using (var cmd = new SqlCommand("""
-SELECT ClassID, COUNT(*) AS Cnt
+SELECT ClassID, CAST(AssignDate AS date) AS AssignDay, COUNT(*) AS Cnt
 FROM dbo.Hybrid_Homework_Assignment
 WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
   AND AssignDate >= @FromDate AND AssignDate <= @ToDate
-GROUP BY ClassID
+GROUP BY ClassID, CAST(AssignDate AS date)
 """, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -740,17 +751,22 @@ GROUP BY ClassID
             cmd.Parameters.AddWithValue("@ToDate", to);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                hwTotals[ToInt(reader["ClassID"])] = ToInt(reader["Cnt"]);
+            {
+                var cid = ToInt(reader["ClassID"]);
+                var cnt = ToInt(reader["Cnt"]);
+                hwAssigned[(cid, Convert.ToDateTime(reader["AssignDay"]).Date)] = cnt;
+                hwTotals[cid] = hwTotals.GetValueOrDefault(cid) + cnt;
+            }
         }
 
-        var hwDone = new Dictionary<int, int>();
+        var hwDoneByDay = new Dictionary<(int StudentID, DateTime Day), int>();
         await using (var cmd = new SqlCommand("""
-SELECT d.StudentID, COUNT(*) AS Cnt
+SELECT d.StudentID, CAST(a.AssignDate AS date) AS AssignDay, COUNT(*) AS Cnt
 FROM dbo.Hybrid_Homework_Done AS d
 INNER JOIN dbo.Hybrid_Homework_Assignment AS a ON a.AssignmentID = d.AssignmentID
 WHERE a.SchoolID = @SchoolID AND a.EducationYearID = @EducationYearID
   AND a.AssignDate >= @FromDate AND a.AssignDate <= @ToDate AND d.IsDone = 1
-GROUP BY d.StudentID
+GROUP BY d.StudentID, CAST(a.AssignDate AS date)
 """, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -759,21 +775,19 @@ GROUP BY d.StudentID
             cmd.Parameters.AddWithValue("@ToDate", to);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                hwDone[ToInt(reader["StudentID"])] = ToInt(reader["Cnt"]);
+                hwDoneByDay[(ToInt(reader["StudentID"]), Convert.ToDateTime(reader["AssignDay"]).Date)] = ToInt(reader["Cnt"]);
         }
 
-        var amalPts = new Dictionary<int, (int Namaz, int Akhlaq, int Days)>();
+        var amalByDay = new Dictionary<(int StudentID, DateTime Day), (int Waqt, int Akhlaq)>();
         await using (var cmd = new SqlCommand("""
-SELECT StudentID,
-       SUM(CASE WHEN Fajr = 1 THEN 1 ELSE 0 END + CASE WHEN Zuhr = 1 THEN 1 ELSE 0 END
-             + CASE WHEN Asr = 1 THEN 1 ELSE 0 END + CASE WHEN Maghrib = 1 THEN 1 ELSE 0 END
-             + CASE WHEN Isha = 1 THEN 1 ELSE 0 END) AS Namaz,
-       SUM(CASE WHEN AkhlaqScore > 4 THEN 4 ELSE AkhlaqScore END) AS Akhlaq,
-       COUNT(*) AS Days
+SELECT StudentID, CAST(LogDate AS date) AS LogDay,
+       CASE WHEN Fajr = 1 THEN 1 ELSE 0 END + CASE WHEN Zuhr = 1 THEN 1 ELSE 0 END
+         + CASE WHEN Asr = 1 THEN 1 ELSE 0 END + CASE WHEN Maghrib = 1 THEN 1 ELSE 0 END
+         + CASE WHEN Isha = 1 THEN 1 ELSE 0 END AS Waqt,
+       CAST(AkhlaqScore AS int) AS Akhlaq
 FROM dbo.Hybrid_Daily_Guardian_Amal
 WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
   AND LogDate >= @FromDate AND LogDate <= @ToDate
-GROUP BY StudentID
 """, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -782,23 +796,24 @@ GROUP BY StudentID
             cmd.Parameters.AddWithValue("@ToDate", to);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-            {
-                amalPts[ToInt(reader["StudentID"])] = (
-                    ToInt(reader["Namaz"]),
-                    ToInt(reader["Akhlaq"]),
-                    ToInt(reader["Days"]));
-            }
+                amalByDay[(ToInt(reader["StudentID"]), Convert.ToDateTime(reader["LogDay"]).Date)] =
+                    (ToInt(reader["Waqt"]), ToInt(reader["Akhlaq"]));
         }
 
-        var instPts = new Dictionary<int, (int Study, int Akhlaq, int Days)>();
+        // Institute studies + amal: stored level 1..4 (clamped) becomes 5 / 10 / 15 / 20 marks per day.
+        var instMarks = new Dictionary<int, decimal>();
         await using (var cmd = new SqlCommand("""
 SELECT StudentID,
-       SUM(ISNULL(StudyScore, CASE WHEN StudyOk = 1 THEN 4 ELSE 0 END)) AS StudyPts,
-       SUM(AkhlaqScore) AS Akhlaq,
-       COUNT(*) AS Days
-FROM dbo.Hybrid_Daily_Institute_Report
-WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
-  AND ReportDate >= @FromDate AND ReportDate <= @ToDate
+       SUM(CASE WHEN s > 4 THEN 4 WHEN s < 0 THEN 0 ELSE s END) AS StudyLevels,
+       SUM(CASE WHEN a > 4 THEN 4 WHEN a < 0 THEN 0 ELSE a END) AS AkhlaqLevels
+FROM (
+    SELECT StudentID,
+           CAST(ISNULL(StudyScore, CASE WHEN StudyOk = 1 THEN 4 ELSE 0 END) AS int) AS s,
+           CAST(AkhlaqScore AS int) AS a
+    FROM dbo.Hybrid_Daily_Institute_Report
+    WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
+      AND ReportDate >= @FromDate AND ReportDate <= @ToDate
+) AS x
 GROUP BY StudentID
 """, con))
         {
@@ -808,18 +823,14 @@ GROUP BY StudentID
             cmd.Parameters.AddWithValue("@ToDate", to);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-            {
-                instPts[ToInt(reader["StudentID"])] = (
-                    ToInt(reader["StudyPts"]),
-                    ToInt(reader["Akhlaq"]),
-                    ToInt(reader["Days"]));
-            }
+                instMarks[ToInt(reader["StudentID"])] =
+                    (ToInt(reader["StudyLevels"]) + ToInt(reader["AkhlaqLevels"])) * MarksPerLevel;
         }
 
-        // Attendance: each day's mark is the AVERAGE over that day's records (one per schedule), max 4 per day, so a
-        // student with 2 schedules present in both still gets 4, not 8. Per-day averages are summed over the range.
+        // Attendance: each day's mark is the AVERAGE over that day's records (one per schedule), max 20 per day, so a
+        // student with 2 schedules present in both still gets 20, not 40. Per-day averages are summed over the range.
         var attPts = new Dictionary<int, decimal>();
-        var attDays = new Dictionary<(int StudentID, DateTime Day), (int Sum, int Count)>();
+        var attDays = new Dictionary<(int StudentID, DateTime Day), (decimal Sum, int Count)>();
         await using (var cmd = new SqlCommand("""
 SELECT sc.StudentID, CAST(ar.AttendanceDate AS date) AS AttDate, LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
 FROM dbo.Attendance_Record AS ar
@@ -845,31 +856,42 @@ WHERE ar.SchoolID = @SchoolID
         }
 
         foreach (var ((sid, _), day) in attDays)
-            attPts[sid] = attPts.GetValueOrDefault(sid) + Math.Min((decimal)MaxAttendanceMark, (decimal)day.Sum / day.Count);
+            attPts[sid] = attPts.GetValueOrDefault(sid) + Math.Min(MaxAttendanceMark, day.Sum / day.Count);
 
-        var dayCount = Math.Max(1, (to - from).Days + 1);
+        // Days on which a student has any guardian data (homework done or an amal row); other days give 0 guardian marks.
+        var guardianDays = new Dictionary<int, HashSet<DateTime>>();
+        foreach (var (sid, day) in hwDoneByDay.Keys.Concat(amalByDay.Keys))
+        {
+            if (!guardianDays.TryGetValue(sid, out var set))
+                guardianDays[sid] = set = [];
+            set.Add(day);
+        }
+
         var rows = new List<RankingRowDto>();
         foreach (var s in students)
         {
             var totalHw = hwTotals.GetValueOrDefault(s.ClassID);
-            var doneHw = hwDone.GetValueOrDefault(s.StudentID);
-            amalPts.TryGetValue(s.StudentID, out var amal);
-            instPts.TryGetValue(s.StudentID, out var inst);
-            var attendance = attPts.GetValueOrDefault(s.StudentID);
+            var doneHw = 0;
+            var namazCount = 0;
+            var guardianMarks = 0m;
+            if (guardianDays.TryGetValue(s.StudentID, out var days))
+            {
+                foreach (var day in days)
+                {
+                    var totalHwDay = hwAssigned.GetValueOrDefault((s.ClassID, day));
+                    var doneHwDay = Math.Clamp(hwDoneByDay.GetValueOrDefault((s.StudentID, day)), 0, totalHwDay);
+                    var (waqt, akhlaqLevel) = amalByDay.GetValueOrDefault((s.StudentID, day));
+                    waqt = Math.Clamp(waqt, 0, 5);
+                    doneHw += doneHwDay;
+                    namazCount += waqt;
+                    guardianMarks += GuardianDayMarks(totalHwDay, doneHwDay, waqt, akhlaqLevel);
+                }
+            }
 
-            var gRaw = doneHw * PointsPerHomework
-                       + amal.Namaz * PointsPerWaqt
-                       + amal.Akhlaq;
-            var gMax = totalHw * PointsPerHomework
-                       + dayCount * 5 * PointsPerWaqt
-                       + dayCount * MaxGuardianAkhlaq;
-            var gScore = gMax > 0 ? Math.Round(100m * gRaw / gMax, 2) : 0m;
-
-            var iRaw = inst.Study + inst.Akhlaq + attendance;
-            var iMax = dayCount * (MaxStudyScore + MaxInstituteAkhlaq + MaxAttendanceMark);
-            var iScore = iMax > 0 ? Math.Round(100m * iRaw / iMax, 2) : 0m;
-
-            var combined = Math.Round(gScore * GuardianWeight + iScore * InstituteWeight, 2);
+            var instituteMarks = instMarks.GetValueOrDefault(s.StudentID) + attPts.GetValueOrDefault(s.StudentID);
+            var gScore = Math.Round(guardianMarks, 1);
+            var iScore = Math.Round(instituteMarks, 1);
+            var combined = Math.Round(guardianMarks + instituteMarks, 1);
             rows.Add(new RankingRowDto
             {
                 StudentID = s.StudentID,
@@ -882,7 +904,7 @@ WHERE ar.SchoolID = @SchoolID
                 CombinedScore = combined,
                 HomeworkDone = doneHw,
                 HomeworkTotal = totalHw,
-                NamazCount = amal.Namaz,
+                NamazCount = namazCount,
                 IsMe = session.StudentID > 0 && session.StudentID == s.StudentID
             });
         }
@@ -1001,34 +1023,58 @@ WHERE StudyOk = 1 AND ISNULL(StudyScore, 0) = 0
 
     /// <summary>
     /// One day's attendance from all of the student's records that day (one per schedule): the mark is the average of
-    /// the schedules' marks rounded to 0..4 (1 schedule Present = 4; 2 schedules both Present = 4; Present + Absent = 2;
-    /// Present + Late = 3), and the student counts as absent only when every record is absent.
+    /// the schedules' marks, capped at 20 (1 schedule Present = 20; 2 schedules both Present = 20; Present + Absent = 10;
+    /// Present + Late = 15), and the student counts as absent only when every record is absent.
     /// </summary>
-    private static (string Attendance, int Mark, bool IsAbsent) DayAttendance(IReadOnlyList<string> records)
+    private static (string Attendance, decimal Mark, bool IsAbsent) DayAttendance(IReadOnlyList<string> records)
     {
         if (records.Count == 0)
-            return ("", 0, false);
-        var average = (decimal)records.Sum(AttendanceMarkOf) / records.Count;
-        var mark = Math.Clamp((int)Math.Round(average, MidpointRounding.AwayFromZero), 0, MaxAttendanceMark);
+            return ("", 0m, false);
+        var average = records.Sum(AttendanceMarkOf) / records.Count;
+        var mark = Math.Clamp(Math.Round(average, 2), 0m, MaxAttendanceMark);
         var label = string.Join("/", records.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
         return (label, mark, records.All(IsAbsentStatus));
     }
 
-    private static int AttendanceMarkOf(string? status)
+    /// <summary>Marks out of 20 for one attendance record: Present 20, Late 10, Leave 5, Absent / unknown 0.</summary>
+    private static decimal AttendanceMarkOf(string? status)
     {
         var key = (status ?? "").Trim();
         if (key.Length == 0)
-            return 0;
+            return 0m;
         if (IsAbsentStatus(key) || key.Equals("Bunk", StringComparison.OrdinalIgnoreCase))
-            return 0;
+            return 0m;
         if (key.Equals("Leave", StringComparison.OrdinalIgnoreCase))
-            return 1;
+            return 5m;
         if (key.Equals("Late", StringComparison.OrdinalIgnoreCase))
-            return 2;
+            return 10m;
         if (key.Equals("Pre", StringComparison.OrdinalIgnoreCase)
             || key.Equals("Present", StringComparison.OrdinalIgnoreCase))
             return MaxAttendanceMark;
-        return 0;
+        return 0m;
+    }
+
+    /// <summary>
+    /// One day's guardian marks out of 40. With homework that day: homework 20 (done / total) + prayers 10 (2 per waqt)
+    /// + amal 10 (2 / 5 / 8 / 10). Without homework: prayers 20 (4 per waqt) + amal 20 (5 / 10 / 15 / 20).
+    /// </summary>
+    private static decimal GuardianDayMarks(int totalHwDay, int doneHwDay, int waqtCount, int akhlaqLevel)
+    {
+        waqtCount = Math.Clamp(waqtCount, 0, 5);
+        var level = Math.Clamp(akhlaqLevel, 0, MaxGuardianAkhlaq);
+        if (totalHwDay > 0)
+        {
+            var hwMarks = 20m * Math.Clamp(doneHwDay, 0, totalHwDay) / totalHwDay;
+            var namazMarks = waqtCount * 2m;
+            var akhlaqMarks = level switch { 1 => 2m, 2 => 5m, 3 => 8m, >= 4 => 10m, _ => 0m };
+            return hwMarks + namazMarks + akhlaqMarks;
+        }
+        else
+        {
+            var namazMarks = waqtCount * 4m;
+            var akhlaqMarks = level switch { 1 => 5m, 2 => 10m, 3 => 15m, >= 4 => 20m, _ => 0m };
+            return namazMarks + akhlaqMarks;
+        }
     }
 
     private static async Task<GuardianAmalDto?> ReadAmalAsync(

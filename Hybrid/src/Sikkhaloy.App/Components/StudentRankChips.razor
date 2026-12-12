@@ -15,7 +15,7 @@
         </button>
         <button type="button" class="sp-rank-chip is-total" @onclick="OpenAsync" title="@Locale.T("hw.scoreCombined")">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg>
-            <span>@Locale.T("hw.scoreCombined") @(Home.CombinedScore?.ToString("0.##") ?? "—")</span>
+            <span>@Locale.T("hw.scoreCombined") @(Home.CombinedScore is decimal cs ? (Home.MaxTotalScore > 0 ? $"{cs:0.#}/{Home.MaxTotalScore:0.#}" : cs.ToString("0.#")) : "—")</span>
         </button>
     </div>
 }
@@ -61,7 +61,7 @@
                     <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg></span>
                     <span class="sp-rank-detail-label">@Locale.T("hw.scoreCombined")</span>
                     <span class="sp-rank-detail-val">
-                        <b>@(Home.CombinedScore?.ToString("0.##") ?? "—")</b>
+                        <b>@(Home.CombinedScore is decimal dcs ? (Home.MaxTotalScore > 0 ? $"{dcs:0.#}/{Home.MaxTotalScore:0.#}" : dcs.ToString("0.#")) : "—")</b>
                     </span>
                 </div>
             </div>

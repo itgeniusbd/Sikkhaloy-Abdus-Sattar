@@ -84,8 +84,8 @@ public sealed class InstituteDailyRowDto
     /// <summary>Attendance status from হাজিরা for this date (Pre/Abs/Late/Leave/…).</summary>
     public string Attendance { get; set; } = "";
     public bool IsAbsent { get; set; }
-    /// <summary>0–4 mark derived from attendance (absent 0, leave 1, late 2, present 4).</summary>
-    public int AttendanceMark { get; set; }
+    /// <summary>0–20 mark derived from attendance (absent 0, leave 5, late 10, present 20; several schedules = average).</summary>
+    public decimal AttendanceMark { get; set; }
 }
 
 public sealed class InstituteDailySheetDto
@@ -124,6 +124,10 @@ public sealed class RankingBoardDto
     public int MyStudentID { get; set; }
     public int? MyRank { get; set; }
     public decimal? MyScore { get; set; }
+    /// <summary>Direct marks: guardian 40/day, institute 60/day, total 100/day over the selected date range.</summary>
+    public decimal MaxGuardianScore { get; set; }
+    public decimal MaxInstituteScore { get; set; }
+    public decimal MaxTotalScore { get; set; }
     public List<RankingRowDto> Rows { get; set; } = [];
 }
 
@@ -152,6 +156,7 @@ public sealed class StudentHomeworkHomeDto
     public int? ClassRank { get; set; }
     public int? SchoolRank { get; set; }
     public decimal? CombinedScore { get; set; }
+    public decimal MaxTotalScore { get; set; }
     public int ClassSize { get; set; }
     public int SchoolSize { get; set; }
 }
@@ -179,4 +184,7 @@ public sealed class StudentMyRankDto
     public decimal? CombinedScore { get; set; }
     public decimal? GuardianScore { get; set; }
     public decimal? InstituteScore { get; set; }
+    public decimal MaxGuardianScore { get; set; }
+    public decimal MaxInstituteScore { get; set; }
+    public decimal MaxTotalScore { get; set; }
 }
