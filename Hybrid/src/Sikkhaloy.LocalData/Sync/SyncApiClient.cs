@@ -271,7 +271,7 @@ public interface ISyncApiClient
     Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
         string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default);
     Task<RankingBoardDto> GetHomeworkRankingAsync(
-        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default);
+        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default, DateTime? fromDate = null, DateTime? toDate = null);
     Task<StudentMyRankDto> GetStudentMyRankAsync(string accessToken, string period = "week", CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AttendanceScheduleDto>> GetAttendanceSchedulesAsync(
@@ -2859,8 +2859,9 @@ public sealed class SyncApiClient : ISyncApiClient
         PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/institute-sheet", request, cancellationToken);
 
     public Task<RankingBoardDto> GetHomeworkRankingAsync(
-        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default) =>
-        GetItemAsync<RankingBoardDto>(accessToken, $"api/sync/homework-amal/ranking?scope={Uri.EscapeDataString(scope)}&period={Uri.EscapeDataString(period)}&classId={classId}", cancellationToken);
+        string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default, DateTime? fromDate = null, DateTime? toDate = null) =>
+        GetItemAsync<RankingBoardDto>(accessToken, $"api/sync/homework-amal/ranking?scope={Uri.EscapeDataString(scope)}&period={Uri.EscapeDataString(period)}&classId={classId}"
+            + (fromDate is { } f ? $"&fromDate={f:yyyy-MM-dd}" : "") + (toDate is { } t ? $"&toDate={t:yyyy-MM-dd}" : ""), cancellationToken);
 
     public Task<StudentMyRankDto> GetStudentMyRankAsync(
         string accessToken, string period = "week", CancellationToken cancellationToken = default) =>

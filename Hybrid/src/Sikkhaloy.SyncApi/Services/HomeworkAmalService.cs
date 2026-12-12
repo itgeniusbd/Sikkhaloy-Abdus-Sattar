@@ -18,7 +18,8 @@ public sealed class HomeworkAmalService
     private const int MaxStudyScore = 4;
     private const int MaxInstituteAkhlaq = 4;
     private const int MaxAttendanceMark = 4;
-    private const int MaxAkhlaq = 5; // guardian namaz/amal scale (0–5)
+    private const int MaxAkhlaq = 5; // stored guardian namaz/amal scale (0–5)
+    private const int MaxGuardianAkhlaq = 4; // «ভালো» (the best guardian আমল/আখলাক card) = 4, so 4 counts as 100%
 
     private readonly EduConnectionFactory _connections;
     private readonly PushNotifier? _push;
@@ -608,16 +609,18 @@ VALUES
     }
 
     public async Task<RankingBoardDto> GetRankingAsync(
-        SessionSnapshot session, string scope, string period, int classId, CancellationToken ct)
+        SessionSnapshot session, string scope, string period, int classId, CancellationToken ct,
+        DateTime? fromDate = null, DateTime? toDate = null)
     {
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await EnsureSchemaAsync(con, ct);
-        return await BuildRankingAsync(con, session, scope, period, classId, ct);
+        return await BuildRankingAsync(con, session, scope, period, classId, ct, fromDate, toDate);
     }
 
     private async Task<RankingBoardDto> BuildRankingAsync(
-        SqlConnection con, SessionSnapshot session, string scope, string period, int classId, CancellationToken ct)
+        SqlConnection con, SessionSnapshot session, string scope, string period, int classId, CancellationToken ct,
+        DateTime? fromDate = null, DateTime? toDate = null)
     {
         scope = (scope ?? "class").Trim().ToLowerInvariant();
         if (scope is not ("class" or "school"))
@@ -627,6 +630,17 @@ VALUES
             period = "week";
 
         var (from, to) = PeriodRange(period, DateTime.Today);
+        if (fromDate is { } fd || toDate is { } td)
+        {
+            // Explicit date range (admin ranking: from – to). One side alone = that single day.
+            from = (fromDate ?? toDate)!.Value.Date;
+            to = (toDate ?? fromDate)!.Value.Date;
+            if (to < from)
+                (from, to) = (to, from);
+            if ((to - from).Days > 366)
+                from = to.AddDays(-366);
+            period = "custom";
+        }
         var board = new RankingBoardDto
         {
             Scope = scope,
@@ -734,7 +748,7 @@ SELECT StudentID,
        SUM(CASE WHEN Fajr = 1 THEN 1 ELSE 0 END + CASE WHEN Zuhr = 1 THEN 1 ELSE 0 END
              + CASE WHEN Asr = 1 THEN 1 ELSE 0 END + CASE WHEN Maghrib = 1 THEN 1 ELSE 0 END
              + CASE WHEN Isha = 1 THEN 1 ELSE 0 END) AS Namaz,
-       SUM(AkhlaqScore) AS Akhlaq,
+       SUM(CASE WHEN AkhlaqScore > 4 THEN 4 ELSE AkhlaqScore END) AS Akhlaq,
        COUNT(*) AS Days
 FROM dbo.Hybrid_Daily_Guardian_Amal
 WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
@@ -821,7 +835,7 @@ WHERE ar.SchoolID = @SchoolID
                        + amal.Akhlaq;
             var gMax = totalHw * PointsPerHomework
                        + dayCount * 5 * PointsPerWaqt
-                       + dayCount * MaxAkhlaq;
+                       + dayCount * MaxGuardianAkhlaq;
             var gScore = gMax > 0 ? Math.Round(100m * gRaw / gMax, 2) : 0m;
 
             var iRaw = inst.Study + inst.Akhlaq + attendance;

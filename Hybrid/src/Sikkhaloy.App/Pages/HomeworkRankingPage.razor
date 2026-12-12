@@ -4,6 +4,12 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 
+<style>
+    .hwk-rank-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .8rem; }
+    .hwk-rank-filter { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; font-weight: 600; }
+    .hwk-rank-filter input, .hwk-rank-filter select { min-height: 38px; }
+</style>
+
 <div class="card sa-page hwk-rank-page">
     <header class="sa-head no-print">
         <div>
@@ -18,27 +24,25 @@
         <p class="error">@error</p>
     }
 
-    <div class="filter-row no-print">
-        <div class="exam-print-toggles">
-            <button type="button" class="exam-mode-btn @(scope == "class" ? "is-on" : null)" @onclick='() => SetScope("class")'>@Locale.T("hw.rankClass")</button>
-            <button type="button" class="exam-mode-btn @(scope == "school" ? "is-on" : null)" @onclick='() => SetScope("school")'>@Locale.T("hw.rankSchool")</button>
-        </div>
-        <div class="exam-print-toggles">
-            <button type="button" class="exam-mode-btn @(period == "day" ? "is-on" : null)" @onclick='() => SetPeriod("day")'>@Locale.T("hw.periodDay")</button>
-            <button type="button" class="exam-mode-btn @(period == "week" ? "is-on" : null)" @onclick='() => SetPeriod("week")'>@Locale.T("hw.periodWeek")</button>
-            <button type="button" class="exam-mode-btn @(period == "month" ? "is-on" : null)" @onclick='() => SetPeriod("month")'>@Locale.T("hw.periodMonth")</button>
-            <button type="button" class="exam-mode-btn @(period == "year" ? "is-on" : null)" @onclick='() => SetPeriod("year")'>@Locale.T("hw.periodYear")</button>
-        </div>
-        @if (scope == "class")
-        {
+    <div class="filter-row no-print hwk-rank-filters">
+        <label class="hwk-rank-filter">
+            <span>@Locale.T("hw.rankFrom")</span>
+            <input type="date" value="@fromDate.ToString("yyyy-MM-dd")" @onchange="OnFromChanged" disabled="@busy" />
+        </label>
+        <label class="hwk-rank-filter">
+            <span>@Locale.T("hw.rankTo")</span>
+            <input type="date" value="@toDate.ToString("yyyy-MM-dd")" @onchange="OnToChanged" disabled="@busy" />
+        </label>
+        <label class="hwk-rank-filter">
+            <span>@Locale.T("hw.rankClass")</span>
             <select @bind="classId" @bind:after="LoadAsync" disabled="@busy">
-                <option value="0">@Locale.T("si.selectClass")</option>
+                <option value="0">@Locale.T("hw.rankAllClasses")</option>
                 @foreach (var c in classes)
                 {
                     <option value="@c.ClassID">@c.Name</option>
                 }
             </select>
-        }
+        </label>
         <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="LoadAsync">@Locale.T("srp.show")</button>
     </div>
 
@@ -52,7 +56,7 @@
                         <th>#</th>
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
-                        @if (scope == "school") { <th>@Locale.T("srp.colClass")</th> }
+                        @if (classId <= 0) { <th>@Locale.T("srp.colClass")</th> }
                         <th>@Locale.T("hw.scoreGuardian")</th>
                         <th>@Locale.T("hw.scoreInstitute")</th>
                         <th>@Locale.T("hw.scoreCombined")</th>
@@ -66,7 +70,7 @@
                             <td><b>@row.Rank</b></td>
                             <td>@row.StudentCode</td>
                             <td>@row.StudentsName</td>
-                            @if (scope == "school") { <td>@row.ClassName</td> }
+                            @if (classId <= 0) { <td>@row.ClassName</td> }
                             <td>@row.GuardianScore.ToString("0.##")</td>
                             <td>@row.InstituteScore.ToString("0.##")</td>
                             <td><b>@row.CombinedScore.ToString("0.##")</b></td>
@@ -86,9 +90,9 @@
 @code {
     private readonly List<SchoolClassDto> classes = [];
     private RankingBoardDto board = new();
-    private string scope = "class";
-    private string period = "week";
     private int classId;
+    private DateTime fromDate = DateTime.Today;
+    private DateTime toDate = DateTime.Today;
     private bool busy, loaded;
     private string? error;
 
@@ -100,8 +104,6 @@
             {
                 var structure = await Api.GetClassStructureAsync(Session.AccessToken);
                 classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
-                if (classes.Count > 0)
-                    classId = classes[0].ClassID;
             }
             await LoadAsync();
         }
@@ -111,15 +113,21 @@
         }
     }
 
-    private Task SetScope(string value)
+    private Task OnFromChanged(ChangeEventArgs e)
     {
-        scope = value;
+        if (DateTime.TryParse(e.Value?.ToString(), out var d))
+            fromDate = d.Date;
+        if (toDate < fromDate)
+            toDate = fromDate;
         return LoadAsync();
     }
 
-    private Task SetPeriod(string value)
+    private Task OnToChanged(ChangeEventArgs e)
     {
-        period = value;
+        if (DateTime.TryParse(e.Value?.ToString(), out var d))
+            toDate = d.Date;
+        if (fromDate > toDate)
+            fromDate = toDate;
         return LoadAsync();
     }
 
@@ -131,13 +139,8 @@
         {
             if (string.IsNullOrWhiteSpace(Session.AccessToken))
                 return;
-            if (scope == "class" && classId <= 0)
-            {
-                board = new();
-                loaded = true;
-                return;
-            }
-            board = await Api.GetHomeworkRankingAsync(Session.AccessToken, scope, period, classId);
+            var scope = classId > 0 ? "class" : "school";
+            board = await Api.GetHomeworkRankingAsync(Session.AccessToken, scope, "day", classId, default, fromDate, toDate);
             loaded = true;
         }
         catch (Exception ex)

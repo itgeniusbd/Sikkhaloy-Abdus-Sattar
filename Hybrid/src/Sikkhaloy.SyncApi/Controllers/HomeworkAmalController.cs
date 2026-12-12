@@ -79,10 +79,11 @@ public sealed class HomeworkAmalController : ControllerBase
 
     [HttpGet("ranking")]
     public async Task<ActionResult<RankingBoardDto>> Ranking(
-        string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default)
+        string scope = "class", string period = "week", int classId = 0,
+        DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default)
     {
         var session = JwtTokenService.FromPrincipal(User);
-        var board = await _service.GetRankingAsync(session, scope, period, classId, cancellationToken);
+        var board = await _service.GetRankingAsync(session, scope, period, classId, cancellationToken, fromDate, toDate);
         if (session.IsStudent || string.Equals(session.Role, "Guardian", StringComparison.OrdinalIgnoreCase))
         {
             // Students only ever see their own row (MyRank / MyScore); the other students' rows are not sent.
