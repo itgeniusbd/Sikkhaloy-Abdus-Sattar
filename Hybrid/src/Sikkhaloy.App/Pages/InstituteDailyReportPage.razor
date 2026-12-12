@@ -14,6 +14,46 @@
         </div>
     </header>
 
+    <div class="hwk-marks-guide no-print" aria-label="@Locale.T("hw.marksGuideTitle")">
+        <div class="hwk-mg-item is-att">
+            <span class="hwk-mg-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M8 2v4M16 2v4M3 10h18" /><path d="m9 16 2 2 4-4" /></svg>
+            </span>
+            <span class="hwk-mg-txt">
+                <strong>@Locale.T("hw.attCol") (@Num(MaxLevel))</strong>
+                <span>@Locale.T("hw.attPre") @Num(4) · @Locale.T("hw.attDelay") @Num(2) · @Locale.T("hw.attLeave") @Num(1) · @Locale.T("hw.attAbs") @Num(0)</span>
+                <small>@Locale.T("hw.marksGuideAttMulti")</small>
+            </span>
+        </div>
+        <div class="hwk-mg-item is-study">
+            <span class="hwk-mg-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
+            </span>
+            <span class="hwk-mg-txt">
+                <strong>@Locale.T("hw.studyOk") (@Num(MaxLevel))</strong>
+                <span>@LevelGuide()</span>
+            </span>
+        </div>
+        <div class="hwk-mg-item is-amal">
+            <span class="hwk-mg-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.35-9.5-8.5C.8 9.2 2.6 5 6.5 5c2 0 3.4 1 4.5 2.5C12.1 6 13.5 5 15.5 5c3.9 0 5.7 4.2 4 7.5C19 16.65 12 21 12 21z" /></svg>
+            </span>
+            <span class="hwk-mg-txt">
+                <strong>@Locale.T("hw.akhlaq") (@Num(MaxLevel))</strong>
+                <span>@LevelGuide()</span>
+            </span>
+        </div>
+        <div class="hwk-mg-item is-total">
+            <span class="hwk-mg-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" /><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" /></svg>
+            </span>
+            <span class="hwk-mg-txt">
+                <strong>@Locale.T("hw.marksGuideTotal", Num(MaxTotal))</strong>
+                <span>@Locale.T("hw.marksGuideTotalSub")</span>
+            </span>
+        </div>
+    </div>
+
     @if (!string.IsNullOrWhiteSpace(error))
     {
         <p class="error">@error</p>
@@ -38,12 +78,12 @@
             <span class="muted">@Locale.T("hw.bulkStudy")</span>
             @foreach (var level in Levels)
             {
-                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllStudy(level)">@Locale.T(LevelKey(level))</button>
+                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllStudy(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(level)</b></button>
             }
             <span class="muted hwk-bulk-gap">@Locale.T("hw.bulkAkhlaq")</span>
             @foreach (var level in Levels)
             {
-                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllAkhlaq(level)">@Locale.T(LevelKey(level))</button>
+                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllAkhlaq(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(level)</b></button>
             }
         </div>
 
@@ -54,23 +94,26 @@
                         <th>@Locale.T("srp.colRoll")</th>
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
-                        <th>@Locale.T("hw.attCol")</th>
-                        <th>@Locale.T("hw.studyOk")</th>
-                        <th>@Locale.T("hw.akhlaq")</th>
+                        <th>@Locale.T("hw.attCol") (@Num(MaxLevel))</th>
+                        <th>@Locale.T("hw.studyOk") (@Num(MaxLevel))</th>
+                        <th>@Locale.T("hw.akhlaq") (@Num(MaxLevel))</th>
+                        <th class="hwk-total-col">@Locale.T("hw.totalCol", Num(MaxTotal))</th>
                         <th>@Locale.T("hw.note")</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var row in sheet.Students)
                     {
+                        var total = RowTotal(row);
+                        var pct = (int)Math.Round(total * 100m / MaxTotal, MidpointRounding.AwayFromZero);
                         <tr class="@(row.IsAbsent ? "is-absent" : null)">
                             <td>@row.RollNo</td>
                             <td>@row.StudentCode</td>
                             <td>@row.StudentsName</td>
                             <td>
-                                <span class="hwk-att @AttClass(row)" title="@Locale.T("hw.attMarkHint", row.AttendanceMark)">
-                                    @AttLabel(row)
-                                    <em>@row.AttendanceMark/@MaxLevel</em>
+                                <span class="hwk-att @AttClass(row)">
+                                    <span class="hwk-att-pill">@AttLabel(row)</span>
+                                    <span class="hwk-att-mk">@Locale.T("hw.attMarkOf", Num(row.AttendanceMark), Num(MaxLevel))</span>
                                 </span>
                             </td>
                             <td>
@@ -80,8 +123,9 @@
                                         <button type="button"
                                                 class="hwk-rate-btn @LevelClass(level) @(row.StudyScore == level ? "is-on" : null)"
                                                 disabled="@(busy || row.IsAbsent)"
+                                                title="@Locale.T("hw.rateMarkTitle", Locale.T(LevelKey(level)), Num(level))"
                                                 @onclick="() => SetStudy(row, level)">
-                                            @Locale.T(LevelKey(level))
+                                            @Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(level)</b>
                                         </button>
                                     }
                                 </div>
@@ -93,14 +137,21 @@
                                         <button type="button"
                                                 class="hwk-rate-btn @LevelClass(level) @(row.AkhlaqScore == level ? "is-on" : null)"
                                                 disabled="@(busy || row.IsAbsent)"
+                                                title="@Locale.T("hw.rateMarkTitle", Locale.T(LevelKey(level)), Num(level))"
                                                 @onclick="() => SetAkhlaq(row, level)">
-                                            @Locale.T(LevelKey(level))
+                                            @Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(level)</b>
                                         </button>
                                     }
                                 </div>
                             </td>
+                            <td class="hwk-total-col">
+                                <span class="hwk-total @TotalClass(total, pct)" title="@Locale.T("hw.totalHint", Num(row.AttendanceMark), Num(row.IsAbsent ? 0 : row.StudyScore), Num(row.IsAbsent ? 0 : row.AkhlaqScore))">
+                                    <strong>@Num(total)/@Num(MaxTotal)</strong>
+                                    <small>@Num(pct)%</small>
+                                </span>
+                            </td>
                             <td>
-                                <input type="text" value="@row.Note" disabled="@busy" @onchange="e => row.Note = e.Value?.ToString()" />
+                                <input type="text" class="hwk-note" value="@row.Note" disabled="@busy" @onchange="e => row.Note = e.Value?.ToString()" />
                             </td>
                         </tr>
                     }
@@ -122,6 +173,7 @@
 @code {
     private static readonly int[] Levels = [1, 2, 3, 4];
     private const int MaxLevel = 4;
+    private const int MaxTotal = MaxLevel * 3;
 
     private readonly List<IdName> classes = [];
     private InstituteDailySheetDto sheet = new();
@@ -280,32 +332,86 @@
         _ => "is-good"
     };
 
+    private string LevelGuide() =>
+        string.Join(" · ", Levels.Select(l => $"{Locale.T(LevelKey(l))} {Num(l)}"));
+
+    /// <summary>Live institute total out of 12: attendance (0–4) + studies (0–4) + amal/akhlaq (0–4).</summary>
+    private static int RowTotal(InstituteDailyRowDto row) =>
+        Math.Clamp(row.AttendanceMark, 0, MaxLevel)
+        + (row.IsAbsent ? 0 : Math.Clamp(row.StudyScore, 0, MaxLevel))
+        + (row.IsAbsent ? 0 : Math.Clamp(row.AkhlaqScore, 0, MaxLevel));
+
+    private static string TotalClass(int total, int pct) =>
+        total <= 0 ? "is-zero" : pct >= 80 ? "is-high" : pct >= 50 ? "is-mid" : "is-low";
+
+    private string Num(int n)
+    {
+        var s = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Locale.IsBengali
+            ? new string(s.Select(ch => ch is >= '0' and <= '9' ? (char)('০' + (ch - '0')) : ch).ToArray())
+            : s;
+    }
+
+    /// <summary>Distinct attendance statuses of the day (one per schedule, joined with "/" by the API), translated.</summary>
+    private List<string> AttTokens(InstituteDailyRowDto row) =>
+        (row.Attendance ?? "")
+            .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(TokenLabel)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private string TokenLabel(string token)
+    {
+        if (IsAbsentToken(token) || token.Equals("Bunk", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attAbs");
+        if (token.Equals("Leave", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attLeave");
+        if (token.Equals("Late", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attDelay");
+        if (token.Equals("Pre", StringComparison.OrdinalIgnoreCase)
+            || token.Equals("Present", StringComparison.OrdinalIgnoreCase))
+            return Locale.T("hw.attPre");
+        return token;
+    }
+
+    private static bool IsAbsentToken(string token) =>
+        token.Equals("Abs", StringComparison.OrdinalIgnoreCase)
+        || token.Equals("Absent", StringComparison.OrdinalIgnoreCase)
+        || token.Equals("Late Abs", StringComparison.OrdinalIgnoreCase)
+        || token.Equals("LateAbs", StringComparison.OrdinalIgnoreCase);
+
     private string AttLabel(InstituteDailyRowDto row)
     {
-        if (string.IsNullOrWhiteSpace(row.Attendance))
-            return Locale.T("hw.attNone");
+        var tokens = AttTokens(row);
+        if (tokens.Count == 0)
+            return Locale.T("hw.attNoHajira");
         if (row.IsAbsent)
             return Locale.T("hw.attAbs");
-        if (row.Attendance.Equals("Leave", StringComparison.OrdinalIgnoreCase))
-            return Locale.T("hw.attLeave");
-        if (row.Attendance.Equals("Late", StringComparison.OrdinalIgnoreCase))
-            return Locale.T("hw.attLate");
-        if (row.Attendance.Equals("Pre", StringComparison.OrdinalIgnoreCase)
-            || row.Attendance.Equals("Present", StringComparison.OrdinalIgnoreCase))
-            return Locale.T("hw.attPre");
-        return row.Attendance;
+        return string.Join(" + ", tokens);
     }
 
     private static string AttClass(InstituteDailyRowDto row)
     {
-        if (string.IsNullOrWhiteSpace(row.Attendance))
+        var raw = (row.Attendance ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (raw.Length == 0)
             return "is-none";
         if (row.IsAbsent)
             return "is-abs";
-        if (row.Attendance.Equals("Leave", StringComparison.OrdinalIgnoreCase))
-            return "is-leave";
-        if (row.Attendance.Equals("Late", StringComparison.OrdinalIgnoreCase))
-            return "is-late";
-        return "is-pre";
+        var kinds = raw.Select(t =>
+            IsAbsentToken(t) || t.Equals("Bunk", StringComparison.OrdinalIgnoreCase) ? "abs"
+            : t.Equals("Leave", StringComparison.OrdinalIgnoreCase) ? "leave"
+            : t.Equals("Late", StringComparison.OrdinalIgnoreCase) ? "late"
+            : t.Equals("Pre", StringComparison.OrdinalIgnoreCase) || t.Equals("Present", StringComparison.OrdinalIgnoreCase) ? "pre"
+            : "other").Distinct().ToList();
+        if (kinds.Count > 1)
+            return "is-mix";
+        return kinds[0] switch
+        {
+            "abs" => "is-abs",
+            "leave" => "is-leave",
+            "late" => "is-late",
+            "pre" => "is-pre",
+            _ => "is-none"
+        };
     }
 }
