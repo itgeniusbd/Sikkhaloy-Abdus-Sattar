@@ -77,6 +77,33 @@ public sealed class HomeworkAmalController : ControllerBase
         return Ok(await _service.SaveInstituteSheetAsync(session, request, cancellationToken));
     }
 
+    /// <summary>Classes the caller may use in Daily Evaluation Entry (teacher = only assigned classes, Admin / Sub-Admin = all).</summary>
+    [HttpGet("my-classes")]
+    public async Task<ActionResult<List<DailyAmalClassOptionDto>>> MyClasses(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _service.GetMyClassesAsync(session, cancellationToken));
+    }
+
+    [HttpGet("teacher-class-access")]
+    public async Task<ActionResult<DailyAmalTeacherAccessDto>> TeacherClassAccess(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!HomeworkAmalService.CanManageTeacherAccess(session))
+            return Forbid();
+        return Ok(await _service.GetTeacherAccessAsync(session, cancellationToken));
+    }
+
+    [HttpPost("teacher-class-access")]
+    public async Task<ActionResult<HomeworkAmalResult>> SaveTeacherClassAccess(
+        [FromBody] SaveDailyAmalTeacherAccessRequest request, CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        if (!HomeworkAmalService.CanManageTeacherAccess(session))
+            return Forbid();
+        return Ok(await _service.SaveTeacherAccessAsync(session, request, cancellationToken));
+    }
+
     [HttpGet("ranking")]
     public async Task<ActionResult<RankingBoardDto>> Ranking(
         string scope = "class", string period = "week", int classId = 0,

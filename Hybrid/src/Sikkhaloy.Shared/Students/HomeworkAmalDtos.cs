@@ -197,6 +197,43 @@ public sealed class StudentHomeworkHomeDto
     public int? SchoolTopPosition { get; set; }
 }
 
+/// <summary>A class a teacher can be allowed to enter daily evaluations for.</summary>
+public sealed class DailyAmalClassOptionDto
+{
+    public int ClassID { get; set; }
+    public string ClassName { get; set; } = "";
+}
+
+/// <summary>One active teacher with the classes assigned in dbo.Daily_Amal_Teacher_Class.</summary>
+public sealed class DailyAmalTeacherAccessRowDto
+{
+    public int TeacherID { get; set; }
+    public string Name { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Designation { get; set; } = "";
+    public List<int> ClassIDs { get; set; } = [];
+}
+
+/// <summary>Admin / Sub-Admin settings view. TableReady = false until Daily_Amal_Teacher_Class.sql has been run.</summary>
+public sealed class DailyAmalTeacherAccessDto
+{
+    public bool TableReady { get; set; }
+    public List<DailyAmalClassOptionDto> Classes { get; set; } = [];
+    public List<DailyAmalTeacherAccessRowDto> Teachers { get; set; } = [];
+}
+
+public sealed class DailyAmalTeacherAssignmentDto
+{
+    public int TeacherID { get; set; }
+    public List<int> ClassIDs { get; set; } = [];
+}
+
+/// <summary>Replaces the class list of every teacher in <see cref="Teachers"/>; teachers not listed are untouched.</summary>
+public sealed class SaveDailyAmalTeacherAccessRequest
+{
+    public List<DailyAmalTeacherAssignmentDto> Teachers { get; set; } = [];
+}
+
 public sealed class HomeworkAmalResult
 {
     public bool Succeeded { get; set; }

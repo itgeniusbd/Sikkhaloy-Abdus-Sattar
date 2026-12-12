@@ -1,5 +1,4 @@
 @page "/student-mgmt/daily-amal"
-@page "/teacher/daily-amal"
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
@@ -12,6 +11,10 @@
             <h1>@Locale.T("hw.instTitle")</h1>
             <p class="sa-lead">@Locale.T("hw.instLead")</p>
         </div>
+        @if (!IsTeacher)
+        {
+            <DailyAmalTeacherAccessModal />
+        }
     </header>
 
     <div class="hwk-marks-guide no-print" aria-label="@Locale.T("hw.marksGuideTitle")">
@@ -59,6 +62,15 @@
         <p class="error">@error</p>
     }
 
+    @if (IsTeacher && classesLoaded && classes.Count == 0)
+    {
+        <div class="dat-empty no-print" role="status">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>
+            <p>@Locale.T("hw.tca.teacherEmpty")</p>
+        </div>
+    }
+    else
+    {
     <div class="filter-row no-print">
         <select @bind="classId" @bind:after="LoadSheetAsync" disabled="@busy">
             <option value="0">@Locale.T("si.selectClass")</option>
@@ -71,6 +83,7 @@
         <button type="button" class="acc-btn" disabled="@(busy || sheet.Students.Count == 0)" @onclick="() => MarkAllLevel(4)">@Locale.T("hw.markAllGood")</button>
         <button type="button" class="acc-btn acc-btn-primary" disabled="@(busy || sheet.Students.Count == 0)" @onclick="SaveAsync">@Locale.T("att.submit")</button>
     </div>
+    }
 
     @if (sheet.Students.Count > 0)
     {
@@ -198,6 +211,7 @@
     private string? error;
     private string? popupText;
     private bool IsTeacher => Session.IsTeacher;
+    private bool classesLoaded;
 
     private sealed class IdName
     {
@@ -219,8 +233,9 @@
                 return;
             if (IsTeacher)
             {
-                var rows = await Api.GetTeacherPortalClassesAsync(Session.AccessToken);
-                classes.AddRange(rows.Select(x => new IdName { Id = x.Id, Name = x.Name }));
+                // Strict: only classes the admin assigned to this teacher (Daily_Amal_Teacher_Class); no fallback.
+                var rows = await Api.GetDailyAmalMyClassesAsync(Session.AccessToken);
+                classes.AddRange(rows.Select(x => new IdName { Id = x.ClassID, Name = x.ClassName }));
             }
             else
             {
@@ -228,6 +243,7 @@
                 classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
                     .Select(x => new IdName { Id = x.ClassID, Name = x.Name }));
             }
+            classesLoaded = true;
             if (classes.Count > 0)
             {
                 classId = classes[0].Id;

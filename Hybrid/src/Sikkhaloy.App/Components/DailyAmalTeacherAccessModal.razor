@@ -1,0 +1,206 @@
+﻿@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+
+@* «শিক্ষক-ক্লাস সেটিং»: Admin / Sub-Admin choose which classes each teacher may enter Daily Evaluation for. Never shown to teachers. *@
+@if (CanManage)
+{
+    <button type="button" class="hifz-btn is-setup" @onclick="OpenAsync">
+        @TeachIco
+        <span>@Locale.T("hw.tca.btn")</span>
+    </button>
+}
+
+@if (open)
+{
+    <div class="hifz-modal-back no-print" role="presentation" @onclick="Close">
+        <div class="hifz-modal hifz-cls-modal dat-modal" role="dialog" aria-modal="true" aria-labelledby="dat-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="dat-title">@TeachIco <span>@Locale.T("hw.tca.title")</span></h2>
+                <button type="button" class="hifz-icon-btn" @onclick="Close" aria-label="@Locale.T("hw.tca.close")">@CloseIco</button>
+            </div>
+            <p class="hifz-cls-note">@Locale.T("hw.tca.note")</p>
+
+            @if (loading)
+            {
+                <p class="hifz-muted">@Locale.T("stu.loading")</p>
+            }
+            else
+            {
+                @if (!string.IsNullOrWhiteSpace(error))
+                {
+                    <p class="error">@error</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(ok))
+                {
+                    <p class="hifz-ok">@ok</p>
+                }
+                @if (cfg is { TableReady: false })
+                {
+                    <p class="error">@Locale.T("hw.tca.needScript")</p>
+                }
+                else if (cfg is { Classes.Count: 0 })
+                {
+                    <p class="hifz-muted">@Locale.T("hw.tca.noClasses")</p>
+                }
+                else if (cfg is { Teachers.Count: 0 })
+                {
+                    <p class="hifz-muted">@Locale.T("hw.tca.noTeachers")</p>
+                }
+                else if (cfg is not null)
+                {
+                    <div class="hifz-cls-tools">
+                        <input type="search" class="dat-search" placeholder="@Locale.T("hw.tca.search")" @bind="search" @bind:event="oninput" />
+                    </div>
+                    <div class="dat-list">
+                        @foreach (var t in Filtered())
+                        {
+                            var tid = t.TeacherID;
+                            var set = chosen[tid];
+                            <section class="dat-teacher">
+                                <header class="dat-thead">
+                                    <strong>@t.Name</strong>
+                                    @if (!string.IsNullOrWhiteSpace(t.Designation) || !string.IsNullOrWhiteSpace(t.Phone))
+                                    {
+                                        <small>@(string.Join(" · ", new[] { t.Designation, t.Phone }.Where(x => !string.IsNullOrWhiteSpace(x))))</small>
+                                    }
+                                    <span class="dat-count">@(set.Count == 0 ? Locale.T("hw.tca.noneAssigned") : Locale.T("hw.tca.count", set.Count))</span>
+                                </header>
+                                <div class="dat-chips" role="group" aria-label="@t.Name">
+                                    @foreach (var c in cfg.Classes)
+                                    {
+                                        var cid = c.ClassID;
+                                        <label class="dat-chip @(set.Contains(cid) ? "is-on" : null)">
+                                            <input type="checkbox" checked="@set.Contains(cid)" disabled="@saving"
+                                                   @onchange="e => Toggle(tid, cid, e.Value is true)" />
+                                            <span>@c.ClassName</span>
+                                        </label>
+                                    }
+                                </div>
+                            </section>
+                        }
+                    </div>
+                }
+            }
+
+            <div class="hifz-modal-foot">
+                <button type="button" class="hifz-btn" @onclick="Close" disabled="@saving">@Locale.T("hw.tca.close")</button>
+                <button type="button" class="hifz-btn is-primary" @onclick="SaveAsync" disabled="@(saving || loading || cfg is not { TableReady: true })">@Locale.T("hw.tca.save")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool open, loading, saving;
+    private string? error, ok;
+    private string search = "";
+    private DailyAmalTeacherAccessDto? cfg;
+    private readonly Dictionary<int, HashSet<int>> chosen = [];
+
+    private static readonly MarkupString TeachIco = Ico("""<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.4-3.3 2.5-5 5.5-5s5.1 1.7 5.5 5"/><path d="m15.5 11.2 1.8 1.8 3.2-3.6"/>""");
+    private static readonly MarkupString CloseIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private bool CanManage
+    {
+        get
+        {
+            if (!Session.IsAuthenticated || Session.IsTeacher || Session.IsStudent || Session.IsAuthority)
+                return false;
+            var role = Session.Current?.Role ?? "";
+            return role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                || role.Equals("Sub-Admin", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private IEnumerable<DailyAmalTeacherAccessRowDto> Filtered()
+    {
+        var q = (search ?? "").Trim();
+        if (cfg is null)
+            return [];
+        if (q.Length == 0)
+            return cfg.Teachers;
+        return cfg.Teachers.Where(t =>
+            t.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || t.Phone.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || t.Designation.Contains(q, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task OpenAsync()
+    {
+        if (!CanManage)
+            return;
+        open = true;
+        loading = true;
+        error = null;
+        ok = null;
+        search = "";
+        StateHasChanged();
+        try
+        {
+            cfg = await Api.GetDailyAmalTeacherAccessAsync(Session.AccessToken ?? "");
+            chosen.Clear();
+            foreach (var t in cfg.Teachers)
+                chosen[t.TeacherID] = [.. t.ClassIDs];
+        }
+        catch (Exception ex)
+        {
+            error = Locale.T(ex.Message);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void Close()
+    {
+        if (!saving)
+            open = false;
+    }
+
+    private void Toggle(int teacherId, int classId, bool on)
+    {
+        ok = null;
+        if (!chosen.TryGetValue(teacherId, out var set))
+            chosen[teacherId] = set = [];
+        if (on) set.Add(classId); else set.Remove(classId);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!CanManage || cfg is null)
+            return;
+        saving = true;
+        error = null;
+        ok = null;
+        try
+        {
+            var request = new SaveDailyAmalTeacherAccessRequest
+            {
+                Teachers = cfg.Teachers.Select(t => new DailyAmalTeacherAssignmentDto
+                {
+                    TeacherID = t.TeacherID,
+                    ClassIDs = chosen.TryGetValue(t.TeacherID, out var set) ? set.OrderBy(x => x).ToList() : []
+                }).ToList()
+            };
+            var result = await Api.SaveDailyAmalTeacherAccessAsync(Session.AccessToken ?? "", request);
+            if (!result.Succeeded)
+            {
+                error = Locale.T(result.Error ?? "hw.tca.saveFailed");
+                return;
+            }
+            ok = Locale.T("hw.tca.saved");
+        }
+        catch (Exception ex)
+        {
+            error = Locale.T(ex.Message);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

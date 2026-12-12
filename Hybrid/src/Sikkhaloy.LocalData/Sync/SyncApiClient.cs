@@ -270,6 +270,10 @@ public interface ISyncApiClient
         string accessToken, int classId, DateTime? day = null, CancellationToken cancellationToken = default);
     Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
         string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DailyAmalClassOptionDto>> GetDailyAmalMyClassesAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<DailyAmalTeacherAccessDto> GetDailyAmalTeacherAccessAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<HomeworkAmalResult> SaveDailyAmalTeacherAccessAsync(
+        string accessToken, SaveDailyAmalTeacherAccessRequest request, CancellationToken cancellationToken = default);
     Task<RankingBoardDto> GetHomeworkRankingAsync(
         string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default, DateTime? fromDate = null, DateTime? toDate = null);
     Task<StudentMyRankDto> GetStudentMyRankAsync(string accessToken, string period = "week", CancellationToken cancellationToken = default);
@@ -2857,6 +2861,18 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
         string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default) =>
         PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/institute-sheet", request, cancellationToken);
+
+    public Task<IReadOnlyList<DailyAmalClassOptionDto>> GetDailyAmalMyClassesAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        GetListAsync<DailyAmalClassOptionDto>(accessToken, "api/sync/homework-amal/my-classes", cancellationToken);
+
+    public Task<DailyAmalTeacherAccessDto> GetDailyAmalTeacherAccessAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<DailyAmalTeacherAccessDto>(accessToken, "api/sync/homework-amal/teacher-class-access", cancellationToken);
+
+    public Task<HomeworkAmalResult> SaveDailyAmalTeacherAccessAsync(
+        string accessToken, SaveDailyAmalTeacherAccessRequest request, CancellationToken cancellationToken = default) =>
+        PostHomeworkAmalAsync(accessToken, "api/sync/homework-amal/teacher-class-access", request, cancellationToken);
 
     public Task<RankingBoardDto> GetHomeworkRankingAsync(
         string accessToken, string scope = "class", string period = "week", int classId = 0, CancellationToken cancellationToken = default, DateTime? fromDate = null, DateTime? toDate = null) =>

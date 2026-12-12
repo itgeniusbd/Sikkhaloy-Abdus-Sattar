@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.Data.SqlClient;
 using Sikkhaloy.Shared.Auth;
 using Sikkhaloy.Shared.Students;
@@ -442,6 +443,10 @@ VALUES
         await con.OpenAsync(ct);
         await EnsureSchemaAsync(con, ct);
 
+        // A teacher only ever sees a class assigned to them in dbo.Daily_Amal_Teacher_Class (no fallback).
+        if (IsTeacher(session) && !await TeacherHasClassAsync(con, session, classId, ct))
+            return dto;
+
         await using (var nameCmd = new SqlCommand(
             "SELECT ISNULL(Class, N'') FROM dbo.CreateClass WHERE ClassID = @ClassID AND SchoolID = @SchoolID", con))
         {
@@ -558,12 +563,24 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
         await con.OpenAsync(ct);
         await EnsureSchemaAsync(con, ct);
 
+        // Teacher: only an assigned class, and only students who really belong to that class this year.
+        Dictionary<int, int>? classStudents = null;
+        if (IsTeacher(session))
+        {
+            if (!await TeacherHasClassAsync(con, session, request.ClassID, ct))
+                return HomeworkAmalResult.Fail("hw.tca.noAccess");
+            classStudents = await LoadClassStudentsAsync(con, session, request.ClassID, ct);
+            if (request.Entries.Any(e => e.StudentID > 0 && !classStudents.ContainsKey(e.StudentID)))
+                return HomeworkAmalResult.Fail("hw.tca.noAccess");
+        }
+
         var byName = string.IsNullOrWhiteSpace(session.DisplayName) ? session.UserName : session.DisplayName;
         var saved = 0;
         foreach (var entry in request.Entries)
         {
             if (entry.StudentID <= 0)
                 continue;
+            var studentClassId = classStudents is not null ? classStudents[entry.StudentID] : entry.StudentClassID;
             var study = ResolveStudyScore(entry);
             var akhlaq = Math.Clamp(entry.AkhlaqScore, 0, MaxInstituteAkhlaq);
             await using var cmd = new SqlCommand("""
@@ -584,7 +601,7 @@ VALUES
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
             cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
             cmd.Parameters.AddWithValue("@StudentID", entry.StudentID);
-            cmd.Parameters.AddWithValue("@StudentClassID", entry.StudentClassID);
+            cmd.Parameters.AddWithValue("@StudentClassID", studentClassId);
             cmd.Parameters.AddWithValue("@ClassID", request.ClassID);
             cmd.Parameters.AddWithValue("@ReportDate", date);
             cmd.Parameters.AddWithValue("@StudyOk", study >= MaxStudyScore ? 1 : 0);
@@ -598,6 +615,240 @@ VALUES
         }
 
         return HomeworkAmalResult.Ok(saved);
+    }
+
+    // ---- Teacher -> class access (dbo.Daily_Amal_Teacher_Class, created only by Daily_Amal_Teacher_Class.sql) ----
+
+    private bool _teacherClassTableReady;
+
+    /// <summary>True when dbo.Daily_Amal_Teacher_Class exists. Never created by the app.</summary>
+    private async Task<bool> TeacherClassTableReadyAsync(SqlConnection con, CancellationToken ct)
+    {
+        if (_teacherClassTableReady)
+            return true;
+        await using var cmd = new SqlCommand(
+            "SELECT CASE WHEN OBJECT_ID(N'dbo.Daily_Amal_Teacher_Class', N'U') IS NOT NULL THEN 1 ELSE 0 END", con);
+        _teacherClassTableReady = ToInt(await cmd.ExecuteScalarAsync(ct)) == 1;
+        return _teacherClassTableReady;
+    }
+
+    public static bool CanManageTeacherAccess(SessionSnapshot session) =>
+        string.Equals(session.Role, "Admin", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(session.Role, "Sub-Admin", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Strict allow-list: the teacher must have a (SchoolID, TeacherID, ClassID) row. No row / no table / no TeacherID = no access.</summary>
+    private async Task<bool> TeacherHasClassAsync(SqlConnection con, SessionSnapshot session, int classId, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || session.TeacherID <= 0 || classId <= 0)
+            return false;
+        if (!await TeacherClassTableReadyAsync(con, ct))
+            return false;
+        await using var cmd = new SqlCommand("""
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM dbo.Daily_Amal_Teacher_Class
+    WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID AND ClassID = @ClassID) THEN 1 ELSE 0 END
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+        return ToInt(await cmd.ExecuteScalarAsync(ct)) == 1;
+    }
+
+    /// <summary>StudentID -> StudentClassID of the class in the session's education year.</summary>
+    private static async Task<Dictionary<int, int>> LoadClassStudentsAsync(
+        SqlConnection con, SessionSnapshot session, int classId, CancellationToken ct)
+    {
+        var map = new Dictionary<int, int>();
+        await using var cmd = new SqlCommand("""
+SELECT sc.StudentID, MAX(sc.StudentClassID)
+FROM dbo.StudentsClass AS sc
+WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND sc.ClassID = @ClassID
+GROUP BY sc.StudentID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@EducationYearID", SqlDbType.Int).Value = session.EducationYearID;
+        cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map[r.GetInt32(0)] = r.GetInt32(1);
+        return map;
+    }
+
+    private static async Task<List<DailyAmalClassOptionDto>> LoadSchoolClassesAsync(
+        SqlConnection con, SessionSnapshot session, CancellationToken ct)
+    {
+        var list = new List<DailyAmalClassOptionDto>();
+        await using var cmd = new SqlCommand("""
+SELECT ClassID, LTRIM(RTRIM(ISNULL(Class, N''))) AS ClassName
+FROM dbo.CreateClass
+WHERE SchoolID = @SchoolID
+ORDER BY ISNULL(SN, 2147483647), Class, ClassID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new DailyAmalClassOptionDto { ClassID = r.GetInt32(0), ClassName = r.GetString(1) });
+        return list;
+    }
+
+    /// <summary>Classes the caller may use in Daily Evaluation Entry: Admin / Sub-Admin = all, Teacher = only assigned rows, anyone else = none.</summary>
+    public async Task<List<DailyAmalClassOptionDto>> GetMyClassesAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0)
+            return [];
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        if (CanManageTeacherAccess(session))
+            return await LoadSchoolClassesAsync(con, session, ct);
+        if (!IsTeacher(session) || session.TeacherID <= 0 || !await TeacherClassTableReadyAsync(con, ct))
+            return [];
+
+        var list = new List<DailyAmalClassOptionDto>();
+        await using var cmd = new SqlCommand("""
+SELECT c.ClassID, LTRIM(RTRIM(ISNULL(c.Class, N''))) AS ClassName
+FROM dbo.Daily_Amal_Teacher_Class AS a
+INNER JOIN dbo.CreateClass AS c ON c.ClassID = a.ClassID AND c.SchoolID = a.SchoolID
+WHERE a.SchoolID = @SchoolID AND a.TeacherID = @TeacherID
+ORDER BY ISNULL(c.SN, 2147483647), c.Class, c.ClassID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new DailyAmalClassOptionDto { ClassID = r.GetInt32(0), ClassName = r.GetString(1) });
+        return list;
+    }
+
+    /// <summary>Admin / Sub-Admin settings view. Teachers and students get an empty, not-ready result.</summary>
+    public async Task<DailyAmalTeacherAccessDto> GetTeacherAccessAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        var dto = new DailyAmalTeacherAccessDto();
+        if (!CanManageTeacherAccess(session) || session.SchoolID <= 0)
+            return dto;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        dto.TableReady = await TeacherClassTableReadyAsync(con, ct);
+        dto.Classes = await LoadSchoolClassesAsync(con, session, ct);
+        var known = dto.Classes.Select(c => c.ClassID).ToHashSet();
+
+        var assigned = new Dictionary<int, List<int>>();
+        if (dto.TableReady)
+        {
+            await using var ids = new SqlCommand(
+                "SELECT TeacherID, ClassID FROM dbo.Daily_Amal_Teacher_Class WHERE SchoolID = @SchoolID", con);
+            ids.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            await using var ir = await ids.ExecuteReaderAsync(ct);
+            while (await ir.ReadAsync(ct))
+            {
+                if (!known.Contains(ir.GetInt32(1)))
+                    continue;
+                if (!assigned.TryGetValue(ir.GetInt32(0), out var l))
+                    assigned[ir.GetInt32(0)] = l = [];
+                l.Add(ir.GetInt32(1));
+            }
+        }
+
+        await using var cmd = new SqlCommand("""
+SELECT t.TeacherID,
+       LTRIM(RTRIM(ISNULL(t.FirstName, N'') + N' ' + ISNULL(t.LastName, N''))) AS Name,
+       LTRIM(RTRIM(ISNULL(t.Phone, N''))) AS Phone,
+       LTRIM(RTRIM(ISNULL(t.Designation, N''))) AS Designation
+FROM dbo.Teacher AS t
+INNER JOIN dbo.Registration AS r ON r.SchoolID = t.SchoolID
+    AND (
+        r.RegistrationID = t.TeacherRegistrationID
+        OR r.RegistrationID = t.RegistrationID
+    )
+WHERE t.SchoolID = @SchoolID
+  AND r.Category = N'Teacher'
+  AND r.Validation = N'Valid'
+ORDER BY Name, t.TeacherID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        await using var list = await cmd.ExecuteReaderAsync(ct);
+        var seen = new HashSet<int>();
+        while (await list.ReadAsync(ct))
+        {
+            var id = list.GetInt32(0);
+            if (!seen.Add(id))
+                continue;
+            dto.Teachers.Add(new DailyAmalTeacherAccessRowDto
+            {
+                TeacherID = id,
+                Name = Text(list["Name"]),
+                Phone = Text(list["Phone"]),
+                Designation = Text(list["Designation"]),
+                ClassIDs = assigned.TryGetValue(id, out var cls) ? cls.OrderBy(x => x).ToList() : []
+            });
+        }
+        return dto;
+    }
+
+    /// <summary>Replaces the assigned classes of every teacher in the request, in one transaction.</summary>
+    public async Task<HomeworkAmalResult> SaveTeacherAccessAsync(
+        SessionSnapshot session, SaveDailyAmalTeacherAccessRequest? request, CancellationToken ct)
+    {
+        if (!CanManageTeacherAccess(session) || session.SchoolID <= 0)
+            return HomeworkAmalResult.Fail("auth.forbidden");
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        if (!await TeacherClassTableReadyAsync(con, ct))
+            return HomeworkAmalResult.Fail("hw.tca.needScript");
+
+        var want = (request?.Teachers ?? [])
+            .Where(t => t.TeacherID > 0)
+            .GroupBy(t => t.TeacherID)
+            .ToDictionary(g => g.Key, g => g.SelectMany(t => t.ClassIDs ?? []).Where(c => c > 0).Distinct().ToList());
+        if (want.Count == 0)
+            return HomeworkAmalResult.Ok(0);
+
+        var validClasses = (await LoadSchoolClassesAsync(con, session, ct)).Select(c => c.ClassID).ToHashSet();
+        var validTeachers = new HashSet<int>();
+        await using (var tc = new SqlCommand("SELECT TeacherID FROM dbo.Teacher WHERE SchoolID = @SchoolID", con))
+        {
+            tc.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            await using var tr = await tc.ExecuteReaderAsync(ct);
+            while (await tr.ReadAsync(ct))
+                validTeachers.Add(tr.GetInt32(0));
+        }
+        if (want.Keys.Any(id => !validTeachers.Contains(id)) || want.Values.Any(v => v.Any(c => !validClasses.Contains(c))))
+            return HomeworkAmalResult.Fail("auth.forbidden");
+
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            var rows = 0;
+            foreach (var (teacherId, classIds) in want)
+            {
+                await using (var del = new SqlCommand(
+                    "DELETE FROM dbo.Daily_Amal_Teacher_Class WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID", con, tx))
+                {
+                    del.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                    del.Parameters.Add("@TeacherID", SqlDbType.Int).Value = teacherId;
+                    await del.ExecuteNonQueryAsync(ct);
+                }
+                foreach (var classId in classIds)
+                {
+                    await using var ins = new SqlCommand("""
+INSERT INTO dbo.Daily_Amal_Teacher_Class (SchoolID, TeacherID, ClassID, UpdatedByRegistrationID, UpdatedAt)
+VALUES (@SchoolID, @TeacherID, @ClassID, @By, SYSUTCDATETIME())
+""", con, tx);
+                    ins.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                    ins.Parameters.Add("@TeacherID", SqlDbType.Int).Value = teacherId;
+                    ins.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+                    ins.Parameters.Add("@By", SqlDbType.Int).Value = session.RegistrationID > 0 ? session.RegistrationID : DBNull.Value;
+                    await ins.ExecuteNonQueryAsync(ct);
+                    rows++;
+                }
+            }
+            await tx.CommitAsync(ct);
+            return HomeworkAmalResult.Ok(rows);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
     }
 
     private static int ResolveStudyScore(InstituteDailyEntryDto entry)
