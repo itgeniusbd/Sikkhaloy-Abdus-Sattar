@@ -66,12 +66,13 @@
                             var running = sabakPara == para;
                             var memorized = !running && memorizedParas.Contains(para);
                             <button type="button"
-                                    class="hifz-cell @(running ? "is-running" : memorized ? "is-memorized" : null)"
+                                    class="hifz-cell hifz-cell-tagged @(running ? "is-running" : memorized ? "is-memorized" : null)"
                                     role="option"
                                     aria-selected="@running"
                                     title="@(memorized ? Locale.T("hifz.paraMemorized") : running ? Locale.T("hifz.paraRunning") : null)"
                                     @onclick="() => SetSabakPara(para)">
-                                @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                                <span class="hifz-cell-no">@(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())</span>
+                                <span class="hifz-cell-tag">@ParaTag(running, memorized)</span>
                             </button>
                         }
                     </div>
@@ -82,7 +83,7 @@
                         </div>
                         <div class="hifz-lesson-actions">
                             <button type="button" class="hifz-btn" disabled="@(sabakPara is < 1 or > 30)" @onclick="OpenSabakPages">@PagesIco <span>@Locale.T("hifz.choosePages")</span></button>
-                            <button type="button" class="hifz-btn" disabled="@(lastSabak is null)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
+                            <button type="button" class="hifz-btn" disabled="@(lastSabak is null && !HasOpeningStart)" @onclick="FromLast">@FromLastIco <span>@Locale.T("hifz.fromLast")</span></button>
                         </div>
                     </div>
                     @if (!string.IsNullOrWhiteSpace(lastHint))
@@ -331,12 +332,13 @@
                     var done = openingParas.Contains(para);
                     var on = openPara == para;
                     <button type="button"
-                            class="hifz-cell @(on ? "is-running" : null) @(done ? "is-memorized is-locked" : null)"
+                            class="hifz-cell hifz-cell-tagged @(on ? "is-running" : null) @(done ? "is-memorized is-locked" : null)"
                             disabled="@done"
                             role="option"
                             aria-selected="@on"
                             @onclick="() => SetOpenPara(para)">
-                        @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
+                        <span class="hifz-cell-no">@(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())</span>
+                        <span class="hifz-cell-tag">@ParaTag(on, done)</span>
                     </button>
                 }
             </div>
@@ -511,6 +513,8 @@
     private bool sabakGiven = true;
     private string? noSabakReason;
     private int cursorPara, cursorPage;
+    // Para -> lines already covered (setup + earlier sabak). The reached page of any para is read from here.
+    private Dictionary<int, int> coveredLinesByPara = new();
 
     private IEnumerable<(string Key, string Label)> Qualities =>
     [
@@ -734,6 +738,7 @@
             openingParas = [];
             openPara = null;
             openPages = new Dictionary<int, string>();
+            coveredLinesByPara = new();
             sabakPara = 0;
             sabakPages = new Dictionary<int, string>();
             lastSabak = null;
@@ -749,6 +754,7 @@
             notes = entry.Notes ?? "";
             cursorPara = entry.CurrentPara;
             cursorPage = entry.CurrentPage;
+            coveredLinesByPara = new Dictionary<int, int>(entry.CoveredLinesByPara);
             if (!string.IsNullOrWhiteSpace(entry.NoSabakReason) && entry.Sabak is null)
             {
                 sabakGiven = false;
@@ -770,8 +776,15 @@
             }
             else if (opening.CurrentPara is >= 1 and <= 30)
             {
-                // The running para chosen in the setup, from the top or from the bottom.
-                sabakPara = opening.CurrentPara.Value;
+                // The running para chosen in the setup (with the pages already done there): next sabak continues after them.
+                ApplyOpeningStart();
+                sabakQuality = "Uttam";
+            }
+            else if (memorizedParas.Count > 0)
+            {
+                // Paras were memorized in any order: start from the first para that is not done yet.
+                sabakPara = Enumerable.Range(1, 30).FirstOrDefault(p => !memorizedParas.Contains(p));
+                if (sabakPara == 0) sabakPara = 1;
                 sabakPages = new Dictionary<int, string>();
                 sabakQuality = "Uttam";
                 lastHint = null;
@@ -980,12 +993,19 @@
     {
         var para = sabakGiven && sabakPara is >= 1 and <= 30
             ? sabakPara
-            : (lastSabak is { } last ? (last.ParaNo is >= 1 and <= 30 ? last.ParaNo : last.EndPara) : Math.Max(cursorPara, 1));
+            : (lastSabak is { } last ? (last.ParaNo is >= 1 and <= 30 ? last.ParaNo : last.EndPara)
+                : openPara is >= 1 and <= 30 ? openPara.Value : Math.Max(cursorPara, 1));
         satPara = Math.Clamp(para, 1, 30);
         var reached = 0;
         if (sabakGiven && sabakPara == satPara && sabakPages.Count > 0)
             reached = Math.Max(reached, sabakPages.Keys.Max());
-        if (cursorPara == satPara)
+        if (coveredLinesByPara.Count > 0)
+        {
+            // Pages of this para already recited (sabak or the running para of «পূর্বের হিফজ সেটআপ»), whatever order the paras were learned in.
+            if (coveredLinesByPara.TryGetValue(satPara, out var coveredLines))
+                reached = Math.Max(reached, (coveredLines + HifzFormat.LinesPerPage - 1) / HifzFormat.LinesPerPage);
+        }
+        else if (cursorPara == satPara)
             reached = Math.Max(reached, cursorPage);
         if (lastSabak is { } prev)
         {
@@ -1002,9 +1022,56 @@
 
     private void FromLast()
     {
-        if (lastSabak is null) return;
-        ApplyNextFrom(lastSabak);
+        if (lastSabak is null)
+        {
+            if (!HasOpeningStart) return;
+            ApplyOpeningStart();
+        }
+        else
+            ApplyNextFrom(lastSabak);
         TouchSabak();
+    }
+
+    private bool HasOpeningStart => openPara is >= 1 and <= 30;
+
+    // Start of the next sabak when the running para comes from «পূর্বের হিফজ সেটআপ»: continue after the pages saved there.
+    private void ApplyOpeningStart()
+    {
+        if (!HasOpeningStart) return;
+        var para = openPara!.Value;
+        var pages = HifzFormat.NormalizePages(OpenPageList);
+        sabakPages = new Dictionary<int, string>();
+        if (pages.Count == 0)
+        {
+            sabakPara = para;
+            lastHint = null;
+            return;
+        }
+        var next = HifzFormat.AfterPages(para, pages);
+        sabakPara = next.Para;
+        var half = next.Portion is "SecondHalf";
+        var done = HifzFormat.FormatSabakPages(para, pages, Locale.IsBengali);
+        var nextText = Locale.IsBengali
+            ? $"পরবর্তী: পারা {HifzFormat.ToBn(next.Para)}, পৃষ্ঠা {HifzFormat.ToBn(next.Page)}" + (half ? " দ্বিতীয়" : "")
+            : $"Next: para {next.Para}, page {next.Page}" + (half ? " second half" : "");
+        lastHint = (Locale.IsBengali ? "সেটআপ: " : "Setup: ") + done + " · " + nextText;
+    }
+
+    private string? ParaTag(bool running, bool done) =>
+        running ? Locale.T("hifz.paraTagRunning") : done ? Locale.T("hifz.paraTagDone") : null;
+
+    // After «পূর্বের হিফজ সেটআপ» is saved: refresh what the entry form derives from it, without touching the rest of the form.
+    private async Task RefreshAfterOpeningAsync()
+    {
+        var entry = await Api.GetHifzEntryAsync(Session.AccessToken, studentId, date);
+        memorizedParas = entry.CompletedParaNos.ToHashSet();
+        memorizedParas.UnionWith(openingParas);
+        coveredLinesByPara = new Dictionary<int, int>(entry.CoveredLinesByPara);
+        cursorPara = entry.CurrentPara;
+        cursorPage = entry.CurrentPage;
+        if (entry.Sabak is null && lastSabak is null && sabakPages.Count == 0 && HasOpeningStart)
+            ApplyOpeningStart();
+        RefreshSatLimits();
     }
 
     private void SetSatGiven()
@@ -1173,6 +1240,8 @@
             if (r.Succeeded)
             {
                 CloseSetup();
+                try { await RefreshAfterOpeningAsync(); }
+                catch { /* the saved setup is shown after the next reload */ }
                 ShowPopup(r.Message ?? Locale.T("hifz.savedOpening"), false);
             }
             else ShowPopup(r.Error ?? r.Message ?? Locale.T("hifz.saveFailed"), true);

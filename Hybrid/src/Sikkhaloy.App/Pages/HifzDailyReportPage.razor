@@ -22,7 +22,7 @@
         <label class="hifz-field">
             <span>@Locale.T("hifz.dailyClass")</span>
             <select @bind="classId" @bind:after="OnClassAsync" disabled="@busy">
-                <option value="0">@Locale.T("si.selectClass")</option>
+                <option value="0">@(AllClassesMode ? Locale.T("hifz.dailyAllClasses") : Locale.T("si.selectClass"))</option>
                 @foreach (var c in classes)
                 {
                     <option value="@c.ClassID">@c.Name</option>
@@ -86,7 +86,7 @@
         <p class="error hifz-noprint">@error</p>
     }
 
-    @if (classId == 0)
+    @if (classId == 0 && !AllClassesMode)
     {
         <div class="hifz-empty">
             @ReportBigIco
@@ -110,7 +110,11 @@
                 {
                     <span>· @report.Weekday</span>
                 }
-                @if (!string.IsNullOrWhiteSpace(report.ClassName))
+                @if (classId == 0)
+                {
+                    <span>· @Locale.T("hifz.dailyAllClasses")</span>
+                }
+                else if (!string.IsNullOrWhiteSpace(report.ClassName))
                 {
                     <span>· @(report.ClassName + (SectionLabel.Length > 0 ? " · " + SectionLabel : ""))</span>
                 }
@@ -161,7 +165,7 @@
                                     <span class="hd-roll">@RollText(row)</span>
                                     <span class="hd-who">
                                         <b>@row.Name</b>
-                                        <small>@StudentSub(row)</small>
+                                        <small>@StudentSub(row, classId == 0)</small>
                                     </span>
                                 </td>
                                 @if (!row.HasEntry)
@@ -194,6 +198,9 @@
     private List<ClassPartDto> shifts = [];
     private List<ClassPartDto> groups = [];
     private int classId, sectionId, shiftId, groupId;
+
+    // Classes chosen in «হিফজ ক্লাস নির্ধারণ»: classId 0 then means all of them together.
+    private bool AllClassesMode => hifzClassIds.Count > 0;
     private DateTime date = Today();
     private HifzDailyReportDto? report;
     private bool busy;
@@ -250,11 +257,15 @@
 
     private void PickDefaultClass()
     {
+        // Configured classes: start with all of them together (one class is still picked from the list when it is the only one).
         var hifz = hifzClassIds.Count > 0
-            ? classes.FirstOrDefault()
+            ? (classes.Count == 1 ? classes[0] : null)
             : classes.FirstOrDefault(c => HifzFormat.IsHifzClassName(c.Name)) ?? classes.FirstOrDefault();
         classId = hifz?.ClassID ?? 0;
         sectionId = shiftId = groupId = 0;
+        sections = [];
+        shifts = [];
+        groups = [];
         if (hifz is not null)
             LoadParts();
     }
@@ -263,12 +274,10 @@
     {
         hifzClassIds = ids.ToHashSet();
         RebuildClasses();
-        if (classes.All(c => c.ClassID != classId))
-        {
-            report = null;
-            PickDefaultClass();
-            await LoadAsync();
-        }
+        // Show every chosen class right away, so the new selection is visible without picking each class by hand.
+        report = null;
+        PickDefaultClass();
+        await LoadAsync();
         StateHasChanged();
     }
 
@@ -290,7 +299,7 @@
     private async Task LoadAsync()
     {
         error = null;
-        if (classId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+        if ((classId <= 0 && !AllClassesMode) || string.IsNullOrWhiteSpace(Session.AccessToken))
         {
             report = null;
             return;
@@ -349,14 +358,16 @@
         sectionId > 0 ? sections.FirstOrDefault(x => x.ServerId == sectionId)?.Name ?? "" : Locale.T("hifz.dailyAllSections");
 
     private string PrintTitle =>
-        $"{Locale.T("hifz.dailyTitle")} · {report?.ClassName} · {SectionLabel} · {HifzFormat.FormatDay(date, Locale.IsBengali)}";
+        $"{Locale.T("hifz.dailyTitle")} · {(classId == 0 ? Locale.T("hifz.dailyAllClasses") : report?.ClassName)} · {SectionLabel} · {HifzFormat.FormatDay(date, Locale.IsBengali)}";
 
     private string RollText(HifzDailyStudentRowDto row) =>
         string.IsNullOrWhiteSpace(row.RollNo) ? "–" : row.RollNo;
 
-    private static string StudentSub(HifzDailyStudentRowDto row)
+    private static string StudentSub(HifzDailyStudentRowDto row, bool withClass)
     {
-        var parts = new List<string>(2);
+        var parts = new List<string>(3);
+        if (withClass && !string.IsNullOrWhiteSpace(row.ClassName))
+            parts.Add(row.ClassName);
         if (!string.IsNullOrWhiteSpace(row.Code))
             parts.Add(row.Code);
         if (!string.IsNullOrWhiteSpace(row.Section))

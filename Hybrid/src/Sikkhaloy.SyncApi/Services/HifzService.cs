@@ -619,6 +619,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         dto.CompletedParas = pos.CompleteParas;
         dto.CompletedParaNos = pos.CoveredByPara.Where(kv => kv.Value >= HifzFormat.LinesPerPara).Select(kv => kv.Key).OrderBy(p => p).ToList();
         dto.OpeningCurrentPara = pos.OpeningCurrentPara is >= 1 and <= 30 ? pos.OpeningCurrentPara : null;
+        dto.CoveredLinesByPara = pos.CoveredByPara.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
         dto.LastAmukhtaByPara = await LoadLastAmukhtaAsync(session, studentId, day, ct);
 
         await using var con = _connections.Create();
@@ -1423,11 +1424,23 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             ShiftID = shiftId,
             GroupID = groupId
         };
-        if (session.SchoolID <= 0 || classId <= 0)
+        if (session.SchoolID <= 0 || classId < 0)
             return dto;
         var hifzClasses = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
-        if (hifzClasses.Count > 0 && !hifzClasses.Contains(classId))
-            return dto;
+        // classId 0 = every class chosen in «হিফজ ক্লাস নির্ধারণ» together.
+        List<int> classFilter;
+        if (classId == 0)
+        {
+            if (hifzClasses.Count == 0)
+                return dto;
+            classFilter = hifzClasses.OrderBy(x => x).ToList();
+        }
+        else
+        {
+            if (hifzClasses.Count > 0 && !hifzClasses.Contains(classId))
+                return dto;
+            classFilter = [classId];
+        }
 
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
@@ -1448,16 +1461,15 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             LEFT JOIN dbo.CreateSection AS sec ON sec.SectionID = TRY_CONVERT(int, sc.SectionID)
             WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
               AND s.Status = N'Active'
-              AND sc.ClassID = @ClassID
+              AND sc.ClassID IN ({classIds})
               AND (@SectionID = 0 OR ISNULL(TRY_CONVERT(int, sc.SectionID), 0) = @SectionID)
               AND (@ShiftID = 0 OR ISNULL(sc.ShiftID, 0) = @ShiftID)
               AND (@GroupID = 0 OR ISNULL(sc.SubjectGroupID, 0) = @GroupID)
-            ORDER BY ISNULL(sec.Section, N''), ISNULL(TRY_CONVERT(int, sc.RollNo), 2147483647), sc.RollNo, s.StudentsName, sc.StudentID
-            """, con))
+            ORDER BY ISNULL(c.SN, 2147483647), c.Class, c.ClassID, ISNULL(sec.Section, N''), ISNULL(TRY_CONVERT(int, sc.RollNo), 2147483647), sc.RollNo, s.StudentsName, sc.StudentID
+            """.Replace("{classIds}", string.Join(",", classFilter)), con))
         {
             cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
             cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
-            cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
             cmd.Parameters.Add("@SectionID", SqlDbType.Int).Value = Math.Max(sectionId, 0);
             cmd.Parameters.Add("@ShiftID", SqlDbType.Int).Value = Math.Max(shiftId, 0);
             cmd.Parameters.Add("@GroupID", SqlDbType.Int).Value = Math.Max(groupId, 0);
@@ -1467,10 +1479,13 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 var id = r.GetInt32(0);
                 if (!seenStudents.Add(id))
                     continue;
-                dto.ClassName = r["ClassName"]?.ToString() ?? "";
+                var rowClass = r["ClassName"]?.ToString() ?? "";
+                if (classId > 0)
+                    dto.ClassName = rowClass;
                 rows.Add(new HifzDailyStudentRowDto
                 {
                     StudentID = id,
+                    ClassName = rowClass,
                     Code = r["Code"]?.ToString() ?? "",
                     Name = r["Name"]?.ToString() ?? "",
                     RollNo = r["RollNo"]?.ToString() ?? "",
@@ -1479,7 +1494,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             }
         }
 
-        if (string.IsNullOrEmpty(dto.ClassName))
+        if (classId > 0 && string.IsNullOrEmpty(dto.ClassName))
         {
             await using var cn = new SqlCommand("SELECT LTRIM(RTRIM(ISNULL(Class, N''))) FROM dbo.CreateClass WHERE ClassID = @ClassID AND SchoolID = @SchoolID", con);
             cn.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;

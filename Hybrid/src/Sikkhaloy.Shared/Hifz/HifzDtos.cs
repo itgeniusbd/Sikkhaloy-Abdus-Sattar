@@ -178,6 +178,8 @@ public sealed class HifzEntryDto
     public List<int> CompletedParaNos { get; set; } = [];
     /// <summary>The running para chosen in «পূর্বের হিফজ সেটআপ» (any order), if any.</summary>
     public int? OpeningCurrentPara { get; set; }
+    /// <summary>Para -> lines already covered (setup + sabak). Lets each para's reached page be read on its own, whatever order the paras were memorized in.</summary>
+    public Dictionary<int, int> CoveredLinesByPara { get; set; } = [];
     /// <summary>Para -> last date (before the entry date) this student recited that para in Amukhta.</summary>
     public Dictionary<int, DateTime> LastAmukhtaByPara { get; set; } = [];
 }
@@ -321,6 +323,8 @@ public sealed class HifzDailyStudentRowDto
     public string RollNo { get; set; } = "";
     public string Name { get; set; } = "";
     public string Section { get; set; } = "";
+    /// <summary>Class of the student (shown when the report covers every Hifz class together).</summary>
+    public string ClassName { get; set; } = "";
     public bool HasEntry { get; set; }
     /// <summary>Who saved this student's entry for the day (Hifz_Daily_Entry.RegistrationID). One person per entry, not per field.</summary>
     public int EntryRegistrationID { get; set; }
