@@ -88,6 +88,8 @@ public sealed class HomeworkAmalController : ControllerBase
         {
             // Students only ever see their own row (MyRank / MyScore); the other students' rows are not sent.
             board.Rows = board.Rows.Where(r => r.IsMe).ToList();
+            board.TopOfInstitute = [];
+            board.TopOfClass = [];
         }
         return Ok(board);
     }

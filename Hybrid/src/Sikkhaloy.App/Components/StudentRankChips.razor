@@ -1,3 +1,11 @@
+<style>
+    .sp-rank-chip { white-space: nowrap; }
+    .sp-rank-chip.is-top { color: #b45309; border-color: #fde68a; background: #fffbeb; }
+    .sp-rank-chip.is-grade { font-weight: 800; }
+    .sp-rank-chip.is-g-A { color: #047857; border-color: #a7f3d0; background: #ecfdf5; }
+    .sp-rank-chip.is-g-B { color: #b45309; border-color: #fde68a; background: #fffbeb; }
+    .sp-rank-chip.is-g-C { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+</style>
 @implements IAsyncDisposable
 @inject AppLocale Locale
 @inject IJSRuntime JS
@@ -5,14 +13,27 @@
 @if (Home is not null)
 {
     <div class="sp-rank-chips" role="group" aria-label="@Locale.T("stu.rankTitle")">
-        <button type="button" class="sp-rank-chip is-class" @onclick="OpenAsync" title="@Locale.T("hw.rankClass")">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
-            <span>@Locale.T("hw.rankClass") @(Home.ClassRank is int cr ? $"#{cr}" : "—")</span>
-        </button>
-        <button type="button" class="sp-rank-chip is-school" @onclick="OpenAsync" title="@Locale.T("hw.rankSchool")">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21"/><path d="M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21"/><path d="M2.8 21h18.4M7.2 8h4.6M7.2 11.5h4.6M7.2 15h4.6"/></svg>
-            <span>@SchoolShort @(Home.SchoolRank is int sr ? $"#{sr}" : "—")</span>
-        </button>
+        @if (!string.IsNullOrWhiteSpace(Home.Grade))
+        {
+            <button type="button" class="sp-rank-chip is-grade is-g-@Home.Grade" @onclick="OpenAsync" title="@Locale.T("hw.gradeCol")">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg>
+                <span>@Locale.T("hw.gradeCol") @Home.Grade</span>
+            </button>
+        }
+        @if (Home.ClassTopPosition is int ctp)
+        {
+            <button type="button" class="sp-rank-chip is-top" @onclick="OpenAsync" title="@Locale.T("hw.topClass")">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
+                <span>@Locale.T("hw.topInClass", PosText(ctp))</span>
+            </button>
+        }
+        @if (Home.SchoolTopPosition is int stp)
+        {
+            <button type="button" class="sp-rank-chip is-top" @onclick="OpenAsync" title="@Locale.T("hw.topInstitute")">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg>
+                <span>@Locale.T("hw.topInSchool", PosText(stp))</span>
+            </button>
+        }
         <button type="button" class="sp-rank-chip is-total" @onclick="OpenAsync" title="@Locale.T("hw.scoreCombined")">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg>
             <span>@Locale.T("hw.scoreCombined") @(Home.CombinedScore is decimal cs ? (Home.MaxTotalScore > 0 ? $"{cs:0.#}/{Home.MaxTotalScore:0.#}" : cs.ToString("0.#")) : "—")</span>
@@ -35,28 +56,29 @@
                 </button>
             </div>
             <div class="sp-rank-detail">
-                <div class="sp-rank-detail-row is-class">
-                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg></span>
-                    <span class="sp-rank-detail-label">@Locale.T("hw.rankClass")</span>
+                <div class="sp-rank-detail-row is-grade">
+                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg></span>
+                    <span class="sp-rank-detail-label">@Locale.T("hw.gradeCol")</span>
                     <span class="sp-rank-detail-val">
-                        <b>@(Home.ClassRank is int dcr ? $"#{dcr}" : "—")</b>
-                        @if (Home.ClassSize > 0)
-                        {
-                            <small>@Locale.T("stu.outOf", Home.ClassSize)</small>
-                        }
+                        <b>@(string.IsNullOrWhiteSpace(Home.Grade) ? "—" : Home.Grade)</b>
                     </span>
                 </div>
-                <div class="sp-rank-detail-row is-school">
-                    <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21"/><path d="M15 9h3.5A1.5 1.5 0 0 1 20 10.5V21"/><path d="M2.8 21h18.4M7.2 8h4.6M7.2 11.5h4.6M7.2 15h4.6"/></svg></span>
-                    <span class="sp-rank-detail-label">@Locale.T("hw.rankSchool")</span>
-                    <span class="sp-rank-detail-val">
-                        <b>@(Home.SchoolRank is int dsr ? $"#{dsr}" : "—")</b>
-                        @if (Home.SchoolSize > 0)
-                        {
-                            <small>@Locale.T("stu.outOf", Home.SchoolSize)</small>
-                        }
-                    </span>
-                </div>
+                @if (Home.ClassTopPosition is int dctp)
+                {
+                    <div class="sp-rank-detail-row is-class">
+                        <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg></span>
+                        <span class="sp-rank-detail-label">@Locale.T("hw.topClass")</span>
+                        <span class="sp-rank-detail-val"><b>@PosText(dctp)</b></span>
+                    </div>
+                }
+                @if (Home.SchoolTopPosition is int dstp)
+                {
+                    <div class="sp-rank-detail-row is-school">
+                        <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M4 8h3M17 8h3"/></svg></span>
+                        <span class="sp-rank-detail-label">@Locale.T("hw.topInstitute")</span>
+                        <span class="sp-rank-detail-val"><b>@PosText(dstp)</b></span>
+                    </div>
+                }
                 <div class="sp-rank-detail-row is-total">
                     <span class="sp-rank-detail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg></span>
                     <span class="sp-rank-detail-label">@Locale.T("hw.scoreCombined")</span>
@@ -82,6 +104,10 @@
     private DotNetObjectReference<StudentRankChips>? selfRef;
 
     private string SchoolShort => Locale.T("stu.rankSchoolShort");
+
+    private string PosText(int p) => Locale.IsBengali
+        ? p switch { 1 => "১ম", 2 => "২য়", 3 => "৩য়", _ => p.ToString() }
+        : p switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => p.ToString() };
 
     private async Task<IJSObjectReference?> ModuleAsync()
     {

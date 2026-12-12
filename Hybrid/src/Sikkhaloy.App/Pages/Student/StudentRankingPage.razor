@@ -1,3 +1,10 @@
+<style>
+    .srk-ranks { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+    .srk-grade { display: inline-grid; place-items: center; min-width: 52px; padding: 0 0.5rem; border-radius: 12px; background: rgba(255,255,255,.92); }
+    .srk-grade.is-g-A { color: #047857; }
+    .srk-grade.is-g-B { color: #b45309; }
+    .srk-grade.is-g-C { color: #b91c1c; }
+</style>
 @page "/student/ranking"
 @layout StudentLayout
 @inherits LocaleAwareComponent
@@ -56,24 +63,27 @@
             </div>
 
             <div class="srk-ranks">
-                <div class="srk-rank is-class">
-                    <span class="srk-rank-ico">@TrophyIco</span>
-                    <span class="srk-rank-label">@Locale.T("stu.rankClass")</span>
-                    <b class="srk-rank-val">@RankText(mine.ClassRank)</b>
-                    @if (mine.ClassSize > 0)
-                    {
-                        <small class="srk-rank-of">@Locale.T("stu.outOf", mine.ClassSize)</small>
-                    }
+                <div class="srk-rank is-grade">
+                    <span class="srk-rank-ico">@StarIco</span>
+                    <span class="srk-rank-label">@Locale.T("hw.gradeCol")</span>
+                    <b class="srk-rank-val srk-grade is-g-@mine.Grade">@(string.IsNullOrWhiteSpace(mine.Grade) ? "—" : mine.Grade)</b>
                 </div>
-                <div class="srk-rank is-school">
-                    <span class="srk-rank-ico">@MedalIco</span>
-                    <span class="srk-rank-label">@Locale.T("stu.rankSchool")</span>
-                    <b class="srk-rank-val">@RankText(mine.SchoolRank)</b>
-                    @if (mine.SchoolSize > 0)
-                    {
-                        <small class="srk-rank-of">@Locale.T("stu.outOf", mine.SchoolSize)</small>
-                    }
-                </div>
+                @if (mine.ClassTopPosition is int ctp)
+                {
+                    <div class="srk-rank is-class">
+                        <span class="srk-rank-ico">@TrophyIco</span>
+                        <span class="srk-rank-label">@Locale.T("hw.topClass")</span>
+                        <b class="srk-rank-val">@PosText(ctp)</b>
+                    </div>
+                }
+                @if (mine.SchoolTopPosition is int stp)
+                {
+                    <div class="srk-rank is-school">
+                        <span class="srk-rank-ico">@MedalIco</span>
+                        <span class="srk-rank-label">@Locale.T("hw.topInstitute")</span>
+                        <b class="srk-rank-val">@PosText(stp)</b>
+                    </div>
+                }
             </div>
         </section>
 
@@ -170,7 +180,9 @@
         _ => Locale.T("hw.periodWeek")
     };
 
-    private static string RankText(int? rank) => rank is int r ? $"#{r}" : "—";
+    private string PosText(int p) => Locale.IsBengali
+        ? p switch { 1 => "১ম", 2 => "২য়", 3 => "৩য়", _ => p.ToString() }
+        : p switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => p.ToString() };
 
     private static string ScoreText(decimal? score, decimal max) =>
         score is decimal s ? (max > 0 ? $"{s:0.#}/{max:0.#}" : s.ToString("0.#")) : "—";

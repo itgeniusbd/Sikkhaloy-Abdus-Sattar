@@ -128,7 +128,30 @@ public sealed class RankingBoardDto
     public decimal MaxGuardianScore { get; set; }
     public decimal MaxInstituteScore { get; set; }
     public decimal MaxTotalScore { get; set; }
+    /// <summary>Top 3 distinct positive totals across the whole institution (dense joint tiers), for the selected dates.</summary>
+    public List<TopRankTierDto> TopOfInstitute { get; set; } = [];
+    /// <summary>Top 3 tiers of the selected class; empty when no class is selected.</summary>
+    public List<TopRankTierDto> TopOfClass { get; set; } = [];
     public List<RankingRowDto> Rows { get; set; } = [];
+}
+
+/// <summary>One prize tier: all students with the same total marks share the position (joint).</summary>
+public sealed class TopRankTierDto
+{
+    public int Position { get; set; }
+    public decimal TotalScore { get; set; }
+    public decimal MaxTotalScore { get; set; }
+    public string Grade { get; set; } = "";
+    public bool IsJoint { get; set; }
+    public List<TopRankStudentDto> Students { get; set; } = [];
+}
+
+public sealed class TopRankStudentDto
+{
+    public int StudentId { get; set; }
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string ClassName { get; set; } = "";
 }
 
 public sealed class RankingRowDto
@@ -146,6 +169,8 @@ public sealed class RankingRowDto
     public int HomeworkTotal { get; set; }
     public int NamazCount { get; set; }
     public bool IsMe { get; set; }
+    /// <summary>A / B / C (thirds of the maximum) from the total marks as a share of <see cref="RankingBoardDto.MaxTotalScore"/>.</summary>
+    public string Grade { get; set; } = "";
 }
 
 public sealed class StudentHomeworkHomeDto
@@ -159,6 +184,10 @@ public sealed class StudentHomeworkHomeDto
     public decimal MaxTotalScore { get; set; }
     public int ClassSize { get; set; }
     public int SchoolSize { get; set; }
+    public string Grade { get; set; } = "";
+    /// <summary>1–3 when the student is in the class / institution top 3 tiers (joint tiers count), otherwise null.</summary>
+    public int? ClassTopPosition { get; set; }
+    public int? SchoolTopPosition { get; set; }
 }
 
 public sealed class HomeworkAmalResult
@@ -187,4 +216,7 @@ public sealed class StudentMyRankDto
     public decimal MaxGuardianScore { get; set; }
     public decimal MaxInstituteScore { get; set; }
     public decimal MaxTotalScore { get; set; }
+    public string Grade { get; set; } = "";
+    public int? ClassTopPosition { get; set; }
+    public int? SchoolTopPosition { get; set; }
 }

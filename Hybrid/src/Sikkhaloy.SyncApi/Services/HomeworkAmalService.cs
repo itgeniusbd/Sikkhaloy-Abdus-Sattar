@@ -327,6 +327,10 @@ ORDER BY StudentNotice.InsertDate DESC
         var schoolBoard = await BuildRankingAsync(con, session, "school", "week", 0, ct);
         dto.SchoolRank = schoolBoard.MyRank;
         dto.SchoolSize = schoolBoard.Rows.Count;
+        var homeMe = weekBoard.Rows.FirstOrDefault(x => x.IsMe) ?? schoolBoard.Rows.FirstOrDefault(x => x.IsMe);
+        dto.Grade = homeMe?.Grade ?? GradeOf(0m, weekBoard.MaxTotalScore);
+        dto.ClassTopPosition = TopPositionOf(session.StudentID, weekBoard.TopOfClass);
+        dto.SchoolTopPosition = TopPositionOf(session.StudentID, schoolBoard.TopOfInstitute);
         return dto;
     }
 
@@ -630,6 +634,9 @@ VALUES
         dto.MaxGuardianScore = classBoard.MaxGuardianScore;
         dto.MaxInstituteScore = classBoard.MaxInstituteScore;
         dto.MaxTotalScore = classBoard.MaxTotalScore;
+        dto.Grade = me?.Grade ?? GradeOf(0m, classBoard.MaxTotalScore);
+        dto.ClassTopPosition = TopPositionOf(session.StudentID, classBoard.TopOfClass);
+        dto.SchoolTopPosition = TopPositionOf(session.StudentID, schoolBoard.TopOfInstitute);
         return dto;
     }
 
@@ -640,7 +647,14 @@ VALUES
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await EnsureSchemaAsync(con, ct);
-        return await BuildRankingAsync(con, session, scope, period, classId, ct, fromDate, toDate);
+        var board = await BuildRankingAsync(con, session, scope, period, classId, ct, fromDate, toDate);
+        if (scope.Trim().Equals("class", StringComparison.OrdinalIgnoreCase) && classId > 0 && board.Rows.Count > 0)
+        {
+            // A class view still shows the institution's top 3: build the whole-school board for the same dates.
+            var school = await BuildRankingAsync(con, session, "school", period, 0, ct, fromDate, toDate);
+            board.TopOfInstitute = school.TopOfInstitute;
+        }
+        return board;
     }
 
     private async Task<RankingBoardDto> BuildRankingAsync(
@@ -707,16 +721,13 @@ INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.CreateClass AS c ON c.ClassID = sc.ClassID
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID AND st.Status = N'Active'
 """;
-        if (scope == "class")
-            studentSql += " AND sc.ClassID = @ClassID";
+        // Always load the whole institution: a class view is filtered afterwards, and the institution top 3 needs everyone.
         studentSql += " ORDER BY c.Class, TRY_CONVERT(int, sc.RollNo), st.StudentsName";
 
         await using (var cmd = new SqlCommand(studentSql, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
             cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
-            if (scope == "class")
-                cmd.Parameters.AddWithValue("@ClassID", classId);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
@@ -905,7 +916,8 @@ WHERE ar.SchoolID = @SchoolID
                 HomeworkDone = doneHw,
                 HomeworkTotal = totalHw,
                 NamazCount = namazCount,
-                IsMe = session.StudentID > 0 && session.StudentID == s.StudentID
+                IsMe = session.StudentID > 0 && session.StudentID == s.StudentID,
+                Grade = GradeOf(combined, board.MaxTotalScore)
             });
         }
 
@@ -918,6 +930,18 @@ WHERE ar.SchoolID = @SchoolID
         for (var i = 0; i < rows.Count; i++)
             rows[i].Rank = i + 1;
 
+        var classOf = new Dictionary<int, int>();
+        foreach (var s in students)
+            classOf[s.StudentID] = s.ClassID;
+        board.TopOfInstitute = BuildTopTiers(rows, board.MaxTotalScore);
+        if (scope == "class")
+        {
+            board.TopOfClass = BuildTopTiers(rows.Where(x => classOf.GetValueOrDefault(x.StudentID) == classId), board.MaxTotalScore);
+            rows = rows.Where(x => classOf.GetValueOrDefault(x.StudentID) == classId).ToList();
+            for (var i = 0; i < rows.Count; i++)
+                rows[i].Rank = i + 1;
+        }
+
         board.Rows = rows;
         var me = rows.FirstOrDefault(x => x.IsMe);
         if (me is not null)
@@ -927,6 +951,45 @@ WHERE ar.SchoolID = @SchoolID
         }
         return board;
     }
+
+    /// <summary>A / B / C grade: the maximum marks are split into three equal thirds (A = top third, B = middle third, C = bottom third).</summary>
+    private static string GradeOf(decimal score, decimal maxTotalScore)
+    {
+        if (maxTotalScore <= 0m) return "C";
+        if (score * 3m >= maxTotalScore * 2m) return "A";
+        if (score * 3m >= maxTotalScore) return "B";
+        return "C";
+    }
+
+    /// <summary>Top 3 distinct positive totals; every student with the same total shares that tier (joint).</summary>
+    private static List<TopRankTierDto> BuildTopTiers(IEnumerable<RankingRowDto> rows, decimal maxTotalScore)
+    {
+        var positive = rows.Where(x => x.CombinedScore > 0m).ToList();
+        var tiers = new List<TopRankTierDto>();
+        var scores = positive.Select(x => x.CombinedScore).Distinct().OrderByDescending(x => x).Take(3).ToList();
+        for (var i = 0; i < scores.Count; i++)
+        {
+            var members = positive
+                .Where(x => x.CombinedScore == scores[i])
+                .OrderBy(x => x.ClassName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.StudentsName, StringComparer.OrdinalIgnoreCase)
+                .Select(x => new TopRankStudentDto { StudentId = x.StudentID, Id = x.StudentCode, Name = x.StudentsName, ClassName = x.ClassName })
+                .ToList();
+            tiers.Add(new TopRankTierDto
+            {
+                Position = i + 1,
+                TotalScore = scores[i],
+                MaxTotalScore = maxTotalScore,
+                Grade = GradeOf(scores[i], maxTotalScore),
+                IsJoint = members.Count > 1,
+                Students = members
+            });
+        }
+        return tiers;
+    }
+
+    private static int? TopPositionOf(int studentId, List<TopRankTierDto> tiers) =>
+        tiers.FirstOrDefault(t => t.Students.Any(s => s.StudentId == studentId))?.Position;
 
     private static async Task EnsureSchemaAsync(SqlConnection con, CancellationToken ct)
     {
