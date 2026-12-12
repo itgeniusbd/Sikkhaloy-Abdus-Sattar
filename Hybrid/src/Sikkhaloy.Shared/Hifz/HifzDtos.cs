@@ -34,6 +34,26 @@ public sealed class HifzAssignedDto
     public bool TeacherAllowed { get; set; }
 }
 
+public sealed class HifzClassOptionDto
+{
+    public int ClassID { get; set; }
+    public string ClassName { get; set; } = "";
+}
+
+/// <summary>Per-school Hifz class configuration (dbo.Hifz_Class_Config). Empty selection = default name-based detection.</summary>
+public sealed class HifzClassConfigDto
+{
+    public bool TableReady { get; set; }
+    public bool CustomActive { get; set; }
+    public List<HifzClassOptionDto> Classes { get; set; } = [];
+    public List<int> SelectedClassIDs { get; set; } = [];
+}
+
+public sealed class SaveHifzClassConfigRequest
+{
+    public List<int> ClassIDs { get; set; } = [];
+}
+
 public sealed class HifzTeacherDto
 {
     public int TeacherID { get; set; }

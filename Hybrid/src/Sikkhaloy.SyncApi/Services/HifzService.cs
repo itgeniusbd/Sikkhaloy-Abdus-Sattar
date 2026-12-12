@@ -120,10 +120,151 @@ ORDER BY sc.StudentClassID DESC
         return value is null or DBNull ? null : Convert.ToString(value);
     }
 
+    private int _hasClassConfigTable = -1;
+
+    /// <summary>True when dbo.Hifz_Class_Config exists. The app works before the SQL script is applied.</summary>
+    public async Task<bool> ClassConfigTableReadyAsync(CancellationToken ct)
+    {
+        if (_hasClassConfigTable == 1)
+            return true;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'dbo.Hifz_Class_Config', N'U') IS NOT NULL THEN 1 ELSE 0 END", con);
+        _hasClassConfigTable = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct) ?? 0);
+        return _hasClassConfigTable == 1;
+    }
+
+    /// <summary>ClassIDs the school's Admin / Sub-Admin marked as Hifz classes. Empty = not configured (use the default detection).</summary>
+    public async Task<HashSet<int>> GetConfiguredClassIdsAsync(int schoolId, CancellationToken ct)
+    {
+        var ids = new HashSet<int>();
+        if (schoolId <= 0 || !await ClassConfigTableReadyAsync(ct))
+            return ids;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("SELECT ClassID FROM dbo.Hifz_Class_Config WHERE SchoolID = @SchoolID", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = schoolId;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            ids.Add(r.GetInt32(0));
+        return ids;
+    }
+
+    public async Task<HifzClassConfigDto> GetClassConfigAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        var dto = new HifzClassConfigDto { TableReady = await ClassConfigTableReadyAsync(ct) };
+        if (session.SchoolID <= 0)
+            return dto;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using (var cmd = new SqlCommand("""
+SELECT ClassID, LTRIM(RTRIM(ISNULL(Class, N''))) AS ClassName
+FROM dbo.CreateClass
+WHERE SchoolID = @SchoolID
+ORDER BY ISNULL(SN, 2147483647), Class, ClassID
+""", con))
+        {
+            cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                dto.Classes.Add(new HifzClassOptionDto { ClassID = r.GetInt32(0), ClassName = r.GetString(1) });
+        }
+        var selected = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
+        var known = dto.Classes.Select(c => c.ClassID).ToHashSet();
+        dto.SelectedClassIDs = selected.Where(known.Contains).OrderBy(x => x).ToList();
+        dto.CustomActive = dto.SelectedClassIDs.Count > 0;
+        return dto;
+    }
+
+    public async Task<HifzResult> SaveClassConfigAsync(SessionSnapshot session, SaveHifzClassConfigRequest? request, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0)
+            return new HifzResult { Error = "auth.forbidden" };
+        if (!await ClassConfigTableReadyAsync(ct))
+            return new HifzResult { Error = "hifz.classConfigNeedsScript" };
+
+        var want = (request?.ClassIDs ?? []).Where(id => id > 0).Distinct().ToList();
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await con.BeginTransactionAsync(ct);
+        try
+        {
+            var valid = new HashSet<int>();
+            await using (var check = new SqlCommand("SELECT ClassID FROM dbo.CreateClass WHERE SchoolID = @SchoolID", con, tx))
+            {
+                check.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                await using var r = await check.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct))
+                    valid.Add(r.GetInt32(0));
+            }
+            if (want.Any(id => !valid.Contains(id)))
+            {
+                await tx.RollbackAsync(ct);
+                return new HifzResult { Error = "auth.forbidden" };
+            }
+
+            await using (var del = new SqlCommand("DELETE FROM dbo.Hifz_Class_Config WHERE SchoolID = @SchoolID", con, tx))
+            {
+                del.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                await del.ExecuteNonQueryAsync(ct);
+            }
+            foreach (var id in want)
+            {
+                await using var ins = new SqlCommand("""
+INSERT INTO dbo.Hifz_Class_Config (SchoolID, ClassID, UpdatedAtUtc, UpdatedByRegistrationID)
+VALUES (@SchoolID, @ClassID, SYSUTCDATETIME(), @By)
+""", con, tx);
+                ins.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+                ins.Parameters.Add("@ClassID", SqlDbType.Int).Value = id;
+                ins.Parameters.Add("@By", SqlDbType.Int).Value = session.RegistrationID > 0 ? session.RegistrationID : DBNull.Value;
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+            return new HifzResult { Succeeded = true, Message = "hifz.classConfigSaved" };
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    private async Task<int> GetStudentClassIdAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || studentId <= 0)
+            return 0;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand("""
+SELECT TOP 1 sc.ClassID
+FROM dbo.StudentsClass AS sc
+WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year AND sc.StudentID = @StudentID
+ORDER BY sc.StudentClassID DESC
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@Year", SqlDbType.Int).Value = session.EducationYearID;
+        cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
+    /// <summary>Student portal / progress: configured classes win; with none configured the class-name detection is used.</summary>
     public async Task<bool> IsStudentInHifzClassAsync(SessionSnapshot session, int studentId, CancellationToken ct)
     {
+        var configured = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
+        if (configured.Count > 0)
+            return configured.Contains(await GetStudentClassIdAsync(session, studentId, ct));
         var name = await GetStudentClassNameAsync(session, studentId, ct);
         return HifzFormat.IsHifzClassName(name);
+    }
+
+    /// <summary>Office (Admin / Sub-Admin / teacher) entry, opening and progress: only restricted when classes are configured.</summary>
+    public async Task<bool> IsStudentAllowedForOfficeAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        var configured = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
+        if (configured.Count == 0)
+            return true;
+        return configured.Contains(await GetStudentClassIdAsync(session, studentId, ct));
     }
 
     public async Task<HifzAssignedDto> GetAssignedAsync(SessionSnapshot session, int studentId, CancellationToken ct)
@@ -283,13 +424,20 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         if (string.IsNullOrWhiteSpace(search))
             return Array.Empty<HifzStudentPickDto>();
 
+        var configured = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
+        if (configured.Count > 0 && classId > 0 && !configured.Contains(classId))
+            return Array.Empty<HifzStudentPickDto>();
+        var classFilter = configured.Count > 0
+            ? "AND sc.ClassID IN (SELECT ClassID FROM dbo.Hifz_Class_Config WHERE SchoolID = @SchoolID)"
+            : "";
+
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await using var cmd = new SqlCommand
         {
             Connection = con,
             CommandText =
-                """
+                $"""
                 SELECT TOP (@Take) sc.StudentID, sc.StudentClassID, sc.ClassID,
                        LTRIM(RTRIM(ISNULL(s.ID, N''))) AS Code,
                        LTRIM(RTRIM(ISNULL(s.StudentsName, N''))) AS Name,
@@ -303,6 +451,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @Year
                   AND s.Status = N'Active'
                   AND (@ClassID = 0 OR sc.ClassID = @ClassID)
+                  {classFilter}
                   AND s.ID LIKE N'%' + @Q + N'%'
                 ORDER BY CASE WHEN LTRIM(RTRIM(ISNULL(s.ID, N''))) = @Q THEN 0 WHEN LTRIM(RTRIM(ISNULL(s.ID, N''))) LIKE @Q + N'%' THEN 1 ELSE 2 END, ISNULL(c.SN, 0), CASE WHEN ISNUMERIC(sc.RollNo) = 1
                     THEN CAST(REPLACE(REPLACE(sc.RollNo, '$', ''), ',', '') AS INT) ELSE 0 END, Name
@@ -1257,6 +1406,9 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             GroupID = groupId
         };
         if (session.SchoolID <= 0 || classId <= 0)
+            return dto;
+        var hifzClasses = await GetConfiguredClassIdsAsync(session.SchoolID, ct);
+        if (hifzClasses.Count > 0 && !hifzClasses.Contains(classId))
             return dto;
 
         await using var con = _connections.Create();

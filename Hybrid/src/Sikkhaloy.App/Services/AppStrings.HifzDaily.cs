@@ -11,6 +11,18 @@ public static partial class AppStrings
 
     private static readonly Dictionary<string, string> HifzDailyEn = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["hifz.classCfgBtn"] = "Hifz Classes",
+        ["hifz.classCfgTitle"] = "Set Hifz classes",
+        ["hifz.classCfgNote"] = "Only the classes you tick appear in Hifz entry, Hifz reports and the Hifz menu of the student portal. Leave all unticked to keep the default detection by class name.",
+        ["hifz.classCfgAll"] = "Select all",
+        ["hifz.classCfgNone"] = "Clear all",
+        ["hifz.classCfgSave"] = "Save",
+        ["hifz.classCfgCancel"] = "Cancel",
+        ["hifz.classCfgNoClasses"] = "No classes found for this institution.",
+        ["hifz.classCfgDefault"] = "Default detection is on (no class ticked)",
+        ["hifz.classCfgCount"] = "{0} class(es) selected",
+        ["hifz.classConfigSaved"] = "Hifz classes saved.",
+        ["hifz.classConfigNeedsScript"] = "Hifz_Class_Config.sql has not been run on the database yet. Run it first, then set the classes.",
         ["menu.Daily Hifz Report"] = "Daily Hifz Report",
         ["hifz.dailyTitle"] = "Daily Hifz Report",
         ["hifz.dailyClass"] = "Class",
@@ -41,6 +53,18 @@ public static partial class AppStrings
 
     private static readonly Dictionary<string, string> HifzDailyBn = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["hifz.classCfgBtn"] = "হিফজ ক্লাস সেট করুন",
+        ["hifz.classCfgTitle"] = "হিফজ ক্লাস নির্ধারণ",
+        ["hifz.classCfgNote"] = "যে ক্লাসগুলো টিক দেবেন শুধু সেগুলোই হিফজ এন্ট্রি, হিফজ রিপোর্ট ও শিক্ষার্থী পোর্টালের হিফজ মেনুতে আসবে। কোনো ক্লাস টিক না দিলে আগের মতো ক্লাসের নাম দেখে স্বয়ংক্রিয়ভাবে বোঝা হবে।",
+        ["hifz.classCfgAll"] = "সব নির্বাচন",
+        ["hifz.classCfgNone"] = "সব বাদ",
+        ["hifz.classCfgSave"] = "সংরক্ষণ",
+        ["hifz.classCfgCancel"] = "বাতিল",
+        ["hifz.classCfgNoClasses"] = "এই প্রতিষ্ঠানে কোনো ক্লাস পাওয়া যায়নি।",
+        ["hifz.classCfgDefault"] = "ডিফল্ট শনাক্তকরণ চালু আছে (কোনো ক্লাস টিক নেই)",
+        ["hifz.classCfgCount"] = "{0}টি ক্লাস নির্বাচিত",
+        ["hifz.classConfigSaved"] = "হিফজ ক্লাস সংরক্ষণ হয়েছে।",
+        ["hifz.classConfigNeedsScript"] = "ডাটাবেসে Hifz_Class_Config.sql এখনো চালানো হয়নি। আগে সেটি চালান, তারপর ক্লাস নির্ধারণ করুন।",
         ["menu.Daily Hifz Report"] = "দৈনিক হিফজ রিপোর্ট",
         ["hifz.dailyTitle"] = "দৈনিক হিফজ রিপোর্ট",
         ["hifz.dailyClass"] = "শ্রেণি",

@@ -790,6 +790,8 @@ public interface ISyncApiClient
     Task<HifzAssignedDto> GetHifzAssignedAsync(string accessToken, int studentId = 0, CancellationToken cancellationToken = default);
     Task<HifzTeacherAccessDto> GetHifzTeachersAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<HifzResult> SaveHifzTeachersAsync(string accessToken, SaveHifzTeachersRequest request, CancellationToken cancellationToken = default);
+    Task<HifzClassConfigDto> GetHifzClassConfigAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<HifzResult> SaveHifzClassConfigAsync(string accessToken, SaveHifzClassConfigRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default);
     Task<HifzOpeningDto> GetHifzOpeningAsync(string accessToken, int studentId, CancellationToken cancellationToken = default);
     Task<HifzResult> SaveHifzOpeningAsync(string accessToken, SaveHifzOpeningRequest request, CancellationToken cancellationToken = default);
@@ -5552,6 +5554,12 @@ public Task<AuthProgressPageDto> GetAuthorityProgressAsync(string accessToken, s
 
     public Task<HifzResult> SaveHifzTeachersAsync(string accessToken, SaveHifzTeachersRequest request, CancellationToken cancellationToken = default) =>
         PostForAsync<SaveHifzTeachersRequest, HifzResult>(accessToken, "api/sync/hifz/teachers", request, cancellationToken);
+
+    public Task<HifzClassConfigDto> GetHifzClassConfigAsync(string accessToken, CancellationToken cancellationToken = default) =>
+        GetItemAsync<HifzClassConfigDto>(accessToken, "api/sync/hifz/class-config", cancellationToken);
+
+    public Task<HifzResult> SaveHifzClassConfigAsync(string accessToken, SaveHifzClassConfigRequest request, CancellationToken cancellationToken = default) =>
+        PostForAsync<SaveHifzClassConfigRequest, HifzResult>(accessToken, "api/sync/hifz/class-config", request, cancellationToken);
 
     public Task<IReadOnlyList<HifzStudentPickDto>> SearchHifzStudentsAsync(string accessToken, int classId, string? q, int take = 80, CancellationToken cancellationToken = default)
     {

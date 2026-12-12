@@ -1,0 +1,165 @@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+
+@* «হিফজ ক্লাস সেট করুন»: header button + modal. Admin and Sub-Admin choose which classes are Hifz classes. *@
+@if (CanManage)
+{
+    <button type="button" class="hifz-btn is-setup" @onclick="OpenAsync">
+        @ClassIco
+        <span>@Locale.T("hifz.classCfgBtn")</span>
+    </button>
+}
+
+@if (open)
+{
+    <div class="hifz-modal-back" role="presentation" @onclick="Close">
+        <div class="hifz-modal hifz-cls-modal" role="dialog" aria-modal="true" aria-labelledby="hifz-cls-title" @onclick:stopPropagation="true">
+            <div class="hifz-modal-head">
+                <h2 id="hifz-cls-title">@ClassIco <span>@Locale.T("hifz.classCfgTitle")</span></h2>
+                <button type="button" class="hifz-icon-btn" @onclick="Close" aria-label="@Locale.T("hifz.classCfgCancel")">@CloseIco</button>
+            </div>
+            <p class="hifz-cls-note">@Locale.T("hifz.classCfgNote")</p>
+
+            @if (loading)
+            {
+                <p class="hifz-muted">@Locale.T("stu.loading")</p>
+            }
+            else
+            {
+                @if (!string.IsNullOrWhiteSpace(error))
+                {
+                    <p class="error">@error</p>
+                }
+                @if (cfg is { TableReady: false })
+                {
+                    <p class="error">@Locale.T("hifz.classConfigNeedsScript")</p>
+                }
+                @if (cfg is { Classes.Count: 0 })
+                {
+                    <p class="hifz-muted">@Locale.T("hifz.classCfgNoClasses")</p>
+                }
+                else if (cfg is not null)
+                {
+                    <div class="hifz-cls-tools">
+                        <button type="button" class="hifz-btn" @onclick="SelectAll" disabled="@saving">@Locale.T("hifz.classCfgAll")</button>
+                        <button type="button" class="hifz-btn" @onclick="SelectNone" disabled="@saving">@Locale.T("hifz.classCfgNone")</button>
+                        <span class="hifz-cls-count">@(chosen.Count == 0 ? Locale.T("hifz.classCfgDefault") : Locale.T("hifz.classCfgCount", chosen.Count))</span>
+                    </div>
+                    <div class="hifz-cls-grid" role="group" aria-label="@Locale.T("hifz.classCfgTitle")">
+                        @foreach (var c in cfg.Classes)
+                        {
+                            var id = c.ClassID;
+                            <label class="hifz-cls-item @(chosen.Contains(id) ? "is-on" : null)">
+                                <input type="checkbox" checked="@chosen.Contains(id)" disabled="@saving"
+                                       @onchange="e => Toggle(id, e.Value is true)" />
+                                <span>@c.ClassName</span>
+                            </label>
+                        }
+                    </div>
+                }
+            }
+
+            <div class="hifz-modal-foot">
+                <button type="button" class="hifz-btn" @onclick="Close" disabled="@saving">@Locale.T("hifz.classCfgCancel")</button>
+                <button type="button" class="hifz-btn is-primary" @onclick="SaveAsync" disabled="@(saving || loading || cfg is not { TableReady: true })">@Locale.T("hifz.classCfgSave")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Raised after a successful save with the saved ClassIDs (empty = default detection). The page refreshes its class list / selection.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<int>> OnSaved { get; set; }
+
+    private bool open, loading, saving;
+    private string? error;
+    private HifzClassConfigDto? cfg;
+    private readonly HashSet<int> chosen = [];
+
+    private static readonly MarkupString ClassIco = Ico("""<rect x="3.5" y="4" width="17" height="16" rx="2.4"/><path d="m7.5 9.2 1.4 1.4 2.4-2.6M13.5 9.5h3.5M7.5 14.7l1.4 1.4 2.4-2.6M13.5 15h3.5"/>""");
+    private static readonly MarkupString CloseIco = Ico("""<path d="M7 7l10 10M17 7 7 17"/>""");
+    private static MarkupString Ico(string inner) =>
+        (MarkupString)$"""<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>""";
+
+    private bool CanManage
+    {
+        get
+        {
+            if (!Session.IsAuthenticated || Session.IsTeacher || Session.IsStudent || Session.IsAuthority)
+                return false;
+            var role = Session.Current?.Role ?? "";
+            return role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
+                || role.Equals("Sub-Admin", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private async Task OpenAsync()
+    {
+        open = true;
+        loading = true;
+        error = null;
+        StateHasChanged();
+        try
+        {
+            cfg = await Api.GetHifzClassConfigAsync(Session.AccessToken ?? "");
+            chosen.Clear();
+            foreach (var id in cfg.SelectedClassIDs)
+                chosen.Add(id);
+        }
+        catch (Exception ex)
+        {
+            error = Locale.T(ex.Message);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void Close()
+    {
+        if (!saving)
+            open = false;
+    }
+
+    private void Toggle(int id, bool on)
+    {
+        if (on) chosen.Add(id); else chosen.Remove(id);
+    }
+
+    private void SelectAll()
+    {
+        if (cfg is null) return;
+        foreach (var c in cfg.Classes)
+            chosen.Add(c.ClassID);
+    }
+
+    private void SelectNone() => chosen.Clear();
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        error = null;
+        try
+        {
+            var ids = chosen.OrderBy(x => x).ToList();
+            var result = await Api.SaveHifzClassConfigAsync(Session.AccessToken ?? "", new SaveHifzClassConfigRequest { ClassIDs = ids });
+            if (!result.Succeeded)
+            {
+                error = Locale.T(result.Error ?? "hifz.saveFailed");
+                return;
+            }
+            open = false;
+            await OnSaved.InvokeAsync(ids);
+        }
+        catch (Exception ex)
+        {
+            error = Locale.T(ex.Message);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

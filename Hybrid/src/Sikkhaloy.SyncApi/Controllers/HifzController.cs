@@ -48,6 +48,24 @@ public sealed class HifzController : ControllerBase
         return Ok(await _hifz.SaveTeachersAsync(session, request ?? new SaveHifzTeachersRequest(), ct));
     }
 
+    [HttpGet("class-config")]
+    public async Task<ActionResult<HifzClassConfigDto>> ClassConfig(CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        var gate = await ManageClassConfigAsync(session, ct);
+        if (gate is not null) return gate;
+        return Ok(await _hifz.GetClassConfigAsync(session, ct));
+    }
+
+    [HttpPost("class-config")]
+    public async Task<ActionResult<HifzResult>> SaveClassConfig([FromBody] SaveHifzClassConfigRequest request, CancellationToken ct)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        var gate = await ManageClassConfigAsync(session, ct);
+        if (gate is not null) return gate;
+        return Ok(await _hifz.SaveClassConfigAsync(session, request ?? new SaveHifzClassConfigRequest(), ct));
+    }
+
     [HttpGet("students")]
     public async Task<ActionResult<IReadOnlyList<HifzStudentPickDto>>> Students(
         [FromQuery] int classId, [FromQuery] string? q, [FromQuery] int take, CancellationToken ct)
@@ -64,6 +82,8 @@ public sealed class HifzController : ControllerBase
         var session = JwtTokenService.FromPrincipal(User);
         var gate = await OfficeAsync(session, HifzRoutes.EntryPath, ct);
         if (gate is not null) return gate;
+        gate = await HifzClassGateAsync(session, studentId, ct);
+        if (gate is not null) return gate;
         return Ok(await _hifz.GetOpeningAsync(session, studentId, ct));
     }
 
@@ -72,6 +92,8 @@ public sealed class HifzController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         var gate = await OfficeAsync(session, HifzRoutes.EntryPath, ct);
+        if (gate is not null) return gate;
+        gate = await HifzClassGateAsync(session, request?.StudentID ?? 0, ct);
         if (gate is not null) return gate;
         return Ok(await _hifz.SaveOpeningAsync(session, request, ct));
     }
@@ -83,6 +105,8 @@ public sealed class HifzController : ControllerBase
         var session = JwtTokenService.FromPrincipal(User);
         var gate = await OfficeAsync(session, HifzRoutes.EntryPath, ct);
         if (gate is not null) return gate;
+        gate = await HifzClassGateAsync(session, studentId, ct);
+        if (gate is not null) return gate;
         return Ok(await _hifz.GetEntryAsync(session, studentId, date, ct));
     }
 
@@ -91,6 +115,8 @@ public sealed class HifzController : ControllerBase
     {
         var session = JwtTokenService.FromPrincipal(User);
         var gate = await OfficeAsync(session, HifzRoutes.EntryPath, ct);
+        if (gate is not null) return gate;
+        gate = await HifzClassGateAsync(session, request?.StudentID ?? 0, ct);
         if (gate is not null) return gate;
         return Ok(await _hifz.SaveEntryAsync(session, request, ct));
     }
@@ -116,6 +142,8 @@ public sealed class HifzController : ControllerBase
         else
         {
             var gate = await OfficeAsync(session, HifzRoutes.ProgressPath, ct, alreadyAssigned: true);
+            if (gate is not null) return gate;
+            gate = await HifzClassGateAsync(session, studentId, ct);
             if (gate is not null) return gate;
         }
 
@@ -168,6 +196,29 @@ public sealed class HifzController : ControllerBase
             _log.LogWarning(ex, "Hifz: menu lookup failed for {User}.", session.UserName);
             return false;
         }
+    }
+
+    /// <summary>With Hifz classes configured, office pages only load students of those classes (no-op when none are configured).</summary>
+    private async Task<ActionResult?> HifzClassGateAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    {
+        if (studentId > 0 && !await _hifz.IsStudentAllowedForOfficeAsync(session, studentId, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "hifz.notHifzClass" });
+        return null;
+    }
+
+    /// <summary>Admin always; Sub-Admin when any Hifz page (or Hifz settings) was granted.</summary>
+    private async Task<ActionResult?> ManageClassConfigAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0 || session.IsStudent || session.IsAuthority || session.IsTeacher)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "auth.forbidden" });
+        if (!await _hifz.IsAssignedAsync(session.SchoolID, ct))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = SchoolLinkFilter.ClosedMessage });
+        foreach (var route in new[] { HifzRoutes.EntryPath, HifzRoutes.ProgressPath, HifzRoutes.DailyReportPath })
+        {
+            if (await HoldsPageAsync(session, route, ct))
+                return null;
+        }
+        return StatusCode(StatusCodes.Status403Forbidden, new { error = "auth.forbidden" });
     }
 
     private async Task<ActionResult?> ManageTeachersAsync(SessionSnapshot session, CancellationToken ct)

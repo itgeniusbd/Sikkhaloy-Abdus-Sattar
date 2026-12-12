@@ -11,6 +11,7 @@
             <h1>@BookIco @Locale.T("hifz.entryTitle")</h1>
         </div>
         <div class="hifz-head-actions">
+            <HifzClassConfigModal OnSaved="OnHifzClassesSavedAsync" />
             <button type="button" class="hifz-btn is-setup" @onclick="OpenSetup">
                 @SetupIco
                 <span>@Locale.T("hifz.opening")</span>
@@ -525,6 +526,13 @@
         studentClassId = s.StudentClassID;
         studentClassClassId = s.ClassID;
         await LoadStudentAsync();
+    }
+
+    // After the Hifz classes change, drop a loaded student who is no longer in a Hifz class (the search itself is filtered by the server).
+    private async Task OnHifzClassesSavedAsync(IReadOnlyList<int> ids)
+    {
+        if (ids.Count > 0 && picked is not null && !ids.Contains(picked.ClassID))
+            await OnPickedAsync(null);
     }
 
     private async Task OnDateAsync()

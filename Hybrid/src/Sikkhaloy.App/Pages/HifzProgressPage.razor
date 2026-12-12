@@ -10,6 +10,7 @@
             <h1>@BookIco @Locale.T("hifz.progressTitle")</h1>
         </div>
         <div class="hifz-head-actions">
+            <HifzClassConfigModal OnSaved="OnHifzClassesSaved" />
             @if (CanManageTeachers)
             {
                 <a class="hifz-btn" href="hifz/settings">@Locale.T("hifz.settings")</a>
@@ -64,6 +65,12 @@
     {
         if (!Session.IsAuthenticated)
             Nav.NavigateTo("/login", replace: true);
+    }
+
+    private void OnHifzClassesSaved(IReadOnlyList<int> ids)
+    {
+        if (ids.Count > 0 && picked is not null && !ids.Contains(picked.ClassID))
+            OnPicked(null);
     }
 
     private void OnPicked(HifzStudentPickDto? s)

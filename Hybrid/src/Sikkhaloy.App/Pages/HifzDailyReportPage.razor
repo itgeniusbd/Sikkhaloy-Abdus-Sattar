@@ -12,6 +12,7 @@
             <h1>@ReportIco @Locale.T("hifz.dailyTitle")</h1>
         </div>
         <div class="hifz-head-actions">
+            <HifzClassConfigModal OnSaved="OnHifzClassesSavedAsync" />
             <a class="hifz-btn" href="hifz/entry">@Locale.T("hifz.entryTitle")</a>
             <a class="hifz-btn" href="hifz/progress">@Locale.T("hifz.progressTitle")</a>
         </div>
@@ -188,6 +189,7 @@
 @code {
     private readonly List<SchoolClassDto> classes = [];
     private ClassStructureDto structure = new();
+    private HashSet<int> hifzClassIds = [];
     private List<ClassPartDto> sections = [];
     private List<ClassPartDto> shifts = [];
     private List<ClassPartDto> groups = [];
@@ -212,13 +214,9 @@
             if (!string.IsNullOrWhiteSpace(Session.AccessToken))
             {
                 structure = await Api.GetClassStructureAsync(Session.AccessToken);
-                classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
-                var hifz = classes.FirstOrDefault(c => HifzFormat.IsHifzClassName(c.Name)) ?? classes.FirstOrDefault();
-                if (hifz is not null)
-                {
-                    classId = hifz.ClassID;
-                    LoadParts();
-                }
+                await LoadHifzClassIdsAsync();
+                RebuildClasses();
+                PickDefaultClass();
             }
             await LoadAsync();
         }
@@ -226,6 +224,52 @@
         {
             error = ex.Message;
         }
+    }
+
+    // Classes the Admin / Sub-Admin marked as Hifz classes (empty = not configured: every class, default = name detection).
+    private async Task LoadHifzClassIdsAsync()
+    {
+        hifzClassIds = [];
+        try
+        {
+            var cfg = await Api.GetHifzClassConfigAsync(Session.AccessToken ?? "");
+            hifzClassIds = cfg.SelectedClassIDs.ToHashSet();
+        }
+        catch
+        {
+            // Config unavailable (older server / no access): behave as before.
+        }
+    }
+
+    private void RebuildClasses()
+    {
+        classes.Clear();
+        var all = structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name);
+        classes.AddRange(hifzClassIds.Count > 0 ? all.Where(c => hifzClassIds.Contains(c.ClassID)) : all);
+    }
+
+    private void PickDefaultClass()
+    {
+        var hifz = hifzClassIds.Count > 0
+            ? classes.FirstOrDefault()
+            : classes.FirstOrDefault(c => HifzFormat.IsHifzClassName(c.Name)) ?? classes.FirstOrDefault();
+        classId = hifz?.ClassID ?? 0;
+        sectionId = shiftId = groupId = 0;
+        if (hifz is not null)
+            LoadParts();
+    }
+
+    private async Task OnHifzClassesSavedAsync(IReadOnlyList<int> ids)
+    {
+        hifzClassIds = ids.ToHashSet();
+        RebuildClasses();
+        if (classes.All(c => c.ClassID != classId))
+        {
+            report = null;
+            PickDefaultClass();
+            await LoadAsync();
+        }
+        StateHasChanged();
     }
 
     private void LoadParts()
