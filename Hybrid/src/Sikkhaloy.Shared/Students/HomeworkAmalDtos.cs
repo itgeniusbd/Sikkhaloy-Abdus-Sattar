@@ -86,6 +86,13 @@ public sealed class InstituteDailyRowDto
     public bool IsAbsent { get; set; }
     /// <summary>0–20 mark derived from attendance (absent 0, leave 5, late 10, present 20; several schedules = average).</summary>
     public decimal AttendanceMark { get; set; }
+    /// <summary>True when the student has a Hifz entry that day with a sabak, sat sabak or amukhta.</summary>
+    public bool HasHifzEntry { get; set; }
+    /// <summary>Study mark 0–20 computed from the Hifz entry (sabak 8 + sat sabak 6 + amukhta 6); null when there is none.</summary>
+    public decimal? HifzStudyMark { get; set; }
+    public decimal HifzSabakMark { get; set; }
+    public decimal HifzSatMark { get; set; }
+    public decimal HifzAmukhtaMark { get; set; }
 }
 
 public sealed class InstituteDailySheetDto

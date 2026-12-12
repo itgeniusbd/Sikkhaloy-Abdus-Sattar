@@ -478,6 +478,8 @@ WHERE ar.SchoolID = @SchoolID
             }
         }
 
+        var hifzStudy = await LoadHifzStudyAsync(con, session.SchoolID, dto.ReportDate, dto.ReportDate, ct);
+
         await using var cmd = new SqlCommand("""
 SELECT sc.StudentID, sc.StudentClassID,
        ISNULL(st.ID, N'') AS StudentCode,
@@ -514,8 +516,14 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
                 akhlaq = 0;
             }
 
+            var hifz = isAbsent ? null : hifzStudy.GetValueOrDefault((ToInt(reader["StudentID"]), dto.ReportDate.Date));
             dto.Students.Add(new InstituteDailyRowDto
             {
+                HasHifzEntry = hifz is not null,
+                HifzStudyMark = hifz?.Total,
+                HifzSabakMark = hifz?.Sabak ?? 0m,
+                HifzSatMark = hifz?.Sat ?? 0m,
+                HifzAmukhtaMark = hifz?.Amukhta ?? 0m,
                 StudentID = ToInt(reader["StudentID"]),
                 StudentClassID = ToInt(reader["StudentClassID"]),
                 StudentCode = Text(reader["StudentCode"]),
@@ -811,21 +819,16 @@ WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
                     (ToInt(reader["Waqt"]), ToInt(reader["Akhlaq"]));
         }
 
-        // Institute studies + amal: stored level 1..4 (clamped) becomes 5 / 10 / 15 / 20 marks per day.
-        var instMarks = new Dictionary<int, decimal>();
+        // Institute studies + amal per day: stored level 1..4 (clamped) becomes 5 / 10 / 15 / 20 marks.
+        // A study level of 0 means the teacher did not rate studies, so the Hifz entry of that day can fill it.
+        var instByDay = new Dictionary<(int StudentID, DateTime Day), (int Study, int Akhlaq)>();
         await using (var cmd = new SqlCommand("""
-SELECT StudentID,
-       SUM(CASE WHEN s > 4 THEN 4 WHEN s < 0 THEN 0 ELSE s END) AS StudyLevels,
-       SUM(CASE WHEN a > 4 THEN 4 WHEN a < 0 THEN 0 ELSE a END) AS AkhlaqLevels
-FROM (
-    SELECT StudentID,
-           CAST(ISNULL(StudyScore, CASE WHEN StudyOk = 1 THEN 4 ELSE 0 END) AS int) AS s,
-           CAST(AkhlaqScore AS int) AS a
-    FROM dbo.Hybrid_Daily_Institute_Report
-    WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
-      AND ReportDate >= @FromDate AND ReportDate <= @ToDate
-) AS x
-GROUP BY StudentID
+SELECT StudentID, CAST(ReportDate AS date) AS ReportDay,
+       CAST(ISNULL(StudyScore, CASE WHEN StudyOk = 1 THEN 4 ELSE 0 END) AS int) AS s,
+       CAST(AkhlaqScore AS int) AS a
+FROM dbo.Hybrid_Daily_Institute_Report
+WHERE SchoolID = @SchoolID AND EducationYearID = @EducationYearID
+  AND ReportDate >= @FromDate AND ReportDate <= @ToDate
 """, con))
         {
             cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
@@ -834,8 +837,23 @@ GROUP BY StudentID
             cmd.Parameters.AddWithValue("@ToDate", to);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                instMarks[ToInt(reader["StudentID"])] =
-                    (ToInt(reader["StudyLevels"]) + ToInt(reader["AkhlaqLevels"])) * MarksPerLevel;
+            {
+                var key = (ToInt(reader["StudentID"]), Convert.ToDateTime(reader["ReportDay"]).Date);
+                var prev = instByDay.GetValueOrDefault(key);
+                instByDay[key] = (Math.Max(prev.Study, Math.Clamp(ToInt(reader["s"]), 0, MaxStudyScore)),
+                                  Math.Max(prev.Akhlaq, Math.Clamp(ToInt(reader["a"]), 0, MaxInstituteAkhlaq)));
+            }
+        }
+
+        var hifzStudy = await LoadHifzStudyAsync(con, session.SchoolID, from, to, ct);
+        var instMarks = new Dictionary<int, decimal>();
+        foreach (var key in instByDay.Keys.Concat(hifzStudy.Keys).Distinct())
+        {
+            var (studyLevel, akhlaqLevel) = instByDay.GetValueOrDefault(key);
+            var studyMarks = studyLevel > 0
+                ? studyLevel * MarksPerLevel
+                : hifzStudy.TryGetValue(key, out var h) ? h.Total : 0m;
+            instMarks[key.StudentID] = instMarks.GetValueOrDefault(key.StudentID) + studyMarks + akhlaqLevel * MarksPerLevel;
         }
 
         // Attendance: each day's mark is the AVERAGE over that day's records (one per schedule), max 20 per day, so a
@@ -990,6 +1008,75 @@ WHERE ar.SchoolID = @SchoolID
 
     private static int? TopPositionOf(int studentId, List<TopRankTierDto> tiers) =>
         tiers.FirstOrDefault(t => t.Students.Any(s => s.StudentId == studentId))?.Position;
+
+private sealed record HifzStudy(decimal Sabak, decimal Sat, decimal Amukhta)
+    {
+        public decimal Total => Math.Min(20m, Sabak + Sat + Amukhta);
+    }
+
+    /// <summary>
+    /// Study marks (0–20) from Hifz daily entries, per (student, day): sabak Uttam 8 / Madhyam 5 / Punorabritti 3,
+    /// sat sabak Uttam 6 / Madhyam 4 / Punorabritti 2 (blank or unknown quality counts as Uttam, as HifzService does),
+    /// any amukhta revision 6. Only days with at least one of the three are returned. Empty when the Hifz tables
+    /// do not exist (school database without the Hifz SQL scripts).
+    /// </summary>
+    private static async Task<Dictionary<(int StudentID, DateTime Day), HifzStudy>> LoadHifzStudyAsync(
+        SqlConnection con, int schoolId, DateTime from, DateTime to, CancellationToken ct)
+    {
+        var result = new Dictionary<(int StudentID, DateTime Day), HifzStudy>();
+        await using (var check = new SqlCommand("""
+SELECT CASE WHEN OBJECT_ID(N'dbo.Hifz_Daily_Entry', N'U') IS NOT NULL
+             AND OBJECT_ID(N'dbo.Hifz_Sabak', N'U') IS NOT NULL
+             AND OBJECT_ID(N'dbo.Hifz_SatSabak', N'U') IS NOT NULL
+             AND OBJECT_ID(N'dbo.Hifz_ParaRevision', N'U') IS NOT NULL THEN 1 ELSE 0 END
+""", con))
+        {
+            if (ToInt(await check.ExecuteScalarAsync(ct)) != 1)
+                return result;
+        }
+
+        await using var cmd = new SqlCommand("""
+SELECT e.StudentID, CAST(e.EntryDate AS date) AS EntryDay,
+       CAST(CASE WHEN s.SabakID IS NULL THEN 0 ELSE 1 END AS bit) AS HasSabak,
+       ISNULL(s.Quality, N'') AS SabakQuality,
+       CAST(CASE WHEN sat.SatSabakID IS NULL THEN 0 ELSE 1 END AS bit) AS HasSat,
+       ISNULL(sat.Quality, N'') AS SatQuality,
+       CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.Hifz_ParaRevision AS rv
+                              WHERE rv.HifzEntryID = e.HifzEntryID AND rv.Kind = N'Amukhta') THEN 1 ELSE 0 END AS bit) AS HasAmukhta
+FROM dbo.Hifz_Daily_Entry AS e
+LEFT JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
+LEFT JOIN dbo.Hifz_SatSabak AS sat ON sat.HifzEntryID = e.HifzEntryID
+WHERE e.SchoolID = @SchoolID
+  AND e.EntryDate >= @FromDate AND e.EntryDate <= @ToDate
+""", con);
+        cmd.Parameters.AddWithValue("@SchoolID", schoolId);
+        cmd.Parameters.AddWithValue("@FromDate", from.Date);
+        cmd.Parameters.AddWithValue("@ToDate", to.Date);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var hasSabak = reader["HasSabak"] is true or 1;
+            var hasSat = reader["HasSat"] is true or 1;
+            var hasAmukhta = reader["HasAmukhta"] is true or 1;
+            if (!hasSabak && !hasSat && !hasAmukhta)
+                continue;
+            var sabak = !hasSabak ? 0m : Text(reader["SabakQuality"]).Trim() switch
+            {
+                var q when q.Equals("Madhyam", StringComparison.OrdinalIgnoreCase) => 5m,
+                var q when q.Equals("Punorabritti", StringComparison.OrdinalIgnoreCase) => 3m,
+                _ => 8m
+            };
+            var sat = !hasSat ? 0m : Text(reader["SatQuality"]).Trim() switch
+            {
+                var q when q.Equals("Madhyam", StringComparison.OrdinalIgnoreCase) => 4m,
+                var q when q.Equals("Punorabritti", StringComparison.OrdinalIgnoreCase) => 2m,
+                _ => 6m
+            };
+            var key = (ToInt(reader["StudentID"]), Convert.ToDateTime(reader["EntryDay"]).Date);
+            result[key] = new HifzStudy(sabak, sat, hasAmukhta ? 6m : 0m);
+        }
+        return result;
+    }
 
     private static async Task EnsureSchemaAsync(SqlConnection con, CancellationToken ct)
     {

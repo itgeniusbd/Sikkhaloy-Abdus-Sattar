@@ -116,6 +116,13 @@
                                 </span>
                             </td>
                             <td>
+                                @if (HifzAuto(row))
+                                {
+                                    <div class="hwk-hifz-auto" title="@HifzBreakdown(row)">
+                                        <span class="hwk-hifz-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg><span>@Locale.T("hw.hifzFrom", Num(row.HifzStudyMark ?? 0m), Num(MaxMark))</span></span>
+                                        <small class="hwk-hifz-break">@HifzBreakdown(row)</small>
+                                    </div>
+                                }
                                 <div class="hwk-rate" role="group" aria-label="@Locale.T("hw.studyOk")">
                                     @foreach (var level in Levels)
                                     {
@@ -144,7 +151,7 @@
                                 </div>
                             </td>
                             <td class="hwk-total-col">
-                                <span class="hwk-total @TotalClass(total)" title="@Locale.T("hw.totalHint", Num(row.AttendanceMark), Num(row.IsAbsent ? 0 : MarkOf(row.StudyScore)), Num(row.IsAbsent ? 0 : MarkOf(row.AkhlaqScore)))">
+                                <span class="hwk-total @TotalClass(total)" title="@Locale.T("hw.totalHint", Num(row.AttendanceMark), Num(StudyMark(row)), Num(row.IsAbsent ? 0 : MarkOf(row.AkhlaqScore)))">
                                     <strong>@Num(total)/@Num(MaxTotal)</strong>
                                 </span>
                             </td>
@@ -162,6 +169,13 @@
         <p class="muted">@Locale.T("stu.empty")</p>
     }
 </div>
+
+<style>
+    .hwk-hifz-auto { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; margin: 0 0 0.35rem; }
+    .hwk-hifz-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.78rem; font-weight: 800; white-space: nowrap; }
+    .hwk-hifz-pill svg { width: 13px; height: 13px; flex: 0 0 auto; }
+    .hwk-hifz-break { font-size: 0.7rem; color: #64748b; white-space: nowrap; }
+</style>
 
 @if (!string.IsNullOrWhiteSpace(popupText))
 {
@@ -249,7 +263,9 @@
 
     private void MarkAllLevel(int level)
     {
-        MarkAllStudy(level);
+        // "All good": rows whose studies come from the Hifz entry keep that auto mark; only their amal is set.
+        foreach (var row in sheet.Students.Where(x => !x.IsAbsent && !HifzAuto(x)))
+            SetStudy(row, level);
         MarkAllAkhlaq(level);
     }
 
@@ -335,13 +351,23 @@
     private string LevelGuide() =>
         string.Join(" · ", Levels.Select(l => $"{Locale.T(LevelKey(l))} {Num(MarkOf(l))}"));
 
+    /// <summary>Studies come from the Hifz entry: no manual study rating saved/clicked and a Hifz mark exists.</summary>
+    private static bool HifzAuto(InstituteDailyRowDto row) =>
+        !row.IsAbsent && row.StudyScore <= 0 && row.HifzStudyMark is > 0m;
+
+    private static decimal StudyMark(InstituteDailyRowDto row) =>
+        row.IsAbsent ? 0m : row.StudyScore > 0 ? MarkOf(row.StudyScore) : Math.Clamp(row.HifzStudyMark ?? 0m, 0m, MaxMark);
+
+    private string HifzBreakdown(InstituteDailyRowDto row) =>
+        Locale.T("hw.hifzBreakdown", Num(row.HifzSabakMark), Num(row.HifzSatMark), Num(row.HifzAmukhtaMark));
+
     /// <summary>Marks for a 1–4 level: 5 / 10 / 15 / 20 (the database keeps the level).</summary>
     private static int MarkOf(int level) => Math.Clamp(level, 0, MaxLevel) * MarkPerLevel;
 
     /// <summary>Live institute total out of 60: attendance (0–20) + studies (0–20) + amal/akhlaq (0–20).</summary>
     private static decimal RowTotal(InstituteDailyRowDto row) =>
         Math.Clamp(row.AttendanceMark, 0m, MaxMark)
-        + (row.IsAbsent ? 0 : MarkOf(row.StudyScore))
+        + StudyMark(row)
         + (row.IsAbsent ? 0 : MarkOf(row.AkhlaqScore));
 
     private static string TotalClass(decimal total) =>
