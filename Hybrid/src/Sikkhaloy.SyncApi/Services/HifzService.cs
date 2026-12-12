@@ -620,6 +620,8 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         dto.CompletedParaNos = pos.CoveredByPara.Where(kv => kv.Value >= HifzFormat.LinesPerPara).Select(kv => kv.Key).OrderBy(p => p).ToList();
         dto.OpeningCurrentPara = pos.OpeningCurrentPara is >= 1 and <= 30 ? pos.OpeningCurrentPara : null;
         dto.CoveredLinesByPara = pos.CoveredByPara.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var prior = await ComputePositionAsync(session, studentId, ct, day);
+        dto.PriorCoveredLinesByPara = prior.CoveredByPara.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
         dto.LastAmukhtaByPara = await LoadLastAmukhtaAsync(session, studentId, day, ct);
 
         await using var con = _connections.Create();
@@ -1188,7 +1190,8 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         public HashSet<int> SabakCompletedParas { get; } = [];
     }
 
-    private async Task<Position> ComputePositionAsync(SessionSnapshot session, int studentId, CancellationToken ct)
+    /// <summary>Position of a student. With <paramref name="before"/>, only sabak entered before that date counts (the opening setup always counts).</summary>
+    private async Task<Position> ComputePositionAsync(SessionSnapshot session, int studentId, CancellationToken ct, DateTime? before = null)
     {
         var pos = new Position();
         var covered = new int[31];
@@ -1248,11 +1251,13 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             SELECT s.SabakID, s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine
             FROM dbo.Hifz_Daily_Entry AS e
             INNER JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
-            WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
-            """, con))
+            WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID{before}
+            """.Replace("{before}", before is null ? "" : " AND e.EntryDate < @Before"), con))
         {
             sab.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
             sab.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
+            if (before is DateTime b0)
+                sab.Parameters.Add("@Before", SqlDbType.Date).Value = b0.Date;
             await using var r = await sab.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {

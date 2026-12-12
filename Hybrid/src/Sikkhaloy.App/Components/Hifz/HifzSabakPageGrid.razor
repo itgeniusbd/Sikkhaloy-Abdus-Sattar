@@ -5,12 +5,17 @@
     {
         var page = p;
         var portion = PortionOf(page);
-        <div class="hifz-spage @(Css(portion))">
+        var prior = portion is null ? PriorOf(page) : null;
+        <div class="hifz-spage @(Css(portion)) @(prior is not null ? "is-prior" : null) @(prior == "FirstHalf" ? "is-prior-half" : null)">
             <button type="button" class="hifz-spage-btn" @onclick='() => OnPageAsync(page)'>
                 <span class="hifz-spage-no">@(Locale.IsBengali ? HifzFormat.ToBn(page) : page.ToString())</span>
                 @if (portion is not null)
                 {
                     <span class="hifz-spage-tag">@TagIco(portion)<span>@HifzFormat.PagePortionLabel(portion, Locale.IsBengali)</span></span>
+                }
+                else if (prior is not null)
+                {
+                    <span class="hifz-spage-tag is-prior-tag">@(prior == "FirstHalf" ? (Locale.IsBengali ? "অর্ধেক পড়া" : "Half read") : Locale.T("hifz.pageReadBefore"))</span>
                 }
             </button>
         </div>
@@ -20,8 +25,12 @@
 @code {
     [Parameter] public Dictionary<int, string> Pages { get; set; } = new();
     [Parameter] public EventCallback<int> PageClick { get; set; }
+    /// <summary>Pages of this para read before today: page -> "Full" or "FirstHalf". Shown only while the page is not selected for today.</summary>
+    [Parameter] public Dictionary<int, string>? PriorPages { get; set; }
 
     private string? PortionOf(int page) => Pages.TryGetValue(page, out var p) ? p : null;
+
+    private string? PriorOf(int page) => PriorPages is not null && PriorPages.TryGetValue(page, out var p) ? p : null;
 
     private static string Css(string? p) => p switch
     {

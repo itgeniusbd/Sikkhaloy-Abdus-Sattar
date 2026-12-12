@@ -180,6 +180,8 @@ public sealed class HifzEntryDto
     public int? OpeningCurrentPara { get; set; }
     /// <summary>Para -> lines already covered (setup + sabak). Lets each para's reached page be read on its own, whatever order the paras were memorized in.</summary>
     public Dictionary<int, int> CoveredLinesByPara { get; set; } = [];
+    /// <summary>Para -> lines covered before the entry date (setup + earlier days' sabak), so today's own sabak is not counted as read earlier.</summary>
+    public Dictionary<int, int> PriorCoveredLinesByPara { get; set; } = [];
     /// <summary>Para -> last date (before the entry date) this student recited that para in Amukhta.</summary>
     public Dictionary<int, DateTime> LastAmukhtaByPara { get; set; } = [];
 }

@@ -409,7 +409,14 @@
                 <button type="button" class="hifz-icon-btn" @onclick="CloseSabakPages" title="@Locale.T("hifz.close")">@CloseIco</button>
             </div>
             <p class="hifz-muted">@Locale.T("hifz.pickPages")</p>
-            <HifzSabakPageGrid Pages="sabakPages" PageClick="OnSabakPageClick" />
+            <HifzSabakPageGrid Pages="sabakPages" PageClick="OnSabakPageClick" PriorPages="SabakPriorPages" />
+            @if (SabakPriorPages.Count > 0)
+            {
+                <p class="hifz-spage-legend">
+                    <span><i class="is-prior"></i>@Locale.T("hifz.legendPrior")</span>
+                    <span><i class="is-today"></i>@Locale.T("hifz.legendToday")</span>
+                </p>
+            }
             <div class="hifz-modal-summary">
                 <p class="hifz-total">@SabakSelectionText</p>
                 <p class="hifz-total-sub">@SabakTotalText</p>
@@ -515,6 +522,26 @@
     private int cursorPara, cursorPage;
     // Para -> lines already covered (setup + earlier sabak). The reached page of any para is read from here.
     private Dictionary<int, int> coveredLinesByPara = new();
+    // Para -> lines covered before the entry date (setup + earlier days), for marking pages already read.
+    private Dictionary<int, int> priorCoveredLinesByPara = new();
+
+    // Pages of the selected sabak para that were read before today: page -> "Full" or "FirstHalf".
+    private Dictionary<int, string> SabakPriorPages
+    {
+        get
+        {
+            var map = new Dictionary<int, string>();
+            if (sabakPara is < 1 or > 30 || !priorCoveredLinesByPara.TryGetValue(sabakPara, out var lines) || lines <= 0)
+                return map;
+            for (var page = 1; page <= HifzFormat.PagesPerPara; page++)
+            {
+                var start = (page - 1) * HifzFormat.LinesPerPage;
+                if (lines >= start + HifzFormat.LinesPerPage) map[page] = "Full";
+                else if (lines > start) map[page] = "FirstHalf";
+            }
+            return map;
+        }
+    }
 
     private IEnumerable<(string Key, string Label)> Qualities =>
     [
@@ -739,6 +766,7 @@
             openPara = null;
             openPages = new Dictionary<int, string>();
             coveredLinesByPara = new();
+            priorCoveredLinesByPara = new();
             sabakPara = 0;
             sabakPages = new Dictionary<int, string>();
             lastSabak = null;
@@ -755,6 +783,7 @@
             cursorPara = entry.CurrentPara;
             cursorPage = entry.CurrentPage;
             coveredLinesByPara = new Dictionary<int, int>(entry.CoveredLinesByPara);
+            priorCoveredLinesByPara = new Dictionary<int, int>(entry.PriorCoveredLinesByPara);
             if (!string.IsNullOrWhiteSpace(entry.NoSabakReason) && entry.Sabak is null)
             {
                 sabakGiven = false;
@@ -1067,6 +1096,7 @@
         memorizedParas = entry.CompletedParaNos.ToHashSet();
         memorizedParas.UnionWith(openingParas);
         coveredLinesByPara = new Dictionary<int, int>(entry.CoveredLinesByPara);
+        priorCoveredLinesByPara = new Dictionary<int, int>(entry.PriorCoveredLinesByPara);
         cursorPara = entry.CurrentPara;
         cursorPage = entry.CurrentPage;
         if (entry.Sabak is null && lastSabak is null && sabakPages.Count == 0 && HasOpeningStart)
