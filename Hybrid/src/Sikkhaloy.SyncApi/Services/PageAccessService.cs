@@ -70,6 +70,7 @@ ORDER BY Name
 
         await using var cmd = new SqlCommand("""
 SELECT p.LinkID,
+       p.PageURL,
        LTRIM(RTRIM(ISNULL(c.Category, N''))) AS Category,
        LTRIM(RTRIM(ISNULL(sc.SubCategory, N''))) AS SubCategory,
        LTRIM(RTRIM(ISNULL(p.PageTitle, N''))) AS PageTitle,
@@ -88,6 +89,9 @@ ORDER BY ISNULL(c.Ascending, 0), p.LinkCategoryID, ISNULL(sc.Ascending, 0), p.Su
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
+            // Homework Ranking is the "Student Rank" tab of Student Reports now: no separate page to grant.
+            if (Sikkhaloy.Shared.Menu.MenuTreeDto.RoutePath(reader["PageURL"] as string) is "student-mgmt/ranking" or "students/ranking")
+                continue;
             result.Pages.Add(new PageAccessRowDto
             {
                 LinkID = Convert.ToInt32(reader["LinkID"]),

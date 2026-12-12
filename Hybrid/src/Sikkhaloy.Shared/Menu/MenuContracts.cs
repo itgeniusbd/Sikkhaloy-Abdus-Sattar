@@ -287,6 +287,9 @@ public static class HybridMenuRoutes
         new("student-mgmt/class-change/{int}", ["student-mgmt/class-change"]),
         new("staff/employees/{int}/edit", ["staff/employees", "staff/employees/deactivated", "staff/employees/new", "staff/teachers/new"]),
         new("attendance/student/leave/print/{int}", ["attendance/student/leave", "attendance/leave-report"]),
+        // Old Homework Ranking address: redirects to the "Student Rank" tab of Student Reports.
+        new("student-mgmt/ranking", ["students/reports"]),
+        new("students/ranking", ["students/reports"]),
         new("exam/cumulative-result-card", ["exam/cumulative-result", "exam/cumulative-merit"]),
         new("exam/result-card-bn", ["exam/result-card", "exam/merit-madrasa"]),
         new("routine/exam-bn", ["routine/exam"]),
@@ -399,7 +402,6 @@ public static class HybridMenuRoutes
         new("/ai/billing", "AI Balance & Packs", "SMS", ""),
         new("/students/reports", "Student Reports", "Student Management", ""),
         new("/student-mgmt/homework", "Homework", "Student Management", ""),
-        new("/student-mgmt/ranking", "Homework Ranking", "Student Management", ""),
         new("/student-mgmt/daily-amal", "Daily Amal Report", "Student Management", ""),
         new("/student-info/guardian-contact", "Guardian Contact", "Student Information", ""),
         new("/attendance/guideline", "Punch Guideline", "Attendances", "Student"),
@@ -1780,8 +1782,8 @@ public static class HybridMenuRoutes
         EnsureAiBilling(tree);
         EnsureStudentReports(tree);
         EnsureSubjectHomework(tree);
-        EnsureHomeworkRanking(tree);
         EnsureDailyAmalReport(tree);
+        OrderStudentManagementTail(tree);
         EnsureUserAccountsSummary(tree);
         EnsureSyncConflicts(tree);
         EnsurePushNotification(tree);
@@ -2019,56 +2021,40 @@ public static class HybridMenuRoutes
         target.Insert(at + 1, link);
     }
 
-    private static void EnsureHomeworkRanking(MenuTreeDto tree)
+    private static readonly string[] StudentMgmtTailOrder =
+    [
+        SubjectHomeworkRoute,
+        "/student-mgmt/notice",
+        DailyAmalReportRoute,
+        StudentReportsRoute
+    ];
+
+    /// <summary>
+    /// "Student Management" tail after "T.C": Homework, Notice, Daily Evaluation Entry, Student Reports. The separate
+    /// Homework Ranking link is gone from the admin sidebar (it is the "Student Rank" tab of Student Reports; the old
+    /// /student-mgmt/ranking address still opens and redirects there). Done in code on every menu (live and cached),
+    /// so no Link_Pages SQL is needed.
+    /// </summary>
+    private static void OrderStudentManagementTail(MenuTreeDto tree)
     {
         var lists = tree.Categories
             .SelectMany(c => (c.Subs ?? []).Select(s => s.Links ?? []).Prepend(c.Links ?? []))
             .ToList();
-
-        // Upgrade cached legacy /students/ranking rows, then keep a single ranking link.
         foreach (var links in lists)
         {
-            foreach (var row in links.Where(IsHomeworkRankingLink))
-            {
-                row.Title = "Homework Ranking";
-                row.Route = HomeworkRankingRoute;
-                row.PageUrl = HomeworkRankingRoute;
-                row.Ready = true;
-            }
-
-            var keep = true;
-            for (var i = 0; i < links.Count;)
-            {
-                if (!IsHomeworkRankingLink(links[i]))
-                {
-                    i++;
-                    continue;
-                }
-
-                if (keep)
-                {
-                    keep = false;
-                    i++;
-                    continue;
-                }
-
-                links.RemoveAt(i);
-            }
+            links.RemoveAll(IsHomeworkRankingLink);
+            var block = StudentMgmtTailOrder
+                .Select(route => links.FirstOrDefault(x => RouteIs(x, route)))
+                .OfType<MenuLinkDto>()
+                .ToList();
+            if (block.Count == 0)
+                continue;
+            var firstAt = links.FindIndex(x => block.Contains(x));
+            links.RemoveAll(x => block.Contains(x));
+            var tcAt = links.FindIndex(x => RouteIs(x, "/student-mgmt/tc"));
+            var at = tcAt >= 0 ? tcAt + 1 : Math.Min(firstAt, links.Count);
+            links.InsertRange(at, block);
         }
-
-        if (tree.IsRegistered(HomeworkRankingRoute)
-            || lists.Any(links => links.Any(IsHomeworkRankingLink)))
-            return;
-        var link = Link(HomeworkRankingLinkId, "Homework Ranking", HomeworkRankingRoute);
-        var target = lists.FirstOrDefault(links => links.Any(x => RouteIs(x, SubjectHomeworkRoute) || RouteIs(x, StudentReportsRoute) || RouteIs(x, "/student-mgmt/notice")));
-        if (target is null)
-            return;
-        var at = target.FindIndex(x => RouteIs(x, SubjectHomeworkRoute));
-        if (at < 0)
-            at = target.FindIndex(x => RouteIs(x, StudentReportsRoute));
-        if (at < 0)
-            at = target.FindIndex(x => RouteIs(x, "/student-mgmt/notice"));
-        target.Insert(at + 1, link);
     }
 
     private static bool IsHomeworkRankingLink(MenuLinkDto link) =>

@@ -28847,3 +28847,51 @@ article.sid-card {
 .hwk-inst-page .hwk-inst-grid th:nth-child(6),
 .hwk-inst-page .hwk-inst-grid td:nth-child(5),
 .hwk-inst-page .hwk-inst-grid td:nth-child(6) { min-width:11rem; }
+
+/* Student Reports page with two tabs (Student Rank / Other Reports) */
+.srp-page { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.srp-head > div:first-child { flex: 1 1 18rem; min-width: 0; }
+.srp-head-acts { flex: 0 0 auto; margin-left: auto; max-width: 100%; }
+.srp-head-acts .fault-add { white-space: nowrap; }
+.srp-pane { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
+.srp-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.28rem;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    width: fit-content;
+    max-width: 100%;
+}
+.srp-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: 38px;
+    padding: 0 1rem;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #475569;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.srp-tab svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.srp-tab:hover { background: #e2e8f0; color: #0f172a; }
+.srp-tab.is-on { background: #0f766e; color: #fff; box-shadow: 0 6px 14px rgba(15, 118, 110, 0.28); }
+.srp-filters { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.srp-filters > * { max-width: 100%; box-sizing: border-box; }
+.srp-filters select { min-width: min(8.5rem, 100%); }
+.srp-filters .srp-search { min-width: min(12rem, 100%); }
+.srp-filters .fault-go,
+.srp-filters .fault-print { white-space: nowrap; }
+@media (max-width: 560px) {
+    .srp-tabs { width: 100%; }
+    .srp-tab { flex: 1 1 0; justify-content: center; padding: 0 0.6rem; }
+}

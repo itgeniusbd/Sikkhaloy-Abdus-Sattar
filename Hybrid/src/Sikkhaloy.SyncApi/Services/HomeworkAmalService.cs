@@ -444,6 +444,34 @@ VALUES
             dto.ClassName = Text(await nameCmd.ExecuteScalarAsync(ct));
         }
 
+        // Every attendance record of the day (one per schedule): a student with 2 schedules has 2 records, the day's
+        // mark is their average (see DayAttendance), not just the last schedule.
+        var dayAttendance = new Dictionary<int, List<string>>();
+        await using (var attCmd = new SqlCommand("""
+SELECT sc.StudentID, LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
+FROM dbo.Attendance_Record AS ar
+INNER JOIN dbo.StudentsClass AS sc
+    ON sc.StudentClassID = ar.StudentClassID AND sc.SchoolID = ar.SchoolID
+WHERE ar.SchoolID = @SchoolID
+  AND sc.EducationYearID = @EducationYearID
+  AND sc.ClassID = @ClassID
+  AND CAST(ar.AttendanceDate AS date) = @ReportDate
+""", con))
+        {
+            attCmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            attCmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
+            attCmd.Parameters.AddWithValue("@ClassID", classId);
+            attCmd.Parameters.AddWithValue("@ReportDate", dto.ReportDate);
+            await using var attReader = await attCmd.ExecuteReaderAsync(ct);
+            while (await attReader.ReadAsync(ct))
+            {
+                var sid = ToInt(attReader["StudentID"]);
+                if (!dayAttendance.TryGetValue(sid, out var list))
+                    dayAttendance[sid] = list = [];
+                list.Add(Text(attReader["Attendance"]));
+            }
+        }
+
         await using var cmd = new SqlCommand("""
 SELECT sc.StudentID, sc.StudentClassID,
        ISNULL(st.ID, N'') AS StudentCode,
@@ -454,19 +482,11 @@ SELECT sc.StudentID, sc.StudentClassID,
        ISNULL(r.StudyScore, CASE WHEN ISNULL(r.StudyOk, 0) = 1 THEN 4 ELSE 0 END) AS StudyScore,
        ISNULL(r.AkhlaqScore, 0) AS AkhlaqScore,
        r.Note,
-       ISNULL(att.Attendance, N'') AS Attendance
+       N'' AS Attendance
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
 LEFT JOIN dbo.Hybrid_Daily_Institute_Report AS r
     ON r.SchoolID = sc.SchoolID AND r.StudentID = sc.StudentID AND r.ReportDate = @ReportDate
-OUTER APPLY (
-    SELECT TOP (1) LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
-    FROM dbo.Attendance_Record AS ar
-    WHERE ar.SchoolID = sc.SchoolID
-      AND ar.StudentClassID = sc.StudentClassID
-      AND CAST(ar.AttendanceDate AS date) = @ReportDate
-    ORDER BY ar.AttendanceDate DESC
-) AS att
 WHERE sc.SchoolID = @SchoolID AND sc.EducationYearID = @EducationYearID
   AND sc.ClassID = @ClassID AND st.Status = N'Active'
 ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
@@ -478,8 +498,8 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
-            var attendance = Text(reader["Attendance"]);
-            var isAbsent = IsAbsentStatus(attendance);
+            var records = dayAttendance.GetValueOrDefault(ToInt(reader["StudentID"])) ?? [];
+            var (attendance, attendanceMark, isAbsent) = DayAttendance(records);
             var study = Math.Clamp(ToInt(reader["StudyScore"]), 0, MaxStudyScore);
             var akhlaq = Math.Clamp(ToInt(reader["AkhlaqScore"]), 0, MaxInstituteAkhlaq);
             if (isAbsent)
@@ -502,7 +522,7 @@ ORDER BY TRY_CONVERT(int, sc.RollNo), st.StudentsName
                 Note = reader["Note"] is DBNull ? null : Text(reader["Note"]),
                 Attendance = attendance,
                 IsAbsent = isAbsent,
-                AttendanceMark = AttendanceMarkOf(attendance)
+                AttendanceMark = attendanceMark
             });
         }
         return dto;
@@ -796,9 +816,12 @@ GROUP BY StudentID
             }
         }
 
-        var attPts = new Dictionary<int, int>();
+        // Attendance: each day's mark is the AVERAGE over that day's records (one per schedule), max 4 per day, so a
+        // student with 2 schedules present in both still gets 4, not 8. Per-day averages are summed over the range.
+        var attPts = new Dictionary<int, decimal>();
+        var attDays = new Dictionary<(int StudentID, DateTime Day), (int Sum, int Count)>();
         await using (var cmd = new SqlCommand("""
-SELECT sc.StudentID, LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
+SELECT sc.StudentID, CAST(ar.AttendanceDate AS date) AS AttDate, LTRIM(RTRIM(ISNULL(ar.Attendance, N''))) AS Attendance
 FROM dbo.Attendance_Record AS ar
 INNER JOIN dbo.StudentsClass AS sc
     ON sc.StudentClassID = ar.StudentClassID AND sc.SchoolID = ar.SchoolID
@@ -815,10 +838,14 @@ WHERE ar.SchoolID = @SchoolID
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
-                var sid = ToInt(reader["StudentID"]);
-                attPts[sid] = attPts.GetValueOrDefault(sid) + AttendanceMarkOf(Text(reader["Attendance"]));
+                var key = (ToInt(reader["StudentID"]), Convert.ToDateTime(reader["AttDate"]).Date);
+                var have = attDays.GetValueOrDefault(key);
+                attDays[key] = (have.Sum + AttendanceMarkOf(Text(reader["Attendance"])), have.Count + 1);
             }
         }
+
+        foreach (var ((sid, _), day) in attDays)
+            attPts[sid] = attPts.GetValueOrDefault(sid) + Math.Min((decimal)MaxAttendanceMark, (decimal)day.Sum / day.Count);
 
         var dayCount = Math.Max(1, (to - from).Days + 1);
         var rows = new List<RankingRowDto>();
@@ -970,6 +997,21 @@ WHERE StudyOk = 1 AND ISNULL(StudyScore, 0) = 0
         return key.Equals("Abs", StringComparison.OrdinalIgnoreCase)
             || key.Equals("Late Abs", StringComparison.OrdinalIgnoreCase)
             || key.Equals("LateAbs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// One day's attendance from all of the student's records that day (one per schedule): the mark is the average of
+    /// the schedules' marks rounded to 0..4 (1 schedule Present = 4; 2 schedules both Present = 4; Present + Absent = 2;
+    /// Present + Late = 3), and the student counts as absent only when every record is absent.
+    /// </summary>
+    private static (string Attendance, int Mark, bool IsAbsent) DayAttendance(IReadOnlyList<string> records)
+    {
+        if (records.Count == 0)
+            return ("", 0, false);
+        var average = (decimal)records.Sum(AttendanceMarkOf) / records.Count;
+        var mark = Math.Clamp((int)Math.Round(average, MidpointRounding.AwayFromZero), 0, MaxAttendanceMark);
+        var label = string.Join("/", records.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+        return (label, mark, records.All(IsAbsentStatus));
     }
 
     private static int AttendanceMarkOf(string? status)

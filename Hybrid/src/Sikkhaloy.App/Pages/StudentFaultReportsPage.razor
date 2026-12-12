@@ -6,6 +6,7 @@
 @inject SyncEngine Sync
 @inject IJSRuntime JS
 @inject AgentPageDriver Driver
+@inject NavigationManager Nav
 
 @* শিক্ষার্থীর রিপোর্ট: the same dbo.Student_Fault reports as the student details tab ("স্টুডেন্ট রিপোর্ট"), the teacher
    portal and V2 — filter / print every student's reports and add one report, daily report rows, or a whole class at once. *@
@@ -14,13 +15,35 @@
         <div>
             <p class="sa-kicker">@Locale.T("srp.kicker")</p>
             <h1>@Locale.T("srp.title")</h1>
-            <p class="sa-lead">@Locale.T("srp.lead")</p>
+            <p class="sa-lead">@Locale.T(rankTab ? "hw.rankLead" : "srp.lead")</p>
         </div>
-        <div class="srp-head-acts">
-            <button type="button" class="fault-add" data-agent="sr-add" disabled="@(!booted || saving)" @onclick="() => OpenAddAsync(daily: false)">+ @Locale.T("report.addReport")</button>
-        </div>
+        @if (!rankTab)
+        {
+            <div class="srp-head-acts">
+                <button type="button" class="fault-add" data-agent="sr-add" disabled="@(!booted || saving)" @onclick="() => OpenAddAsync(daily: false)">+ @Locale.T("report.addReport")</button>
+            </div>
+        }
     </header>
 
+    @* two tabs: Student Rank (default, was the Homework Ranking page) and Other Reports (the Student_Fault report list) *@
+    <div class="srp-tabs no-print" role="tablist" aria-label="@Locale.T("srp.tabs")">
+        <button type="button" role="tab" class="srp-tab @(rankTab ? "is-on" : null)" aria-selected="@(rankTab ? "true" : "false")" @onclick="() => SetTab(true)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+            <span>@Locale.T("srp.tabRank")</span>
+        </button>
+        <button type="button" role="tab" class="srp-tab @(!rankTab ? "is-on" : null)" aria-selected="@(!rankTab ? "true" : "false")" data-agent="sr-tab-other" @onclick="() => SetTab(false)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+            <span>@Locale.T("srp.tabOther")</span>
+        </button>
+    </div>
+
+    @if (rankTab)
+    {
+        <StudentRankingTab />
+    }
+    else
+    {
+    <div class="srp-pane">
     @if (!string.IsNullOrWhiteSpace(error))
     {
         <div class="error no-print">@error</div>
@@ -152,6 +175,8 @@
                 </button>
             </div>
         }
+    }
+    </div>
     }
 </div>
 
@@ -533,6 +558,23 @@
     private const int PrintMax = 2000;
     private const int MaxRows = 30;
     private const int MaxChips = 40;
+
+    /// <summary>?tab=other opens "Other Reports"; anything else (no tab, ?tab=rank) opens "Student Rank".</summary>
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabQuery { get; set; }
+    private bool rankTab = true;
+
+    protected override void OnParametersSet()
+    {
+        rankTab = !string.Equals((TabQuery ?? "").Trim(), "other", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SetTab(bool rank)
+    {
+        if (rankTab == rank)
+            return;
+        rankTab = rank;
+        Nav.NavigateTo(rank ? "/students/reports?tab=rank" : "/students/reports?tab=other", replace: true);
+    }
 
     private ClassStructureDto? structure;
     private readonly List<SchoolClassDto> classes = [];
@@ -1390,6 +1432,7 @@
 
     private async Task<AgentStepResult> ApplyAgentStepAsync(AgentPageStep step)
     {
+        rankTab = false;   // the add form belongs to "Other Reports"
         popupText = null;
         confirmClose = false;
         if (step.Op != "new" && !showAdd)

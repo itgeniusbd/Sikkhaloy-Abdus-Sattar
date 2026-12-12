@@ -1,0 +1,477 @@
+@* "Student Rank" tab of /students/reports (was the Homework Ranking page): From / To date, class, auto-load, summary pills, rank table. *@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject ISyncApiClient Api
+@implements IDisposable
+
+<style>
+    .hwk-rank-page { display: block; min-width: 0; }
+    .rank-filter-card {
+        background: #fff;
+        border: 1px solid #e2ece7;
+        border-radius: 16px;
+        box-shadow: 0 6px 20px rgba(15, 61, 45, 0.06);
+        padding: 1rem 1.1rem;
+        margin-bottom: 0.9rem;
+    }
+    .rank-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 0.9rem; }
+    .rank-filter-card label.rank-field {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.32rem;
+        margin: 0;
+        flex: 0 1 190px;
+        min-width: 160px;
+    }
+    .rank-field > span {
+        display: block;
+        text-align: left;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #475569;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+    .rank-filter-card .rank-field input[type="date"],
+    .rank-filter-card .rank-field select {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        height: 42px;
+        min-height: 42px;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0 0.7rem;
+        border: 1px solid #d5e3dc;
+        border-radius: 10px;
+        background-color: #fff;
+        color: #0f172a;
+        font-size: 0.9rem;
+        font-weight: 600;
+        flex: none;
+        position: relative;
+        color-scheme: light;
+    }
+    .rank-filter-card .rank-field input[type="date"]:focus,
+    .rank-filter-card .rank-field select:focus {
+        outline: none;
+        border-color: #0f8a6a;
+        box-shadow: 0 0 0 3px rgba(15, 138, 106, 0.15);
+    }
+    .rank-filter-card .rank-field input[type="date"]::-webkit-calendar-picker-indicator {
+        position: static;
+        margin: 0 0 0 0.25rem;
+        padding: 2px;
+        cursor: pointer;
+        opacity: 0.7;
+    }
+    .rank-show-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        height: 42px;
+        min-height: 42px;
+        padding: 0 1.15rem;
+        border: 0;
+        border-radius: 10px;
+        background: linear-gradient(180deg, #0f8a6a, #0d7a5f);
+        color: #fff;
+        font-weight: 700;
+        font-size: 0.9rem;
+        white-space: nowrap;
+        cursor: pointer;
+        box-shadow: 0 6px 14px rgba(13, 122, 95, 0.25);
+    }
+    .rank-show-btn:disabled { opacity: 0.6; cursor: default; }
+    .rank-show-btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
+
+    .rank-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0 0 0.8rem; }
+    .rank-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.75rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        white-space: nowrap;
+        background: #f1f5f9;
+        color: #334155;
+        border: 1px solid #e2e8f0;
+    }
+    .rank-pill svg { width: 15px; height: 15px; flex: 0 0 auto; }
+    .rank-pill.is-date { background: #ecfdf5; color: #0d7a5f; border-color: #c7ecdd; }
+    .rank-pill.is-weight { background: #eff6ff; color: #1d4ed8; border-color: #d6e4fd; }
+    .rank-pill.is-count { background: #fff7ed; color: #b45309; border-color: #fde4c8; }
+
+    .rank-table-card {
+        background: #fff;
+        border: 1px solid #e2ece7;
+        border-radius: 16px;
+        box-shadow: 0 6px 20px rgba(15, 61, 45, 0.06);
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    .rank-table-card table.rank-table { width: 100%; min-width: 680px !important; border-collapse: separate; border-spacing: 0; font-size: 0.88rem; }
+    .rank-table thead th {
+        background: #f0f8f4;
+        color: #0d5f4a;
+        font-size: 0.76rem;
+        font-weight: 800;
+        text-align: left;
+        padding: 0.7rem 0.8rem;
+        border-bottom: 1px solid #dcebe3;
+        white-space: nowrap;
+    }
+    .rank-table tbody td { padding: 0.6rem 0.8rem; border-bottom: 1px solid #eef3f0; vertical-align: middle; color: #1e293b; }
+    .rank-table tbody tr:last-child td { border-bottom: 0; }
+    .rank-table tbody tr { transition: background-color 0.15s ease; }
+    .rank-table tbody tr:hover td { background: #f5fbf8; }
+    .rank-table tbody tr.is-me td { background: #ecfdf5; }
+    .rank-table th.num, .rank-table td.num { text-align: center; }
+    .rank-badge {
+        display: inline-grid;
+        place-items: center;
+        min-width: 32px;
+        height: 32px;
+        padding: 0 6px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.82rem;
+        background: #f1f5f9;
+        color: #64748b;
+        border: 1px solid #e2e8f0;
+    }
+    .rank-badge.is-1 { background: linear-gradient(180deg, #fde68a, #f6c344); color: #7a4b00; border-color: #eab308; box-shadow: 0 3px 8px rgba(234, 179, 8, 0.3); }
+    .rank-badge.is-2 { background: linear-gradient(180deg, #f1f5f9, #cbd5e1); color: #334155; border-color: #b6c2d1; box-shadow: 0 3px 8px rgba(100, 116, 139, 0.22); }
+    .rank-badge.is-3 { background: linear-gradient(180deg, #fcd9b8, #e3a06a); color: #6b3410; border-color: #d38b52; box-shadow: 0 3px 8px rgba(180, 100, 50, 0.25); }
+    .rank-code {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 0.15rem 0.5rem;
+        border-radius: 6px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+        white-space: nowrap;
+    }
+    .rank-name { font-weight: 700; color: #0f172a; }
+    .rank-class {
+        display: inline-block;
+        padding: 0.15rem 0.55rem;
+        border-radius: 999px;
+        background: #eef2ff;
+        color: #4338ca;
+        font-size: 0.76rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .score-pill {
+        display: inline-block;
+        min-width: 58px;
+        padding: 0.2rem 0.55rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .score-pill.is-high { background: #d1fae5; color: #047857; }
+    .score-pill.is-mid { background: #fef3c7; color: #b45309; }
+    .score-pill.is-low { background: #fee2e2; color: #b91c1c; }
+    .score-pill.is-zero { background: #f1f5f9; color: #64748b; }
+    .score-pill.is-total { font-weight: 900; font-size: 0.86rem; border: 1px solid transparent; }
+    .score-pill.is-total.is-high { border-color: #6ee7b7; }
+    .score-pill.is-total.is-mid { border-color: #fcd34d; }
+    .score-pill.is-total.is-low { border-color: #fca5a5; }
+    .hw-pill {
+        display: inline-block;
+        padding: 0.18rem 0.6rem;
+        border-radius: 999px;
+        background: #f0f9ff;
+        color: #0369a1;
+        border: 1px solid #d6ecfb;
+        font-size: 0.78rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .rank-state {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 1.1rem 1.2rem;
+        background: #fff;
+        border: 1px dashed #d5e3dc;
+        border-radius: 14px;
+        color: #64748b;
+        font-weight: 600;
+    }
+    .rank-spinner {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 2.5px solid #c7ecdd;
+        border-top-color: #0d7a5f;
+        animation: rank-spin 0.8s linear infinite;
+        flex: 0 0 auto;
+    }
+    @@keyframes rank-spin { to { transform: rotate(360deg); } }
+    @@media (max-width: 640px) {
+        .rank-filter-card label.rank-field { flex: 1 1 140px; }
+        .rank-show-btn { flex: 1 1 100%; }
+    }
+</style>
+
+<div class="hwk-rank-page">
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <p class="error">@error</p>
+    }
+
+    <div class="rank-filter-card no-print">
+        <div class="rank-filter-row">
+            <label class="rank-field">
+                <span>@Locale.T("hw.rankFrom")</span>
+                <input type="date" value="@fromDate.ToString("yyyy-MM-dd")" @onchange="OnFromChanged" disabled="@busy" />
+            </label>
+            <label class="rank-field">
+                <span>@Locale.T("hw.rankTo")</span>
+                <input type="date" value="@toDate.ToString("yyyy-MM-dd")" @onchange="OnToChanged" disabled="@busy" />
+            </label>
+            <label class="rank-field">
+                <span>@Locale.T("hw.rankClass")</span>
+                <select @bind="classId" @bind:after="LoadAsync" disabled="@busy">
+                    <option value="0">@Locale.T("hw.rankAllClasses")</option>
+                    @foreach (var c in classes)
+                    {
+                        <option value="@c.ClassID">@c.Name</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="rank-show-btn" disabled="@busy" @onclick="LoadAsync">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                <span>@Locale.T("srp.show")</span>
+            </button>
+        </div>
+    </div>
+
+    @if (board.Rows.Count > 0)
+    {
+        <div class="rank-meta">
+            <span class="rank-pill is-date">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5" /><path d="M3 9.5h18M8 3v3M16 3v3" /></svg>
+                <span>@RangeText</span>
+            </span>
+            <span class="rank-pill is-weight">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z" /></svg>
+                <span>@Locale.T("hw.weightHint")</span>
+            </span>
+            <span class="rank-pill is-count">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.4c2.1.8 3.5 2.8 3.5 5.6" /></svg>
+                <span>@(Locale.IsBengali ? $"মোট {ToBn(board.Rows.Count)} শিক্ষার্থী" : $"Total {board.Rows.Count} students")</span>
+            </span>
+            @if (classId > 0)
+            {
+                <span class="rank-pill">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z" /><path d="M4 19a2 2 0 0 1 2-2h14" /></svg>
+                    <span>@(classes.FirstOrDefault(x => x.ClassID == classId)?.Name ?? board.ClassName)</span>
+                </span>
+            }
+            else
+            {
+                <span class="rank-pill">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" /></svg>
+                    <span>@Locale.T("hw.rankAllClasses")</span>
+                </span>
+            }
+        </div>
+        <div class="rank-table-card">
+            <table class="mgrid rank-table">
+                <thead>
+                    <tr>
+                        <th class="num">#</th>
+                        <th>@Locale.T("srp.colId")</th>
+                        <th>@Locale.T("srp.colName")</th>
+                        @if (classId <= 0) { <th>@Locale.T("srp.colClass")</th> }
+                        <th class="num">@Locale.T("hw.scoreGuardian")</th>
+                        <th class="num">@Locale.T("hw.scoreInstitute")</th>
+                        <th class="num">@Locale.T("hw.scoreCombined")</th>
+                        <th class="num">@Locale.T("stu.homework")</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in board.Rows)
+                    {
+                        <tr class="@(row.IsMe ? "is-me" : null)">
+                            <td class="num"><span class="rank-badge @(row.Rank is >= 1 and <= 3 ? "is-" + row.Rank : null)">@row.Rank</span></td>
+                            <td><span class="rank-code">@row.StudentCode</span></td>
+                            <td><span class="rank-name">@row.StudentsName</span></td>
+                            @if (classId <= 0) { <td><span class="rank-class">@row.ClassName</span></td> }
+                            <td class="num"><span class="score-pill @ScoreClass(row.GuardianScore)">@row.GuardianScore.ToString("0.##")</span></td>
+                            <td class="num"><span class="score-pill @ScoreClass(row.InstituteScore)">@row.InstituteScore.ToString("0.##")</span></td>
+                            <td class="num"><span class="score-pill is-total @ScoreClass(row.CombinedScore)">@row.CombinedScore.ToString("0.##")</span></td>
+                            <td class="num"><span class="hw-pill">@row.HomeworkDone / @row.HomeworkTotal</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (busy || (!loaded && string.IsNullOrWhiteSpace(error)))
+    {
+        <div class="rank-state"><span class="rank-spinner" aria-hidden="true"></span><span>@(Locale.IsBengali ? "র‌্যাঙ্কিং লোড হচ্ছে..." : "Loading ranking...")</span></div>
+    }
+    else if (loaded)
+    {
+        <div class="rank-state"><span>@Locale.T("hw.rankEmpty")</span></div>
+    }
+</div>
+
+@code {
+    private readonly List<SchoolClassDto> classes = [];
+    private RankingBoardDto board = new();
+    private int classId;
+    private DateTime fromDate = DateTime.Today;
+    private DateTime toDate = DateTime.Today;
+    private bool busy, loaded;
+    private string? error;
+    private bool sessionHooked;
+    private bool pendingReload;
+    private int loadVersion;
+    private string loadedSessionKey = "";
+
+    private string SessionKey => $"{Session.Current?.SchoolID}:{Session.Current?.EducationYearID}:{(string.IsNullOrWhiteSpace(Session.AccessToken) ? 0 : 1)}";
+
+    private string RangeText => board.FromDate.Date == board.ToDate.Date
+        ? board.FromDate.ToString("d MMM yyyy")
+        : $"{board.FromDate:d MMM yyyy} – {board.ToDate:d MMM yyyy}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += OnSessionChanged;
+        sessionHooked = true;
+        await LoadInitialAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Safety net: if the first load could not run (e.g. session not ready yet), load once the page is on screen.
+        if (firstRender && !loaded && !busy && !string.IsNullOrWhiteSpace(Session.AccessToken))
+            await LoadInitialAsync();
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (SessionKey == loadedSessionKey && loaded)
+            return;
+        classes.Clear();
+        classId = 0;
+        loaded = false;
+        await LoadInitialAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadInitialAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        loadedSessionKey = SessionKey;
+        // Ranking does not wait for the class list: a slow/failed class-structure call must not hold back today's ranking.
+        var classesTask = LoadClassesAsync();
+        var rankingTask = LoadAsync();
+        await Task.WhenAll(classesTask, rankingTask);
+    }
+
+    private async Task LoadClassesAsync()
+    {
+        try
+        {
+            var structure = await Api.GetClassStructureAsync(Session.AccessToken);
+            classes.Clear();
+            classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
+        }
+        catch
+        {
+            // Keep "all classes"; the ranking itself is loaded separately.
+        }
+    }
+
+    private Task OnFromChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var d))
+            fromDate = d.Date;
+        if (toDate < fromDate)
+            toDate = fromDate;
+        return LoadAsync();
+    }
+
+    private Task OnToChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var d))
+            toDate = d.Date;
+        if (fromDate > toDate)
+            fromDate = toDate;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            pendingReload = true;
+            return;
+        }
+        error = null;
+        busy = true;
+        var version = ++loadVersion;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+                return;
+            var scope = classId > 0 ? "class" : "school";
+            var result = await Api.GetHomeworkRankingAsync(Session.AccessToken, scope, "day", classId, default, fromDate, toDate);
+            if (version == loadVersion)
+            {
+                board = result;
+                loaded = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+            if (pendingReload)
+            {
+                pendingReload = false;
+                await LoadAsync();
+            }
+        }
+    }
+
+    private static string ScoreClass(decimal score) =>
+        score <= 0 ? "is-zero" : score >= 80 ? "is-high" : score >= 50 ? "is-mid" : "is-low";
+
+    private static string ToBn(int n)
+    {
+        var s = n.ToString();
+        var chars = s.Select(ch => ch is >= '0' and <= '9' ? (char)('০' + (ch - '0')) : ch).ToArray();
+        return new string(chars);
+    }
+
+    public override void Dispose()
+    {
+        if (sessionHooked)
+        {
+            Session.Changed -= OnSessionChanged;
+            sessionHooked = false;
+        }
+        base.Dispose();
+    }
+}
