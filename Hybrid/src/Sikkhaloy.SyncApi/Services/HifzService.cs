@@ -529,7 +529,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             .ToList();
         var curPara = ClampOpt(request.CurrentPara, 1, 30);
         var curPage = ClampOpt(request.CurrentPage, 1, 20);
-        var curLine = ClampOpt(request.CurrentLine, 1, 20);
+        var curLine = ClampOpt(request.CurrentLine, 1, HifzFormat.LinesPerPage);
         if (curPara is int cp && paras.Contains(cp))
             return new HifzResult { Error = "চলমান পারা ইতিমধ্যে সম্পন্ন হিসেবে মার্ক করা যায় না।" };
 
@@ -617,6 +617,9 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         dto.CurrentPara = cursor.Para;
         dto.CurrentPage = cursor.Page;
         dto.CompletedParas = pos.CompleteParas;
+        dto.CompletedParaNos = pos.CoveredByPara.Where(kv => kv.Value >= HifzFormat.LinesPerPara).Select(kv => kv.Key).OrderBy(p => p).ToList();
+        dto.OpeningCurrentPara = pos.OpeningCurrentPara is >= 1 and <= 30 ? pos.OpeningCurrentPara : null;
+        dto.LastAmukhtaByPara = await LoadLastAmukhtaAsync(session, studentId, day, ct);
 
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
@@ -898,11 +901,13 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
             return i >= 0 && i < daily.Length ? daily[i] : null;
         }
 
+        var sabakRange = new Dictionary<int, (HifzDayPointDto Slot, HifzSabakDto Sabak)>();
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await using (var cmd = new SqlCommand(
             """
-            SELECT e.HifzEntryID, e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines,
+            SELECT e.HifzEntryID, e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines, s.SabakID,
+                   s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine,
                    sat.ParaNo, sat.Quality, e.Notes{reason}
             FROM dbo.Hifz_Daily_Entry AS e
             LEFT JOIN dbo.Hifz_Sabak AS s ON s.HifzEntryID = e.HifzEntryID
@@ -921,12 +926,16 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 var slot = Slot(((DateTime)r["EntryDate"]).Date);
                 if (slot is null) continue;
                 slot.SabakLines = Convert.ToInt32(r["Lines"]);
+                if (!r.IsDBNull(r.GetOrdinal("SabakID")))
+                    sabakRange[Convert.ToInt32(r["SabakID"])] = (slot, RangeSabak(r));
                 if (!r.IsDBNull(r.GetOrdinal("Quality")))
                     slot.SatQuality = r["Quality"]?.ToString();
                 ApplyReasons(r, slot);
                 slot.Notes = ReadReason(r, "Notes");
             }
         }
+
+        await RecountSabakLinesAsync(con, sabakRange, ct);
 
         await using (var pages = new SqlCommand(
             """
@@ -1061,12 +1070,14 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         SessionSnapshot session, int studentId, DateTime from, DateTime monthStart, DateTime monthEnd,
         SqlConnection con, CancellationToken ct)
     {
+        var extraRange = new Dictionary<int, (HifzDayPointDto Slot, HifzSabakDto Sabak)>();
         if (from >= monthStart)
             return [];
         var extra = new List<HifzDayPointDto>();
         await using var cmd = new SqlCommand(
             """
-            SELECT e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines, sat.Quality, e.Notes,
+            SELECT e.HifzEntryID, e.EntryDate, ISNULL(s.TotalLines, 0) AS Lines, s.SabakID,
+                   s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine, sat.Quality, e.Notes,
                    (SELECT COUNT(*) FROM dbo.Hifz_SatSabak_Page AS p
                     INNER JOIN dbo.Hifz_SatSabak AS x ON x.SatSabakID = p.SatSabakID
                     WHERE x.HifzEntryID = e.HifzEntryID) AS Pages,
@@ -1089,7 +1100,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
-            extra.Add(new HifzDayPointDto
+            var point = new HifzDayPointDto
             {
                 Date = ((DateTime)r["EntryDate"]).Date,
                 SabakLines = Convert.ToInt32(r["Lines"]),
@@ -1097,10 +1108,14 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 SatPages = r["Pages"] is DBNull ? 0 : Convert.ToInt32(r["Pages"]),
                 AmukhtaParas = r["Amukhta"] is DBNull ? 0 : Convert.ToDouble(r["Amukhta"]),
                 TilawatParas = SafeOrdinal(r, "Tilawat") is var to and >= 0 && !r.IsDBNull(to) ? Convert.ToDouble(r[to]) : 0
-            });
+            };
+            extra.Add(point);
+            if (!r.IsDBNull(r.GetOrdinal("SabakID")))
+                extraRange[Convert.ToInt32(r["SabakID"])] = (point, RangeSabak(r));
             ApplyReasons(r, extra[^1]);
             extra[^1].Notes = ReadReason(r, "Notes");
         }
+        await RecountSabakLinesAsync(con, extraRange, ct);
         return extra;
     }
 
@@ -1215,7 +1230,10 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 if (curP is >= 1 and <= 30)
                 {
                     pos.OpeningCurrentPara = curP.Value;
-                    var lines = (Math.Clamp(curPg ?? 1, 1, 20) - 1) * 20 + Math.Clamp(curL ?? 1, 1, 20);
+                    var rawLine = curL ?? 1;
+                    // Values saved with 20 lines per page: 10 = end of the first half, 20 = full page.
+                    var mappedLine = rawLine == 10 ? HifzFormat.LinesPerHalfPage : rawLine >= HifzFormat.LinesPerPage ? HifzFormat.LinesPerPage : rawLine;
+                    var lines = (Math.Clamp(curPg ?? 1, 1, 20) - 1) * HifzFormat.LinesPerPage + mappedLine;
                     if (lines > covered[curP.Value])
                         covered[curP.Value] = lines;
                 }
@@ -1276,7 +1294,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 {
                     if (page is < 1 or > 20 || para is < 1 or > 30)
                         continue;
-                    var endLines = (page - 1) * 20 + (portion == "FirstHalf" ? 10 : 20);
+                    var endLines = (page - 1) * HifzFormat.LinesPerPage + (portion == "FirstHalf" ? HifzFormat.LinesPerHalfPage : HifzFormat.LinesPerPage);
                     if (endLines > covered[para])
                         covered[para] = Math.Min(endLines, HifzFormat.LinesPerPara);
                     if (covered[para] >= HifzFormat.LinesPerPara)
@@ -1297,9 +1315,9 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 if (p < ep)
                     endLines = HifzFormat.LinesPerPara;
                 else
-                    endLines = (ePg - 1) * 20 + eL;
+                    endLines = (ePg - 1) * HifzFormat.LinesPerPage + Math.Clamp(eL, 1, HifzFormat.LinesPerPage);
                 if (p == sp && p == ep)
-                    endLines = Math.Max(endLines, (ePg - 1) * 20 + eL);
+                    endLines = Math.Max(endLines, (ePg - 1) * HifzFormat.LinesPerPage + Math.Clamp(eL, 1, HifzFormat.LinesPerPage));
                 if (endLines > covered[p])
                     covered[p] = Math.Min(endLines, HifzFormat.LinesPerPara);
                 if (covered[p] >= HifzFormat.LinesPerPara)
@@ -1542,6 +1560,8 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
                 s.Pages = HifzFormat.NormalizePages(s.Pages);
                 if (s.Pages.Count == 0)
                     s.Pages = HifzFormat.PagesFromRange(s.StartPara, s.StartPage, s.StartLine, s.EndPara, s.EndPage, s.EndLine);
+                if (s.Pages.Count > 0)
+                    s.TotalLines = HifzFormat.TotalPortionLines(s.Pages);
             }
 
             var satEntry = new Dictionary<int, int>();
@@ -1737,6 +1757,76 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         return string.Join(", ", parts);
     }
 
+
+    private static HifzSabakDto RangeSabak(SqlDataReader r) => new()
+    {
+        StartPara = r["StartPara"] is DBNull ? 0 : Convert.ToInt32(r["StartPara"]),
+        StartPage = r["StartPage"] is DBNull ? 0 : Convert.ToInt32(r["StartPage"]),
+        StartLine = r["StartLine"] is DBNull ? 0 : Convert.ToInt32(r["StartLine"]),
+        EndPara = r["EndPara"] is DBNull ? 0 : Convert.ToInt32(r["EndPara"]),
+        EndPage = r["EndPage"] is DBNull ? 0 : Convert.ToInt32(r["EndPage"]),
+        EndLine = r["EndLine"] is DBNull ? 0 : Convert.ToInt32(r["EndLine"])
+    };
+
+    /// <summary>
+    /// Recounts each day's sabak lines from its saved pages (or start/end range) with the current
+    /// 15-lines-per-page math, so rows saved earlier with 20 lines per page are counted correctly too.
+    /// </summary>
+    private async Task RecountSabakLinesAsync(
+        SqlConnection con, Dictionary<int, (HifzDayPointDto Slot, HifzSabakDto Sabak)> map, CancellationToken ct)
+    {
+        if (map.Count == 0)
+            return;
+        if (await HasSabakPagesAsync(con, null, ct))
+        {
+            await using var cmd = new SqlCommand(
+                "SELECT SabakID, PageNo, Portion FROM dbo.Hifz_Sabak_Page WHERE SabakID IN (" + string.Join(",", map.Keys) + ")", con);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                if (map.TryGetValue(Convert.ToInt32(r[0]), out var item))
+                    item.Sabak.Pages.Add(new HifzSabakPageDto { PageNo = Convert.ToInt32(r[1]), Portion = r[2]?.ToString() ?? "Full" });
+            }
+        }
+        foreach (var (slot, sabak) in map.Values)
+        {
+            var pages = HifzFormat.NormalizePages(sabak.Pages);
+            if (pages.Count == 0 && sabak.StartPara is >= 1 and <= 30)
+                pages = HifzFormat.PagesFromRange(sabak.StartPara, sabak.StartPage, sabak.StartLine, sabak.EndPara, sabak.EndPage, sabak.EndLine);
+            if (pages.Count > 0)
+                slot.SabakLines = HifzFormat.TotalPortionLines(pages);
+        }
+    }
+
+    private async Task<Dictionary<int, DateTime>> LoadLastAmukhtaAsync(SessionSnapshot session, int studentId, DateTime before, CancellationToken ct)
+    {
+        var map = new Dictionary<int, DateTime>();
+        if (session.SchoolID <= 0 || studentId <= 0)
+            return map;
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        await using var cmd = new SqlCommand(
+            """
+            SELECT rv.ParaNo, MAX(e.EntryDate) AS LastDate
+            FROM dbo.Hifz_Daily_Entry AS e
+            INNER JOIN dbo.Hifz_ParaRevision AS rv ON rv.HifzEntryID = e.HifzEntryID
+            WHERE e.SchoolID = @SchoolID AND e.StudentID = @StudentID
+              AND e.EntryDate < @Date AND rv.Kind = N'Amukhta'
+            GROUP BY rv.ParaNo
+            """, con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@StudentID", SqlDbType.Int).Value = studentId;
+        cmd.Parameters.Add("@Date", SqlDbType.Date).Value = before.Date;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var para = Convert.ToInt32(r[0]);
+            if (para is >= 1 and <= 30 && r[1] is not DBNull)
+                map[para] = Convert.ToDateTime(r[1]).Date;
+        }
+        return map;
+    }
+
     private async Task<bool> StudentInSchoolAsync(SessionSnapshot session, int studentId, CancellationToken ct)
     {
         await using var con = _connections.Create();
@@ -1825,6 +1915,8 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         }
         if (dto.Pages.Count == 0)
             dto.Pages = HifzFormat.PagesFromRange(dto.StartPara, dto.StartPage, dto.StartLine, dto.EndPara, dto.EndPage, dto.EndLine);
+        if (dto.Pages.Count > 0)
+            dto.TotalLines = HifzFormat.TotalPortionLines(dto.Pages);
     }
 
     private static HifzSabakDto ReadSabak(SqlDataReader r, int i = 0) => new()
@@ -1913,7 +2005,7 @@ VALUES (@SchoolID, @TeacherID, @By, SYSDATETIME())
         }
         if (!InRange(raw.StartPara, 1, 30) || !InRange(raw.EndPara, 1, 30)
             || !InRange(raw.StartPage, 1, 20) || !InRange(raw.EndPage, 1, 20)
-            || !InRange(raw.StartLine, 1, 20) || !InRange(raw.EndLine, 1, 20))
+            || !InRange(raw.StartLine, 1, HifzFormat.LinesPerPage) || !InRange(raw.EndLine, 1, HifzFormat.LinesPerPage))
             return null;
         var lines = HifzFormat.SabakLines(raw.StartPara, raw.StartPage, raw.StartLine, raw.EndPara, raw.EndPage, raw.EndLine);
         return new HifzSabakDto

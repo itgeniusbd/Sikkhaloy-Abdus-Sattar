@@ -174,6 +174,12 @@ public sealed class HifzEntryDto
     public int CurrentPara { get; set; }
     public int CurrentPage { get; set; }
     public int CompletedParas { get; set; }
+    /// <summary>Paras this student has fully memorized (opening setup + completed through daily sabak).</summary>
+    public List<int> CompletedParaNos { get; set; } = [];
+    /// <summary>The running para chosen in «পূর্বের হিফজ সেটআপ» (any order), if any.</summary>
+    public int? OpeningCurrentPara { get; set; }
+    /// <summary>Para -> last date (before the entry date) this student recited that para in Amukhta.</summary>
+    public Dictionary<int, DateTime> LastAmukhtaByPara { get; set; } = [];
 }
 
 public sealed class SaveHifzEntryRequest

@@ -728,3 +728,44 @@
 @media (max-width: 520px) {
   .hifz-cls-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Sabak para grid: previously memorized / completed paras (soft green) and the running para (amber). */
+.hifz-cell.is-memorized {
+  position: relative;
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+.hifz-cell.is-memorized::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+.hifz-cell.is-memorized.is-locked { cursor: not-allowed; opacity: 1; }
+.hifz-cell.is-running,
+.hifz-cell.is-running.is-memorized {
+  background: #f59e0b;
+  border-color: #b45309;
+  color: #1f2937;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px #fde68a;
+}
+
+/* Amukhta: last time this student recited the selected para */
+.hifz-amukhta-last { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.hifz-amukhta-last-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: 14px; border: 2px solid transparent;
+  font-size: 1.02rem; line-height: 1.4;
+}
+.hifz-amukhta-last-ico { flex: 0 0 auto; display: inline-flex; }
+.hifz-amukhta-last-txt b { font-weight: 800; }
+.hifz-amukhta-last-item.is-recent { background: #fff7ed; border-color: #fb923c; color: #9a3412; box-shadow: 0 4px 14px rgba(234, 88, 12, .14); }
+.hifz-amukhta-last-item.is-old { background: #f0fdfa; border-color: #5eead4; color: #115e59; }
+.hifz-amukhta-last-item.is-none { background: #f8fafc; border-color: #cbd5e1; color: #475569; }
+@media (max-width: 520px) { .hifz-amukhta-last-item { font-size: .95rem; padding: 10px 12px; } }

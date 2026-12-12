@@ -3,16 +3,16 @@ using System.Text.RegularExpressions;
 namespace Sikkhaloy.Shared.Hifz;
 
 /// <summary>
-/// Quran line math: 30 para × 20 pages × 20 lines = 12,000 lines.
+/// Quran line math: 30 para × 20 pages × 15 lines = 9,000 lines.
 /// <see cref="FormatParaPageLine"/> omits zero parts (590 → "১ পারা ৯ পৃষ্ঠা ১০ লাইন", 380 → "১৯ পৃষ্ঠা").
 /// </summary>
 public static class HifzFormat
 {
-    public const int LinesPerPage = 20;
+    public const int LinesPerPage = 15;
     public const int PagesPerPara = 20;
-    public const int LinesPerPara = 400;
+    public const int LinesPerPara = 300;
     public const int TotalParas = 30;
-    public const int TotalLines = 12_000;
+    public const int TotalLines = 9_000;
 
     public static int ToAbsolute(int para, int page, int line) =>
         (Math.Clamp(para, 1, TotalParas) - 1) * LinesPerPara
@@ -218,7 +218,8 @@ public static class HifzFormat
         return (from, to);
     }
 
-    public const int LinesPerHalfPage = 10;
+    /// <summary>First half = lines 1–7, second half = lines 8–15.</summary>
+    public const int LinesPerHalfPage = 7;
 
     public static bool IsPagePortion(string? portion) =>
         portion is "Full" or "FirstHalf" or "SecondHalf";
@@ -226,7 +227,8 @@ public static class HifzFormat
     public static int PortionLines(string? portion) => portion switch
     {
         "Full" => LinesPerPage,
-        "FirstHalf" or "SecondHalf" => LinesPerHalfPage,
+        "FirstHalf" => LinesPerHalfPage,
+        "SecondHalf" => LinesPerPage - LinesPerHalfPage,
         _ => 0
     };
 
@@ -249,8 +251,16 @@ public static class HifzFormat
             .OrderBy(p => p.PageNo)
             .ToList();
 
+    /// <summary>
+    /// Rows saved while a page counted 20 lines used line 10 as the end of the first half and line 11 as the
+    /// start of the second half. Map those markers onto the 15-line page (7 / 8) before reading the portion.
+    /// </summary>
+    private static (int Start, int End) MapLegacyLines(int startLine, int endLine) =>
+        (startLine == 11 ? LinesPerHalfPage + 1 : startLine, endLine == 10 ? LinesPerHalfPage : endLine);
+
     public static string? PortionFromLines(int startLine, int endLine)
     {
+        (startLine, endLine) = MapLegacyLines(startLine, endLine);
         var sl = Math.Clamp(startLine, 1, LinesPerPage);
         var el = Math.Clamp(endLine, 1, LinesPerPage);
         if (el < sl)

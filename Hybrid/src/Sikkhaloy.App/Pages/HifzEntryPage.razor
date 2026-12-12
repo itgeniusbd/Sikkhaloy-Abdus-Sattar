@@ -63,10 +63,13 @@
                         @for (var p = 1; p <= 30; p++)
                         {
                             var para = p;
+                            var running = sabakPara == para;
+                            var memorized = !running && memorizedParas.Contains(para);
                             <button type="button"
-                                    class="hifz-cell @(sabakPara == para ? "is-on" : null)"
+                                    class="hifz-cell @(running ? "is-running" : memorized ? "is-memorized" : null)"
                                     role="option"
-                                    aria-selected="@(sabakPara == para)"
+                                    aria-selected="@running"
+                                    title="@(memorized ? Locale.T("hifz.paraMemorized") : running ? Locale.T("hifz.paraRunning") : null)"
                                     @onclick="() => SetSabakPara(para)">
                                 @(Locale.IsBengali ? HifzFormat.ToBn(para) : para.ToString())
                             </button>
@@ -181,7 +184,32 @@
                             </button>
                         }
                     </div>
-                    @if (amukhtaFocus > 0)
+                    @if (amukhta.Count > 0)
+                    {
+                        <div class="hifz-amukhta-last" aria-live="polite">
+                            @foreach (var para in amukhta.Keys.OrderBy(p => p))
+                            {
+                                var last = LastAmukhta(para);
+                                var days = last is { } d0 ? (date.Date - d0.Date).Days : -1;
+                                var recent = last is not null && days <= 7;
+                                <div class="hifz-amukhta-last-item @(last is null ? "is-none" : recent ? "is-recent" : "is-old")">
+                                    <span class="hifz-amukhta-last-ico" aria-hidden="true">@ClockIco</span>
+                                    <span class="hifz-amukhta-last-txt">
+                                        <b>@(Locale.IsBengali ? $"পারা {HifzFormat.ToBn(para)}" : $"Para {para}")</b>
+                                        @if (last is { } d)
+                                        {
+                                            <span> — @Locale.T("hifz.amukhtaLastOn") @HifzFormat.FormatDay(d, Locale.IsBengali) (@DaysAgoText(days))</span>
+                                        }
+                                        else
+                                        {
+                                            <span> — @Locale.T("hifz.amukhtaNever")</span>
+                                        }
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    }
+                    @if (amukhtaFocus > 0 && amukhta.ContainsKey(amukhtaFocus))
                     {
                         <div class="hifz-q-row">
                             <span>@Locale.T("hifz.currentPara", Locale.IsBengali ? HifzFormat.ToBn(amukhtaFocus) : amukhtaFocus.ToString())</span>
@@ -303,7 +331,7 @@
                     var done = openingParas.Contains(para);
                     var on = openPara == para;
                     <button type="button"
-                            class="hifz-cell @(on ? "is-on" : null) @(done ? "is-locked" : null)"
+                            class="hifz-cell @(on ? "is-running" : null) @(done ? "is-memorized is-locked" : null)"
                             disabled="@done"
                             role="option"
                             aria-selected="@on"
@@ -451,6 +479,21 @@
     private bool satGiven = true;
     private string? noSatReason;
     private Dictionary<int, string> amukhta = new();
+    private Dictionary<int, DateTime> lastAmukhtaByPara = new();
+
+    private static readonly MarkupString ClockIco = (MarkupString)"""<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>""";
+
+    private DateTime? LastAmukhta(int para) =>
+        lastAmukhtaByPara.TryGetValue(para, out var d) && d.Date < date.Date ? d.Date : null;
+
+    private string DaysAgoText(int days)
+    {
+        if (days <= 0)
+            return Locale.T("hifz.amukhtaToday");
+        if (days == 1)
+            return Locale.T("hifz.amukhtaYesterday");
+        return Locale.T("hifz.amukhtaDaysAgo", Locale.IsBengali ? HifzFormat.ToBn(days) : days.ToString());
+    }
     private int amukhtaFocus;
     private bool amukhtaGiven = true;
     private string? noAmukhtaReason;
@@ -460,6 +503,7 @@
     private HashSet<int> sabina = [];
     private string notes = "";
     private HashSet<int> openingParas = [];
+    private HashSet<int> memorizedParas = [];
     private int? openPara;
     private Dictionary<int, string> openPages = new();
     private bool showOpenPages;
@@ -520,6 +564,8 @@
         {
             studentId = studentClassId = studentClassClassId = 0;
             openingParas = [];
+            memorizedParas = [];
+            lastAmukhtaByPara = new();
             return;
         }
         studentId = s.StudentID;
@@ -652,19 +698,21 @@
         return pages;
     }
 
+    // 15 lines per page: first half = lines 1–7, second half = lines 8–15.
     private static string? LineToPortion(int? line) => line switch
     {
-        >= 1 and <= 10 => "FirstHalf",
-        >= 11 and <= 19 => "SecondHalf",
-        20 => "Full",
+        10 => "FirstHalf", // saved earlier with 20 lines per page
+        >= 1 and <= HifzFormat.LinesPerHalfPage => "FirstHalf",
+        > HifzFormat.LinesPerHalfPage and < HifzFormat.LinesPerPage => "SecondHalf",
+        >= HifzFormat.LinesPerPage => "Full", // 20 = full page saved earlier
         _ => null
     };
 
     private static int? PortionToLine(string? portion) => portion switch
     {
-        "Full" => 20,
-        "FirstHalf" => 10,
-        "SecondHalf" => 20,
+        "Full" => HifzFormat.LinesPerPage,
+        "FirstHalf" => HifzFormat.LinesPerHalfPage,
+        "SecondHalf" => HifzFormat.LinesPerPage,
         _ => null
     };
 
@@ -680,7 +728,23 @@
         busy = true;
         try
         {
+            // Per student: forget the previous student's paras before loading this one.
+            memorizedParas = [];
+            lastAmukhtaByPara = new();
+            openingParas = [];
+            openPara = null;
+            openPages = new Dictionary<int, string>();
+            sabakPara = 0;
+            sabakPages = new Dictionary<int, string>();
+            lastSabak = null;
             var entry = await Api.GetHifzEntryAsync(Session.AccessToken, studentId, date);
+            var opening = await Api.GetHifzOpeningAsync(Session.AccessToken, studentId);
+            openingParas = opening.CompletedParas.ToHashSet();
+            openPara = opening.CurrentPara;
+            openPages = OpeningPagesFromCursor(opening.CurrentPage, opening.CurrentLine);
+            lastAmukhtaByPara = new Dictionary<int, DateTime>(entry.LastAmukhtaByPara);
+            memorizedParas = entry.CompletedParaNos.ToHashSet();
+            memorizedParas.UnionWith(openingParas);
             lastSabak = entry.LastSabak;
             notes = entry.Notes ?? "";
             cursorPara = entry.CurrentPara;
@@ -703,6 +767,14 @@
             {
                 ApplyNextFrom(last);
                 sabakQuality = "Uttam";
+            }
+            else if (opening.CurrentPara is >= 1 and <= 30)
+            {
+                // The running para chosen in the setup, from the top or from the bottom.
+                sabakPara = opening.CurrentPara.Value;
+                sabakPages = new Dictionary<int, string>();
+                sabakQuality = "Uttam";
+                lastHint = null;
             }
             else if (entry.CurrentPara > 0)
             {
@@ -763,10 +835,6 @@
             }
             sabina = entry.Revisions.Where(r => r.Kind == "Sabina").Select(r => r.ParaNo).ToHashSet();
 
-            var opening = await Api.GetHifzOpeningAsync(Session.AccessToken, studentId);
-            openingParas = opening.CompletedParas.ToHashSet();
-            openPara = opening.CurrentPara;
-            openPages = OpeningPagesFromCursor(opening.CurrentPage, opening.CurrentLine);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
         {
@@ -905,7 +973,7 @@
     private static (int Para, int Page, string? Portion) AfterLegacy(HifzSabakDto last)
     {
         var cur = HifzFormat.After(last.EndPara, last.EndPage, last.EndLine);
-        return (cur.Para, cur.Page, cur.Line > 10 ? "SecondHalf" : null);
+        return (cur.Para, cur.Page, cur.Line > HifzFormat.LinesPerHalfPage ? "SecondHalf" : null);
     }
 
     private void RefreshSatLimits()
