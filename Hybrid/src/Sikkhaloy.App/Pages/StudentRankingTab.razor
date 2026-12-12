@@ -120,7 +120,8 @@
         color: #0d5f4a;
         font-size: 0.76rem;
         font-weight: 800;
-        text-align: left;
+        text-align: center;
+        vertical-align: middle;
         padding: 0.7rem 0.8rem;
         border-bottom: 1px solid #dcebe3;
         white-space: nowrap;
@@ -130,7 +131,7 @@
     .rank-table tbody tr { transition: background-color 0.15s ease; }
     .rank-table tbody tr:hover td { background: #f5fbf8; }
     .rank-table tbody tr.is-me td { background: #ecfdf5; }
-    .rank-table th.num, .rank-table td.num { text-align: center; }
+    .rank-table th.num, .rank-table td.num, .rank-table tbody td { text-align: center; }
     .rank-badge {
         display: inline-grid;
         place-items: center;
@@ -297,10 +298,10 @@
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
                         @if (classId <= 0) { <th>@Locale.T("srp.colClass")</th> }
+                        <th class="num">@Locale.T("stu.homework")</th>
                         <th class="num">@Locale.T("hw.scoreGuardian") (@Fmt(board.MaxGuardianScore))</th>
                         <th class="num">@Locale.T("hw.scoreInstitute") (@Fmt(board.MaxInstituteScore))</th>
                         <th class="num">@Locale.T("hw.scoreCombined") (@Fmt(board.MaxTotalScore))</th>
-                        <th class="num">@Locale.T("stu.homework")</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -311,10 +312,10 @@
                             <td><span class="rank-code">@row.StudentCode</span></td>
                             <td><span class="rank-name">@row.StudentsName</span></td>
                             @if (classId <= 0) { <td><span class="rank-class">@row.ClassName</span></td> }
+                            <td class="num"><span class="hw-pill">@row.HomeworkDone / @row.HomeworkTotal</span></td>
                             <td class="num"><span class="score-pill @ScoreClass(row.GuardianScore, board.MaxGuardianScore)">@Fmt(row.GuardianScore)</span></td>
                             <td class="num"><span class="score-pill @ScoreClass(row.InstituteScore, board.MaxInstituteScore)">@Fmt(row.InstituteScore)</span></td>
                             <td class="num"><span class="score-pill is-total @ScoreClass(row.CombinedScore, board.MaxTotalScore)">@Fmt(row.CombinedScore)</span></td>
-                            <td class="num"><span class="hw-pill">@row.HomeworkDone / @row.HomeworkTotal</span></td>
                         </tr>
                     }
                 </tbody>
