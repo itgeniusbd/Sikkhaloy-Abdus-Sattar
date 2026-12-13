@@ -325,7 +325,7 @@ GROUP BY sc.ClassID
         ("ড্যাশবোর্ড", "/teacher", "dashboard home ড্যাশবোর্ড"),
         ("নম্বর ইনপুট", "/teacher/marks", "marks mark input exam result নম্বর মার্কস পরীক্ষা"),
         ("শিক্ষার্থী উপস্থিতি", "/teacher/student-attendance", "student attendance absent উপস্থিতি হাজিরা অনুপস্থিত"),
-        ("নোটিশ / হোমওয়ার্ক", "/teacher/notice", "notice homework নোটিশ হোমওয়ার্ক বাড়ির কাজ"),
+        ("হোমওয়ার্ক", "/teacher/homework", "homework হোমওয়ার্ক বাড়ির কাজ"),
         ("আমার উপস্থিতি", "/teacher/attendance", "my attendance আমার উপস্থিতি"),
         ("ক্লাস রুটিন", "/teacher/routine", "routine রুটিন"),
         ("শ্রেণি ও বিষয়", "/teacher/subjects", "subjects class বিষয় শ্রেণি"),

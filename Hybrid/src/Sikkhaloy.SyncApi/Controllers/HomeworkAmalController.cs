@@ -77,6 +77,14 @@ public sealed class HomeworkAmalController : ControllerBase
         return Ok(await _service.SaveInstituteSheetAsync(session, request, cancellationToken));
     }
 
+    /// <summary>Classes the caller may post homework for (teacher = only classes assigned in TecherSubject, Admin / Sub-Admin = all).</summary>
+    [HttpGet("my-homework-classes")]
+    public async Task<ActionResult<List<DailyAmalClassOptionDto>>> MyHomeworkClasses(CancellationToken cancellationToken)
+    {
+        var session = JwtTokenService.FromPrincipal(User);
+        return Ok(await _service.GetMyHomeworkClassesAsync(session, cancellationToken));
+    }
+
     /// <summary>Classes the caller may use in Daily Evaluation Entry (teacher = only assigned classes, Admin / Sub-Admin = all).</summary>
     [HttpGet("my-classes")]
     public async Task<ActionResult<List<DailyAmalClassOptionDto>>> MyClasses(CancellationToken cancellationToken)

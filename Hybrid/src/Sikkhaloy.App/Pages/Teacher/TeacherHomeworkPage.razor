@@ -18,15 +18,25 @@
         <p class="sp-empty" style="color:#b91c1c">@error</p>
     }
 
+    @if (classesLoaded && classes.Count == 0)
+    {
+        <div class="dat-empty" role="status">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>
+            <p>@Locale.T("hw.teacherNoAssign")</p>
+        </div>
+    }
+    else if (classesLoaded)
+    {
     <article class="tch-nt-card">
         <h2 class="tch-nt-sec">@Locale.T("stu.class")</h2>
+        @* One class at a time: subjects are loaded only for the class + subject pairs assigned to this teacher. *@
         <div class="tch-nt-classes">
             @foreach (var cls in classes)
             {
-                var on = selected.Contains(cls.Id);
+                var on = classId == cls.ClassID;
                 <label class="@(on ? "is-on" : null)">
-                    <input type="checkbox" checked="@on" @onchange="() => Toggle(cls.Id)" disabled="@busy" />
-                    <span>@cls.Name</span>
+                    <input type="radio" name="hwk-class" checked="@on" @onchange="() => SelectClassAsync(cls.ClassID)" disabled="@busy" />
+                    <span>@cls.ClassName</span>
                 </label>
             }
         </div>
@@ -35,7 +45,7 @@
     <article class="tch-nt-card">
         <h2 class="tch-nt-sec">@Locale.T("hw.subject")</h2>
         <label class="tch-nt-field">
-            <select @bind="subjectId" disabled="@busy">
+            <select @bind="subjectId" disabled="@(busy || classId <= 0)">
                 <option value="0">@Locale.T("hw.pickSubject")</option>
                 @foreach (var s in subjects)
                 {
@@ -43,7 +53,7 @@
                 }
             </select>
         </label>
-        @if (subjects.Count == 0 && selected.Count > 0)
+        @if (subjects.Count == 0 && classId > 0)
         {
             <p class="sp-empty">@Locale.T("hw.noSubjects")</p>
         }
@@ -71,6 +81,7 @@
             @(busy ? Locale.T("stu.loading") : Locale.T("att.submit"))
         </button>
     </div>
+    }
 
     @if (showHwOk)
     {
@@ -109,14 +120,14 @@
 }
 
 @code {
-    private readonly List<TeacherPortalOptionDto> classes = [];
-    private readonly HashSet<int> selected = [];
+    private readonly List<DailyAmalClassOptionDto> classes = [];
     private readonly List<HomeworkSubjectOptionDto> subjects = [];
     private readonly List<HomeworkAssignmentDto> subjectHomework = [];
     private string title = "", body = "";
+    private int classId;
     private int subjectId;
     private DateTime assignDate = DateTime.Today;
-    private bool showOld, showHwOk, busy, popupError;
+    private bool showOld, showHwOk, busy, popupError, classesLoaded;
     private string? error, popupText;
 
     protected override async Task OnInitializedAsync()
@@ -126,77 +137,64 @@
         {
             if (!string.IsNullOrWhiteSpace(Session.AccessToken))
             {
-                classes.AddRange(await Api.GetTeacherPortalClassesAsync(Session.AccessToken));
+                // Only classes where this teacher has an assigned subject (dbo.TecherSubject); no fallback.
+                classes.AddRange(await Api.GetMyHomeworkClassesAsync(Session.AccessToken));
                 subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken));
-            }
-        }
-        catch { }
-    }
-
-    private async Task Toggle(int id)
-    {
-        if (!selected.Add(id))
-            selected.Remove(id);
-        await RefreshSubjectsAsync();
-    }
-
-    private async Task RefreshSubjectsAsync()
-    {
-        subjects.Clear();
-        subjectId = 0;
-        if (selected.Count == 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
-        {
-            await InvokeAsync(StateHasChanged);
-            return;
-        }
-        try
-        {
-            subjects.AddRange(await Api.GetHomeworkSubjectsAsync(Session.AccessToken, selected.First()));
-            if (subjects.Count == 0)
-            {
-                var all = await Api.GetSubjectsAsync(Session.AccessToken);
-                subjects.AddRange(all.Select(x => new HomeworkSubjectOptionDto
-                {
-                    SubjectID = x.SubjectID,
-                    SubjectName = x.SubjectName
-                }));
             }
         }
         catch (Exception ex)
         {
             error = ex.Message;
         }
-        await InvokeAsync(StateHasChanged);
+        finally
+        {
+            classesLoaded = true;
+        }
+        if (classes.Count == 1)
+            await SelectClassAsync(classes[0].ClassID);
+    }
+
+    private async Task SelectClassAsync(int id)
+    {
+        classId = id;
+        subjects.Clear();
+        subjectId = 0;
+        if (classId <= 0 || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            subjects.AddRange(await Api.GetHomeworkSubjectsAsync(Session.AccessToken, classId));
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
     }
 
     private async Task SaveAsync()
     {
         showHwOk = false;
         error = popupText = null;
-        if (selected.Count == 0) { Show(Locale.T("sm.needClass"), true); return; }
-        if (subjectId <= 0) { Show(Locale.T("hw.needSubject"), true); return; }
+        if (classId <= 0 || !classes.Any(c => c.ClassID == classId)) { Show(Locale.T("sm.needClass"), true); return; }
+        if (subjectId <= 0 || !subjects.Any(s => s.SubjectID == subjectId)) { Show(Locale.T("hw.needSubject"), true); return; }
         if (string.IsNullOrWhiteSpace(body)) { Show(Locale.T("hw.needBody"), true); return; }
         busy = true;
         try
         {
-            foreach (var classId in selected.ToList())
+            var hw = await Api.SaveHomeworkAssignmentAsync(Session.AccessToken!, new SaveHomeworkAssignmentRequest
             {
-                var hw = await Api.SaveHomeworkAssignmentAsync(Session.AccessToken!, new SaveHomeworkAssignmentRequest
-                {
-                    ClassID = classId,
-                    SubjectID = subjectId,
-                    Title = string.IsNullOrWhiteSpace(title) ? "Homework" : title.Trim(),
-                    Body = body.Trim(),
-                    AssignDate = assignDate
-                });
-                if (!hw.Succeeded)
-                {
-                    Show(Locale.T(hw.Error ?? "si.failed"), true);
-                    return;
-                }
+                ClassID = classId,
+                SubjectID = subjectId,
+                Title = string.IsNullOrWhiteSpace(title) ? "Homework" : title.Trim(),
+                Body = body.Trim(),
+                AssignDate = assignDate
+            });
+            if (!hw.Succeeded)
+            {
+                Show(Locale.T(hw.Error ?? "si.failed"), true);
+                return;
             }
             title = body = "";
-            subjectId = 0;
             subjectHomework.Clear();
             subjectHomework.AddRange(await Api.GetHomeworkAssignmentsAsync(Session.AccessToken!));
             showHwOk = true;

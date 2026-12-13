@@ -173,6 +173,9 @@ public sealed class TeacherPortalController : ControllerBase
         [FromBody] SaveNoticeRequest request, CancellationToken cancellationToken)
     {
         var session = JwtTokenService.FromPrincipal(User);
+        // Notice posting is removed from the teacher portal (homework goes through homework-amal/assignments).
+        if (request is null || !request.IsHomeWork)
+            return Ok(new StudentInfoResult { Succeeded = false, Error = "auth.forbidden" });
         return Ok(await _portal.SaveNoticeAsync(session, request, cancellationToken));
     }
 

@@ -194,7 +194,6 @@ public static class AgentPageIndex
         new("/teacher", "Dashboard", "", "dashboard|home|ড্যাশবোর্ড|হোম", Access: AgentPageAccess.Teacher, TitleBn: "ড্যাশবোর্ড"),
         new("/teacher/marks", "Marks Input", "", "marks|mark input|exam marks|নম্বর|মার্কস|পরীক্ষার নম্বর|result input", Access: AgentPageAccess.Teacher, TitleBn: "নম্বর ইনপুট"),
         new("/teacher/student-attendance", "Student Attendance", "", "student attendance|hajira|উপস্থিতি|হাজিরা|অনুপস্থিত", Access: AgentPageAccess.Teacher, TitleBn: "শিক্ষার্থী উপস্থিতি"),
-        new("/teacher/notice", "Notice", "", "notice|নোটিশ", Access: AgentPageAccess.Teacher, TitleBn: "নোটিশ"),
         new("/teacher/homework", "Homework", "", "homework|হোমওয়ার্ক|বাড়ির কাজ", Access: AgentPageAccess.Teacher, TitleBn: "হোমওয়ার্ক"),
         new("/teacher/daily-amal", "Daily Evaluation Entry", "", "amal|akhlaq|evaluation|daily amal|আমল|আখলাক|মূল্যায়ন|দৈনিক আমল", Access: AgentPageAccess.Teacher, TitleBn: "দৈনিক মূল্যায়ন এন্ট্রি"),
         new("/teacher/attendance", "My Attendance", "", "my attendance|আমার উপস্থিতি|আমার হাজিরা", Access: AgentPageAccess.Teacher, TitleBn: "আমার উপস্থিতি"),

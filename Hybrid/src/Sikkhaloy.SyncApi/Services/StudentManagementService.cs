@@ -1011,6 +1011,9 @@ ORDER BY n.InsertDate DESC
     public async Task<StudentInfoResult> SaveNoticeAsync(
         SessionSnapshot session, SaveNoticeRequest? request, CancellationToken cancellationToken)
     {
+        // Teachers may no longer post class notices (also via the AI assistant); homework notices stay as before.
+        if (string.Equals(session.Role, "Teacher", StringComparison.OrdinalIgnoreCase) && request is not { IsHomeWork: true })
+            return Fail("auth.forbidden");
         var title = (request?.NoticeTitle ?? "").Trim();
         var classIds = (request?.ClassIDs ?? []).Where(x => x > 0).Distinct().ToList();
         if (title.Length == 0)

@@ -105,7 +105,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsTeacher) { Nav.NavigateTo(Session.HomePath, replace: true); return; }
+        // Notice posting is removed from the teacher portal: teachers are sent back to the teacher home.
+        Nav.NavigateTo(Session.HomePath, replace: true);
+        return;
         Driver.Attach(this);
         try
         {

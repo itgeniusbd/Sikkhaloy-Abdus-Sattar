@@ -50,35 +50,31 @@ public sealed class HomeworkAmalService
         await EnsureSchemaAsync(con, ct);
 
         var items = new List<HomeworkSubjectOptionDto>();
-        if (IsTeacher(session) && session.TeacherID > 0)
+        if (IsTeacher(session))
         {
-            try
-            {
-                await using var cmd = new SqlCommand("""
+            // Strict: only the subjects assigned to this teacher for this class in dbo.TecherSubject. No fallback.
+            if (session.TeacherID <= 0)
+                return items;
+            await using var tcmd = new SqlCommand("""
 SELECT DISTINCT s.SubjectID, ISNULL(s.SubjectName, N'') AS SubjectName
 FROM dbo.TecherSubject AS t
 INNER JOIN dbo.Subject AS s ON s.SubjectID = t.SubjectID AND s.SchoolID = t.SchoolID
 WHERE t.SchoolID = @SchoolID AND t.TeacherID = @TeacherID AND t.ClassID = @ClassID
 ORDER BY SubjectName
 """, con);
-                cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
-                cmd.Parameters.AddWithValue("@TeacherID", session.TeacherID);
-                cmd.Parameters.AddWithValue("@ClassID", classId);
-                await using var reader = await cmd.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                {
-                    items.Add(new HomeworkSubjectOptionDto
-                    {
-                        SubjectID = ToInt(reader["SubjectID"]),
-                        SubjectName = Text(reader["SubjectName"])
-                    });
-                }
-                if (items.Count > 0)
-                    return items;
-            }
-            catch (SqlException)
+            tcmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+            tcmd.Parameters.AddWithValue("@TeacherID", session.TeacherID);
+            tcmd.Parameters.AddWithValue("@ClassID", classId);
+            await using var tr = await tcmd.ExecuteReaderAsync(ct);
+            while (await tr.ReadAsync(ct))
             {
+                items.Add(new HomeworkSubjectOptionDto
+                {
+                    SubjectID = ToInt(tr["SubjectID"]),
+                    SubjectName = Text(tr["SubjectName"])
+                });
             }
+            return items;
         }
 
         try
@@ -136,6 +132,8 @@ ORDER BY SubjectName
     public async Task<List<HomeworkAssignmentDto>> ListAssignmentsAsync(
         SessionSnapshot session, int classId, DateTime? from, DateTime? to, CancellationToken ct)
     {
+        if (IsStudent(session) || (IsTeacher(session) && session.TeacherID <= 0))
+            return [];
         await using var con = _connections.Create();
         await con.OpenAsync(ct);
         await EnsureSchemaAsync(con, ct);
@@ -202,6 +200,10 @@ WHERE a.SchoolID = @SchoolID AND a.EducationYearID = @EducationYearID
 
         if (!await OwnsClassAsync(con, session.SchoolID, request.ClassID, ct))
             return HomeworkAmalResult.Fail("hw.needClass");
+
+        // Teacher: only a (class, subject) assigned to them in dbo.TecherSubject.
+        if (IsTeacher(session) && !await TeacherOwnsClassSubjectAsync(con, session, request.ClassID, request.SubjectID, ct))
+            return HomeworkAmalResult.Fail("hw.noSubjectAccess");
 
         await using var cmd = new SqlCommand("""
 INSERT INTO dbo.Hybrid_Homework_Assignment
@@ -689,6 +691,53 @@ ORDER BY ISNULL(SN, 2147483647), Class, ClassID
         while (await r.ReadAsync(ct))
             list.Add(new DailyAmalClassOptionDto { ClassID = r.GetInt32(0), ClassName = r.GetString(1) });
         return list;
+    }
+
+    /// <summary>Classes the caller may post homework for: Admin / Sub-Admin = all school classes; Teacher = distinct classes in dbo.TecherSubject (no fallback).</summary>
+    public async Task<List<DailyAmalClassOptionDto>> GetMyHomeworkClassesAsync(SessionSnapshot session, CancellationToken ct)
+    {
+        if (session.SchoolID <= 0)
+            return [];
+        await using var con = _connections.Create();
+        await con.OpenAsync(ct);
+        if (CanManageTeacherAccess(session))
+            return await LoadSchoolClassesAsync(con, session, ct);
+        if (!IsTeacher(session) || session.TeacherID <= 0)
+            return [];
+
+        var list = new List<DailyAmalClassOptionDto>();
+        await using var cmd = new SqlCommand("""
+SELECT c.ClassID, LTRIM(RTRIM(ISNULL(c.Class, N''))) AS ClassName
+FROM dbo.CreateClass AS c
+WHERE c.SchoolID = @SchoolID
+  AND EXISTS (
+      SELECT 1 FROM dbo.TecherSubject AS t
+      WHERE t.SchoolID = c.SchoolID AND t.ClassID = c.ClassID AND t.TeacherID = @TeacherID)
+ORDER BY ISNULL(c.SN, 2147483647), c.Class, c.ClassID
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new DailyAmalClassOptionDto { ClassID = r.GetInt32(0), ClassName = r.GetString(1) });
+        return list;
+    }
+
+    private static async Task<bool> TeacherOwnsClassSubjectAsync(
+        SqlConnection con, SessionSnapshot session, int classId, int subjectId, CancellationToken ct)
+    {
+        if (session.TeacherID <= 0 || classId <= 0 || subjectId <= 0)
+            return false;
+        await using var cmd = new SqlCommand("""
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM dbo.TecherSubject
+    WHERE SchoolID = @SchoolID AND TeacherID = @TeacherID AND ClassID = @ClassID AND SubjectID = @SubjectID) THEN 1 ELSE 0 END
+""", con);
+        cmd.Parameters.Add("@SchoolID", SqlDbType.Int).Value = session.SchoolID;
+        cmd.Parameters.Add("@TeacherID", SqlDbType.Int).Value = session.TeacherID;
+        cmd.Parameters.Add("@ClassID", SqlDbType.Int).Value = classId;
+        cmd.Parameters.Add("@SubjectID", SqlDbType.Int).Value = subjectId;
+        return ToInt(await cmd.ExecuteScalarAsync(ct)) == 1;
     }
 
     /// <summary>Classes the caller may use in Daily Evaluation Entry: Admin / Sub-Admin = all, Teacher = only assigned rows, anyone else = none.</summary>

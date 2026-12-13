@@ -228,7 +228,10 @@ WHERE SchoolID = @SchoolID AND StudentID IN ({string.Join(",", chunk.Select((_, 
     {
         var p = JsonSerializer.Deserialize<NoticePayload>(json, AgentStore.Json) ?? new NoticePayload();
         var teacher = AgentPermissionGuard.IsTeacherUser(s);
-        plan.Route = teacher ? "/teacher/notice" : AgentPermissionGuard.RouteNotice;
+        // Notice posting is removed from the teacher portal; teacher homework is entered on /teacher/homework.
+        if (teacher && !p.IsHomework)
+            return "শিক্ষক পোর্টাল থেকে নোটিশ দেওয়া বন্ধ করা হয়েছে।";
+        plan.Route = teacher ? "/teacher/homework" : AgentPermissionGuard.RouteNotice;
         if (!teacher && !await _guard.HasRouteAsync(s, plan.Route, ct))
             return "নোটিশ পেজের অনুমতি আপনার নেই।";
         if (p.ClassIds.Count == 0)

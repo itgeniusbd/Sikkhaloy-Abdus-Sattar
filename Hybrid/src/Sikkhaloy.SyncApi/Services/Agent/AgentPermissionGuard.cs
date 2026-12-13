@@ -152,7 +152,7 @@ public sealed class AgentPermissionGuard
     private static bool CanTeacherUseTool(string toolName) => toolName switch
     {
         AgentToolNames.ListClasses => true,
-        AgentToolNames.DraftNotice => true,
+        AgentToolNames.DraftNotice => false,   // notice posting is removed from the teacher portal
         AgentToolNames.DraftHomework => true,
         AgentToolNames.MarksOptions => true,   // TeacherPortalService limits to own TecherSubject class + subject
         AgentToolNames.DraftMarks => true,

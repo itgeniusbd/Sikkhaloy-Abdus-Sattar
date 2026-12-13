@@ -271,6 +271,7 @@ public interface ISyncApiClient
     Task<HomeworkAmalResult> SaveInstituteDailySheetAsync(
         string accessToken, SaveInstituteDailyRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DailyAmalClassOptionDto>> GetDailyAmalMyClassesAsync(string accessToken, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DailyAmalClassOptionDto>> GetMyHomeworkClassesAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<DailyAmalTeacherAccessDto> GetDailyAmalTeacherAccessAsync(string accessToken, CancellationToken cancellationToken = default);
     Task<HomeworkAmalResult> SaveDailyAmalTeacherAccessAsync(
         string accessToken, SaveDailyAmalTeacherAccessRequest request, CancellationToken cancellationToken = default);
@@ -2865,6 +2866,10 @@ public sealed class SyncApiClient : ISyncApiClient
     public Task<IReadOnlyList<DailyAmalClassOptionDto>> GetDailyAmalMyClassesAsync(
         string accessToken, CancellationToken cancellationToken = default) =>
         GetListAsync<DailyAmalClassOptionDto>(accessToken, "api/sync/homework-amal/my-classes", cancellationToken);
+
+    public Task<IReadOnlyList<DailyAmalClassOptionDto>> GetMyHomeworkClassesAsync(
+        string accessToken, CancellationToken cancellationToken = default) =>
+        GetListAsync<DailyAmalClassOptionDto>(accessToken, "api/sync/homework-amal/my-homework-classes", cancellationToken);
 
     public Task<DailyAmalTeacherAccessDto> GetDailyAmalTeacherAccessAsync(
         string accessToken, CancellationToken cancellationToken = default) =>
