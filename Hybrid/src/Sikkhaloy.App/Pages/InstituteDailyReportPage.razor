@@ -87,29 +87,39 @@
 
     @if (sheet.Students.Count > 0)
     {
-        <div class="hwk-bulk no-print">
-            <span class="muted">@Locale.T("hw.bulkStudy")</span>
-            @foreach (var level in Levels)
-            {
-                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllStudy(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(MarkOf(level))</b></button>
-            }
-            <span class="muted hwk-bulk-gap">@Locale.T("hw.bulkAkhlaq")</span>
-            @foreach (var level in Levels)
-            {
-                <button type="button" class="hwk-rate-btn @LevelClass(level)" disabled="@busy" @onclick="() => MarkAllAkhlaq(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(MarkOf(level))</b></button>
-            }
-        </div>
-
         <div class="sj-grid">
             <table class="mgrid hwk-inst-grid">
                 <thead>
-                    <tr>
+                    @* Bulk ("all tick") row: each group sits directly above its own column. *@
+                    <tr class="hwk-bulk-row no-print">
+                        <th colspan="4" class="hwk-bulk-blank"></th>
+                        <th class="col-study hwk-bulk-cell">
+                            <div class="hwk-bulk-in">
+                                <span class="hwk-bulk-lbl">@Locale.T("hw.bulkStudy")</span>
+                                @foreach (var level in Levels)
+                                {
+                                    <button type="button" class="hwk-rate-btn hwk-bulk-btn @LevelClass(level) @(ActiveBulkStudyLevel == level ? "is-on" : null)" disabled="@busy" @onclick="() => MarkAllStudy(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(MarkOf(level))</b></button>
+                                }
+                            </div>
+                        </th>
+                        <th class="col-amal hwk-bulk-cell">
+                            <div class="hwk-bulk-in">
+                                <span class="hwk-bulk-lbl">@Locale.T("hw.bulkAkhlaq")</span>
+                                @foreach (var level in Levels)
+                                {
+                                    <button type="button" class="hwk-rate-btn hwk-bulk-btn @LevelClass(level) @(ActiveBulkAkhlaqLevel == level ? "is-on" : null)" disabled="@busy" @onclick="() => MarkAllAkhlaq(level)">@Locale.T(LevelKey(level))<b class="hwk-rate-mk">@Num(MarkOf(level))</b></button>
+                                }
+                            </div>
+                        </th>
+                        <th colspan="2" class="hwk-bulk-blank"></th>
+                    </tr>
+                    <tr class="hwk-head-row">
                         <th>@Locale.T("srp.colRoll")</th>
                         <th>@Locale.T("srp.colId")</th>
                         <th>@Locale.T("srp.colName")</th>
-                        <th>@Locale.T("hw.attCol") (@Num(MaxMark))</th>
-                        <th>@Locale.T("hw.studyOk") (@Num(MaxMark))</th>
-                        <th>@Locale.T("hw.akhlaq") (@Num(MaxMark))</th>
+                        <th class="col-att">@Locale.T("hw.attCol") (@Num(MaxMark))</th>
+                        <th class="col-study">@Locale.T("hw.studyOk") (@Num(MaxMark))</th>
+                        <th class="col-amal">@Locale.T("hw.akhlaq") (@Num(MaxMark))</th>
                         <th class="hwk-total-col">@Locale.T("hw.totalCol", Num(MaxTotal))</th>
                         <th>@Locale.T("hw.note")</th>
                     </tr>
@@ -122,13 +132,13 @@
                             <td>@row.RollNo</td>
                             <td>@row.StudentCode</td>
                             <td>@row.StudentsName</td>
-                            <td>
+                            <td class="col-att">
                                 <span class="hwk-att @AttClass(row)">
                                     <span class="hwk-att-pill">@AttLabel(row)</span>
                                     <span class="hwk-att-mk">@Locale.T("hw.attMarkOf", Num(row.AttendanceMark), Num(MaxMark))</span>
                                 </span>
                             </td>
-                            <td>
+                            <td class="col-study">
                                 @if (HifzAuto(row))
                                 {
                                     <div class="hwk-hifz-auto" title="@HifzBreakdown(row)">
@@ -149,7 +159,7 @@
                                     }
                                 </div>
                             </td>
-                            <td>
+                            <td class="col-amal">
                                 <div class="hwk-rate" role="group" aria-label="@Locale.T("hw.akhlaq")">
                                     @foreach (var level in Levels)
                                     {
@@ -188,6 +198,76 @@
     .hwk-hifz-pill { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.78rem; font-weight: 800; white-space: nowrap; }
     .hwk-hifz-pill svg { width: 13px; height: 13px; flex: 0 0 auto; }
     .hwk-hifz-break { font-size: 0.7rem; color: #64748b; white-space: nowrap; }
+
+    /* Daily Evaluation Entry table polish: bulk row above each column, light bold header, pastel column tints. */
+    .hwk-inst-page .hwk-inst-grid thead th {
+        text-align: center !important;
+        vertical-align: middle !important;
+    }
+    .hwk-inst-page .hwk-inst-grid thead tr.hwk-head-row th {
+        background: #eef3f6;
+        color: #0f293a;
+        font-weight: 800;
+        font-size: 0.9rem;
+        padding: 13px 12px;
+        border-bottom: 2px solid #cbd5e1;
+        white-space: nowrap;
+    }
+    .hwk-inst-page .hwk-inst-grid thead tr.hwk-bulk-row th {
+        background: #f8fafc;
+        color: #334155;
+        padding: 7px 8px;
+        border-bottom: 1px solid #e2e8f0;
+        font-weight: 700;
+    }
+    .hwk-inst-page .hwk-inst-grid thead tr.hwk-bulk-row th.hwk-bulk-blank { background: #f8fafc; }
+    .hwk-inst-page .hwk-bulk-in {
+        display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 0.3rem;
+        white-space: nowrap;
+    }
+    .hwk-inst-page .hwk-bulk-lbl { font-size: 0.76rem; font-weight: 800; white-space: nowrap; margin-right: 0.15rem; }
+
+    /* Pastel columns */
+    .hwk-inst-page .hwk-inst-grid thead th.col-att { background: #e6f7ef; color: #0f5132; border-left: 1px solid #ccebd9; border-right: 1px solid #ccebd9; }
+    .hwk-inst-page .hwk-inst-grid tbody td.col-att { background: #f5fcf8; border-left: 1px solid #dcf2e6; border-right: 1px solid #dcf2e6; text-align: center; }
+    .hwk-inst-page .hwk-inst-grid tbody td.col-att .hwk-att { align-items: center; }
+    .hwk-inst-page .hwk-inst-grid thead th.col-study { background: #e8f2ff; color: #1e40af; border-left: 1px solid #c9dffb; border-right: 1px solid #c9dffb; }
+    .hwk-inst-page .hwk-inst-grid tbody td.col-study { background: #f6faff; border-left: 1px solid #ddeafe; border-right: 1px solid #ddeafe; }
+    .hwk-inst-page .hwk-inst-grid thead th.col-amal { background: #f6ebfb; color: #6b21a8; border-left: 1px solid #e4ccf0; border-right: 1px solid #e4ccf0; }
+    .hwk-inst-page .hwk-inst-grid tbody td.col-amal { background: #fcf7fe; border-left: 1px solid #f0dff7; border-right: 1px solid #f0dff7; }
+    .hwk-inst-page .hwk-inst-grid tbody td.col-study .hwk-rate,
+    .hwk-inst-page .hwk-inst-grid tbody td.col-amal .hwk-rate { justify-content: center; }
+    .hwk-inst-page .hwk-inst-grid tbody tr.is-absent td.col-att,
+    .hwk-inst-page .hwk-inst-grid tbody tr.is-absent td.col-study,
+    .hwk-inst-page .hwk-inst-grid tbody tr.is-absent td.col-amal { background: #fef2f2; }
+
+    /* Premium bulk ("all tick") pills, level-tinted; the level shared by every present student is solid. */
+    .hwk-inst-page .hwk-bulk-btn {
+        border-radius: 999px;
+        padding: 0.26rem 0.6rem;
+        font-size: 0.74rem;
+        font-weight: 800;
+        white-space: nowrap;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .hwk-inst-page .hwk-bulk-btn.is-vbad { background: #fff1f2; border-color: #fecdd3; color: #be123c; }
+    .hwk-inst-page .hwk-bulk-btn.is-bad { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+    .hwk-inst-page .hwk-bulk-btn.is-avg { background: #f0f9ff; border-color: #bae6fd; color: #0369a1; }
+    .hwk-inst-page .hwk-bulk-btn.is-good { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+    .hwk-inst-page .hwk-bulk-btn.is-vbad:hover:not(:disabled) { background: #ffe4e6; }
+    .hwk-inst-page .hwk-bulk-btn.is-bad:hover:not(:disabled) { background: #fef3c7; }
+    .hwk-inst-page .hwk-bulk-btn.is-avg:hover:not(:disabled) { background: #e0f2fe; }
+    .hwk-inst-page .hwk-bulk-btn.is-good:hover:not(:disabled) { background: #d1fae5; }
+    .hwk-inst-page .hwk-bulk-btn .hwk-rate-mk { background: rgba(255, 255, 255, 0.85); color: inherit; }
+    .hwk-inst-page .hwk-bulk-btn.is-vbad.is-on { background: #e11d48; border-color: #be123c; color: #fff; box-shadow: 0 2px 6px rgba(225, 29, 72, 0.35); }
+    .hwk-inst-page .hwk-bulk-btn.is-bad.is-on { background: #d97706; border-color: #b45309; color: #fff; box-shadow: 0 2px 6px rgba(217, 119, 6, 0.35); }
+    .hwk-inst-page .hwk-bulk-btn.is-avg.is-on { background: #0284c7; border-color: #0369a1; color: #fff; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35); }
+    .hwk-inst-page .hwk-bulk-btn.is-good.is-on { background: #059669; border-color: #047857; color: #fff; box-shadow: 0 2px 6px rgba(5, 150, 105, 0.35); }
+    .hwk-inst-page .hwk-bulk-btn.is-on .hwk-rate-mk { background: rgba(255, 255, 255, 0.28); color: #fff; }
+    @@media (max-width: 900px) {
+        .hwk-inst-page .hwk-bulk-in { flex-wrap: wrap; }
+    }
 </style>
 
 @if (!string.IsNullOrWhiteSpace(popupText))
@@ -275,6 +355,21 @@
         {
             busy = false;
         }
+    }
+
+    /// <summary>Level shared by every non-absent student for studies, otherwise 0 (no bulk button highlighted).</summary>
+    private int ActiveBulkStudyLevel => ActiveBulkLevel(r => r.StudyScore);
+
+    /// <summary>Level shared by every non-absent student for amal, otherwise 0.</summary>
+    private int ActiveBulkAkhlaqLevel => ActiveBulkLevel(r => r.AkhlaqScore);
+
+    private int ActiveBulkLevel(Func<InstituteDailyRowDto, int> score)
+    {
+        var rows = sheet.Students.Where(x => !x.IsAbsent).ToList();
+        if (rows.Count == 0)
+            return 0;
+        var first = score(rows[0]);
+        return first is >= 1 and <= MaxLevel && rows.All(x => score(x) == first) ? first : 0;
     }
 
     private void MarkAllLevel(int level)
