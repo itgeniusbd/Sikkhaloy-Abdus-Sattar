@@ -1,3 +1,4 @@
+.qrs-hero { display: none; }
 /* QR card attendance scanner (qr-scan.js): the scan page and the gate tablet QR mode. One screen, no inner scroll: the camera takes
    what is left above the "attendance done" belt; status, result and the start button float on the camera. */
 .qrs { --ok: #12805c; --dup: #1565c0; --warn: #b26a00; --bad: #c62828; --ink: #10222b; --glass: rgba(12, 24, 30, .42);
@@ -277,4 +278,49 @@ body.qrk #top.tv, body.qrk #status.tv, body.qrk #recentCard.tv, body.qrk #waves.
     body.qrk #status .qrs-res-i:empty { display: none; }
     body.qrk #status .qrs-res.is-dup .qrs-res-t { color: #93c5fd; } body.qrk #status .qrs-res.is-warn .qrs-res-t { color: #fcd34d; } body.qrk #status .qrs-res.is-bad .qrs-res-t { color: #fca5a5; }
     body.qrk #status .qrs-res-ic { width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); }
+
+    /* v7: scan result = the person's photo big over the whole camera panel, status badge on the photo, title / name / class-roll / schedule-time below it */
+    .qrs-hero[hidden] { display: none !important; }
+    body.qrk .qrs-hero:not([hidden]) { position: absolute; inset: calc(var(--u) * 1.1); z-index: 5; display: flex; flex-direction: column; gap: calc(var(--u) * 0.7);
+        padding: calc(var(--u) * 0.8); border-radius: calc(var(--r) * 0.7); overflow: hidden; color: #fff;
+        background: radial-gradient(70% 90% at 50% 30%, #0f6b5a 0%, #073b3a 55%, #03181d 100%); animation: qrs-hero-in .28s ease-out; }
+    @keyframes qrs-hero-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+    body.qrk .qrs-hero-ph { position: relative; flex: 1 1 0; min-height: 0; border-radius: calc(var(--u) * 1.4); overflow: hidden;
+        display: grid; place-items: center; border: calc(var(--u) * 0.28) solid #ffffffd9; box-shadow: 0 0 0 calc(var(--u) * 0.25) #0004, 0 calc(var(--u) * 0.6) calc(var(--u) * 1.8) #0008;
+        background: linear-gradient(160deg, #1f7a5a, #0b4a3a); }
+    body.qrk .qrs-hero.is-dup .qrs-hero-ph { background: linear-gradient(160deg, #1d6fa3, #0a3f63); }
+    body.qrk .qrs-hero.is-warn .qrs-hero-ph { background: linear-gradient(160deg, #b7791f, #6b4509); }
+    body.qrk .qrs-hero.is-bad .qrs-hero-ph { background: linear-gradient(160deg, #b33a3a, #5f1414); }
+    body.qrk .qrs-hero-ph img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: center 28%; display: block; }
+    body.qrk .qrs-hero-ph img.qrs-hero-bg { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; filter: blur(calc(var(--u) * 1.6)) brightness(.55) saturate(1.1); transform: scale(1.12); }
+    body.qrk .qrs-hero-ini { font-size: calc(var(--u) * 11); font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 calc(var(--u) * 0.3) calc(var(--u) * 1) #0006; }
+    body.qrk .qrs-hero-bd { position: absolute; right: calc(var(--u) * 1.2); bottom: calc(var(--u) * 1.2); width: calc(var(--u) * 7); height: calc(var(--u) * 7);
+        border-radius: 50%; display: grid; place-items: center; background: #16a34a; border: calc(var(--u) * 0.35) solid #fff; box-shadow: 0 calc(var(--u) * 0.4) calc(var(--u) * 1.4) #0009; }
+    body.qrk .qrs-hero.is-dup .qrs-hero-bd { background: #1d7fd1; }
+    body.qrk .qrs-hero.is-warn .qrs-hero-bd { background: #d97706; }
+    body.qrk .qrs-hero.is-bad .qrs-hero-bd { background: #dc2626; }
+    body.qrk .qrs-hero-bd svg { width: 62%; height: 62%; fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+    body.qrk .qrs-hero-tx { flex: none; text-align: center; line-height: 1.15; padding: 0 calc(var(--u) * 1); min-width: 0; }
+    body.qrk .qrs-hero-tx p { margin: 0; }
+    body.qrk .qrs-hero-t { font-size: calc(var(--u) * 1.7); font-weight: 800; color: #6ee7b7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    body.qrk .qrs-hero.is-dup .qrs-hero-t { color: #93c5fd; }
+    body.qrk .qrs-hero.is-warn .qrs-hero-t { color: #fcd34d; }
+    body.qrk .qrs-hero.is-bad .qrs-hero-t { color: #fca5a5; }
+    body.qrk .qrs-hero-n { display: block; font-size: calc(var(--u) * 3); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    body.qrk .qrs-hero-l { display: flex; justify-content: center; gap: calc(var(--u) * 0.8); font-size: calc(var(--u) * 1.7); color: #e6fff3; white-space: nowrap; overflow: hidden; }
+    body.qrk .qrs-hero-l span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    body.qrk .qrs-hero-l i { font-style: normal; opacity: .7; }
+    /* photo fills the whole panel; the text sits on a gradient over its lower part, the badge at the top-right corner of the photo */
+    body.qrk .qrs-hero:not([hidden]) { padding: calc(var(--u) * 0.6); }
+    body.qrk .qrs-hero-ph { position: absolute; inset: calc(var(--u) * 0.6); flex: none; }
+    body.qrk .qrs-hero-ph::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+        background: linear-gradient(180deg, transparent 42%, #02141a99 62%, #02141af2 100%); }
+    body.qrk .qrs-hero-bd { z-index: 3; top: calc(var(--u) * 1.2); bottom: auto; }
+    body.qrk .qrs-hero-tx { position: absolute; left: 0; right: 0; bottom: calc(var(--u) * 1.4); z-index: 3; text-shadow: 0 1px 3px #000a; }
+    body.qrk .qrs-hero-ph img:not(.qrs-hero-bg) { left: 50%; right: auto; width: auto; max-width: 100%; transform: translateX(-50%); object-fit: contain; object-position: center; }
+    body.qrk .qrs-hero-ph img.qrs-hero-bg { display: block; }
+    /* the big photo carries the result: no second check over it, and the right bar keeps its prompt instead of repeating the small card */
+    body.qrk .qrs-cam:has(.qrs-hero:not([hidden])) .qrs-big { display: none; }
+    body.qrk:has(.qrs-hero:not([hidden])) #status .qrs-res { display: none; }
+    body.qrk #status:has(.qrs-res:not([hidden])):has(.qrs-hero:not([hidden])) .qrs-hint { display: flex; }
 }

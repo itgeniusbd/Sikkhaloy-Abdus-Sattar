@@ -180,6 +180,7 @@ export async function mount(root, opts) {
     <span class="qrs-res-ic"></span>
   </div>
   <div class="qrs-big" data-k="big" aria-hidden="true"></div>
+  <div class="qrs-hero" data-k="hero" hidden aria-hidden="true"></div>
   <p class="qrs-msg" data-k="msg" hidden></p>
   <p class="qrs-hint">${esc(T('j.hint'))}</p>
   <button type="button" class="qrs-go" data-a="toggle"></button>
@@ -260,7 +261,7 @@ export async function mount(root, opts) {
             void big.offsetWidth; big.classList.add('is-show', 'is-' + tone);
         }
         root.classList.remove('flash-ok', 'flash-bad', 'flash-warn', 'flash-dup'); void root.offsetWidth; root.classList.add('flash-' + tone);
-        st.resultTimer = setTimeout(() => { el.hidden = true; big.className = 'qrs-big'; }, RESULT_MS);
+        st.resultTimer = setTimeout(() => { el.hidden = true; big.className = 'qrs-big'; const hero = $('hero'); if (hero) { hero.hidden = true; hero.innerHTML = ''; } }, RESULT_MS);
         // the person's real photo: asked once per person, then kept (initials meanwhile / when there is none)
         if (person && opts.photo && !photoOf(person) && navigator.onLine) {
             const key = person.t + ':' + person.id;
@@ -271,11 +272,33 @@ export async function mount(root, opts) {
                     if (!url) return;
                     st.photos.set(key, url);
                     if (!el.hidden && el.dataset.key === key) el.querySelector('.qrs-res-ph').innerHTML = avatar(person);
+                    const hero = $('hero'); if (hero && !hero.hidden && hero.dataset.key === key) hero.querySelector('.qrs-hero-ph').innerHTML = heroPhoto(person) + hero.querySelector('.qrs-hero-bd').outerHTML;
                     renderRecent();
                 }, () => st.photoAsked.delete(key));
             }
         }
         el.dataset.key = person ? person.t + ':' + person.id : '';
+        showHero(tone, title, person, info, msg);
+    }
+
+    // landscape gate display: the scanned person's photo big over the whole camera panel (the photo is what should be noticed), the status badge on it,
+    // title / name / class-roll / schedule and time below it; large initials on a coloured ground when there is no photo. Hidden outside landscape by CSS.
+    const LANDSCAPE = matchMedia('(orientation: landscape) and (min-aspect-ratio: 5/4) and (min-width: 560px)');
+    function heroPhoto(person) {
+        const url = photoOf(person);
+        return url ? `<img class="qrs-hero-bg" alt="" src="${esc(url)}"><img alt="" src="${esc(url)}">` : `<span class="qrs-hero-ini">${esc(initials(person && person.name))}</span>`;
+    }
+    function showHero(tone, title, person, info, msg) {
+        const hero = $('hero');
+        if (!hero) return;
+        if (!person || !document.body.classList.contains('qrk') || !LANDSCAPE.matches) { hero.hidden = true; hero.innerHTML = ''; return; }
+        const icon = tone === 'ok' || tone === 'dup' ? ICON.ok : tone === 'bad' ? ICON.bad : ICON.warn;
+        hero.className = 'qrs-hero is-' + tone;
+        hero.innerHTML = `<div class="qrs-hero-ph">${heroPhoto(person)}<span class="qrs-hero-bd">${icon}</span></div>`
+            + `<div class="qrs-hero-tx"><p class="qrs-hero-t">${esc(title)}</p><strong class="qrs-hero-n">${esc(person.name || ('#' + person.id))}</strong>`
+            + `<p class="qrs-hero-l">${info ? `<span>${esc(info)}</span>` : ''}${info && msg ? '<i>\u00b7</i>' : ''}${msg ? `<span>${esc(msg)}</span>` : ''}</p></div>`;
+        hero.dataset.key = person.t + ':' + person.id;
+        hero.hidden = false;
     }
 
     // ---------------------------------------------------------------- "attendance done today" slider
