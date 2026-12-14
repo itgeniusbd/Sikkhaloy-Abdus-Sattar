@@ -1305,7 +1305,7 @@ function updateClock() {
         el.clockHm.textContent = get('hour') + ':' + get('minute');
         el.clockSec.textContent = ':' + get('second');
         el.clockAp.textContent = get('dayPeriod');
-        el.date.textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^([^,]+,)\s+/, '$1\n');
+        el.date.textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^([^,]+),\s+/, '$1\n');
     } catch {
         el.clockHm.textContent = now.toTimeString().slice(0, 5);
         el.clockSec.textContent = ':' + now.toTimeString().slice(6, 8);

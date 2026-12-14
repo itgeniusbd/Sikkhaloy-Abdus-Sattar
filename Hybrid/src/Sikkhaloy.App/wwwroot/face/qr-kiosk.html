@@ -6,13 +6,48 @@
     <meta name="theme-color" content="#0d6e6e" />
     <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
     <title>QR gate attendance</title>
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=4" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=17" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=5" />
 </head>
 <body class="qrk">
-<div class="qrk-wrap">
+<div class="qrk-wrap" id="app">
+    <!-- landscape / TV only: soft green waves along the bottom edge and the top corners (colours follow the theme variables) -->
+    <svg id="waves" class="tv" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="wg1" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:var(--b1)"/><stop offset="1" style="stop-color:var(--b3)"/></linearGradient>
+            <linearGradient id="wg2" x1="1" x2="0" y1="0" y2="0"><stop offset="0" style="stop-color:var(--b2)"/><stop offset="1" style="stop-color:var(--b3)"/></linearGradient>
+        </defs>
+        <path d="M0 0H430C340 46 210 24 128 112C74 170 40 226 0 258Z" fill="url(#wg1)" opacity=".16"/>
+        <path d="M0 0H250C190 34 110 30 62 86C30 124 14 160 0 180Z" fill="url(#wg1)" opacity=".22"/>
+        <path d="M1600 0H1170C1260 46 1390 24 1472 112C1526 170 1560 226 1600 258Z" fill="url(#wg2)" opacity=".16"/>
+        <path d="M1600 0H1350C1410 34 1490 30 1538 86C1570 124 1586 160 1600 180Z" fill="url(#wg2)" opacity=".22"/>
+        <path d="M0 826C260 770 520 880 820 836S1330 770 1600 820V900H0Z" fill="url(#wg2)" opacity=".28"/>
+        <path d="M0 852C300 806 560 896 900 858S1380 812 1600 846V900H0Z" fill="url(#wg1)" opacity=".5"/>
+        <path d="M0 878C320 846 640 900 1000 876S1420 850 1600 872V900H0Z" fill="url(#wg1)"/>
+    </svg>
+
+    <!-- landscape / TV only: the face kiosk's header (logo, name, status row, buttons, clock box); qr-kiosk-layout.js moves the scanner's own chips and buttons into it -->
+    <header id="top" class="tv qrk-head">
+        <div id="brand">
+            <img id="logo" alt="" hidden decoding="async" />
+            <div id="school">গেট হাজিরা</div>
+        </div>
+        <div id="timebox">
+            <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
+            <div id="date"></div>
+        </div>
+        <div id="chips"></div>
+        <span id="tools">
+            <a id="qrModeBtn" href="/attendance/gate-kiosk" aria-label="Face mode" title="Face"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.9-4 3.8-6 7.5-6s6.6 2 7.5 6"/></svg></a>
+        </span>
+    </header>
+    <!-- landscape / TV only: right side, the prompt / result of the scanner -->
+    <section id="status" class="tv qrk-status"></section>
+    <!-- landscape / TV only: right side, the recent card (title + count) -->
+    <section id="recentCard" class="tv qrk-side"></section>
     <header class="qrk-top">
         <h1 id="title">QR</h1>
-        <span class="qrk-clock" id="clock"></span>
+        <span class="qrk-clock" id="qrkClock"></span>
         <a href="/attendance/gate-kiosk" id="faceLink"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.9-4 3.8-6 7.5-6s6.6 2 7.5 6"/></svg><span></span></a>
     </header>
     <div id="err" class="qrk-err" hidden></div>
@@ -20,7 +55,7 @@
 </div>
 <script type="module">
     // Gate tablet QR mode: the same device token as the face kiosk (made on /attendance/face-devices), cards instead of faces.
-    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=4';
+    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=5';
     import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
     const TOKEN_KEY = 'face.kiosk.token';
     const params = new URLSearchParams(location.search);
@@ -35,7 +70,7 @@
     document.documentElement.lang = lang;
     document.getElementById('title').textContent = TX.title;
     document.querySelector('#faceLink span').textContent = TX.face;
-    const clock = () => { const d = new Date(); let h = d.getHours(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; document.getElementById('clock').textContent = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`; };
+    const clock = () => { const d = new Date(); let h = d.getHours(); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; document.getElementById('qrkClock').textContent = `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`; };
     clock(); setInterval(clock, 15000);
 
     async function api(path, method = 'GET', body = null, timeout = 25000) {
@@ -79,5 +114,6 @@
         document.addEventListener('click', () => { }, { once: true });
     }
 </script>
+<script type="module" src="/_content/Sikkhaloy.App/face/qr-kiosk-layout.js?v=1"></script>
 </body>
 </html>
