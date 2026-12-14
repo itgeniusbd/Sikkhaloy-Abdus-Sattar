@@ -504,7 +504,7 @@ WHERE SchoolID = @SchoolID AND ClientPunchId = @Id
             {
                 "Pre" => $"{o.Name} — হাজির ✔ ({time})",
                 "Late" => $"{o.Name} — দেরিতে এসেছেন ({time})",
-                _ => $"{o.Name} — অনেক দেরিতে হাজির ({time})"
+                _ => $"{o.Name} — লেট অ্যাবসেন্ট ({time})"
             };
         return new FacePunchResult
         {

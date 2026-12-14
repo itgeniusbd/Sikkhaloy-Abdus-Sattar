@@ -42,8 +42,88 @@ function arrange() {
     for (const s of ['.qrs-hint', '.qrs-cam > .qrs-msg', '.qrs-res']) { const n = root.querySelector(s) || status.querySelector(s); if (n) move(n, status); }
     // right card: the recent heading with its count
     const rh = root.querySelector('.qrs-rh') || side.querySelector('.qrs-rh');
-    if (rh) move(rh, side);
+    if (rh && rh.parentElement !== side) { move(rh, side); side.prepend(rh); }
+    // bottom strip: the face kiosk's label block and arrows around the belt
+    const belt = root.querySelector('.qrs-belt');
+    if (belt && !belt.querySelector('#stripLabel')) {
+        belt.insertAdjacentHTML('afterbegin', STRIP_LABEL + ARROW_PREV);
+        belt.insertAdjacentHTML('beforeend', ARROW_NEXT);
+        belt.querySelector('#recPrev').addEventListener('click', () => nudge(belt, -1));
+        belt.querySelector('#recNext').addEventListener('click', () => nudge(belt, 1));
+    }
+    summary();
 }
+
+// ---- bottom strip label + arrows (landscape only; removed again in portrait so the shared scanner markup is untouched)
+const STRIP_LABEL = '<div id="stripLabel" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.4 6-5.4s5.4 1.8 6 5.4"/><circle cx="17.2" cy="9" r="2.4"/><path d="M17.5 14.4c2.2.2 3.6 1.7 4 4.6"/></svg><span>' + (lang === 'en' ? 'Recent attendance' : 'সাম্প্রতিক হাজিরা') + '</span></div>';
+const ARROW_PREV = '<button id="recPrev" class="arrow" type="button" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>';
+const ARROW_NEXT = '<button id="recNext" class="arrow" type="button" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>';
+const savedRestore = restore;
+restore = function () {
+    savedRestore();
+    for (const n of document.querySelectorAll('.qrs-belt > #stripLabel, .qrs-belt > #recPrev, .qrs-belt > #recNext')) n.remove();
+};
+// arrows: jump the moving belt forward / back by about two cards (negative delay shifts a CSS animation)
+function nudge(belt, dir) {
+    const track = belt.querySelector('.qrs-track');
+    if (!track || !belt.classList.contains('is-moving')) return;
+    const card = track.querySelector('.qrs-rc');
+    const step = card ? card.getBoundingClientRect().width * 2 : 200;
+    const half = track.scrollWidth / 2 || 1;
+    const dur = parseFloat(getComputedStyle(track).animationDuration) || 30;
+    const cur = parseFloat(track.style.animationDelay) || 0;
+    let next = cur - dir * (step / half) * dur;
+    next = ((next % dur) + dur) % dur - dur;          // keep it negative so the loop stays seamless
+    track.style.animationDelay = next.toFixed(3) + 's';
+}
+
+// ---- right card: status summary of today's scans (the QR kiosk has no schedule select or filters)
+const SUM = [
+    ['is-ok', 'fp', 'উপস্থিত', 'Present'],
+    ['is-bad', 'fa', 'অনুপস্থিত', 'Absent'],
+    ['is-warn', 'fl2', 'দেরি', 'Late'],
+    ['is-exit', 'fla', 'বের হয়েছে', 'Exit']
+];
+function summary() {
+    const box = document.getElementById('qrkSummary');
+    if (!box) return;
+    const cards = [...scanner.querySelectorAll('.qrs-track .qrs-rc:not([aria-hidden])')];
+    const bn = n => digits(String(n));
+    if (!box.children.length) {
+        box.innerHTML = '<div class="qrk-sum-row">' + SUM.map(([cls, fc, b, e]) =>
+            '<span class="fchip ' + fc + ' ' + cls + '"><i></i><span class="fl">' + (lang === 'en' ? e : b) + '</span><b class="fn">০</b></span>').join('') + '</div>';
+    }
+    SUM.forEach(([cls], i) => { box.children[0].children[i].querySelector('.fn').textContent = bn(cards.filter(c => c.classList.contains(cls)).length); });
+}
+
+// ---- header: battery (Battery Status API, hidden where the browser has none) and the live dot
+async function battery() {
+    const node = document.getElementById('chipBat');
+    try {
+        if (!node || typeof navigator.getBattery !== 'function') return;
+        const api = await navigator.getBattery();
+        const upd = () => {
+            const pct = Math.round(api.level * 100), charging = !!api.charging;
+            node.hidden = false;
+            node.classList.toggle("chg", charging);
+            node.classList.toggle('warn', !charging && pct <= 30 && pct > 15);
+            node.classList.toggle('bad', !charging && pct <= 15);
+            node.querySelector('.t').textContent = digits(String(pct)) + '%';
+            node.querySelector('.lvl')?.setAttribute('width', (api.level > 0 ? Math.max(1.2, 13.4 * api.level) : 0).toFixed(2));
+        };
+        api.addEventListener('levelchange', upd); api.addEventListener('chargingchange', upd);
+        upd();
+    } catch { /* no battery chip */ }
+}
+battery();
+function live() {
+    const root = scanner.querySelector('.qrs');
+    const chip = document.getElementById('chipLive');
+    if (chip) chip.classList.toggle('is-off', !(root && root.classList.contains('is-running')) || !navigator.onLine);
+}
+live();
+setInterval(live, 2000);
+new MutationObserver(summary).observe(scanner, { childList: true, subtree: true });
 
 // ---- header text: institution name + logo kept by the face kiosk, clock and date
 function brand() {

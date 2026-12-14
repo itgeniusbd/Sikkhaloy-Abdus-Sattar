@@ -7,7 +7,7 @@
     <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
     <title>QR gate attendance</title>
     <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=17" />
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=5" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=7" />
 </head>
 <body class="qrk">
 <div class="qrk-wrap" id="app">
@@ -36,7 +36,10 @@
             <div id="clock"><span id="clockHm">--:--</span><span id="clockSec">:--</span><span id="clockAp"></span></div>
             <div id="date"></div>
         </div>
-        <div id="chips"></div>
+        <div id="chips">
+            <span id="chipBat" class="chip bat" hidden role="status"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="1.8" y="6.3" width="17.4" height="11.4" rx="2.6"/><path class="nub" d="M21.7 10.3v3.4"/><rect class="lvl" x="3.7" y="8.2" width="13.4" height="7.6" rx="1.2"/><path class="bolt" d="M11.9 8.3l-3 4.2h3.1l-2.3 3.5"/></svg><span class="t"></span></span>
+            <span id="chipLive" class="live"><i aria-hidden="true"></i><span class="t">লাইভ</span></span>
+        </div>
         <span id="tools">
             <a id="qrModeBtn" href="/attendance/gate-kiosk" aria-label="Face mode" title="Face"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.9-4 3.8-6 7.5-6s6.6 2 7.5 6"/></svg></a>
         </span>
@@ -44,7 +47,9 @@
     <!-- landscape / TV only: right side, the prompt / result of the scanner -->
     <section id="status" class="tv qrk-status"></section>
     <!-- landscape / TV only: right side, the recent card (title + count) -->
-    <section id="recentCard" class="tv qrk-side"></section>
+    <section id="recentCard" class="tv qrk-side">
+        <div id="qrkSummary" class="qrk-sum" aria-hidden="true"></div>
+    </section>
     <header class="qrk-top">
         <h1 id="title">QR</h1>
         <span class="qrk-clock" id="qrkClock"></span>
@@ -55,7 +60,7 @@
 </div>
 <script type="module">
     // Gate tablet QR mode: the same device token as the face kiosk (made on /attendance/face-devices), cards instead of faces.
-    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=5';
+    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=6';
     import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
     const TOKEN_KEY = 'face.kiosk.token';
     const params = new URLSearchParams(location.search);
@@ -114,6 +119,6 @@
         document.addEventListener('click', () => { }, { once: true });
     }
 </script>
-<script type="module" src="/_content/Sikkhaloy.App/face/qr-kiosk-layout.js?v=1"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/qr-kiosk-layout.js?v=2"></script>
 </body>
 </html>

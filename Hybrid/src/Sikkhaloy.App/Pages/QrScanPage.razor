@@ -28,7 +28,7 @@
         try
         {
             self = DotNetObjectReference.Create(this);
-            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-scan.js?v=4");
+            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-scan.js?v=6");
             var about = new { title = Locale.T("qr.page.scan"), body = Locale.T("qr.page.sub"), extra = Locale.T("qr.page.kiosk") };
             await module.InvokeVoidAsync("mountPage", root, self, Locale.Code, about);
         }

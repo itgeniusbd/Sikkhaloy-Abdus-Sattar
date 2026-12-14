@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=16';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=17';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=4';
 import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
 
