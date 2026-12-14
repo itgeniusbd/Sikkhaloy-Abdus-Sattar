@@ -2,7 +2,7 @@
 // Static page (no Blazor circuit). Talks to /face-api/kiosk/* (same origin) with the device token.
 // Offline: punches wait in IndexedDB and are sent later; the server clock decides the time (see PunchAsync).
 import * as core from '/_content/Sikkhaloy.App/face/face-core.js?v=4';
-import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=15';
+import { t, tIn, has, setLang, getLang } from '/_content/Sikkhaloy.App/face/kiosk-i18n.js?v=16';
 import { createVoice } from '/_content/Sikkhaloy.App/face/kiosk-voice.js?v=4';
 import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
 
@@ -1126,6 +1126,12 @@ function recentCard(x) {
     nm.className = 'nm';
     nm.textContent = x.name;
     card.append(ph, nm);
+    if (x.info) {                              // landscape / TV layout: the class / role line under the name
+        const inf = document.createElement('div');
+        inf.className = 'inf';
+        inf.textContent = x.info;
+        card.append(inf);
+    }
     // the schedule, as small text, only when the school has more than one (a single schedule says nothing)
     const schName = x.schName || (st.rsched.find(s => s.id === x.sch) || {}).name || '';
     if (schName && st.rsched.length > 1) {
@@ -1192,6 +1198,8 @@ function renderRecent(toStart) {
     } else {
         for (const x of list) el.belt.append(recentCard(x));
     }
+    const note = document.getElementById('recNote');          // landscape / TV layout: the empty-state pill in the filters card
+    if (note) { const none = el.belt.querySelector('.recEmpty'); note.hidden = !none; note.textContent = none ? none.textContent : ''; }
     if (toStart) mq.off = 0;                 // a new punch is at the front: show it from the start
     layoutMarquee();
     if (list.some(x => x.fresh)) setTimeout(() => list.forEach(x => { x.fresh = false; }), 1800);
@@ -1297,7 +1305,7 @@ function updateClock() {
         el.clockHm.textContent = get('hour') + ':' + get('minute');
         el.clockSec.textContent = ':' + get('second');
         el.clockAp.textContent = get('dayPeriod');
-        el.date.textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        el.date.textContent = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^([^,]+,)\s+/, '$1\n');
     } catch {
         el.clockHm.textContent = now.toTimeString().slice(0, 5);
         el.clockSec.textContent = ':' + now.toTimeString().slice(6, 8);
