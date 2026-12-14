@@ -40,7 +40,7 @@ public sealed class AgentVoiceService
         var options = _voice.Options;
         if (!options.Enabled || s.SchoolID <= 0)
             return Browser(result, "off");
-        var (provider, voiceId) = await ChooseAsync(s.SchoolID, options, ct);
+        var (provider, voiceId, normal) = await ChooseAsync(s.SchoolID, options, ct);
         if (provider is null)
             return Browser(result, "off");
         var parts = BanglaSpeech.Split(result.SpeechText, Math.Max(20, options.MaxChars));
@@ -50,23 +50,54 @@ public sealed class AgentVoiceService
             parts = parts.Take(MaxParts).ToList();
         if (!await _voice.HasCreditAsync(s.SchoolID, provider, parts.Sum(p => p.Length), ct))
         {
-            if (!options.IsReady(FaceVoiceProviders.VoiceStudio))
+            var (normalProvider, normalVoice) = options.NormalVoice();
+            if (normalProvider is null)
                 return Browser(result, "nocredit");
-            provider = FaceVoiceProviders.VoiceStudio;
-            voiceId = "";
+            provider = normalProvider;
+            voiceId = normalVoice;
+            normal = true;
             result.Fallback = true;
         }
+        var clips = new List<(byte[] Audio, string ContentType, bool Fallback)>();
+        var failure = "";
         foreach (var part in parts)
         {
             var audio = await _voice.SpeakAsync(s.SchoolID, provider, voiceId, part, "bn", true, ct, "agent");
             if (!audio.Ok || audio.Audio is not { Length: > 0 })
             {
-                _log.LogInformation("AI voice reply: provider {Provider} failed ({Error}); the browser speaks instead.", provider, audio.Error);
-                return Browser(result, audio.Error ?? "failed");
+                failure = audio.Error ?? "failed";
+                clips.Clear();
+                break;
             }
-            result.Parts.Add(Convert.ToBase64String(audio.Audio));
-            result.ContentType = audio.ContentType;
-            result.Fallback |= audio.Fallback;
+            clips.Add((audio.Audio, audio.ContentType, audio.Fallback));
+        }
+        // The free Azure voice failed (quota / 429, key, timeout, ...): the whole reply is made again with VoiceStudio / Piper, so it never mixes two voices.
+        if (failure.Length > 0 && normal && provider == FaceVoiceProviders.Azure && options.IsReady(FaceVoiceProviders.VoiceStudio))
+        {
+            _log.LogInformation("AI voice reply: the free Azure voice failed ({Error}); VoiceStudio / Piper speaks instead.", failure);
+            failure = "";
+            foreach (var part in parts)
+            {
+                var audio = await _voice.SpeakAsync(s.SchoolID, FaceVoiceProviders.VoiceStudio, "", part, "bn", true, ct, "agent");
+                if (!audio.Ok || audio.Audio is not { Length: > 0 })
+                {
+                    failure = audio.Error ?? "failed";
+                    break;
+                }
+                clips.Add((audio.Audio, audio.ContentType, audio.Fallback));
+            }
+            provider = FaceVoiceProviders.VoiceStudio;
+        }
+        if (failure.Length > 0)
+        {
+            _log.LogInformation("AI voice reply: provider {Provider} failed ({Error}); the browser speaks instead.", provider, failure);
+            return Browser(result, failure);
+        }
+        foreach (var clip in clips)
+        {
+            result.Parts.Add(Convert.ToBase64String(clip.Audio));
+            result.ContentType = clip.ContentType;
+            result.Fallback |= clip.Fallback;
         }
         result.Succeeded = true;
         result.Provider = provider;
@@ -82,7 +113,8 @@ public sealed class AgentVoiceService
         return r;
     }
 
-    private async Task<(string? Provider, string VoiceId)> ChooseAsync(int schoolId, FaceVoiceOptions options, CancellationToken ct)
+    /// <summary>Normal = the server's free voice was picked (not the school's own choice): Azure bn-BD-PradeepNeural when Azure is set up, else VoiceStudio / Piper.</summary>
+    private async Task<(string? Provider, string VoiceId, bool Normal)> ChooseAsync(int schoolId, FaceVoiceOptions options, CancellationToken ct)
     {
         try
         {
@@ -91,15 +123,16 @@ public sealed class AgentVoiceService
             var choice = await FaceVoiceStore.LoadAsync(con, null, schoolId, ct);
             if (choice.Columns && choice.Provider != FaceVoiceProviders.Browser && options.IsReady(choice.Provider)
                 && (!FaceVoiceOptions.NeedsConsent(choice.Provider, choice.VoiceId) || choice.Consent))
-                return (choice.Provider, choice.VoiceId);
+                return (choice.Provider, choice.VoiceId, false);
             if (choice.Columns && choice.Provider == FaceVoiceProviders.Browser)
-                return (null, "");
+                return (null, "", false);
         }
         catch (SqlException ex)
         {
             _log.LogWarning(ex, "AI voice reply: the school's voice choice could not be read.");
         }
-        return options.IsReady(FaceVoiceProviders.VoiceStudio) ? (FaceVoiceProviders.VoiceStudio, "") : (null, "");
+        var (normalProvider, normalVoice) = options.NormalVoice();
+        return (normalProvider, normalVoice, normalProvider is not null);
     }
 
     public Task<AgentTranscribeResult> TranscribeAsync(SessionSnapshot s, AgentTranscribeRequest? request, CancellationToken ct) =>

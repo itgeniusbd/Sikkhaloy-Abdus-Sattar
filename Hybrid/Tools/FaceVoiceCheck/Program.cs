@@ -258,13 +258,27 @@ try
         var c1 = calls;
         var rn = await ns.SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct, "kiosk");
         var lastCall = captured.Last();
-        Check("no credit: ElevenLabs is NOT called; the normal voice (VoiceStudio) speaks with the server's default voice, flagged as fallback, nothing charged, balance stays 0",
-            rn.Ok && rn.Fallback && calls == c1 + 1 && lastCall.Url == "http://127.0.0.1:3900/v1/audio/speech" && JsonDocument.Parse(lastCall.Body).RootElement.GetProperty("voice").GetString() == "piper-8" && w0.Ledger.Count == 0 && w0.Balance == 0);
+        Check("no credit: ElevenLabs is NOT called; the normal voice is Azure bn-BD-PradeepNeural (Azure is set up), flagged as fallback, nothing charged, balance stays 0",
+            rn.Ok && rn.Fallback && calls == c1 + 1 && lastCall.Url.Contains("tts.speech.microsoft.com") && lastCall.Body.Contains("bn-BD-PradeepNeural") && w0.Ledger.Count == 0 && w0.Balance == 0);
         var rn2 = await ns.SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct, "kiosk");
         Check("no credit: the fallback line is cached under the NORMAL voice, so the second request is a cache hit (no call)", rn2.Ok && rn2.Fallback && rn2.Cached && calls == c1 + 1);
         var rw = await ns.SpeakAsync(1012, "elevenlabs", Eleven, "warm without credit", "bn", false, ct);
         Check("no credit: a warm-up (prepare names in advance) does nothing and costs nothing - no provider call", rw is { Ok: true, Audio: null, Fallback: true } && calls == c1 + 1 && w0.Ledger.Count == 0);
-        var nv = CSvc(new FakeCredits { Balance = 0 }, "cr4", new() { ["FaceVoice:VoiceStudio:BaseUrl"] = "" });
+        var nsP = CSvc(new FakeCredits { Balance = 0 }, "cr3p", new() { ["FaceVoice:VoiceStudio:DefaultVoiceId"] = "piper-8", ["FaceVoice:Azure:Key"] = "" });
+        var cP = calls;
+        var rnP = await nsP.SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct, "kiosk");
+        Check("no credit, Azure not set up: the normal voice stays VoiceStudio / Piper with the server's default voice",
+            rnP.Ok && rnP.Fallback && calls == cP + 1 && captured.Last().Url == "http://127.0.0.1:3900/v1/audio/speech" && JsonDocument.Parse(captured.Last().Body).RootElement.GetProperty("voice").GetString() == "piper-8");
+        var nsF = CSvc(new FakeCredits { Balance = 0 }, "cr3f");
+        respond = r => r.RequestUri!.Host.Contains("tts.speech.microsoft.com") ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeMp3("x")) };
+        var cF = calls;
+        var rnF = await nsF.SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct, "kiosk");
+        respond = r => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeMp3("x")) };
+        Check("no credit, the normal Azure voice answers HTTP 429: VoiceStudio / Piper speaks instead, flagged as fallback",
+            rnF.Ok && rnF.Fallback && calls == cF + 2 && captured.Last().Url == "http://127.0.0.1:3900/v1/audio/speech", $"ok {rnF.Ok} calls {calls - cF} {captured.Last().Url}");
+        Check("options: the free Azure voice defaults to bn-BD-PradeepNeural and can be changed with FaceVoice:Azure:FreeVoice",
+            FaceVoiceOptions.From(Cfg([]), Path.GetTempPath()).AzureFreeVoice == "bn-BD-PradeepNeural" && FaceVoiceOptions.From(Cfg(new() { ["FaceVoice:Azure:FreeVoice"] = "bn-BD-NabanitaNeural" }), Path.GetTempPath()).NormalVoice() == ("azure", "bn-BD-NabanitaNeural"));
+        var nv = CSvc(new FakeCredits { Balance = 0 }, "cr4", new() { ["FaceVoice:VoiceStudio:BaseUrl"] = "", ["FaceVoice:Azure:Key"] = "" });
         var c2 = calls;
         var rnv = await nv.SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct, "push");
         Check("no credit and no normal voice on the server: face.voice.nocredit (push becomes text with status novoice:nocredit, the kiosk uses its own voice), no call", rnv is { Ok: false, Error: "face.voice.nocredit" } && calls == c2);
@@ -275,7 +289,7 @@ try
         // credit system not installed (migration not run) / unreadable: ElevenLabs is never used for free
         var nr = new FakeCredits { Balance = 500, Ready = false };
         var rr = await CSvc(nr, "cr6").SpeakAsync(1012, "elevenlabs", Eleven, Line, "bn", true, ct);
-        Check("not ready (AI_Voice_Credits_Migration.sql not run): ElevenLabs is not used, the normal voice speaks, nothing is charged", rr is { Ok: true, Fallback: true } && nr.Ledger.Count == 0 && captured.Last().Url.Contains("127.0.0.1:3900"));
+        Check("not ready (AI_Voice_Credits_Migration.sql not run): ElevenLabs is not used, the normal voice speaks, nothing is charged", rr is { Ok: true, Fallback: true } && nr.Ledger.Count == 0 && captured.Last().Url.Contains("tts.speech.microsoft.com") && captured.Last().Body.Contains("bn-BD-PradeepNeural"));
 
         // free rate: no check, no charge
         var wfree = new FakeCredits { Balance = 0 };

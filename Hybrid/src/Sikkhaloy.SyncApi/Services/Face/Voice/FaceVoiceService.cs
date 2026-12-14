@@ -188,15 +188,21 @@ public sealed class FaceVoiceService
         return per <= 0 || await CanAffordAsync(schoolId, chars, per, ct);
     }
 
-    /// <summary>The school's credits are finished: the server's normal voice (VoiceStudio / Piper) speaks the line, else the caller gets face.voice.nocredit (push: text, kiosk: the tablet's own voice).</summary>
+    /// <summary>The school's credits are finished: the server's normal voice (Azure bn-BD-PradeepNeural when Azure is set up, else VoiceStudio / Piper) speaks the line, else the caller gets face.voice.nocredit (push: text, kiosk: the tablet's own voice).</summary>
     private async Task<FaceVoiceAudio> FallbackAsync(FaceVoiceOptions o, int schoolId, string line, string lang, bool wantAudio, string source, CancellationToken ct)
     {
         _log?.LogInformation("Face voice: school {SchoolID} has no ElevenLabs credit for {Chars} characters ({Source}); the normal voice speaks.", schoolId, line.Length, source);
-        if (!o.IsReady(FaceVoiceProviders.VoiceStudio))
+        var (normalProvider, normalVoice) = o.NormalVoice();
+        if (normalProvider is null)
             return new(false, "face.voice.nocredit");
         if (!wantAudio)
             return new(true, null, null, false, "audio/mpeg", true);     // warm-up: nothing is prepared under the ElevenLabs voice without credit
-        var fallback = await SpeakAsync(schoolId, FaceVoiceProviders.VoiceStudio, "", line, lang, true, ct, source);
+        var fallback = await SpeakAsync(schoolId, normalProvider, normalVoice, line, lang, true, ct, source);
+        if (!fallback.Ok && normalProvider == FaceVoiceProviders.Azure && o.IsReady(FaceVoiceProviders.VoiceStudio))
+        {
+            _log?.LogInformation("Face voice: the normal Azure voice failed for school {SchoolID} ({Error}); VoiceStudio / Piper speaks instead.", schoolId, fallback.Error ?? "unknown");
+            fallback = await SpeakAsync(schoolId, FaceVoiceProviders.VoiceStudio, "", line, lang, true, ct, source);
+        }
         if (!fallback.Ok)
             _log?.LogWarning("Face voice: the normal voice could not stand in for ElevenLabs for school {SchoolID}: {Error}.", schoolId, fallback.Error ?? "unknown");
         return fallback.Ok ? fallback with { Fallback = true } : new(false, "face.voice.nocredit");

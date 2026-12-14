@@ -29,6 +29,8 @@ public sealed record FaceVoiceOptions
     /// <summary>Bangla voice used when the school did not pick one: bn-BD-NabanitaNeural (female) / bn-BD-PradeepNeural (male) / bn-IN-TanishaaNeural / bn-IN-BashkarNeural.</summary>
     public string AzureBanglaVoice { get; init; } = "bn-BD-NabanitaNeural";
     public string AzureEnglishVoice { get; init; } = "en-IN-NeerjaNeural";
+    /// <summary>The Azure Bangla voice of the server's FREE / normal voice (FaceVoice:Azure:FreeVoice). Used when a school did not choose a voice and when ElevenLabs credits are finished.</summary>
+    public string AzureFreeVoice { get; init; } = "bn-BD-PradeepNeural";
 
     public string ElevenKey { get; init; } = "";
     public string ElevenBaseUrl { get; init; } = "https://api.elevenlabs.io";
@@ -82,6 +84,7 @@ public sealed record FaceVoiceOptions
             AzureEndpoint = Clean("FaceVoice:Azure:Endpoint"),
             AzureBanglaVoice = Clean("FaceVoice:Azure:BanglaVoice", d.AzureBanglaVoice),
             AzureEnglishVoice = Clean("FaceVoice:Azure:EnglishVoice", d.AzureEnglishVoice),
+            AzureFreeVoice = Clean("FaceVoice:Azure:FreeVoice", d.AzureFreeVoice),
             ElevenKey = Clean("FaceVoice:ElevenLabs:ApiKey"),
             ElevenBaseUrl = Clean("FaceVoice:ElevenLabs:BaseUrl", d.ElevenBaseUrl).TrimEnd('/'),
             ElevenModel = Clean("FaceVoice:ElevenLabs:ModelId", d.ElevenModel),
@@ -103,6 +106,15 @@ public sealed record FaceVoiceOptions
         FaceVoiceProviders.VoiceStudio => IsSet(StudioBaseUrl),
         _ => false
     };
+
+    /// <summary>
+    /// The server's FREE / normal voice, in order: Azure with <see cref="AzureFreeVoice"/> (bn-BD-PradeepNeural) when Azure is set up, else VoiceStudio / Piper.
+    /// Provider null = neither is set up on this server.
+    /// </summary>
+    public (string? Provider, string VoiceId) NormalVoice() =>
+        IsReady(FaceVoiceProviders.Azure) ? (FaceVoiceProviders.Azure, AzureFreeVoice)
+        : IsReady(FaceVoiceProviders.VoiceStudio) ? (FaceVoiceProviders.VoiceStudio, "")
+        : (null, "");
 
     /// <summary>The provider is paid for with the school's AI credits (ElevenLabs, when a rate is set).</summary>
     public bool IsMetered(string? provider) => provider == FaceVoiceProviders.ElevenLabs && ElevenCreditsPer1000 > 0;

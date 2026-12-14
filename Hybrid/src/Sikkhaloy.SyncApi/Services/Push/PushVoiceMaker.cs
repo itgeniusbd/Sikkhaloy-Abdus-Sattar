@@ -88,9 +88,9 @@ public sealed class PushVoiceMaker
         var options = _voice.Options;
         if (!options.Enabled)
             return Made.Fail("off", "FaceVoice:Enabled is false on this server");
-        var (provider, voiceId) = await ChooseAsync(schoolId, options, ct);
+        var (provider, voiceId, normal) = await ChooseAsync(schoolId, options, ct);
         if (provider is null)
-            return Made.Fail("noprovider", "no ready provider (FaceVoice:VoiceStudio:BaseUrl missing in appsettings.Secrets.json?)");
+            return Made.Fail("noprovider", "no ready provider (FaceVoice:Azure:Key / FaceVoice:VoiceStudio:BaseUrl missing in appsettings.Secrets.json?)");
         var spoken = BanglaSpeech.Prepare(text);
         if (spoken.Length == 0)
             return Made.Fail("emptytext", "the text to speak is empty");
@@ -103,13 +103,24 @@ public sealed class PushVoiceMaker
         var creditFallback = false;
         if (!await _voice.HasCreditAsync(schoolId, provider, spoken.Length, ct))
         {
-            if (!options.IsReady(FaceVoiceProviders.VoiceStudio))
+            var (normalProvider, normalVoice) = options.NormalVoice();
+            if (normalProvider is null)
                 return Made.Fail("nocredit", $"provider={provider} the AI credits of the school are finished (recharge on the AI billing page) and there is no normal voice to fall back to");
-            provider = FaceVoiceProviders.VoiceStudio;
-            voiceId = "";
+            provider = normalProvider;
+            voiceId = normalVoice;
+            normal = true;
             creditFallback = true;
         }
         var results = await Task.WhenAll(parts.Select(part => _voice.SpeakAsync(schoolId, provider, voiceId, part, "bn", true, ct, "push")));
+        // The free Azure voice failed (quota / 429, key, timeout, ...): the whole message is made again with VoiceStudio / Piper, so one push never mixes two voices.
+        var studioFallback = false;
+        if (normal && provider == FaceVoiceProviders.Azure && results.Any(r => !r.Ok || r.Audio is not { Length: > 0 }) && options.IsReady(FaceVoiceProviders.VoiceStudio))
+        {
+            var why = results.First(r => !r.Ok || r.Audio is not { Length: > 0 }).Error ?? "empty";
+            Note(schoolId, "azure-failed", $"the free Azure voice failed ({why}); VoiceStudio / Piper speaks instead", true);
+            results = await Task.WhenAll(parts.Select(part => _voice.SpeakAsync(schoolId, FaceVoiceProviders.VoiceStudio, "", part, "bn", true, ct, "push")));
+            studioFallback = true;
+        }
         for (var i = 0; i < results.Length; i++)
         {
             if (results[i].Ok && results[i].Audio is { Length: > 0 })
@@ -125,6 +136,8 @@ public sealed class PushVoiceMaker
         if (!await _store.SaveAudioAsync(schoolId, name, merged.Value.Type, merged.Value.Bytes, ct))
             return Made.Fail("save", "the voice file could not be saved in Hybrid_Push_Audio (see the Push: saving audio warning)");
         var detail = creditFallback || results.Any(r => r.Fallback) ? "fallback=normal-voice reason=nocredit (ElevenLabs AI credits finished)" : null;
+        if (studioFallback)
+            detail = (detail is null ? "" : detail + " ") + "fallback=voicestudio reason=azure-failed";
         return new Made($"api/push/audio/{schoolId}/{name}", null, detail);
     }
 
@@ -154,8 +167,11 @@ public sealed class PushVoiceMaker
             // the application log above still has the line
         }
     }
-    /// <summary>The school's gate voice when it chose one (and may use it), else the server's own provider with its default voice.</summary>
-    private async Task<(string? Provider, string VoiceId)> ChooseAsync(int schoolId, FaceVoiceOptions options, CancellationToken ct)
+    /// <summary>
+    /// The school's gate voice when it chose one (and may use it), else the server's FREE / normal voice: Azure bn-BD-PradeepNeural (FaceVoice:Azure:FreeVoice) when Azure is set up,
+    /// else VoiceStudio / Piper. Normal = the free voice was picked (not the school's own choice), so a failed Azure call may fall back to VoiceStudio.
+    /// </summary>
+    private async Task<(string? Provider, string VoiceId, bool Normal)> ChooseAsync(int schoolId, FaceVoiceOptions options, CancellationToken ct)
     {
         try
         {
@@ -164,16 +180,17 @@ public sealed class PushVoiceMaker
             var choice = await FaceVoiceStore.LoadAsync(con, null, schoolId, ct);
             if (choice.Columns && choice.Provider != FaceVoiceProviders.Browser && options.IsReady(choice.Provider)
                 && (!FaceVoiceOptions.NeedsConsent(choice.Provider, choice.VoiceId) || choice.Consent))
-                return (choice.Provider, choice.VoiceId);
+                return (choice.Provider, choice.VoiceId, false);
         }
         catch (SqlException ex)
         {
             _log.LogWarning(ex, "Push voice: the school's voice choice could not be read.");
         }
-        if (options.IsReady(FaceVoiceProviders.VoiceStudio))
-            return (FaceVoiceProviders.VoiceStudio, "");
+        var (normalProvider, normalVoice) = options.NormalVoice();
+        if (normalProvider is not null)
+            return (normalProvider, normalVoice, true);
         var ready = options.ReadyProviders();
-        return ready.Count > 0 ? (ready[0], "") : (null, "");
+        return ready.Count > 0 ? (ready[0], "", false) : (null, "", false);
     }
 
     /// <summary>One clip as it is; several WAV clips (a long text) joined into one WAV; several MP3 clips joined end to end.</summary>
