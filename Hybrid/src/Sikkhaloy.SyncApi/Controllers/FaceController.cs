@@ -538,4 +538,27 @@ public sealed class FaceController : ControllerBase
         Response.Headers.CacheControl = "no-store";
         return Ok(await _face.GetQrRosterAsync(device.SchoolID, 0, ct));
     }
+
+    /// <summary>Today's "attendance done" list of the QR gate tablet with small photos (same data as qr/recent of the signed-in scan page, here with the device token).</summary>
+    [HttpGet("kiosk/qr-recent")]
+    public async Task<IActionResult> KioskQrRecent([FromQuery] int take = 30, CancellationToken ct = default)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceRecentDto { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await _face.GetQrScanRecentAsync(device.SchoolID, Math.Clamp(take, 1, 60), ct));
+    }
+
+    /// <summary>Small photo of a scanned person for the QR gate tablet (data URL in FaceResult.Message; empty = none).</summary>
+    [HttpGet("kiosk/qr-photo")]
+    public async Task<IActionResult> KioskQrPhoto([FromQuery] string? t, [FromQuery] int id, CancellationToken ct)
+    {
+        var device = await DeviceAsync(ct);
+        if (device is null)
+            return Unauthorized(new FaceResult { Error = "face.deviceInvalid" });
+        Response.Headers.CacheControl = "private, max-age=600";
+        var url = await _face.GetQrPhotoAsync(device.SchoolID, t ?? "S", id, ct);
+        return Ok(new FaceResult { Succeeded = url is not null, Message = url });
+    }
 }

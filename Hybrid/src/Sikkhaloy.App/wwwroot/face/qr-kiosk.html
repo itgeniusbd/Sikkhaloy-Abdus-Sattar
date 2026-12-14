@@ -7,7 +7,7 @@
     <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
     <title>QR gate attendance</title>
     <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=17" />
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=7" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=8" />
 </head>
 <body class="qrk">
 <div class="qrk-wrap" id="app">
@@ -60,7 +60,7 @@
 </div>
 <script type="module">
     // Gate tablet QR mode: the same device token as the face kiosk (made on /attendance/face-devices), cards instead of faces.
-    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=6';
+    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=7';
     import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
     const TOKEN_KEY = 'face.kiosk.token';
     const params = new URLSearchParams(location.search);
@@ -113,12 +113,15 @@
         const ctl = await mount(document.getElementById('scanner'), {
             mode: 'kiosk', lang, neural,
             send: body => api('/punch', 'POST', body),
-            roster: () => api('/qr-roster')
+            roster: () => api('/qr-roster'),
+            // today's list with small photos, and one person's photo when a card is scanned (the endpoints check the device token header, so the pictures come as data URLs, not as <img src> links)
+            recent: () => api('/qr-recent?take=40'),
+            photo: async (t, id) => { const r = await api('/qr-photo?t=' + encodeURIComponent(t) + '&id=' + encodeURIComponent(id)); return r.status === 200 && r.json && r.json.succeeded && r.json.message ? r.json.message : ''; }
         });
         ctl.start();      // a gate tablet scans all day; the first tap anywhere unlocks the voice
         document.addEventListener('click', () => { }, { once: true });
     }
 </script>
-<script type="module" src="/_content/Sikkhaloy.App/face/qr-kiosk-layout.js?v=2"></script>
+<script type="module" src="/_content/Sikkhaloy.App/face/qr-kiosk-layout.js?v=3"></script>
 </body>
 </html>

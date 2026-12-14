@@ -38,6 +38,11 @@ internal static class FaceKioskEndpoints
         }).AllowAnonymous();
         app.MapGet("/face-api/kiosk/qr-roster", (HttpContext context, IHttpClientFactory http) =>
             Forward(context, http, HttpMethod.Get, "api/face/kiosk/qr-roster")).AllowAnonymous();
+        // the QR gate tablet's "attendance done today" list with small photos, and one person's photo (data URL) for the scan result card
+        app.MapGet("/face-api/kiosk/qr-recent", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/qr-recent" + context.Request.QueryString.Value)).AllowAnonymous();
+        app.MapGet("/face-api/kiosk/qr-photo", (HttpContext context, IHttpClientFactory http) =>
+            Forward(context, http, HttpMethod.Get, "api/face/kiosk/qr-photo" + context.Request.QueryString.Value)).AllowAnonymous();
 
         // the kiosk service worker (offline start): scope /attendance/ only, never cached by the browser itself
         app.MapGet("/attendance/gate-kiosk-sw.js", (IWebHostEnvironment env, HttpContext context) =>

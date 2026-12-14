@@ -26,8 +26,9 @@ function restore() {
 }
 
 function arrange() {
-    const root = scanner.querySelector('.qrs');
-    if (!root) return;
+    // qr-scan.js mounts into #scanner itself (it adds the class qrs to it), so the root is #scanner; the nested lookup is only a fallback
+    const root = scanner.querySelector('.qrs-cam') ? scanner : scanner.querySelector('.qrs');
+    if (!root || !root.querySelector('.qrs-cam')) return;
     if (!mq.matches) { restore(); document.body.classList.remove('qrk-land'); return; }
     document.body.classList.add('qrk-land');
     const q = s => root.querySelector(s);
@@ -117,7 +118,7 @@ async function battery() {
 }
 battery();
 function live() {
-    const root = scanner.querySelector('.qrs');
+    const root = scanner.classList.contains('qrs') ? scanner : scanner.querySelector('.qrs');
     const chip = document.getElementById('chipLive');
     if (chip) chip.classList.toggle('is-off', !(root && root.classList.contains('is-running')) || !navigator.onLine);
 }

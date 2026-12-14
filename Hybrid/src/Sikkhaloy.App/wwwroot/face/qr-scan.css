@@ -153,10 +153,7 @@ body.qrk #top.tv, body.qrk #status.tv, body.qrk #recentCard.tv, body.qrk #waves.
     /* left: the scanner camera inside the dark teal tech panel */
     body.qrk .qrs-cam { grid-area: stage; position: relative; min-height: 0; min-width: 0; border-radius: var(--r); overflow: hidden;
         background: radial-gradient(60% 90% at 50% 50%, #115e68 0%, #082f3a 58%, #04151c 100%); border: calc(var(--u) * 0.15) solid #22b8cf; box-shadow: 0 0 calc(var(--u) * 2) #22d3ee40, 0 calc(var(--u) * 0.5) calc(var(--u) * 1.6) #0b6b3a40, inset 0 0 calc(var(--u) * 5) #22d3ee26; }
-    body.qrk .qrs-cam::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-        background:
-            linear-gradient(0deg, #22d3ee12 1px, transparent 1px) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 2.4),
-            linear-gradient(90deg, #22d3ee12 1px, transparent 1px) 0 0 / calc(var(--u) * 2.4) calc(var(--u) * 2.4); }
+    body.qrk .qrs-cam::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; }
     body.qrk .qrs-cam video { z-index: 0; }
     body.qrk .qrs-guide { z-index: 2; width: min(58%, 70%); }
     body.qrk .qrs-guide b { border-color: #22d3ee; filter: drop-shadow(0 0 4px #06b6d4); }
@@ -232,7 +229,6 @@ body.qrk #top.tv, body.qrk #status.tv, body.qrk #recentCard.tv, body.qrk #waves.
     body.qrk .qrs-cam::after { content: ""; position: absolute; inset: calc(var(--u) * 1.1); pointer-events: none; z-index: 1; border-radius: calc(var(--r) * 0.7);
         box-shadow: inset 0 0 0 calc(var(--u) * 0.12) #22d3ee66, inset 0 0 calc(var(--u) * 3) #04151c66;
         background:
-            radial-gradient(circle, #67e8f9aa 0 calc(var(--u) * 0.22), transparent calc(var(--u) * 0.3)) 0 0 / calc(var(--u) * 2.2) calc(var(--u) * 2.2),
             linear-gradient(90deg, transparent 0 8%, #22d3ee55 50%, transparent 92%) 0 100% / 100% calc(var(--u) * 0.12) no-repeat,
             linear-gradient(90deg, transparent 0 8%, #22d3ee55 50%, transparent 8%) 0 0 / 100% calc(var(--u) * 0.12) no-repeat; }
     body.qrk .qrs-guide { z-index: 2; }
@@ -270,4 +266,15 @@ body.qrk #top.tv, body.qrk #status.tv, body.qrk #recentCard.tv, body.qrk #waves.
     body.qrk .qrs-belt > #stripLabel svg { width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     body.qrk .qrs-belt > .arrow { display: grid; flex: none; place-items: center; width: calc(var(--u) * 3.4); height: calc(var(--u) * 3.4); padding: 0; border: 0; border-radius: 50%; cursor: pointer; background: linear-gradient(180deg, #12834a, #0a512c); box-shadow: 0 calc(var(--u) * 0.2) calc(var(--u) * 0.7) #0b6b3a66; }
     body.qrk .qrs-belt > .arrow svg { width: 52%; height: 52%; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* v6: scan result in the right bar - photo, then 3 compact lines (state, name, class + schedule/time) so it fits the bar at every size */
+    body.qrk #status .qrs-res { padding: calc(var(--u) * 0.5) calc(var(--u) * 1.4); gap: calc(var(--u) * 1.2); overflow: hidden; }
+    body.qrk #status .qrs-res-ph { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); border: calc(var(--u) * 0.2) solid #ffffffcc; box-shadow: 0 0 0 calc(var(--u) * 0.15) #0003; }
+    body.qrk #status .qrs-res-tx { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); column-gap: calc(var(--u) * 1); line-height: 1.18; align-content: center; }
+    body.qrk #status .qrs-res-t { grid-column: 1 / -1; font-size: calc(var(--u) * 1.35); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    body.qrk #status .qrs-res-n { grid-column: 1 / -1; font-size: calc(var(--u) * 2.1); }
+    body.qrk #status .qrs-res-i, body.qrk #status .qrs-res-m { font-size: calc(var(--u) * 1.3); }
+    body.qrk #status .qrs-res-i:empty { display: none; }
+    body.qrk #status .qrs-res.is-dup .qrs-res-t { color: #93c5fd; } body.qrk #status .qrs-res.is-warn .qrs-res-t { color: #fcd34d; } body.qrk #status .qrs-res.is-bad .qrs-res-t { color: #fca5a5; }
+    body.qrk #status .qrs-res-ic { width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); }
 }

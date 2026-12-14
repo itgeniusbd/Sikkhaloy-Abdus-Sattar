@@ -196,8 +196,13 @@ export async function mount(root, opts) {
     <button type="button" class="qrs-ib" data-a="close">${esc(T('j.close'))}</button>
   </div>
 </div>`;
-    const $ = k => root.querySelector(`[data-k="${k}"]`);
-    const btn = a => root.querySelector(`[data-a="${a}"]`);
+    // looked up once, right after the markup: the gate tablet page (qr-kiosk-layout.js) moves some pieces (chips, buttons, result, heading) out of
+    // this root into its landscape layout, so a later root.querySelector would no longer find them
+    const byKey = new Map(), byAct = new Map();
+    root.querySelectorAll('[data-k]').forEach(e => byKey.set(e.dataset.k, e));
+    root.querySelectorAll('[data-a]').forEach(e => byAct.set(e.dataset.a, e));
+    const $ = k => byKey.get(k) || null;
+    const btn = a => byAct.get(a) || null;
     const video = root.querySelector('video');
 
     function chip(k, text, tone, show = true, title = '') {
