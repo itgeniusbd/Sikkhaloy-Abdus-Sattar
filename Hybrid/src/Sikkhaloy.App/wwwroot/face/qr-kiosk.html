@@ -7,7 +7,7 @@
     <link rel="icon" href="/_content/Sikkhaloy.App/face/icons/kiosk-192.png" type="image/png" />
     <title>QR gate attendance</title>
     <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/kiosk.css?v=17" />
-    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=9" />
+    <link rel="stylesheet" href="/_content/Sikkhaloy.App/face/qr-scan.css?v=10" />
 </head>
 <body class="qrk">
 <div class="qrk-wrap" id="app">
@@ -60,7 +60,7 @@
 </div>
 <script type="module">
     // Gate tablet QR mode: the same device token as the face kiosk (made on /attendance/face-devices), cards instead of faces.
-    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=8';
+    import { mount } from '/_content/Sikkhaloy.App/face/qr-scan.js?v=9';
     import { createNeural } from '/_content/Sikkhaloy.App/face/kiosk-neural.js?v=2';
     const TOKEN_KEY = 'face.kiosk.token';
     const params = new URLSearchParams(location.search);

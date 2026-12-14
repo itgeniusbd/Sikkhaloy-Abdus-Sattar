@@ -9,7 +9,7 @@
 
 @* QR card attendance (Page Access: only users holding this page). The scanner, queue and voice live in face/qr-scan.js; this page
    only sends each punch / loads the roster with the signed-in token. The server checks card, location, schedule and cool-down. *@
-<link rel="stylesheet" href="_content/Sikkhaloy.App/face/qr-scan.css?v=9" />
+<link rel="stylesheet" href="_content/Sikkhaloy.App/face/qr-scan.css?v=10" />
 @* Full-screen scan layout: title / help are in the (i) popup, the app header and notice line are hidden while this page is open (qr-scan.js). *@
 <div class="qr-scan-page qr-scan-bare">
     <div @ref="root"></div>
@@ -28,7 +28,7 @@
         try
         {
             self = DotNetObjectReference.Create(this);
-            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-scan.js?v=8");
+            module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Sikkhaloy.App/face/qr-scan.js?v=9");
             var about = new { title = Locale.T("qr.page.scan"), body = Locale.T("qr.page.sub"), extra = Locale.T("qr.page.kiosk") };
             await module.InvokeVoidAsync("mountPage", root, self, Locale.Code, about);
         }

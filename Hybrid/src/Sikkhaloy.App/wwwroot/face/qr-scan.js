@@ -261,7 +261,7 @@ export async function mount(root, opts) {
             void big.offsetWidth; big.classList.add('is-show', 'is-' + tone);
         }
         root.classList.remove('flash-ok', 'flash-bad', 'flash-warn', 'flash-dup'); void root.offsetWidth; root.classList.add('flash-' + tone);
-        st.resultTimer = setTimeout(() => { el.hidden = true; big.className = 'qrs-big'; const hero = $('hero'); if (hero) { hero.hidden = true; hero.innerHTML = ''; } }, RESULT_MS);
+        st.resultTimer = setTimeout(() => { el.hidden = true; big.className = 'qrs-big'; const hero = $('hero'); if (hero) { hero.hidden = true; hero.innerHTML = ''; } restoreHint(); }, RESULT_MS);
         // the person's real photo: asked once per person, then kept (initials meanwhile / when there is none)
         if (person && opts.photo && !photoOf(person) && navigator.onLine) {
             const key = person.t + ':' + person.id;
@@ -291,7 +291,7 @@ export async function mount(root, opts) {
     function showHero(tone, title, person, info, msg) {
         const hero = $('hero');
         if (!hero) return;
-        if (!person || !document.body.classList.contains('qrk') || !LANDSCAPE.matches) { hero.hidden = true; hero.innerHTML = ''; return; }
+        if (!person || !document.body.classList.contains('qrk') || !LANDSCAPE.matches) { hero.hidden = true; hero.innerHTML = ''; restoreHint(); return; }
         const icon = tone === 'ok' || tone === 'dup' ? ICON.ok : tone === 'bad' ? ICON.bad : ICON.warn;
         hero.className = 'qrs-hero is-' + tone;
         hero.innerHTML = `<div class="qrs-hero-ph">${heroPhoto(person)}<span class="qrs-hero-bd">${icon}</span></div>`
@@ -299,6 +299,18 @@ export async function mount(root, opts) {
             + `<p class="qrs-hero-l">${info ? `<span>${esc(info)}</span>` : ''}${info && msg ? '<i>\u00b7</i>' : ''}${msg ? `<span>${esc(msg)}</span>` : ''}</p></div>`;
         hero.dataset.key = person.t + ':' + person.id;
         hero.hidden = false;
+        // the right prompt bar stays visible and shows the short status (icon + title) while the big photo is up
+        const hint = root.querySelector('.qrs-hint') || document.querySelector('.qrs-hint');
+        if (hint) {
+            if (hintNormal === null) hintNormal = hint.innerHTML;
+            hint.innerHTML = `<span class="qrs-hint-st is-${tone}">${icon}</span><span>${esc(title)}</span>`;
+            hint.classList.add('is-status');
+        }
+    }
+    let hintNormal = null;
+    function restoreHint() {
+        const hint = root.querySelector('.qrs-hint') || document.querySelector('.qrs-hint');
+        if (hint && hintNormal !== null) { hint.innerHTML = hintNormal; hint.classList.remove('is-status'); }
     }
 
     // ---------------------------------------------------------------- "attendance done today" slider

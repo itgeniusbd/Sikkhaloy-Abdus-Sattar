@@ -323,4 +323,11 @@ body.qrk #top.tv, body.qrk #status.tv, body.qrk #recentCard.tv, body.qrk #waves.
     body.qrk .qrs-cam:has(.qrs-hero:not([hidden])) .qrs-big { display: none; }
     body.qrk:has(.qrs-hero:not([hidden])) #status .qrs-res { display: none; }
     body.qrk #status:has(.qrs-res:not([hidden])):has(.qrs-hero:not([hidden])) .qrs-hint { display: flex; }
+
+    /* v8: while the big photo result is up, the right prompt bar stays visible and shows the short status (icon + title) */
+    body.qrk:has(.qrs-hero:not([hidden])) #status .qrs-hint { display: flex !important; }
+    body.qrk #status .qrs-hint.is-status { gap: calc(var(--u) * 1); }
+    body.qrk #status .qrs-hint .qrs-hint-st { flex: none; display: grid; place-items: center; width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); border-radius: 50%; background: #ffffff2e; }
+    body.qrk #status .qrs-hint .qrs-hint-st svg { width: 70%; height: 70%; fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+    body.qrk #status .qrs-hint.is-status > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
