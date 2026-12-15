@@ -29756,3 +29756,29 @@ article.sid-card {
         margin: 0 auto !important;
     }
 }
+
+/* Student List print header: name + address left-aligned right beside the logo; the logo+text group stays centred */
+@media print {
+    .stu-list-page .page-print-header { text-align: center !important; }
+    .stu-list-page .print-header:not(.print-header-banner) {
+        display: inline-flex !important;
+        width: fit-content !important;
+        max-width: 100% !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 8px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        vertical-align: top;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins {
+        flex: 0 1 auto !important;
+        width: auto !important;
+        max-width: 6.2in;
+        text-align: left !important;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins h1,
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins p {
+        text-align: left !important;
+    }
+}
