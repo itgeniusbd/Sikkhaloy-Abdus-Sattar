@@ -338,7 +338,7 @@ public sealed partial class SyncEngine
                 continue;
             if (!byId.TryGetValue(local.ServerId!.Value, out var status))
                 continue;
-            if (!string.Equals(local.Status, status, StringComparison.Ordinal))
+            if (!string.Equals((local.Status ?? "").Trim(), status, StringComparison.OrdinalIgnoreCase))
                 local.Status = status;
         }
     }
@@ -1362,7 +1362,14 @@ public sealed partial class SyncEngine
             watermark.PulledUtc = DateTime.UtcNow;
         }
 
-        await ApplyStudentStatusesAsync(db, session, pull.Statuses, cancellationToken);
+        // Status refresh is best effort: never let it stop the pulled students from being saved.
+        try
+        {
+            await ApplyStudentStatusesAsync(db, session, pull.Statuses, cancellationToken);
+        }
+        catch (Exception)
+        {
+        }
 
         await db.SaveChangesAsync(cancellationToken);
         return pull.HasMore;

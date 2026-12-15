@@ -542,7 +542,8 @@ ORDER BY s.StudentID";
         cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
         cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
         cmd.Parameters.AddWithValue("@Since", since);
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
+        {
         while (await reader.ReadAsync(cancellationToken))
         {
             var studentId = reader.GetInt32(0);
@@ -606,6 +607,7 @@ ORDER BY s.StudentID";
                 PayloadJson = JsonSerializer.Serialize(dto)
             });
         }
+        }
 
         var response = new PullResponse
         {
@@ -616,7 +618,16 @@ ORDER BY s.StudentID";
 
         // Every pull: send every student's current Status so clients can update students that were
         // already pulled (e.g. marked Rejected by a TC, or made Active again).
-        response.Statuses = await ReadStatusesAsync(con, session, cancellationToken);
+        // Must run after the snapshot reader above is closed (one open DataReader per connection).
+        // A failure here must never break the student pull itself.
+        try
+        {
+            response.Statuses = await ReadStatusesAsync(con, session, cancellationToken);
+        }
+        catch (Exception)
+        {
+            response.Statuses = null;
+        }
 
         return response;
     }
