@@ -34,6 +34,17 @@ internal static class DevicePushSecurityText
             var f = Fields(t["DATA DELETE USERINFO ".Length..]);
             return f.TryGetValue("PIN", out var pin) ? "DATA DELETE user Pin=" + pin : t;
         }
+        if (t.StartsWith("DATA UPDATE USERAUTHORIZE ", StringComparison.Ordinal))
+        {
+            var f = Fields(t["DATA UPDATE USERAUTHORIZE ".Length..]);
+            // timezone 1 = the built-in 24-hour timezone, door 1 (bit mask 1): the person may open the door at any time
+            return f.TryGetValue("PIN", out var pin) ? "DATA UPDATE userauthorize Pin=" + pin + "\tAuthorizeTimezoneId=1\tAuthorizeDoorId=1" : t;
+        }
+        if (t.StartsWith("DATA DELETE USERAUTHORIZE ", StringComparison.Ordinal))
+        {
+            var f = Fields(t["DATA DELETE USERAUTHORIZE ".Length..]);
+            return f.TryGetValue("PIN", out var pin) ? "DATA DELETE userauthorize Pin=" + pin : t;
+        }
         if (t.Trim().Equals("DATA QUERY USERINFO", StringComparison.Ordinal))
             return "DATA QUERY tablename=user,fielddesc=*,filter=*";
         return t;

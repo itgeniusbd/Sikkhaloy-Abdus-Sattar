@@ -120,6 +120,7 @@ public sealed partial class DevicePushService
     private readonly EduConnectionFactory _connections;
     private readonly FaceAttendanceService _face;
     private readonly ILogger<DevicePushService> _log;
+    private readonly DevicePushSecurity? _security;
     private readonly ConcurrentDictionary<int, DateTime> _lastTouch = new();
 
     public DevicePushOptions Options { get; }
@@ -132,8 +133,9 @@ public sealed partial class DevicePushService
     internal SqlConnection? TestConnection { get; set; }
     internal SqlTransaction? TestTransaction { get; set; }
 
-    public DevicePushService(EduConnectionFactory connections, FaceAttendanceService face, ILogger<DevicePushService> log, IConfiguration? config = null)
+    public DevicePushService(EduConnectionFactory connections, FaceAttendanceService face, ILogger<DevicePushService> log, IConfiguration? config = null, DevicePushSecurity? security = null)
     {
+        _security = security;
         _connections = connections;
         _face = face;
         _log = log;

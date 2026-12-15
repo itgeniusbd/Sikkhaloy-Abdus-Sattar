@@ -85,6 +85,8 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Command', N'U') IS NOT NULL A
             if (!await UserSyncReadyAsync(con, tx, ct))
                 return "OK";
             await AutoSyncIfDueAsync(con, tx, device, now, ct);
+            if (_security?.IsSecurity(device.Serial) == true)
+                await QueueAccessAuthorizationsAsync(con, tx, device, now, ct);
 
             var stale = now.AddSeconds(-Options.CommandTimeoutSeconds);
             await using (var expire = new SqlCommand("""
@@ -177,6 +179,63 @@ WHERE CommandID = @Id AND DeviceID = @D AND (Status = 'Sent' OR (Status = 'Faile
         {
             _log.LogWarning(ex, "Device push: command results of device {Device} could not be stored.", device.DeviceID);
             return 0;
+        }
+    }
+
+    public const string KindAuth = "UserAuth";
+    public const string KindAuthDelete = "UserAuthDel";
+
+    /// <summary>
+    /// Security PUSH (access control) devices only: every person on the device needs an access authorization (userauthorize, timezone 1 = 24 hours,
+    /// door 1), otherwise the device says "Invalid Time Period". Queues, as their own commands with their own IDs (so each result is tracked by its
+    /// own ID on /iclock/devicecmd):
+    ///  - "DATA UPDATE USERAUTHORIZE PIN=n" after the person's newest user update, when no authorization command was made since that update
+    ///    (covers the people sent before this feature, and people sent again after a rename / new card);
+    ///  - "DATA DELETE USERAUTHORIZE PIN=n" after the person's newest user delete, when the person is not on the device any more and no such
+    ///    command was made since that delete.
+    /// Idempotent: a command already queued (whatever its status, except Cancelled) is not queued again. Never throws for a database problem.
+    /// </summary>
+    private async Task QueueAccessAuthorizationsAsync(SqlConnection con, SqlTransaction? tx, PushDevice device, DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            await using var cmd = new SqlCommand("""
+INSERT INTO dbo.Hybrid_DevicePush_Command (SchoolID, DeviceID, SerialNumber, Pin, Kind, CommandText, Status, Attempts, Source, CreatedAt, CreatedBy)
+SELECT @School, s.DeviceID, @Sn, s.Pin, 'UserAuth', N'DATA UPDATE USERAUTHORIZE PIN=' + CONVERT(nvarchar(12), s.Pin), 'Pending', 0, 'Auto', @Now, N'Auto'
+FROM dbo.Hybrid_DevicePush_UserState AS s
+WHERE s.DeviceID = @D AND s.Excluded = 0
+  AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Command AS a
+                  WHERE a.DeviceID = s.DeviceID AND a.Pin = s.Pin AND a.Kind = 'UserAuth' AND a.Status <> 'Cancelled'
+                    AND a.CommandID > ISNULL((SELECT MAX(u.CommandID) FROM dbo.Hybrid_DevicePush_Command AS u
+                                              WHERE u.DeviceID = s.DeviceID AND u.Pin = s.Pin AND u.Kind = 'UserUpdate' AND u.Status <> 'Cancelled'), 0))
+ORDER BY s.Pin;
+
+;WITH del AS (
+    SELECT c.Pin, MAX(c.CommandID) AS LastDelete
+    FROM dbo.Hybrid_DevicePush_Command AS c
+    WHERE c.DeviceID = @D AND c.Kind = 'UserDelete' AND c.Pin IS NOT NULL AND c.Status <> 'Cancelled'
+    GROUP BY c.Pin)
+INSERT INTO dbo.Hybrid_DevicePush_Command (SchoolID, DeviceID, SerialNumber, Pin, Kind, CommandText, Status, Attempts, Source, CreatedAt, CreatedBy)
+SELECT @School, @D, @Sn, d.Pin, 'UserAuthDel', N'DATA DELETE USERAUTHORIZE PIN=' + CONVERT(nvarchar(12), d.Pin), 'Pending', 0, 'Auto', @Now, N'Auto'
+FROM del AS d
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_UserState AS s WHERE s.DeviceID = @D AND s.Pin = d.Pin AND s.Excluded = 0)
+  AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Command AS u WHERE u.DeviceID = @D AND u.Pin = d.Pin AND u.Kind = 'UserUpdate' AND u.Status <> 'Cancelled' AND u.CommandID > d.LastDelete)
+  AND NOT EXISTS (SELECT 1 FROM dbo.Hybrid_DevicePush_Command AS a WHERE a.DeviceID = @D AND a.Pin = d.Pin AND a.Kind = 'UserAuthDel' AND a.Status <> 'Cancelled' AND a.CommandID > d.LastDelete)
+ORDER BY d.Pin;
+""", con, tx);
+            {
+                cmd.Parameters.Add("@School", SqlDbType.Int).Value = device.SchoolID;
+                cmd.Parameters.Add("@D", SqlDbType.Int).Value = device.DeviceID;
+                cmd.Parameters.Add("@Sn", SqlDbType.NVarChar, 50).Value = device.Serial;
+                cmd.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
+                var n = await cmd.ExecuteNonQueryAsync(ct);
+                if (n > 0)
+                    _log.LogInformation("Device push: {Count} access authorization command(s) queued for device {Device}.", n, device.DeviceID);
+            }
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        {
+            _log.LogWarning(ex, "Device push: access authorization commands of device {Device} could not be queued.", device.DeviceID);
         }
     }
 
@@ -436,7 +495,8 @@ CREATE TABLE #dpq (Seq int NOT NULL PRIMARY KEY, DeviceID int NOT NULL, Serial n
             await using (var apply = new SqlCommand("""
 UPDATE c SET Status = 'Cancelled', DoneAt = @Now
 FROM dbo.Hybrid_DevicePush_Command AS c INNER JOIN #dpq AS q ON q.DeviceID = c.DeviceID AND q.Pin = c.Pin
-WHERE c.Status = 'Pending' AND q.Kind <> '' AND (c.Kind IN ('UserUpdate', 'UserDelete') OR q.Kind = 'UserDelete');   -- a fingerprint restore waits unless the user goes
+WHERE c.Status = 'Pending' AND q.Kind <> '' AND (c.Kind IN ('UserUpdate', 'UserDelete') OR q.Kind = 'UserDelete'   -- a fingerprint restore waits unless the user goes
+       OR (q.Kind = 'UserUpdate' AND c.Kind = 'UserAuthDel'));   -- a person sent again keeps no waiting removal of the access authorization
 
 INSERT INTO dbo.Hybrid_DevicePush_Command (SchoolID, DeviceID, SerialNumber, Pin, Kind, CommandText, Status, Attempts, Source, CreatedAt, CreatedBy)
 SELECT @School, q.DeviceID, q.Serial, q.Pin, q.Kind, q.CommandText, 'Pending', 0, @Source, @Now, @By FROM #dpq AS q WHERE q.Kind <> '' ORDER BY q.Seq;
