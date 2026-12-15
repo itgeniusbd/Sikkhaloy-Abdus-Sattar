@@ -20,10 +20,10 @@
     }
 
     <div class="si-tabs no-print">
-        <button type="button" class="@(tab == "find" ? "active" : null)" disabled="@busy" @onclick="@(() => tab = "find")">
+        <button type="button" class="@(tab == "find" ? "active" : null)" disabled="@(busy || acting)" @onclick="@(() => tab = "find")">
             @Locale.T("sm.findTab")
         </button>
-        <button type="button" class="@(tab == "list" ? "active" : null)" disabled="@busy" @onclick="ShowListAsync">
+        <button type="button" class="@(tab == "list" ? "active" : null)" disabled="@(busy || acting)" @onclick="ShowListAsync">
             @Locale.T("sm.listTab")
             @if (list.Count > 0)
             {
@@ -138,9 +138,16 @@
                         </span>
                     </section>
                     <div class="tc-actions-end">
-                        <button type="button" class="tc-give-btn" disabled="@busy" @onclick="AskGiveAsync">
+                        <button type="button" class="tc-give-btn" disabled="@(busy || acting)" @onclick="AskGiveAsync">
+                            @if (acting)
+                            {
+                                <span class="tc-btn-spin" aria-hidden="true"></span>
+                            }
+                            else
+                            {
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM8 13h8v2H8v-2zm0 4h8v2H8v-2zm0-8h3v2H8V9z"/></svg>
                             @Locale.T("sm.giveTc")
+                            }
                         </button>
                     </div>
                 </div>
@@ -207,7 +214,13 @@
                             </select>
                         </label>
                     }
-                    <button type="button" class="sal-gen tc-activate-btn" disabled="@busy" @onclick="ActivateAsync">@Locale.T("sm.activate")</button>
+                    <button type="button" class="sal-gen tc-activate-btn" disabled="@(busy || acting)" @onclick="ActivateAsync">
+                        @if (acting)
+                        {
+                            <span class="tc-btn-spin" aria-hidden="true"></span>
+                        }
+                        @Locale.T("sm.activate")
+                    </button>
                 </div>
             }
             </div>
@@ -216,8 +229,11 @@
             {
             <div class="sm-tc-print">
                 <div class="sm-tc-print-h">
-                    <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="PrintAsync">@Locale.T("si.print")</button>
-                    <h4>@Locale.T("att.printSettings")</h4>
+                    <button type="button" class="tc-print-btn" disabled="@busy" @onclick="PrintAsync">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8v5zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM18 3H6v4h12V3z"/></svg>
+                        <span>@Locale.T("si.print")</span>
+                    </button>
+                    <span class="tc-print-title">@Locale.T("att.printSettings")</span>
                     <label class="acc-check">
                         <input type="checkbox" checked="@hideIns" @onchange="OnHideIns" />
                         <span>@Locale.T("att.hideSchool")</span>
@@ -226,8 +242,10 @@
                         <span>@Locale.T("att.topSpace")</span>
                         <input type="number" min="0" step="10" @bind="topSpace" @bind:after="PersistOptsAsync" disabled="@(!hideIns)" />
                     </label>
+                    <span class="tc-print-info" tabindex="0" role="img" title="@Locale.T("sm.tcPadHint")" aria-label="@Locale.T("sm.tcPadHint")">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+                    </span>
                 </div>
-                <p class="sm-tc-print-hint">@Locale.T("sm.tcPadHint")</p>
             </div>
             }
         }
@@ -242,43 +260,43 @@
                     {
                         <PrintHeader ShowDate="false" Centered="true" ShowInstitutionId="false" />
                     }
-                    <h2>TRANSFER CERTIFICATE</h2>
+                    <h2>@Locale.T("sm.tcpTitle")</h2>
                     <div class="cert-body">
                         <p>
-                            It is hereby gladly declared that <strong>@student.StudentsName</strong>
-                            Student ID: <strong>@student.ID</strong>,
-                            @(IsMale ? "son of" : "daughter of") <strong>@student.FathersName</strong>
+                            @Locale.T("sm.tcpIntro") <strong>@student.StudentsName</strong>@Locale.T("sm.tcpAfterName")
+                            @Locale.T("sm.tcpStudentId"): <strong>@Num(student.ID)</strong>@Locale.T("sm.tcpAfterId")
+                            @(IsMale ? Locale.T("sm.tcpSonOf") : Locale.T("sm.tcpDaughterOf")) <strong>@student.FathersName</strong>
                             @if (!string.IsNullOrWhiteSpace(student.Address))
                             {
-                                <text> of residence- <strong>@student.Address</strong></text>
+                                <text> @Locale.T("sm.tcpResidence") <strong>@Num(student.Address)</strong></text>
                             }
-                            had been reading in this institution in class <strong>@student.ClassName</strong>
-                            Roll No. <strong>@student.RollNo</strong>
-                            upto <input class="tc-upto" type="text" @bind="uptoDate" @bind:event="oninput" maxlength="32" />.
-                            According to the admission register of the institution,
-                            @(IsMale ? "his" : "her") date of birth is:
-                            <strong>@(student.DateofBirth?.ToString("d MMM yyyy") ?? "—")</strong>.
-                            @(IsMale ? "He" : "She") has been full paid in this institution fee on session:
-                            <strong>@student.EducationYear</strong>.
+                            @Locale.T("sm.tcpReading") <strong>@student.ClassName</strong>
+                            @Locale.T("sm.tcpRoll") <strong>@Num(student.RollNo)</strong>
+                            @Locale.T("sm.tcpUpto") <input class="tc-upto" type="text" value="@DateText(uptoDate)" @oninput="OnUptoInput" maxlength="32" />@Locale.T("sm.tcpUptoEnd")
+                            @Locale.T("sm.tcpDob")
+                            @(IsMale ? Locale.T("sm.tcpHis") : Locale.T("sm.tcpHer")) @Locale.T("sm.tcpDobLabel")
+                            <strong>@(student.DateofBirth is null ? "—" : DateText(student.DateofBirth.Value.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)))</strong>@Locale.T("sm.tcpDobEnd")
+                            @(IsMale ? Locale.T("sm.tcpHe") : Locale.T("sm.tcpShe")) @Locale.T("sm.tcpPaid")
+                            <strong>@Num(student.EducationYear)</strong>@Locale.T("sm.tcpPaidEnd")
                         </p>
                     </div>
                     <div class="tc-causes">
-                        <b>CAUSES OF TRANSFER OF THE INSTITUTION:</b>
+                        <b>@Locale.T("sm.tcpCauses")</b>
                         <ul class="tc-cause-list">
-                            <li><label class="choice-inline"><input type="checkbox" /><span>Urgent transfer of resident</span></label></li>
-                            <li><label class="choice-inline"><input type="checkbox" /><span>Guardian's wish</span></label></li>
-                            <li><label class="choice-inline"><input type="checkbox" /><span>Has been completion of the session</span></label></li>
-                            <li><label class="choice-inline"><input type="checkbox" /><span>Reason for leaving institution</span></label></li>
-                            <li><label class="choice-inline"><input type="checkbox" /><span>Cause of personal</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>@Locale.T("sm.tcpCause1")</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>@Locale.T("sm.tcpCause2")</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>@Locale.T("sm.tcpCause3")</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>@Locale.T("sm.tcpCause4")</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>@Locale.T("sm.tcpCause5")</span></label></li>
                         </ul>
                         <ul class="tc-remarks">
-                            <li>Remarks on character and conduct of student : Good</li>
-                            <li>Remarks on caliber and mental aptitude of student : Wishing success</li>
+                            <li>@Locale.T("sm.tcpRemark1")</li>
+                            <li>@Locale.T("sm.tcpRemark2")</li>
                         </ul>
                     </div>
                     <div class="cert-signs">
                         <span></span>
-                        <span>Signature of Authority</span>
+                        <span>@Locale.T("sm.tcpSign")</span>
                     </div>
                 </div>
             </div>
@@ -337,7 +355,7 @@
     }
 </div>
 
-<ExamBusyOverlay Busy="busy" Title="@busyTitle" Message="@Locale.T("emp.wait")" />
+<ExamBusyOverlay Busy="@(busy && showOverlay)" Title="@busyTitle" Message="@Locale.T("emp.wait")" />
 @if (confirmTc)
 {
     <div class="acc-result-back" @onclick="() => confirmTc = false">
@@ -376,6 +394,8 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     private string popupText = "";
     private bool deletePay = true;
     private bool busy;
+    private bool showOverlay = true;
+    private bool acting;
     private bool popupError;
     private bool confirmTc;
     private bool hideIns;
@@ -670,14 +690,53 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         }
     }
 
-    /// <summary>TC changes the student's Status on the server; bring this circuit's local student copy in line right away.</summary>
-    private async Task RefreshLocalStatusesAsync()
+    /// <summary>
+    /// TC / activate changes the student's Status on the server. Update only this student's row in this circuit's local
+    /// copy (fast, no pull, no sync lock) so the student disappears from / reappears in the local lists at once, and
+    /// re-check every student's status from the server in the background.
+    /// </summary>
+    private async Task SetLocalStatusAsync(int studentId, string status)
     {
-        if (Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+        foreach (var row in suggestSource.Where(x => x.ServerId == studentId))
+            row.Status = status;
+        if (Session.Current is null)
             return;
         try
         {
-            await Sync.RefreshStudentStatusesAsync(Session.Current, Session.AccessToken);
+            await Sync.SetLocalStudentStatusAsync(Session.Current.SchoolID, studentId, status);
+        }
+        catch
+        {
+        }
+        if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+        {
+            var session = Session.Current;
+            var token = Session.AccessToken;
+            _ = Task.Run(async () =>
+            {
+                await Sync.RefreshStudentStatusesAsync(session, token);
+                // a pull that was already running may have written the old status back: apply this student's status again
+                try { await Sync.SetLocalStudentStatusAsync(session.SchoolID, studentId, status); } catch { }
+            });
+        }
+    }
+
+    private async Task ReloadStudentInBackgroundAsync(string id)
+    {
+        try
+        {
+            var fresh = await Api.FindTcStudentAsync(Session.AccessToken, id);
+            if (fresh is null || student is null || student.StudentID != fresh.StudentID)
+                return;
+            await InvokeAsync(() =>
+            {
+                if (student is null || student.StudentID != fresh.StudentID || acting)
+                    return;
+                student = fresh;
+                classInput = student.ClassID.ToString();
+                ApplyParts();
+                StateHasChanged();
+            });
         }
         catch
         {
@@ -693,16 +752,20 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
     private async Task GiveAsync()
     {
-        if (student is null)
+        if (student is null || acting)
             return;
         confirmTc = false;
         error = null;
         popupText = "";
-        await SetBusyAsync("si.loading");
+        acting = true;
+        await InvokeAsync(StateHasChanged);
         try
         {
-            if (!await EnsureOnlineAsync())
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                Show(Locale.T("subj.needOnline"), true);
                 return;
+            }
             var result = await Api.GiveTcAsync(Session.AccessToken, new GiveTcRequest
             {
                 StudentID = student.StudentID,
@@ -716,11 +779,11 @@ else if (!string.IsNullOrWhiteSpace(popupText))
                 return;
             }
 
-            student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
-            await RefreshLocalStatusesAsync();
-            await EnsureSuggestSourceAsync(force: true);
-            if (string.IsNullOrWhiteSpace(uptoDate))
-                ApplyUptoDate();
+            // The paper only needs the new status: use the data already on screen instead of re-fetching the student.
+            student.Status = "Rejected";
+            student.RejectedDate ??= DateTime.Now;
+            await SetLocalStatusAsync(student.StudentID, "Rejected");
+            ApplyUptoDate();
             Show(Locale.T("sm.okTc"), false);
         }
         catch (HttpRequestException)
@@ -733,13 +796,13 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         }
         finally
         {
-            busy = false;
+            acting = false;
         }
     }
 
     private async Task ActivateAsync()
     {
-        if (student is null)
+        if (student is null || acting)
             return;
         error = null;
         popupText = "";
@@ -749,11 +812,15 @@ else if (!string.IsNullOrWhiteSpace(popupText))
             return;
         }
 
-        await SetBusyAsync("si.loading");
+        acting = true;
+        await InvokeAsync(StateHasChanged);
         try
         {
-            if (!await EnsureOnlineAsync())
+            if (string.IsNullOrWhiteSpace(Session.AccessToken))
+            {
+                Show(Locale.T("subj.needOnline"), true);
                 return;
+            }
             var result = await Api.ActivateTcAsync(Session.AccessToken, new ActivateTcRequest
             {
                 StudentID = student.StudentID,
@@ -769,10 +836,12 @@ else if (!string.IsNullOrWhiteSpace(popupText))
                 return;
             }
 
-            student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
-            await RefreshLocalStatusesAsync();
-            await EnsureSuggestSourceAsync(force: true);
+            student.Status = "Active";
+            student.RejectedDate = null;
+            await SetLocalStatusAsync(student.StudentID, "Active");
             Show(Locale.T("sm.okActivate"), false);
+            // Class / roll / session may have changed: refresh the details in the background, without blocking the UI.
+            _ = ReloadStudentInBackgroundAsync(student.ID);
         }
         catch (HttpRequestException)
         {
@@ -784,7 +853,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         }
         finally
         {
-            busy = false;
+            acting = false;
         }
     }
 
@@ -833,10 +902,58 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         ApplyUptoDate();
     }
 
+    private static readonly string[] BnMonths =
+        ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+    private static readonly string[] EnMonthAbbr =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    /// <summary>Digits in the app language (Bangla digits when the app is in Bangla).</summary>
+    private string Num(string? value)
+    {
+        value ??= "";
+        if (!Locale.IsBengali)
+            return value;
+        var chars = value.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= '0' and <= '9')
+                chars[i] = (char)('০' + (chars[i] - '0'));
+        }
+        return new string(chars);
+    }
+
+    /// <summary>A "d MMM yyyy" date in the app language, e.g. "15 Dec 2026" -> "১৫ ডিসেম্বর ২০২৬". Other text only gets its digits converted.</summary>
+    private string DateText(string? value)
+    {
+        value ??= "";
+        if (!Locale.IsBengali)
+            return value;
+        var m = System.Text.RegularExpressions.Regex.Match(value.Trim(), @"^(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})$");
+        if (m.Success)
+        {
+            var idx = Array.FindIndex(EnMonthAbbr, x => m.Groups[2].Value.StartsWith(x, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+                return Num(m.Groups[1].Value) + " " + BnMonths[idx] + " " + Num(m.Groups[3].Value);
+        }
+        return Num(value);
+    }
+
+    private void OnUptoInput(ChangeEventArgs e)
+    {
+        var v = e.Value?.ToString() ?? "";
+        var chars = v.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= '০' and <= '৯')
+                chars[i] = (char)('0' + (chars[i] - '০'));
+        }
+        uptoDate = new string(chars);
+    }
+
     private void ApplyUptoDate()
     {
-        uptoDate = student?.RejectedDate?.ToString("d MMM yyyy")
-            ?? DateTime.Today.ToString("d MMM yyyy");
+        uptoDate = student?.RejectedDate?.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)
+            ?? DateTime.Today.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private async Task PrintAsync()
@@ -856,9 +973,10 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
     private object PrintOpts() => new { topSpace, hideIns };
 
-    private async Task SetBusyAsync(string key)
+    private async Task SetBusyAsync(string key, bool overlay = true)
     {
         busyTitle = Locale.T(key);
+        showOverlay = overlay;
         busy = true;
         await InvokeAsync(StateHasChanged);
         await Task.Delay(40);

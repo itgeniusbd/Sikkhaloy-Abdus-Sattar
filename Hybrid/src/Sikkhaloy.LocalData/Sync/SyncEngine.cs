@@ -310,6 +310,34 @@ public sealed partial class SyncEngine
         }
     }
 
+    /// <summary>
+    /// Sets the local Status of one student (by server StudentID, every year row of this school) in this session's copy,
+    /// without a pull and without the sync lock, so after a TC (Rejected) or re-activation (Active) the student
+    /// disappears from / reappears in the local lists immediately. The full status refresh can follow in the background.
+    /// </summary>
+    public async Task SetLocalStudentStatusAsync(
+        int schoolId, int serverStudentId, string status, CancellationToken cancellationToken = default)
+    {
+        if (schoolId <= 0 || serverStudentId <= 0 || string.IsNullOrWhiteSpace(status))
+            return;
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var rows = await db.Students
+            .Where(x => x.SchoolID == schoolId && x.ServerId == serverStudentId)
+            .ToListAsync(cancellationToken);
+        var changed = false;
+        foreach (var row in rows)
+        {
+            if (!string.Equals((row.Status ?? "").Trim(), status, StringComparison.OrdinalIgnoreCase))
+            {
+                row.Status = status;
+                changed = true;
+            }
+        }
+        if (changed)
+            await db.SaveChangesAsync(cancellationToken);
+        StateChanged?.Invoke();
+    }
+
     private async Task ApplyStudentStatusesAsync(
         LocalDbContext db,
         SessionSnapshot session,
