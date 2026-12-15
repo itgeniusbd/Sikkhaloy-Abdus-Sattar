@@ -29782,3 +29782,48 @@ article.sid-card {
         text-align: left !important;
     }
 }
+
+/* Student List print: restore the last visible column's right border.
+   border-collapse: collapse drops the outer right border when hidden (col-off / no-print) cells follow it. */
+@media print {
+    .stu-list-page.students-card .records-table,
+    .stu-list-page.students-card.si-info-page .records-table {
+        border-collapse: separate !important;
+        border-spacing: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+    }
+    .stu-list-page.students-card .records-wrap {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        overflow: visible !important;
+        box-sizing: border-box !important;
+    }
+    /* avoid doubled inner borders with separate borders */
+    .stu-list-page.students-card .records-table th,
+    .stu-list-page.students-card .records-table td,
+    .stu-list-page.students-card.si-info-page .records-table th,
+    .stu-list-page.students-card.si-info-page .records-table td {
+        border-left-width: 0 !important;
+        border-top-width: 0 !important;
+    }
+    .stu-list-page.students-card .records-table th,
+    .stu-list-page.students-card.si-info-page .records-table th { border-left: 0.5px solid #717783 !important; border-top: 0.5px solid #717783 !important; border-left-width: 0.5px !important; border-top-width: 0.5px !important; }
+    .stu-list-page.students-card .records-table td,
+    .stu-list-page.students-card.si-info-page .records-table td { border-left: 0.5px solid #9aa1ab !important; border-bottom: 0.5px solid #9aa1ab !important; border-left-width: 0.5px !important; }
+    .stu-list-page.students-card .records-table thead th,
+    .stu-list-page.students-card.si-info-page .records-table thead th { border-bottom: 0.5px solid #717783 !important; }
+
+    /* header line under logo/name/address spans the full width (the inline-flex group is only as wide as its content) */
+    .stu-list-page .page-print-header {
+        display: block !important;
+        width: 100% !important;
+        border-bottom: 1.5px solid #4B515D !important;
+        padding-bottom: 4px !important;
+        margin-bottom: 2px !important;
+    }
+    .stu-list-page .page-print-header .print-header { border-bottom: 0 !important; padding-bottom: 0 !important; }
+}
