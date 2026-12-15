@@ -6,7 +6,7 @@
 @inject ISyncApiClient Api
 @inject IJSRuntime JS
 
-<div class="card sa-page students-card si-info-page">
+<div class="card sa-page students-card si-info-page stu-list-page">
     <header class="sa-head sj-head no-print">
         <div>
             <p class="sa-kicker">@Locale.T("si.crumb")</p>
@@ -26,9 +26,9 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
                 @Locale.T("report.findDetails")
             </button>
-            <button type="button" class="stu-btn is-print" @onclick="PrintAsync" disabled="@busy">@Locale.T("print.btn")</button>
-            <button type="button" class="stu-btn is-sync" @onclick="SyncNow" disabled="@busy">@(busy ? Locale.T("students.syncing") : Locale.T("students.sync"))</button>
-            <a class="stu-btn is-add" href="students/new">@Locale.T("students.admission")</a>
+            <button type="button" class="stu-btn is-print" @onclick="PrintAsync" disabled="@busy"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8v5zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm-1-9H6v4h12V3z"/></svg>@Locale.T("print.btn")</button>
+            <button type="button" class="stu-btn is-sync" @onclick="SyncNow" disabled="@busy"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>@(busy ? Locale.T("students.syncing") : Locale.T("students.sync"))</button>
+            <a class="stu-btn is-add" href="students/new"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>@Locale.T("students.admission")</a>
         </div>
     </header>
 
@@ -108,8 +108,8 @@
                    @onkeydown="OnSearchKey" />
         </section>
         <div class="sal-actions">
-            <button type="button" class="sal-gen" disabled="@busy" @onclick="Find">@Locale.T("students.find")</button>
-            <button type="button" class="stu-clear" disabled="@busy" @onclick="Clear">@Locale.T("students.clear")</button>
+            <button type="button" class="sal-gen" disabled="@busy" @onclick="Find"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>@Locale.T("students.find")</button>
+            <button type="button" class="stu-clear" disabled="@busy" @onclick="Clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>@Locale.T("students.clear")</button>
         </div>
     </div>
 
@@ -127,11 +127,11 @@
     <PrintHeader Subtitle="@ListTitle" />
 
     <div class="total-bar">
-        <span>@Locale.T("students.total", filtered.Count)</span>
-        <span class="total-sep">|</span>
-        <span class="boys">@Locale.T("students.boys", maleCount)</span>
-        <span class="total-sep">|</span>
-        <span class="girls">@Locale.T("students.girls", femaleCount)</span>
+        <span class="stu-stat is-total"><svg class="stu-stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>@Locale.T("students.total", filtered.Count)</span>
+        <span class="total-sep" aria-hidden="true">|</span>
+        <span class="boys stu-stat is-boys"><svg class="stu-stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>@Locale.T("students.boys", maleCount)</span>
+        <span class="total-sep" aria-hidden="true">|</span>
+        <span class="girls stu-stat is-girls"><svg class="stu-stat-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>@Locale.T("students.girls", femaleCount)</span>
     </div>
 
     <div class="records-wrap">
@@ -139,25 +139,25 @@
             <thead>
                 <tr>
                     <th class="@ColClass("photo")">@Locale.T("students.photo")</th>
-                    <th class="@ColClass("id") sortable" @onclick='() => SortBy("ID")'>@Locale.T("students.id")</th>
-                    <th class="@ColClass("name") sortable" @onclick='() => SortBy("Name")'>@Locale.T("students.name")</th>
-                    <th class="@ColClass("father") sortable" @onclick='() => SortBy("Father")'>@Locale.T("students.father")</th>
-                    <th class="@ColClass("mother") sortable" @onclick='() => SortBy("Mother")'>@Locale.T("students.mother")</th>
-                    <th class="@ColClass("blood") sortable" @onclick='() => SortBy("Blood")'>@Locale.T("students.blood")</th>
-                    <th class="@ColClass("roll") sortable" @onclick='() => SortBy("Roll")'>@Locale.T("students.roll")</th>
-                    <th class="@ColClass("gender") sortable" @onclick='() => SortBy("Gender")'>@Locale.T("students.gender")</th>
-                    <th class="@ColClass("phone") sortable" @onclick='() => SortBy("Phone")'>@Locale.T("students.phone")</th>
-                    <th class="@ColClass("fatherPhone") sortable" @onclick='() => SortBy("FatherPhone")'>@Locale.T("students.fatherPhone")</th>
-                    <th class="@ColClass("motherPhone") sortable" @onclick='() => SortBy("MotherPhone")'>@Locale.T("students.motherPhone")</th>
-                    <th class="@ColClass("guardianPhone") sortable" @onclick='() => SortBy("GuardianPhone")'>@Locale.T("students.guardianPhone")</th>
-                    <th class="@ColClass("address") sortable" @onclick='() => SortBy("Address")'>@Locale.T("students.address")</th>
-                    <th class="@ColClass("religion") sortable" @onclick='() => SortBy("Religion")'>@Locale.T("students.religion")</th>
-                    <th class="@ColClass("class") sortable" @onclick='() => SortBy("Class")'>@Locale.T("students.class")</th>
-                    <th class="@ColClass("group") sortable" @onclick='() => SortBy("Group")'>@Locale.T("students.group")</th>
-                    <th class="@ColClass("section") sortable" @onclick='() => SortBy("Section")'>@Locale.T("students.section")</th>
-                    <th class="@ColClass("shift") sortable" @onclick='() => SortBy("Shift")'>@Locale.T("students.shift")</th>
-                    <th class="@ColClass("dob") sortable" @onclick='() => SortBy("DOB")'>@Locale.T("students.dob")</th>
-                    <th class="@ColClass("admission") sortable" @onclick='() => SortBy("Admission")'>@Locale.T("students.admissionDate")</th>
+                    <th class="@ColClass("id") sortable@SortClass("ID")" @onclick='() => SortBy("ID")'>@Locale.T("students.id")</th>
+                    <th class="@ColClass("name") sortable@SortClass("Name")" @onclick='() => SortBy("Name")'>@Locale.T("students.name")</th>
+                    <th class="@ColClass("father") sortable@SortClass("Father")" @onclick='() => SortBy("Father")'>@Locale.T("students.father")</th>
+                    <th class="@ColClass("mother") sortable@SortClass("Mother")" @onclick='() => SortBy("Mother")'>@Locale.T("students.mother")</th>
+                    <th class="@ColClass("blood") sortable@SortClass("Blood")" @onclick='() => SortBy("Blood")'>@Locale.T("students.blood")</th>
+                    <th class="@ColClass("roll") sortable@SortClass("Roll")" @onclick='() => SortBy("Roll")'>@Locale.T("students.roll")</th>
+                    <th class="@ColClass("gender") sortable@SortClass("Gender")" @onclick='() => SortBy("Gender")'>@Locale.T("students.gender")</th>
+                    <th class="@ColClass("phone") sortable@SortClass("Phone")" @onclick='() => SortBy("Phone")'>@Locale.T("students.phone")</th>
+                    <th class="@ColClass("fatherPhone") sortable@SortClass("FatherPhone")" @onclick='() => SortBy("FatherPhone")'>@Locale.T("students.fatherPhone")</th>
+                    <th class="@ColClass("motherPhone") sortable@SortClass("MotherPhone")" @onclick='() => SortBy("MotherPhone")'>@Locale.T("students.motherPhone")</th>
+                    <th class="@ColClass("guardianPhone") sortable@SortClass("GuardianPhone")" @onclick='() => SortBy("GuardianPhone")'>@Locale.T("students.guardianPhone")</th>
+                    <th class="@ColClass("address") sortable@SortClass("Address")" @onclick='() => SortBy("Address")'>@Locale.T("students.address")</th>
+                    <th class="@ColClass("religion") sortable@SortClass("Religion")" @onclick='() => SortBy("Religion")'>@Locale.T("students.religion")</th>
+                    <th class="@ColClass("class") sortable@SortClass("Class")" @onclick='() => SortBy("Class")'>@Locale.T("students.class")</th>
+                    <th class="@ColClass("group") sortable@SortClass("Group")" @onclick='() => SortBy("Group")'>@Locale.T("students.group")</th>
+                    <th class="@ColClass("section") sortable@SortClass("Section")" @onclick='() => SortBy("Section")'>@Locale.T("students.section")</th>
+                    <th class="@ColClass("shift") sortable@SortClass("Shift")" @onclick='() => SortBy("Shift")'>@Locale.T("students.shift")</th>
+                    <th class="@ColClass("dob") sortable@SortClass("DOB")" @onclick='() => SortBy("DOB")'>@Locale.T("students.dob")</th>
+                    <th class="@ColClass("admission") sortable@SortClass("Admission")" @onclick='() => SortBy("Admission")'>@Locale.T("students.admissionDate")</th>
                     <th class="@ColClass("sync")">@Locale.T("students.syncCol")</th>
                     <th class="no-print"></th>
                 </tr>
@@ -683,6 +683,8 @@
 
         return sortAsc ? query.OrderBy(key) : query.OrderByDescending(key);
     }
+
+    private string SortClass(string column) => sortColumn != column ? "" : (sortAsc ? " is-asc" : " is-desc");
 
     private void SortBy(string column)
     {

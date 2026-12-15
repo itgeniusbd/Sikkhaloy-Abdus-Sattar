@@ -28986,3 +28986,370 @@ article.sid-card {
 .gc-ico.is-guardian-mob { background: #ede9fe; color: #6d28d9; }
 .gc-row-text a.gc-tel { text-decoration: none; cursor: pointer; }
 .gc-row-text a.gc-tel:hover { text-decoration: underline; }
+
+/* ==========================================================================
+   Student List (/students) only: table styled like V2 Find_Students (.mGrid in
+   SIKKHALOY V2/CSS/Gridview.css) + premium top search area. Scoped to .stu-list-page.
+   ========================================================================== */
+/* ---- table: V2 .mGrid values ---- */
+.stu-list-page.students-card .records-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: center;
+    border: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans Bengali", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+.stu-list-page.students-card.si-info-page .records-table { font-size: 0.9rem; }
+.stu-list-page.students-card .records-table th,
+.stu-list-page.students-card.si-info-page .records-table th {
+    padding: 0.3rem 0.1rem;
+    border: 1px solid #717783;
+    font-size: 0.9rem;
+    font-weight: 400;
+    line-height: 1.5;
+    background-color: #4B515D;
+    color: #fff;
+    text-align: center;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.stu-list-page.students-card .records-table th.sortable:hover { background-color: #454b56; }
+.stu-list-page.students-card .records-table td,
+.stu-list-page.students-card.si-info-page .records-table td {
+    padding: 0.3rem 0.2rem;
+    border: 1px solid #dee2e6;
+    color: #000;
+    font-size: 0.9rem;
+    font-weight: 300;
+    line-height: 1.5;
+    text-align: center;
+    vertical-align: middle;
+    background: transparent;
+}
+.stu-list-page.students-card .records-table tbody tr,
+.stu-list-page.students-card .records-table tbody tr:nth-child(even) { background: #fff; }
+.stu-list-page.students-card .records-table tbody tr:hover { background: #f5f7fa; }
+.stu-list-page.students-card .records-table td a.name-link,
+.stu-list-page.students-card .records-table td a.name-link:visited {
+    color: #006fff;
+    font-size: 0.9rem;
+    font-weight: 300;
+    text-decoration: none;
+}
+.stu-list-page.students-card .records-table td a.name-link:hover { text-decoration: underline; }
+.stu-list-page.students-card .records-table a.stu-tel { color: #000; font-weight: 300; }
+.stu-list-page.students-card.si-info-page .records-table .list-photo { width: 26px; height: 26px; }
+.stu-list-page.students-card .records-table td.stu-addr { text-align: center; }
+/* sort arrows after each sortable label (SVG mask, like V2 FontAwesome \f0dc) */
+.stu-list-page.students-card .records-table th.sortable::after {
+    content: "";
+    display: inline-block;
+    width: 0.62em;
+    height: 0.86em;
+    margin-left: 3px;
+    vertical-align: -0.08em;
+    background-color: #fff;
+    opacity: 0.55;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M5 0 9.5 5.4h-9z'/%3E%3Cpath d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M5 0 9.5 5.4h-9z'/%3E%3Cpath d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.stu-list-page.students-card .records-table th.sortable.is-asc::after {
+    opacity: 1;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M5 0 9.5 5.4h-9z'/%3E%3Cpath fill-opacity='.35' d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath d='M5 0 9.5 5.4h-9z'/%3E%3Cpath fill-opacity='.35' d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E");
+}
+.stu-list-page.students-card .records-table th.sortable.is-desc::after {
+    opacity: 1;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath fill-opacity='.35' d='M5 0 9.5 5.4h-9z'/%3E%3Cpath d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14'%3E%3Cpath fill-opacity='.35' d='M5 0 9.5 5.4h-9z'/%3E%3Cpath d='M5 14 0.5 8.6h9z'/%3E%3C/svg%3E");
+}
+@media screen and (max-width: 767.98px) {
+    .stu-list-page.students-card .records-table th { white-space: nowrap; }
+}
+
+/* ---- premium top search area ---- */
+.stu-list-page.students-card {
+    background: #fff;
+    border: 1px solid #e6edf3;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.stu-list-page.students-card.si-info-page .sj-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.9rem;
+    margin: 0 0 0.6rem;
+    padding: 0.1rem 0 0.6rem;
+    border-bottom: 1px solid #eef2f6;
+}
+.stu-list-page.students-card.si-info-page .sa-head h1 {
+    position: relative;
+    margin: 0;
+    padding-left: 0.75rem;
+    font-size: 1.22rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: #0f2744;
+    line-height: 1.25;
+}
+.stu-list-page.students-card.si-info-page .sa-head h1::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.18em;
+    bottom: 0.18em;
+    width: 4px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, #0f766e, #14b8a6);
+}
+.stu-list-page.students-card .stu-head-acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+.stu-list-page.students-card.si-info-page .id-find-wrap .si-find-input {
+    height: 36px;
+    width: 9.5rem;
+    min-width: 8rem;
+    padding: 0 0.85rem;
+    border: 1px solid #d5dee8;
+    border-radius: 10px;
+    background: #f8fafc;
+    color: #0f2744;
+    font-size: 0.84rem;
+    font-weight: 600;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.stu-list-page.students-card.si-info-page .id-find-wrap .si-find-input:focus {
+    outline: none;
+    background: #fff;
+    border-color: #0f766e;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+.stu-list-page.students-card.si-info-page .stu-btn,
+.stu-list-page.students-card.si-info-page .stu-clear,
+.stu-list-page.students-card.si-info-page .sal-actions .sal-gen {
+    height: 36px;
+    padding: 0 0.9rem;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.38rem;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+    transition: filter 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+.stu-list-page.students-card .stu-btn svg,
+.stu-list-page.students-card .stu-clear svg,
+.stu-list-page.students-card .sal-gen svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+.stu-list-page.students-card .stu-clear { display: inline-flex; align-items: center; gap: 0.38rem; }
+.stu-list-page.students-card.si-info-page .stu-btn.is-find { background: linear-gradient(135deg, #1e40af, #2563eb); box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25); }
+.stu-list-page.students-card.si-info-page .stu-btn.is-print,
+.stu-list-page.students-card.si-info-page .sal-actions .sal-gen { background: linear-gradient(135deg, #0f766e, #0d9488); box-shadow: 0 4px 10px rgba(15, 118, 110, 0.25); }
+.stu-list-page.students-card.si-info-page .stu-btn.is-sync { background: linear-gradient(135deg, #0e7490, #0891b2); box-shadow: 0 4px 10px rgba(8, 145, 178, 0.22); }
+.stu-list-page.students-card.si-info-page .stu-btn.is-add { background: linear-gradient(135deg, #6d28d9, #7c3aed); box-shadow: 0 4px 10px rgba(124, 58, 237, 0.24); }
+.stu-list-page.students-card.si-info-page .stu-clear {
+    background: #fff;
+    color: #6d28d9;
+    border: 1px solid #ddd6fe;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.stu-list-page.students-card.si-info-page .stu-clear:hover { background: #f5f3ff; border-color: #c4b5fd; }
+.stu-list-page.students-card .stu-btn:hover,
+.stu-list-page.students-card .sal-gen:hover { filter: brightness(1.05); transform: translateY(-1px); }
+
+/* filter card */
+.stu-list-page.students-card.si-info-page .sal-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.55rem 0.65rem;
+    margin: 0 0 0.55rem;
+    padding: 0.6rem 0.75rem 0.7rem;
+    background: linear-gradient(180deg, #f8fbfb 0%, #f3f7f8 100%);
+    border: 1px solid #e3ecec;
+    border-radius: 14px;
+}
+.stu-list-page.students-card.si-info-page .sal-box,
+.stu-list-page.students-card.si-info-page .sal-box.is-class,
+.stu-list-page.students-card.si-info-page .sal-box.is-group,
+.stu-list-page.students-card.si-info-page .sal-box.is-section,
+.stu-list-page.students-card.si-info-page .sal-box.is-shift,
+.stu-list-page.students-card.si-info-page .sal-box.is-cohort,
+.stu-list-page.students-card.si-info-page .sal-box.is-search {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    min-width: 0;
+}
+.stu-list-page.students-card .sal-box.is-search { flex: 1 1 220px; }
+.stu-list-page.students-card.si-info-page .sal-box .sal-box-h {
+    padding-left: 0.15rem;
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #64748b;
+    white-space: nowrap;
+}
+.stu-list-page.students-card.si-info-page .sal-box select,
+.stu-list-page.students-card.si-info-page .sal-box .si-find-input,
+.stu-list-page.students-card.si-info-page .sal-box.is-search .si-find-input {
+    height: 36px;
+    min-width: 8.2rem;
+    max-width: 100%;
+    padding: 0 0.7rem;
+    border: 1px solid #d5dee8;
+    border-radius: 10px;
+    background-color: #fff;
+    color: #1e293b;
+    font-size: 0.84rem;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.stu-list-page.students-card.si-info-page .sal-box.is-search .si-find-input { width: 100%; min-width: 12rem; }
+.stu-list-page.students-card.si-info-page .sal-box select:focus,
+.stu-list-page.students-card.si-info-page .sal-box .si-find-input:focus {
+    outline: none;
+    border-color: #0f766e;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+.stu-list-page.students-card .sal-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding-bottom: 0;
+}
+.stu-list-page.students-card.si-info-page .sal-actions .stu-clear { height: 36px; }
+
+/* columns chips */
+.stu-list-page.students-card.si-info-page .column-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.32rem 0.36rem;
+    margin: 0 0 0.55rem;
+    padding: 0.45rem 0.6rem;
+    background: #fff;
+    border: 1px solid #e6edf3;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.stu-list-page.students-card .column-row > span {
+    margin-right: 0.25rem;
+    padding-right: 0.55rem;
+    border-right: 1px solid #e2e8f0;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
+    white-space: nowrap;
+}
+.stu-list-page.students-card.si-info-page .stu-col {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 0.32rem;
+    margin: 0;
+    padding: 0.2rem 0.62rem 0.2rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: #64748b;
+    line-height: 1.3;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.stu-list-page.students-card .stu-col:hover { border-color: #99d5cd; background: #f0fdfa; }
+.stu-list-page.students-card .stu-col input {
+    margin: 0;
+    width: 0.9rem;
+    height: 0.9rem;
+    flex-shrink: 0;
+    accent-color: #0f766e;
+}
+.stu-list-page.students-card.si-info-page .stu-col.is-on {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+    color: #065f46;
+    font-weight: 700;
+}
+
+/* stats bar with badges */
+.stu-list-page.students-card.si-info-page .total-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.55rem;
+    padding: 0.38rem 0.55rem;
+    background: linear-gradient(90deg, #f0fdfa 0%, #f8fafc 100%);
+    border: 1px solid #d5eeea;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #334155;
+}
+.stu-list-page.students-card .total-bar .total-sep { display: none; }
+.stu-list-page.students-card .total-bar .stu-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.18rem 0.7rem 0.18rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    line-height: 1.35;
+}
+.stu-list-page.students-card .total-bar .stu-stat-ico { width: 0.95rem; height: 0.95rem; flex-shrink: 0; }
+.stu-list-page.students-card .total-bar .stu-stat.is-total { background: #0f766e; border-color: #0f766e; color: #fff; }
+.stu-list-page.students-card .total-bar .stu-stat.is-boys { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.stu-list-page.students-card .total-bar .stu-stat.is-girls { background: #fdf2f8; border-color: #fbcfe8; color: #be185d; }
+
+/* pager */
+.stu-list-page.students-card .pager button { border-radius: 8px; }
+
+/* responsive top area */
+@media screen and (max-width: 980px) {
+    .stu-list-page.students-card.si-info-page .sal-box { flex: 1 1 9rem; }
+    .stu-list-page.students-card .sal-box.is-search { flex: 1 1 100%; }
+    .stu-list-page.students-card .sal-actions { flex: 1 1 100%; }
+    .stu-list-page.students-card.si-info-page .sal-actions .sal-gen,
+    .stu-list-page.students-card.si-info-page .sal-actions .stu-clear { flex: 1 1 0; }
+    .stu-list-page.students-card.si-info-page .sal-box select,
+    .stu-list-page.students-card.si-info-page .sal-box .si-find-input { width: 100%; min-width: 0; }
+}
+@media screen and (max-width: 640px) {
+    .stu-list-page.students-card .stu-head-acts { width: 100%; justify-content: flex-start; }
+    .stu-list-page.students-card.si-info-page .id-find-wrap { flex: 1 1 100%; }
+    .stu-list-page.students-card.si-info-page .id-find-wrap .si-find-input { width: 100%; }
+    .stu-list-page.students-card .stu-head-acts .stu-btn { flex: 1 1 calc(50% - 0.4rem); }
+}
+
+@media print {
+    .stu-list-page.students-card .records-table th { background-color: #4B515D !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .stu-list-page.students-card .records-table th.sortable::after { display: none; }
+    .stu-list-page.students-card .total-bar .stu-stat { background: transparent !important; border: 0 !important; color: #000 !important; padding: 0 0.3rem; }
+    .stu-list-page.students-card .total-bar .stu-stat-ico { display: none; }
+    .stu-list-page.students-card .total-bar .total-sep { display: inline; }
+}
