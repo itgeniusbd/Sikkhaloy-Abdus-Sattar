@@ -258,19 +258,19 @@
                     <h2>@Locale.T("sm.tcpTitle")</h2>
                     <div class="cert-body">
                         <p>
-                            @Locale.T("sm.tcpIntro") <strong>@student.StudentsName</strong>@Locale.T("sm.tcpAfterName")
-                            @Locale.T("sm.tcpStudentId"): <strong>@Num(student.ID)</strong>@Locale.T("sm.tcpAfterId")
-                            @(IsMale ? Locale.T("sm.tcpSonOf") : Locale.T("sm.tcpDaughterOf")) <strong>@student.FathersName</strong>
-                            @if (!string.IsNullOrWhiteSpace(student.Address))
+                            @Locale.T("sm.tcpIntro") <strong>@student.StudentsName</strong>@Locale.T("sm.tcpAfterName")@(" ")
+                            @Locale.T("sm.tcpStudentId"): <strong>@Num(student.ID)</strong>@Locale.T("sm.tcpAfterId")@(" ")
+                            @(IsMale ? Locale.T("sm.tcpSonOf") : Locale.T("sm.tcpDaughterOf")) <strong>@student.FathersName</strong>@(HasAddress && Locale.T("sm.tcpResidence").TrimStart().StartsWith(",") ? "" : " ")
+                            @if (HasAddress)
                             {
-                                <text> @Locale.T("sm.tcpResidence") <strong>@Num(student.Address)</strong></text>
+                                <text>@Locale.T("sm.tcpResidence") <strong>@Num(AddressText)</strong></text>@(" ")
                             }
-                            @Locale.T("sm.tcpReading") <strong>@student.ClassName</strong>
-                            @Locale.T("sm.tcpRoll") <strong>@Num(student.RollNo)</strong>
-                            @Locale.T("sm.tcpUpto") <input class="tc-upto" type="text" value="@DateText(uptoDate)" @oninput="OnUptoInput" maxlength="32" />@Locale.T("sm.tcpUptoEnd")
+                            @Locale.T("sm.tcpReading") <strong>@student.ClassName</strong>@(" ")
+                            @Locale.T("sm.tcpRoll") <strong>@Num(student.RollNo)</strong>@(" ")
+                            @Locale.T("sm.tcpUpto") <input class="tc-upto" type="text" value="@DateText(uptoDate)" @oninput="OnUptoInput" maxlength="32" />@Locale.T("sm.tcpUptoEnd")@(" ")
                             @Locale.T("sm.tcpDob")
                             @(IsMale ? Locale.T("sm.tcpHis") : Locale.T("sm.tcpHer")) @Locale.T("sm.tcpDobLabel")
-                            <strong>@(student.DateofBirth is null ? "—" : DateText(student.DateofBirth.Value.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)))</strong>@Locale.T("sm.tcpDobEnd")
+                            <strong>@(student.DateofBirth is null ? "—" : DateText(student.DateofBirth.Value.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)))</strong>@Locale.T("sm.tcpDobEnd")@(" ")
                             @(IsMale ? Locale.T("sm.tcpHe") : Locale.T("sm.tcpShe")) @Locale.T("sm.tcpPaid")
                             <strong>@Num(student.EducationYear)</strong>@Locale.T("sm.tcpPaidEnd")
                         </p>
@@ -413,6 +413,11 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     private int YearId => int.TryParse(yearInput, out var n) ? n : 0;
     private int ListClassId => int.TryParse(listClassInput, out var n) ? n : 0;
     private bool IsMale => string.Equals(student?.Gender, "Male", StringComparison.OrdinalIgnoreCase);
+    private bool HasAddress => !string.IsNullOrWhiteSpace(AddressText);
+
+    /// <summary>Address without surrounding spaces or trailing punctuation, so the sentence gets no double space or "-,".</summary>
+    private string AddressText => (student?.Address ?? "").Trim().TrimEnd(' ', ',', '،', ';', '-', '–', '.', '।').TrimEnd();
+
     private bool IsRejected => string.Equals(student?.Status, "Rejected", StringComparison.OrdinalIgnoreCase);
     private string SheetStyle => hideIns && topSpace > 0 ? $"padding-top:{topSpace}px" : "";
 
