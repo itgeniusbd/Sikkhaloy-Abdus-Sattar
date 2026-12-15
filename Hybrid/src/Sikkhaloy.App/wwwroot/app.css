@@ -17220,6 +17220,7 @@ a.sess-tile:hover {
     font-size: 13px;
     cursor: pointer;
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
     gap: 4px;
     white-space: nowrap;
@@ -17335,11 +17336,12 @@ a.sess-tile:hover {
 .exam-col-off { display: none !important; }
 .exam-col-opt { display: inline-flex; align-items: center; gap: 0.35rem 0.65rem; flex-wrap: wrap; }
 .exam-col-opt strong { margin-right: 4px; font-size: 13px; }
-.exam-col-opt label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.exam-col-opt label { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .exam-col-opt input[type="radio"] { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: #2563eb; }
 
-/* Collect Paper options panel: two tidy rows (columns as chips, layout as segmented control + Print) */
-.exam-col-panel.no-print {
+/* Collect Paper options panel: two tidy rows (columns as chips, layout as segmented control + Print).
+   Scoped to the Collect Paper page: the merit list pages share .exam-col-panel and must stay one inline row. */
+.exam-collect-page .exam-col-panel.no-print {
     display: flex;
     flex-direction: column;
     align-items: stretch;
