@@ -40,8 +40,42 @@
                 <span class="tc-lbl">@Locale.T("si.idBar")</span>
                 <span class="tc-search-box">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                    <input class="si-find-input" type="text" placeholder="@Locale.T("si.enterId")"
-                           @bind="findId" @bind:event="oninput" disabled="@busy" @onkeydown="OnIdKey" />
+                    <input class="si-find-input" type="text" placeholder="@Locale.T("sm.tcSuggestPh")" autocomplete="off"
+                           value="@findId" @oninput="OnFindInput" disabled="@busy" @onkeydown="OnIdKey" @onfocus="OnFindFocus" @onblur="OnFindBlur" />
+                    @if (suggestOpen && suggests.Count > 0)
+                    {
+                        <ul class="tc-suggest" role="listbox">
+                            @for (var i = 0; i < suggests.Count; i++)
+                            {
+                                var hit = suggests[i];
+                                var idx = i;
+                                var tc = IsTc(hit);
+                                <li role="option" aria-selected="@(idx == suggestIndex ? "true" : "false")"
+                                    class="tc-suggest-item @(idx == suggestIndex ? "is-active" : null)"
+                                    @onmousedown="() => PickSuggestAsync(hit)" @onmousedown:preventDefault="true">
+                                    <span class="tc-suggest-photo">
+                                        @{ var purl = SuggestPhoto(hit); }
+                                        @if (!string.IsNullOrWhiteSpace(purl))
+                                        {
+                                            <img src="@purl" alt="" />
+                                        }
+                                        else
+                                        {
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                                        }
+                                    </span>
+                                    <span class="tc-suggest-main">
+                                        <b>@hit.StudentsName</b>
+                                        <span class="tc-suggest-sub">ID: @hit.StudentCode@(string.IsNullOrWhiteSpace(hit.ClassName) ? "" : " · " + hit.ClassName)@(string.IsNullOrWhiteSpace(hit.RollNo) ? "" : " · " + Locale.T("si.roll") + " " + hit.RollNo)</span>
+                                    </span>
+                                    @if (tc)
+                                    {
+                                        <span class="tc-suggest-badge">TC</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
                 </span>
             </label>
             <button type="button" class="sal-gen tc-find-btn" disabled="@busy" @onclick="FindAsync">
@@ -86,11 +120,10 @@
                     <span class="tc-chip-k">@Locale.T("si.roll"):</span> @(string.IsNullOrWhiteSpace(student.RollNo) ? "—" : student.RollNo)
                 </span>
                 <span class="si-valid tc-stu-status @(IsRejected ? "is-bad" : "is-ok")">@(IsRejected ? Locale.T("sm.rejected") : Locale.T("sm.active"))</span>
-            </div>
 
             @if (!IsRejected)
             {
-                <div class="tc-actions sm-tc-actions">
+                <div class="tc-stu-actions sm-tc-actions">
                     <section class="tc-pay">
                         <span class="tc-lbl">@Locale.T("sm.payOrder")</span>
                         <span class="readm-type">
@@ -111,17 +144,12 @@
                         </button>
                     </div>
                 </div>
-
-                <p class="tc-preview-hint">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-                    <span>@Locale.T("sm.tcPreviewAfter")</span>
-                </p>
             }
             else
             {
-                <div class="sal-bar sm-tc-actions tc-activate">
-                    <section class="sal-box is-class">
-                        <span class="sal-box-h">@Locale.T("acc.session")</span>
+                <div class="tc-stu-actions sm-tc-actions tc-activate">
+                    <label class="tc-act-field">
+                        <span class="tc-lbl">@Locale.T("acc.session")</span>
                         <select @bind="yearInput" disabled="@busy">
                             <option value="0">@Locale.T("sm.selectSession")</option>
                             @foreach (var year in years)
@@ -129,9 +157,9 @@
                                 <option value="@year.EducationYearID">@year.Name</option>
                             }
                         </select>
-                    </section>
-                    <section class="sal-box is-class">
-                        <span class="sal-box-h">@Locale.T("si.class")</span>
+                    </label>
+                    <label class="tc-act-field">
+                        <span class="tc-lbl">@Locale.T("si.class")</span>
                         <select @bind="classInput" @bind:after="ApplyParts" disabled="@busy">
                             <option value="0">@Locale.T("si.selectClass")</option>
                             @foreach (var item in classes)
@@ -139,11 +167,11 @@
                                 <option value="@item.ClassID">@item.Name</option>
                             }
                         </select>
-                    </section>
+                    </label>
                     @if (groups.Count > 0)
                     {
-                        <section class="sal-box is-group">
-                            <span class="sal-box-h">@Locale.T("si.group")</span>
+                        <label class="tc-act-field">
+                            <span class="tc-lbl">@Locale.T("si.group")</span>
                             <select @bind="groupInput" disabled="@busy">
                                 <option value="0">@Locale.T("si.selectGroup")</option>
                                 @foreach (var item in groups)
@@ -151,12 +179,12 @@
                                     <option value="@item.ServerId">@item.Name</option>
                                 }
                             </select>
-                        </section>
+                        </label>
                     }
                     @if (sections.Count > 0)
                     {
-                        <section class="sal-box is-section">
-                            <span class="sal-box-h">@Locale.T("si.section")</span>
+                        <label class="tc-act-field">
+                            <span class="tc-lbl">@Locale.T("si.section")</span>
                             <select @bind="sectionInput" disabled="@busy">
                                 <option value="0">@Locale.T("si.selectSection")</option>
                                 @foreach (var item in sections)
@@ -164,12 +192,12 @@
                                     <option value="@item.ServerId">@item.Name</option>
                                 }
                             </select>
-                        </section>
+                        </label>
                     }
                     @if (shifts.Count > 0)
                     {
-                        <section class="sal-box is-shift">
-                            <span class="sal-box-h">@Locale.T("si.shift")</span>
+                        <label class="tc-act-field">
+                            <span class="tc-lbl">@Locale.T("si.shift")</span>
                             <select @bind="shiftInput" disabled="@busy">
                                 <option value="0">@Locale.T("si.selectShift")</option>
                                 @foreach (var item in shifts)
@@ -177,13 +205,12 @@
                                     <option value="@item.ServerId">@item.Name</option>
                                 }
                             </select>
-                        </section>
+                        </label>
                     }
-                    <div class="sal-actions">
-                        <button type="button" class="sal-gen" disabled="@busy" @onclick="ActivateAsync">@Locale.T("sm.activate")</button>
-                    </div>
+                    <button type="button" class="sal-gen tc-activate-btn" disabled="@busy" @onclick="ActivateAsync">@Locale.T("sm.activate")</button>
                 </div>
             }
+            </div>
 
             @if (IsRejected)
             {
@@ -357,6 +384,12 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     private string uptoDate = "";
     private string? error;
     private string? photoUrl;
+    private readonly List<StudentDto> suggestSource = [];
+    private readonly List<StudentDto> suggests = [];
+    private bool suggestOpen;
+    private bool suggestLoaded;
+    private int suggestIndex = -1;
+    private int suggestSeq;
 
     private int ClassId => int.TryParse(classInput, out var n) ? n : 0;
     private int GroupId => int.TryParse(groupInput, out var n) ? n : 0;
@@ -435,14 +468,125 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         shifts.AddRange(structure.Shifts.Where(x => x.ClassID == ClassId).OrderBy(x => x.Name));
     }
 
+    private static bool IsTc(StudentDto s) =>
+        string.Equals((s.Status ?? "").Trim(), "Rejected", StringComparison.OrdinalIgnoreCase);
+
+    private string? SuggestPhoto(StudentDto s) =>
+        Session.Current is null || s.ServerId is not > 0 ? null : Sync.GetStudentPhotoDataUrl(Session.Current.SchoolID, s.ServerId.Value);
+
+    private async Task EnsureSuggestSourceAsync(bool force = false)
+    {
+        if (Session.Current is null || (suggestLoaded && !force))
+            return;
+        try
+        {
+            var rows = await Sync.ListStudentsAsync(Session.Current.SchoolID, Session.Current.EducationYearID);
+            suggestSource.Clear();
+            suggestSource.AddRange(rows.Where(x => !string.IsNullOrWhiteSpace(x.StudentCode)));
+            suggestLoaded = true;
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task OnFindInput(ChangeEventArgs e)
+    {
+        findId = e.Value?.ToString() ?? "";
+        await UpdateSuggestsAsync();
+    }
+
+    private async Task OnFindFocus()
+    {
+        if (!string.IsNullOrWhiteSpace(findId) && student is null)
+            await UpdateSuggestsAsync();
+    }
+
+    private async Task OnFindBlur()
+    {
+        // let a mousedown on a suggestion run first
+        await Task.Delay(150);
+        suggestOpen = false;
+    }
+
+    private async Task UpdateSuggestsAsync()
+    {
+        var seq = ++suggestSeq;
+        var q = findId.Trim();
+        if (q.Length == 0)
+        {
+            suggests.Clear();
+            suggestOpen = false;
+            return;
+        }
+        await Task.Delay(180);
+        if (seq != suggestSeq)
+            return;
+        await EnsureSuggestSourceAsync();
+        if (seq != suggestSeq)
+            return;
+        suggests.Clear();
+        suggests.AddRange(suggestSource
+            .Where(x => x.StudentCode.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || (x.StudentsName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(x => x.StudentCode.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(x => x.StudentCode.Length)
+            .ThenBy(x => x.StudentCode, StringComparer.OrdinalIgnoreCase)
+            .Take(8));
+        suggestIndex = suggests.Count > 0 ? 0 : -1;
+        suggestOpen = suggests.Count > 0;
+    }
+
+    private async Task PickSuggestAsync(StudentDto hit)
+    {
+        suggestSeq++;
+        findId = hit.StudentCode;
+        suggests.Clear();
+        suggestOpen = false;
+        suggestIndex = -1;
+        await FindAsync();
+    }
+
     private async Task OnIdKey(KeyboardEventArgs e)
     {
+        if (suggestOpen && suggests.Count > 0)
+        {
+            if (e.Key == "ArrowDown")
+            {
+                suggestIndex = (suggestIndex + 1) % suggests.Count;
+                return;
+            }
+            if (e.Key == "ArrowUp")
+            {
+                suggestIndex = (suggestIndex - 1 + suggests.Count) % suggests.Count;
+                return;
+            }
+            if (e.Key == "Escape")
+            {
+                suggestOpen = false;
+                return;
+            }
+            if (e.Key == "Enter")
+            {
+                var q = findId.Trim();
+                var exact = suggests.FirstOrDefault(x => string.Equals(x.StudentCode, q, StringComparison.OrdinalIgnoreCase));
+                var hit = exact ?? (suggestIndex >= 0 && suggestIndex < suggests.Count ? suggests[suggestIndex] : null);
+                if (hit is not null)
+                {
+                    await PickSuggestAsync(hit);
+                    return;
+                }
+            }
+        }
         if (e.Key == "Enter")
             await FindAsync();
     }
 
     private async Task FindAsync()
     {
+        suggestSeq++;
+        suggestOpen = false;
+        suggests.Clear();
         error = null;
         popupText = "";
         student = null;
@@ -458,6 +602,21 @@ else if (!string.IsNullOrWhiteSpace(popupText))
             if (!await EnsureOnlineAsync())
                 return;
             student = await Api.FindTcStudentAsync(Session.AccessToken, findId.Trim());
+            if (student is null)
+            {
+                // typed a name instead of an ID: use the single matching suggestion
+                await EnsureSuggestSourceAsync();
+                var q = findId.Trim();
+                var byName = suggestSource
+                    .Where(x => (x.StudentsName ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+                    .Take(2)
+                    .ToList();
+                if (byName.Count == 1)
+                {
+                    findId = byName[0].StudentCode;
+                    student = await Api.FindTcStudentAsync(Session.AccessToken, findId);
+                }
+            }
             photoUrl = null;
             if (student is null)
             {
@@ -490,6 +649,9 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         photoUrl = null;
         error = null;
         popupText = "";
+        suggestSeq++;
+        suggests.Clear();
+        suggestOpen = false;
     }
 
     private async Task LoadPhotoAsync()
@@ -556,6 +718,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
             student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
             await RefreshLocalStatusesAsync();
+            await EnsureSuggestSourceAsync(force: true);
             if (string.IsNullOrWhiteSpace(uptoDate))
                 ApplyUptoDate();
             Show(Locale.T("sm.okTc"), false);
@@ -608,6 +771,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
 
             student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
             await RefreshLocalStatusesAsync();
+            await EnsureSuggestSourceAsync(force: true);
             Show(Locale.T("sm.okActivate"), false);
         }
         catch (HttpRequestException)

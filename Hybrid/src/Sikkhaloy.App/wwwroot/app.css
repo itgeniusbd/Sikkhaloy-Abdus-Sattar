@@ -30027,3 +30027,116 @@ article.sid-card {
     .sm-tc-page .tc-actions-end { margin-left: 0; width: 100%; }
     .sm-tc-page .tc-give-btn { width: 100%; }
 }
+
+/* TC page: auto-suggest on the Student ID box, and student info + TC / activate actions in one compact row */
+.sm-tc-page .tc-panel { gap: 0.55rem; padding: 0.7rem 0.85rem; }
+.sm-tc-page .tc-search { align-items: center; }
+.sm-tc-page .tc-search-field {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 0 1 380px;
+    min-width: 240px;
+}
+.sm-tc-page .tc-search-box { position: relative; flex: 1 1 auto; height: 38px; }
+.sm-tc-page .tc-search .tc-find-btn,
+.sm-tc-page .tc-search .tc-reset-btn { height: 38px; }
+.sm-tc-page .tc-suggest {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: -1px;
+    right: -1px;
+    min-width: 300px;
+    z-index: 40;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    background: #fff;
+    border: 1px solid #dbe3ee;
+    border-radius: 12px;
+    box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16);
+    max-height: 340px;
+    overflow-y: auto;
+}
+.sm-tc-page .tc-suggest-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 9px;
+    cursor: pointer;
+}
+.sm-tc-page .tc-suggest-item:hover,
+.sm-tc-page .tc-suggest-item.is-active { background: #ecfdf5; }
+.sm-tc-page .tc-suggest-photo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #e6f4f1;
+    color: #0f766e;
+}
+.sm-tc-page .tc-suggest-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sm-tc-page .tc-suggest-photo svg { width: 20px; height: 20px; }
+.sm-tc-page .tc-suggest-main { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1 1 auto; }
+.sm-tc-page .tc-suggest-main b { font-size: 0.88rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-tc-page .tc-suggest-sub { font-size: 0.74rem; color: #64748b; font-weight: 600; white-space: nowrap; }
+.sm-tc-page .tc-suggest-badge {
+    flex: 0 0 auto;
+    padding: 0.08rem 0.45rem;
+    border-radius: 999px;
+    background: #fee2e2;
+    color: #991b1b;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+.sm-tc-page .tc-stu { padding: 0.45rem 0.6rem; gap: 0.4rem 0.5rem; }
+.sm-tc-page .tc-stu-photo { width: 42px; height: 42px; }
+.sm-tc-page .tc-stu-status { margin-left: 0; }
+.sm-tc-page .tc-stu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    margin-left: auto;
+    padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+    border-left: 1px solid #e2e8f0;
+}
+.sm-tc-page .tc-stu-actions .tc-actions-end { margin-left: 0; }
+.sm-tc-page .tc-give-btn { height: 38px; padding: 0 1.1rem; }
+.sm-tc-page .tc-act-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0;
+    white-space: nowrap;
+}
+.sm-tc-page .tc-act-field select {
+    height: 36px;
+    min-width: 7rem;
+    max-width: 11rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 0 0.45rem;
+    background: #fff;
+    font: inherit;
+    font-size: 0.84rem;
+}
+.sm-tc-page .tc-activate-btn { height: 36px; white-space: nowrap; }
+@media (max-width: 900px) {
+    .sm-tc-page .tc-stu-actions {
+        margin-left: 0;
+        width: 100%;
+        border-left: 0;
+        border-top: 1px solid #e2e8f0;
+        padding: 0.5rem 0 0;
+    }
+}
+@media (max-width: 640px) {
+    .sm-tc-page .tc-search-field { flex: 1 1 100%; }
+    .sm-tc-page .tc-stu-actions .tc-actions-end { width: auto; }
+}
