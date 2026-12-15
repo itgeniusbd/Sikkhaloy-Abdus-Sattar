@@ -6,7 +6,7 @@
 @inject ISyncApiClient Api
 @inject IJSRuntime JS
 
-<div class="card sa-page students-card si-info-page stu-list-page">
+<div class="card sa-page students-card si-info-page stu-list-page @PrintScaleClass">
     <header class="sa-head sj-head no-print">
         <div>
             <p class="sa-kicker">@Locale.T("si.crumb")</p>
@@ -619,6 +619,17 @@
     private ElementReference columnsBack;
     private bool columnsFocusPending;
     private int VisibleColumnCount => columns.Count(c => c.Visible);
+
+    // print text size tier from the number of visible columns (always rendered, so Ctrl+P is covered too)
+    private string PrintScaleClass => VisibleColumnCount switch
+    {
+        <= 5 => "stu-pz-xl",
+        <= 7 => "stu-pz-lg",
+        <= 9 => "stu-pz-md",
+        <= 12 => "stu-pz-sm",
+        <= 15 => "stu-pz-xs",
+        _ => "stu-pz-xxs"
+    };
 
     private void OpenColumns() => OpenColumnsCore();
 

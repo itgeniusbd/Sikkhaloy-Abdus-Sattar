@@ -29674,3 +29674,85 @@ article.sid-card {
     .stu-list-page.students-card .records-table td.no-print,
     .stu-list-page .stu-cols-back { display: none !important; }
 }
+
+/* Student List print: auto-size by number of visible columns (stu-pz-* set from Razor state) */
+@media print {
+    .stu-list-page.stu-pz-xl { --stu-pfs: 14.5px; --stu-ppy: 4.5px; --stu-ppx: 7px; --stu-pphoto: 34px; --stu-ph1: 19px; --stu-psub: 11.5px; --stu-ptitle: 16px; --stu-plogo: 58px; }
+    .stu-list-page.stu-pz-lg { --stu-pfs: 13.5px; --stu-ppy: 4px; --stu-ppx: 6px; --stu-pphoto: 30px; --stu-ph1: 18px; --stu-psub: 11px; --stu-ptitle: 15px; --stu-plogo: 54px; }
+    .stu-list-page.stu-pz-md { --stu-pfs: 12px; --stu-ppy: 3px; --stu-ppx: 5px; --stu-pphoto: 26px; --stu-ph1: 17px; --stu-psub: 10.5px; --stu-ptitle: 14px; --stu-plogo: 50px; }
+    .stu-list-page.stu-pz-sm { --stu-pfs: 11px; --stu-ppy: 2.5px; --stu-ppx: 4px; --stu-pphoto: 23px; --stu-ph1: 16px; --stu-psub: 10px; --stu-ptitle: 13.5px; --stu-plogo: 48px; }
+    .stu-list-page.stu-pz-xs { --stu-pfs: 10px; --stu-ppy: 1.5px; --stu-ppx: 3px; --stu-pphoto: 20px; --stu-ph1: 16px; --stu-psub: 9.5px; --stu-ptitle: 13px; --stu-plogo: 46px; }
+    .stu-list-page.stu-pz-xxs { --stu-pfs: 9px; --stu-ppy: 1.5px; --stu-ppx: 2px; --stu-pphoto: 18px; --stu-ph1: 15px; --stu-psub: 9px; --stu-ptitle: 12.5px; --stu-plogo: 44px; }
+    .stu-list-page.students-card .records-table,
+    .stu-list-page.students-card.si-info-page .records-table {
+        width: 100% !important;
+        font-size: var(--stu-pfs, 10px) !important;
+    }
+    .stu-list-page.students-card .records-table th,
+    .stu-list-page.students-card .records-table td,
+    .stu-list-page.students-card.si-info-page .records-table th,
+    .stu-list-page.students-card.si-info-page .records-table td {
+        font-size: var(--stu-pfs, 10px) !important;
+        padding: var(--stu-ppy, 1.5px) var(--stu-ppx, 3px) !important;
+        line-height: 1.25 !important;
+    }
+    .stu-list-page.students-card .records-table .list-photo,
+    .stu-list-page.students-card.si-info-page .records-table .list-photo {
+        width: var(--stu-pphoto, 20px) !important;
+        height: var(--stu-pphoto, 20px) !important;
+    }
+    .stu-list-page .print-ins h1 { font-size: var(--stu-ph1, 16px) !important; }
+    .stu-list-page .print-ins p { font-size: var(--stu-psub, 9.5px) !important; }
+    .stu-list-page .print-meta-row .list-print-title { font-size: var(--stu-ptitle, 13px) !important; }
+    .stu-list-page .stu-print-meta { font-size: var(--stu-psub, 9.5px); }
+    .stu-list-page .print-header:not(.print-header-banner) .print-logo,
+    .stu-list-page .print-header:not(.print-header-banner) .print-logo-fallback { height: var(--stu-plogo, 46px) !important; }
+
+    /* print header: logo keeps its natural aspect ratio; logo + name + address centred over the table */
+    .stu-list-page .page-print-header { width: 100% !important; text-align: center; }
+    .stu-list-page .print-header:not(.print-header-banner) {
+        display: flex !important;
+        flex-direction: row !important;
+        justify-content: center !important;
+        align-items: center !important;
+        width: 100% !important;
+        gap: 10px !important;
+        text-align: center;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-logo {
+        width: auto !important;
+        max-width: 2.2in !important;
+        max-height: none !important;
+        flex: 0 0 auto !important;
+        object-fit: contain !important;
+        object-position: center !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        background: transparent !important;
+        margin: 0 !important;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-logo-fallback {
+        width: var(--stu-plogo, 46px) !important;
+        max-width: none !important;
+        flex: 0 0 auto !important;
+        border-radius: 50% !important;
+        margin: 0 !important;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins {
+        flex: 0 1 auto !important;
+        min-width: 0;
+        text-align: center !important;
+    }
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins h1,
+    .stu-list-page .print-header:not(.print-header-banner) .print-ins p { text-align: center !important; }
+    .stu-list-page .print-header-banner { display: flex !important; justify-content: center !important; width: 100% !important; }
+    .stu-list-page .print-header-banner .print-name-logo {
+        width: auto !important;
+        max-width: 100% !important;
+        height: auto !important;
+        max-height: 0.95in !important;
+        object-fit: contain !important;
+        margin: 0 auto !important;
+    }
+}
