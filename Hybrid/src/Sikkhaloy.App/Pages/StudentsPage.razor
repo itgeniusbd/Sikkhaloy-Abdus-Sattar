@@ -645,6 +645,8 @@
     private async Task PrintFromColumnsAsync()
     {
         columnsOpen = false;
+        await InvokeAsync(StateHasChanged);
+        await Task.Delay(60); // let the closed popup and current column selection render before window.print
         await PrintAsync();
     }
 

@@ -29665,6 +29665,11 @@ article.sid-card {
         height: 20px !important;
         border-radius: 2px !important;
     }
+    /* unchecked columns stay hidden in print (the table-cell !important above would otherwise re-show .col-off) */
+    .stu-list-page.students-card .records-table th.col-off,
+    .stu-list-page.students-card .records-table td.col-off,
+    .stu-list-page.students-card.si-info-page .records-table th.col-off,
+    .stu-list-page.students-card.si-info-page .records-table td.col-off { display: none !important; }
     .stu-list-page.students-card .records-table th.no-print,
     .stu-list-page.students-card .records-table td.no-print,
     .stu-list-page .stu-cols-back { display: none !important; }
