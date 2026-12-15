@@ -116,6 +116,9 @@ builder.Services.AddSingleton(sp => new Sikkhaloy.SyncApi.Services.Face.Voice.El
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceAutoAbsentWorker>();
 // Third attendance path: devices (ZKTeco ADMS push) send punches straight to /iclock/cdata; same decision and notification code as the face path
 builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushService>();
+// Security PUSH (3.x) dialect detection per device serial, and a raw request trace per serial (App_Data/device-push/)
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushSecurity>();
+builder.Services.AddSingleton<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushTrace>();
 builder.Services.AddHostedService<Sikkhaloy.SyncApi.Services.Face.FaceProofCleanupWorker>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
@@ -150,6 +153,8 @@ builder.Services.AddCors(options =>
 var app = builder.Build();
 
 app.UseHttpLogging();
+// records method, path, query, body and reply of every /iclock call per serial (diagnostic; DevicePush:Trace=false turns it off)
+app.UseMiddleware<Sikkhaloy.SyncApi.Services.DevicePush.DevicePushTraceMiddleware>();
 
 app.UseExceptionHandler(errorApp =>
 {

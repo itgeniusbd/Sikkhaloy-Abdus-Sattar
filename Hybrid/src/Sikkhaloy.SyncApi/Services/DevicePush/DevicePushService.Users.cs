@@ -46,6 +46,28 @@ SELECT CASE WHEN OBJECT_ID(N'dbo.Hybrid_DevicePush_Command', N'U') IS NOT NULL A
         return ok;
     }
 
+    /// <summary>The getrequest answer for a Security PUSH device: each "C:&lt;id&gt;:&lt;command&gt;" line translated to the table command form.</summary>
+    internal static string TranslatePollForSecurity(string poll)
+    {
+        if (string.IsNullOrEmpty(poll) || poll == "OK")
+            return poll;
+        var sb = new System.Text.StringBuilder();
+        foreach (var raw in poll.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.Length == 0)
+                continue;
+            if (line.StartsWith("C:", StringComparison.Ordinal))
+            {
+                var second = line.IndexOf(':', 2);
+                if (second > 0)
+                    line = line[..(second + 1)] + DevicePushSecurityText.Translate(line[(second + 1)..]);
+            }
+            sb.Append(line).Append('\n');
+        }
+        return sb.Length == 0 ? "OK" : sb.ToString();
+    }
+
     // ------------------------------------------------------------------ device side (IclockController)
 
     /// <summary>
@@ -108,7 +130,7 @@ OUTPUT inserted.CommandID, inserted.CommandText;
 
     /// <summary>The result lines of POST /iclock/devicecmd: Return = 0 is Done, anything else Failed (with the code). Only this device's commands change;
     /// a command that is already Done or was cancelled stays as it is. Returns how many commands changed.</summary>
-    internal async Task<int> ApplyCommandResultsAsync(PushDevice device, string? body, DateTime now, CancellationToken ct)
+    internal async Task<int> ApplyCommandResultsAsync(PushDevice device, string? body, DateTime now, CancellationToken ct, bool nonNegativeIsDone = false)
     {
         var results = C.ParseResults(body);
         if (results.Count == 0)
@@ -126,16 +148,17 @@ OUTPUT inserted.CommandID, inserted.CommandText;
             {
                 await using var cmd = new SqlCommand("""
 UPDATE dbo.Hybrid_DevicePush_Command
-SET Status = CASE WHEN @Ret = 0 THEN 'Done' ELSE 'Failed' END, ReturnCode = @Ret, Error = CASE WHEN @Ret = 0 THEN NULL ELSE 'Device' END, DoneAt = @Now
+SET Status = CASE WHEN @Ret = 0 OR (@NonNeg = 1 AND @Ret > 0) THEN 'Done' ELSE 'Failed' END, ReturnCode = @Ret, Error = CASE WHEN @Ret = 0 OR (@NonNeg = 1 AND @Ret > 0) THEN NULL ELSE 'Device' END, DoneAt = @Now
 WHERE CommandID = @Id AND DeviceID = @D AND (Status = 'Sent' OR (Status = 'Failed' AND Error = 'Timeout'))
 """, con, tx);
                 cmd.Parameters.Add("@Ret", SqlDbType.Int).Value = res.Return;
+                cmd.Parameters.Add("@NonNeg", SqlDbType.Bit).Value = nonNegativeIsDone;
                 cmd.Parameters.Add("@Now", SqlDbType.DateTime).Value = now;
                 cmd.Parameters.Add("@Id", SqlDbType.BigInt).Value = res.Id;
                 cmd.Parameters.Add("@D", SqlDbType.Int).Value = device.DeviceID;
                 var n = await cmd.ExecuteNonQueryAsync(ct);
                 changed += n;
-                if (n > 0 && res.Return == 0)
+                if (n > 0 && (res.Return == 0 || (nonNegativeIsDone && res.Return > 0)))
                     doneIds.Add(res.Id);
             }
             try
@@ -146,7 +169,7 @@ WHERE CommandID = @Id AND DeviceID = @D AND (Status = 'Sent' OR (Status = 'Faile
             {
                 _log.LogWarning(ex, "Device push: the compare list of device {Device} could not follow its command results.", device.DeviceID);
             }
-            var failed = results.Count(r => r.Return != 0);
+            var failed = results.Count(r => !(r.Return == 0 || (nonNegativeIsDone && r.Return > 0)));
             _log.LogInformation("Device push: device {Device} reported {Count} command result(s), {Failed} failed, {Changed} applied.", device.DeviceID, results.Count, failed, changed);
             return changed;
         }

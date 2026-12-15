@@ -30,11 +30,13 @@ public sealed class IclockController : ControllerBase
 
     private readonly DevicePushService _push;
     private readonly ILogger<IclockController> _log;
+    private readonly DevicePushSecurity _security;
 
-    public IclockController(DevicePushService push, ILogger<IclockController> log)
+    public IclockController(DevicePushService push, ILogger<IclockController> log, DevicePushSecurity security)
     {
         _push = push;
         _log = log;
+        _security = security;
     }
 
     private ContentResult Text(string text, int status = 200) =>
@@ -94,6 +96,15 @@ public sealed class IclockController : ControllerBase
         var options = Request.Query["options"].ToString();
         if (options.Length is > 0 and <= 2000)
             await _push.NoteDeviceInfoAsync(device!, null, options, ct);
+        // Security PUSH (3.x, access control firmware): detected per serial; attendance devices keep the answer below unchanged.
+        _security.NoteHandshake(device!.Serial, pushVer, Request.Query["DeviceType"].ToString(), DateTime.Now);
+        if (_security.IsSecurity(device.Serial))
+        {
+            // Not registered yet: plain "OK", which makes the device register (POST /iclock/registry). Registered: registry=ok + settings.
+            return SecurityText(_security.IsRegistered(device.Serial)
+                ? _security.RegisteredHandshakeText(device.Serial, o.TimeZoneOffsetMinutes)
+                : "OK");
+        }
         var enrolments = await _push.AutoBackupBioAsync(device!, ct);   // AutoBackupBio: the device sends new users / fingerprints by itself
         return Text(DevicePushProtocol.HandshakeText(device!.Serial, device.AttStamp, o.TimeZoneOffsetMinutes, o.TimeZoneUnit, pushVer, enrolments));
     }
@@ -109,10 +120,33 @@ public sealed class IclockController : ControllerBase
         if (refused is not null)
             return refused;
 
+        var tableUpper = (table ?? "").Trim().ToUpperInvariant();
+        if (tableUpper == "RTLOG")
+        {
+            // Access control firmware (Security PUSH): punches arrive as rtlog events "time=..\tpin=..". Stored like ATTLOG lines.
+            var events = await ReadSmallBodyAsync(_push.Options.MaxBodyBytes, ct);
+            if (events is null)
+                return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
+            try
+            {
+                var result = await _push.IngestAsync(device!, DevicePushSecurityText.RtlogToAttLog(events), null, HttpContext.Connection.RemoteIpAddress?.ToString(), DateTime.Now, ct);
+                _log.LogInformation("Device push: device {Device} rtlog received {Received}, new {New}, replays {Replays}, unreadable {Bad}, applied {Applied}, unmapped {Unmapped}.",
+                    device!.DeviceID, result.Received, result.New, result.Replays, result.Bad, result.Applied, result.Unmapped);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogError(ex, "Device push: rtlog ingest failed for device {Device}.", device!.DeviceID);
+            }
+            return Text("OK");
+        }
+
         if (!string.Equals(table, "ATTLOG", StringComparison.OrdinalIgnoreCase))
         {
             await _push.TouchAsync(device!, HttpContext.Connection.RemoteIpAddress?.ToString(), DateTime.Now, ct);
-            var t = (table ?? "").Trim().ToUpperInvariant();
+            var t = tableUpper;
+            var tableName = Request.Query["tablename"].ToString().Trim().ToUpperInvariant();
+            if (t == "TABLEDATA" && tableName is "USER" or "BIODATA" or "TEMPLATEV10")
+                t = tableName;   // Security PUSH upload: table=tabledata&tablename=user|biodata
             if (t is "OPERLOG" or "USERINFO" or "USER" or "FINGERTMP" or "BIODATA" or "TEMPLATEV10" or "OPTIONS")
             {
                 // OPERLOG / USERINFO / USER: the device's user list (answer to "Compare with device"): PIN / name / card / privilege of USER lines.
@@ -190,7 +224,11 @@ public sealed class IclockController : ControllerBase
         var info = Request.Query["INFO"].ToString();   // "Ver x,users,fingers,logs,ip,FPVersion,FaceVersion,..." (only the versions are kept)
         if (info.Length is > 0 and <= 500)
             await _push.NoteDeviceInfoAsync(device!, info, null, ct);
-        return Text(await _push.NextCommandsAsync(device!, DateTime.Now, ct));   // "OK" = nothing queued (or the user sync script was not run)
+        _security.NotePoll(device!.Serial, DateTime.Now);
+        var text = await _push.NextCommandsAsync(device!, DateTime.Now, ct);   // "OK" = nothing queued (or the user sync script was not run)
+        if (_security.IsSecurity(device.Serial))
+            return SecurityText(DevicePushService.TranslatePollForSecurity(text));
+        return Text(text);
     }
 
     [HttpPost("iclock/devicecmd")]
@@ -204,7 +242,8 @@ public sealed class IclockController : ControllerBase
         var body = await ReadSmallBodyAsync(64 * 1024, ct);
         if (body is null)
             return Text("ERROR: too large", StatusCodes.Status413PayloadTooLarge);
-        await _push.ApplyCommandResultsAsync(device!, body, DateTime.Now, ct);
+        // Security PUSH: Return >= 0 means executed (attendance devices: 0 only, as before)
+        await _push.ApplyCommandResultsAsync(device!, body, DateTime.Now, ct, _security.IsSecurity(device!.Serial));
         return Text("OK");                             // always OK: the device must not send the same results again and again
     }
 
@@ -255,6 +294,53 @@ public sealed class IclockController : ControllerBase
         else
             await _push.IngestDeviceUsersAsync(device!, body, DateTime.Now, ct);
         return Text(reply + "=" + lines.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private ContentResult SecurityText(string text) =>
+        new() { Content = text, ContentType = "application/push;charset=UTF-8", StatusCode = 200 };
+
+    /// <summary>Security PUSH registration (POST /iclock/registry?SN=..): the device sends its parameters; the reply is "RegistryCode=...".
+    /// Attendance devices never call this.</summary>
+    [HttpPost("iclock/registry")]
+    [HttpGet("iclock/registry")]
+    [HttpPost("dp/{token}/iclock/registry")]
+    [HttpGet("dp/{token}/iclock/registry")]
+    public async Task<IActionResult> Registry([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        var body = await ReadSmallBodyAsync(64 * 1024, ct);
+        var code = _security.Register(device!.Serial, body, DateTime.Now);
+        return SecurityText("RegistryCode=" + code);
+    }
+
+    /// <summary>Security PUSH settings download (POST /iclock/push?SN=..), after registration.</summary>
+    [HttpPost("iclock/push")]
+    [HttpGet("iclock/push")]
+    [HttpPost("dp/{token}/iclock/push")]
+    [HttpGet("dp/{token}/iclock/push")]
+    public async Task<IActionResult> PushConfig([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        _security.NotePushDownload(device!.Serial, DateTime.Now);
+        return SecurityText(_security.PushConfigText(device.Serial, _push.Options.TimeZoneOffsetMinutes));
+    }
+
+    /// <summary>GET /iclock/rtdata?SN=..&amp;type=time: some firmware asks for the server time.</summary>
+    [HttpGet("iclock/rtdata")]
+    [HttpGet("dp/{token}/iclock/rtdata")]
+    public async Task<IActionResult> RtData([FromQuery(Name = "SN")] string? sn, string? token, CancellationToken ct)
+    {
+        PushDevice? device = null;
+        var refused = await GateAsync(sn, token, true, ct, d => device = d);
+        if (refused is not null)
+            return refused;
+        return Text("OK");
     }
 
     [HttpGet("iclock/ping")]
