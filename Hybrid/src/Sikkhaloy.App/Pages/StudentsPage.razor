@@ -147,6 +147,9 @@
                     <th class="@ColClass("roll") sortable" @onclick='() => SortBy("Roll")'>@Locale.T("students.roll")</th>
                     <th class="@ColClass("gender") sortable" @onclick='() => SortBy("Gender")'>@Locale.T("students.gender")</th>
                     <th class="@ColClass("phone") sortable" @onclick='() => SortBy("Phone")'>@Locale.T("students.phone")</th>
+                    <th class="@ColClass("fatherPhone") sortable" @onclick='() => SortBy("FatherPhone")'>@Locale.T("students.fatherPhone")</th>
+                    <th class="@ColClass("motherPhone") sortable" @onclick='() => SortBy("MotherPhone")'>@Locale.T("students.motherPhone")</th>
+                    <th class="@ColClass("guardianPhone") sortable" @onclick='() => SortBy("GuardianPhone")'>@Locale.T("students.guardianPhone")</th>
                     <th class="@ColClass("address") sortable" @onclick='() => SortBy("Address")'>@Locale.T("students.address")</th>
                     <th class="@ColClass("religion") sortable" @onclick='() => SortBy("Religion")'>@Locale.T("students.religion")</th>
                     <th class="@ColClass("class") sortable" @onclick='() => SortBy("Class")'>@Locale.T("students.class")</th>
@@ -163,7 +166,7 @@
             @if (visibleRows.Count == 0)
             {
                 <tr>
-                    <td colspan="19" class="empty-row">@Locale.T("students.empty")</td>
+                    <td colspan="22" class="empty-row">@Locale.T("students.empty")</td>
                 </tr>
             }
             else
@@ -189,6 +192,9 @@
                         <td data-label="@Locale.T("students.roll")" class="@ColClass("roll")">@student.RollNo</td>
                         <td data-label="@Locale.T("students.gender")" class="@ColClass("gender")">@GenderLabel(student.Gender)</td>
                         <td data-label="@Locale.T("students.phone")" class="@ColClass("phone")">@student.SMSPhoneNo</td>
+                        <td data-label="@Locale.T("students.fatherPhone")" class="@($"{ColClass("fatherPhone")} stu-phone")">@if (BdPhone.TelHref(student.FatherPhoneNumber) is { } fatherTel) { <a class="stu-tel" href="@fatherTel">@student.FatherPhoneNumber</a> } else { @student.FatherPhoneNumber }</td>
+                        <td data-label="@Locale.T("students.motherPhone")" class="@($"{ColClass("motherPhone")} stu-phone")">@if (BdPhone.TelHref(student.MotherPhoneNumber) is { } motherTel) { <a class="stu-tel" href="@motherTel">@student.MotherPhoneNumber</a> } else { @student.MotherPhoneNumber }</td>
+                        <td data-label="@Locale.T("students.guardianPhone")" class="@($"{ColClass("guardianPhone")} stu-phone")">@if (BdPhone.TelHref(student.GuardianPhoneNumber) is { } guardianTel) { <a class="stu-tel" href="@guardianTel">@student.GuardianPhoneNumber</a> } else { @student.GuardianPhoneNumber }</td>
                         <td data-label="@Locale.T("students.address")" class="@($"{ColClass("address")} stu-addr")">@AddressOf(student)</td>
                         <td data-label="@Locale.T("students.religion")" class="@ColClass("religion")">@student.Religion</td>
                         <td data-label="@Locale.T("students.class")" class="@ColClass("class")">@ClassOf(student)</td>
@@ -263,6 +269,9 @@
         new("roll", "students.roll"),
         new("gender", "students.gender"),
         new("phone", "students.phone"),
+        new("fatherPhone", "students.fatherPhone"),
+        new("motherPhone", "students.motherPhone"),
+        new("guardianPhone", "students.guardianPhone"),
         new("address", "students.address") { Visible = false },
         new("religion", "students.religion") { Visible = false },
         new("class", "students.class"),
@@ -627,6 +636,9 @@
                 || Contains(x.MothersName, keyword)
                 || Contains(x.BloodGroup, keyword)
                 || Contains(x.SMSPhoneNo, keyword)
+                || Contains(x.FatherPhoneNumber, keyword)
+                || Contains(x.MotherPhoneNumber, keyword)
+                || Contains(x.GuardianPhoneNumber, keyword)
                 || Contains(AddressOf(x), keyword)
                 || Contains(x.Gender, keyword)
                 || Contains(GenderLabel(x.Gender), keyword)
@@ -655,6 +667,9 @@
             "Roll" => x => x.RollNo ?? "",
             "Gender" => x => x.Gender ?? "",
             "Phone" => x => x.SMSPhoneNo ?? "",
+            "FatherPhone" => x => x.FatherPhoneNumber ?? "",
+            "MotherPhone" => x => x.MotherPhoneNumber ?? "",
+            "GuardianPhone" => x => x.GuardianPhoneNumber ?? "",
             "Address" => AddressOf,
             "Religion" => x => x.Religion ?? "",
             "Class" => ClassOf,

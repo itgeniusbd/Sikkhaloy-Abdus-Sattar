@@ -29,6 +29,7 @@ public sealed partial class SmsOfficeService
         // C# raw strings drop the final newline, so every appended fragment starts with "\n".
         var sql = """
 SELECT st.StudentID, st.ID, sc.RollNo, st.StudentsName, st.FathersName, st.SMSPhoneNo,
+       st.FatherPhoneNumber, st.MotherPhoneNumber, st.GuardianPhoneNumber,
        cc.Class, cs.Section, COUNT(*) OVER () AS TotalRows
 FROM dbo.StudentsClass AS sc
 INNER JOIN dbo.Student AS st ON st.StudentID = sc.StudentID
@@ -92,7 +93,10 @@ OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY;
                 FatherName = reader["FathersName"] is DBNull ? null : reader["FathersName"]?.ToString()?.Trim(),
                 ClassName = reader["Class"] is DBNull ? null : reader["Class"]?.ToString()?.Trim(),
                 SectionName = reader["Section"] is DBNull ? null : reader["Section"]?.ToString()?.Trim(),
-                Phone = reader["SMSPhoneNo"] is DBNull ? null : reader["SMSPhoneNo"]?.ToString()?.Trim()
+                Phone = reader["SMSPhoneNo"] is DBNull ? null : reader["SMSPhoneNo"]?.ToString()?.Trim(),
+                FatherPhone = reader["FatherPhoneNumber"] is DBNull ? null : reader["FatherPhoneNumber"]?.ToString()?.Trim(),
+                MotherPhone = reader["MotherPhoneNumber"] is DBNull ? null : reader["MotherPhoneNumber"]?.ToString()?.Trim(),
+                GuardianPhone = reader["GuardianPhoneNumber"] is DBNull ? null : reader["GuardianPhoneNumber"]?.ToString()?.Trim()
             });
         }
         return page;

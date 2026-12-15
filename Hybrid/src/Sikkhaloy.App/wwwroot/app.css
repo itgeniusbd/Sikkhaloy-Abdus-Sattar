@@ -28972,3 +28972,17 @@ article.sid-card {
 .hwk-inst-page .hwk-total.is-low { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 .hwk-inst-page .hwk-total.is-zero { background: #f1f5f9; border-color: #e2e8f0; color: #64748b; }
 .hwk-inst-page .hwk-inst-grid td input.hwk-note { width: 100%; min-width: 7rem; box-sizing: border-box; pointer-events: auto; }
+/* Student List: father's / mother's / guardian's mobile as tel: links (screen only look; print stays plain) */
+.students-card .records-table td.stu-phone { white-space: nowrap; }
+.students-card .records-table a.stu-tel { color: #0f766e; font-weight: 700; text-decoration: none; }
+.students-card .records-table a.stu-tel:hover { text-decoration: underline; }
+@media print {
+  .students-card .records-table a.stu-tel { color: inherit; font-weight: inherit; text-decoration: none; }
+}
+
+/* Guardian Contact: father's / mother's / guardian's mobile rows */
+.gc-ico.is-father-mob { background: #ccfbf1; color: #0f766e; }
+.gc-ico.is-mother-mob { background: #fce7f3; color: #be185d; }
+.gc-ico.is-guardian-mob { background: #ede9fe; color: #6d28d9; }
+.gc-row-text a.gc-tel { text-decoration: none; cursor: pointer; }
+.gc-row-text a.gc-tel:hover { text-decoration: underline; }

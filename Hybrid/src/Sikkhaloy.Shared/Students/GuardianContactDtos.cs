@@ -11,6 +11,12 @@ public sealed class GuardianContactDto
     public string? ClassName { get; set; }
     public string? SectionName { get; set; }
     public string? Phone { get; set; }
+    /// <summary>Student.FatherPhoneNumber (shown on the card only when not empty).</summary>
+    public string? FatherPhone { get; set; }
+    /// <summary>Student.MotherPhoneNumber (shown on the card only when not empty).</summary>
+    public string? MotherPhone { get; set; }
+    /// <summary>Student.GuardianPhoneNumber (shown on the card only when not empty).</summary>
+    public string? GuardianPhone { get; set; }
 }
 
 public sealed class GuardianContactPageDto

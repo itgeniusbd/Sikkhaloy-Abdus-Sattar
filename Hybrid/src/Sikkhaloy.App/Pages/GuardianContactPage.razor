@@ -169,6 +169,60 @@
                                     }
                                 </span>
                             </li>
+                            @if (Clean(row.FatherPhone) is { } fatherPhoneNo)
+                            {
+                                var fatherPhoneTel = BdPhone.TelHref(fatherPhoneNo) ?? FallbackTel(fatherPhoneNo);
+                                <li>
+                                    <span class="gc-ico is-father-mob" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">@PhonePath</svg></span>
+                                    <span class="gc-row-text">
+                                        <b>@Locale.T("gc.lblFatherPhone"):</b>
+                                        @if (fatherPhoneTel is not null)
+                                        {
+                                            <a class="gc-num gc-tel" href="@fatherPhoneTel">@(BdPhone.Local(fatherPhoneNo) ?? fatherPhoneNo)</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="gc-num">@fatherPhoneNo</span>
+                                        }
+                                    </span>
+                                </li>
+                            }
+                            @if (Clean(row.MotherPhone) is { } motherPhoneNo)
+                            {
+                                var motherPhoneTel = BdPhone.TelHref(motherPhoneNo) ?? FallbackTel(motherPhoneNo);
+                                <li>
+                                    <span class="gc-ico is-mother-mob" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">@PhonePath</svg></span>
+                                    <span class="gc-row-text">
+                                        <b>@Locale.T("gc.lblMotherPhone"):</b>
+                                        @if (motherPhoneTel is not null)
+                                        {
+                                            <a class="gc-num gc-tel" href="@motherPhoneTel">@(BdPhone.Local(motherPhoneNo) ?? motherPhoneNo)</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="gc-num">@motherPhoneNo</span>
+                                        }
+                                    </span>
+                                </li>
+                            }
+                            @if (Clean(row.GuardianPhone) is { } guardianPhoneNo)
+                            {
+                                var guardianPhoneTel = BdPhone.TelHref(guardianPhoneNo) ?? FallbackTel(guardianPhoneNo);
+                                <li>
+                                    <span class="gc-ico is-guardian-mob" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">@PhonePath</svg></span>
+                                    <span class="gc-row-text">
+                                        <b>@Locale.T("gc.lblGuardianPhone"):</b>
+                                        @if (guardianPhoneTel is not null)
+                                        {
+                                            <a class="gc-num gc-tel" href="@guardianPhoneTel">@(BdPhone.Local(guardianPhoneNo) ?? guardianPhoneNo)</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="gc-num">@guardianPhoneNo</span>
+                                        }
+                                    </span>
+                                </li>
+                            }
                         </ul>
                         <div class="gc-foot">
                             @if (tel is not null)
@@ -603,6 +657,16 @@
     }
 
     /// <summary>null for empty / placeholder values ("N/A", ".", "-", "0"), else trimmed text.</summary>
+    /// <summary>tel: link for a stored number that is not a BD mobile (e.g. landline): its digits, with a leading + kept.</summary>
+    private static string? FallbackTel(string? value)
+    {
+        var text = (value ?? "").Trim();
+        var digits = new string(text.Where(char.IsDigit).ToArray());
+        if (digits.Length < 3)
+            return null;
+        return "tel:" + (text.StartsWith('+') ? "+" : "") + digits;
+    }
+
     private static string? Clean(string? value)
     {
         var text = (value ?? "").Trim();
