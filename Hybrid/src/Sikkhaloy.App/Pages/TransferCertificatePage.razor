@@ -6,13 +6,7 @@
 @inject SyncEngine Sync
 
 <div class="card sa-page si-info-page si-id-page si-signup-page si-certs-page sm-cc-page sm-tc-page students-card @(hideIns ? "hide-ins" : null)">
-    <header class="sa-head no-print">
-        <div>
-            <p class="sa-kicker">@Locale.T("sm.crumb")</p>
-            <h1>@Locale.T("sm.tc")</h1>
-            <p class="sa-lead">@Locale.T("sm.tcHint")</p>
-        </div>
-    </header>
+    <h1 class="tc-vh-title no-print">@Locale.T("sm.tc")</h1>
 
     @if (!string.IsNullOrWhiteSpace(error) && string.IsNullOrWhiteSpace(popupText) && !confirmTc)
     {
@@ -30,6 +24,7 @@
                 <b>@list.Count</b>
             }
         </button>
+        <p class="tc-tab-hint">@Locale.T("sm.tcHint")</p>
     </div>
 
     @if (tab == "find")

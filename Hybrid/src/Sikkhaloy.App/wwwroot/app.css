@@ -30291,3 +30291,36 @@ article.sid-card {
         padding: 0.45rem 0 0;
     }
 }
+
+/* TC page: heading removed; hint sits in the tab row to save vertical space */
+.sm-tc-page .tc-vh-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+.sm-tc-page .si-tabs { align-items: center; margin-top: 0; }
+.sm-tc-page .tc-tab-hint {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0 0 0 0.5rem;
+    color: #64748b;
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+    .sm-tc-page .tc-tab-hint {
+        flex-basis: 100%;
+        margin: 0.15rem 0 0;
+        white-space: normal;
+    }
+}
