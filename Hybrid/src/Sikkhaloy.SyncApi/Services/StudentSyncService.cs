@@ -607,12 +607,45 @@ ORDER BY s.StudentID";
             });
         }
 
-        return new PullResponse
+        var response = new PullResponse
         {
             Watermark = watermark,
             HasMore = changes.Count == 100,
             Changes = changes
         };
+
+        // Every pull: send every student's current Status so clients can update students that were
+        // already pulled (e.g. marked Rejected by a TC, or made Active again).
+        response.Statuses = await ReadStatusesAsync(con, session, cancellationToken);
+
+        return response;
+    }
+
+    private static async Task<List<StudentStatusDto>> ReadStatusesAsync(
+        SqlConnection con, SessionSnapshot session, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT s.StudentID, s.Status
+FROM dbo.StudentsClass AS sc
+INNER JOIN dbo.Student AS s
+    ON s.StudentID = sc.StudentID
+   AND s.SchoolID = sc.SchoolID
+WHERE sc.SchoolID = @SchoolID
+  AND sc.EducationYearID = @EducationYearID";
+        var list = new List<StudentStatusDto>();
+        await using var cmd = new SqlCommand(sql, con);
+        cmd.Parameters.AddWithValue("@SchoolID", session.SchoolID);
+        cmd.Parameters.AddWithValue("@EducationYearID", session.EducationYearID);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            list.Add(new StudentStatusDto
+            {
+                StudentID = reader.GetInt32(0),
+                Status = reader.IsDBNull(1) ? "Active" : Convert.ToString(reader.GetValue(1)) ?? "Active"
+            });
+        }
+        return list;
     }
 
     private static async Task<bool> TableExistsAsync(SqlConnection con, string tableName, CancellationToken cancellationToken)

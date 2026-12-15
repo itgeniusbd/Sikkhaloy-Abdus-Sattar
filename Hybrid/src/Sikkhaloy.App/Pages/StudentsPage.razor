@@ -420,6 +420,8 @@
 
         try
         {
+            // pick up Status changes made elsewhere (TC / activate) so TC'd students vanish without a hard refresh
+            await Sync.RefreshStudentStatusesAsync(current, Session.AccessToken);
             await Sync.RefreshClassesAsync(current, Session.AccessToken);
             await LoadLocalAsync();
             var classId = ParseId(classInput);

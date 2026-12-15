@@ -1329,6 +1329,8 @@
                 await ReloadQuickMenuAsync();
             }
 
+            if (!string.IsNullOrWhiteSpace(Session.AccessToken))
+                await Sync.RefreshStudentStatusesAsync(current, Session.AccessToken);
             var localTask = Sync.GetDashboardAsync(current.SchoolID, current.EducationYearID);
             var cachedTask = Api.PeekDashboardOverviewAsync();
             stats = await localTask;

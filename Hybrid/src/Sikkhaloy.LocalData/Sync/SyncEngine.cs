@@ -291,6 +291,58 @@ public sealed partial class SyncEngine
         }
     }
 
+    /// <summary>
+    /// Re-reads the server Status of every student (sent with each pull) and updates the local copy, so a student
+    /// given TC (Status = Rejected) or activated again disappears from / reappears in the local student lists
+    /// without a hard refresh. Safe to call often; failures (offline) are ignored.
+    /// </summary>
+    public async Task RefreshStudentStatusesAsync(
+        SessionSnapshot session, string accessToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+            return;
+        try
+        {
+            await PullStudentsNowAsync(session, accessToken, cancellationToken);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private async Task ApplyStudentStatusesAsync(
+        LocalDbContext db,
+        SessionSnapshot session,
+        IList<StudentStatusDto>? statuses,
+        CancellationToken cancellationToken)
+    {
+        if (statuses is null || statuses.Count == 0)
+            return;
+
+        var byId = new Dictionary<int, string>();
+        foreach (var item in statuses)
+        {
+            if (item.StudentID > 0)
+                byId[item.StudentID] = string.IsNullOrWhiteSpace(item.Status) ? "Active" : item.Status.Trim();
+        }
+
+        var locals = await db.Students
+            .Where(x => x.SchoolID == session.SchoolID
+                && x.EducationYearID == session.EducationYearID
+                && x.ServerId != null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var local in locals)
+        {
+            if (local.SyncStatus is SyncStatus.PendingCreate or SyncStatus.PendingUpdate)
+                continue;
+            if (!byId.TryGetValue(local.ServerId!.Value, out var status))
+                continue;
+            if (!string.Equals(local.Status, status, StringComparison.Ordinal))
+                local.Status = status;
+        }
+    }
+
     /// <summary>While online keep the fee data used for offline collection fresh (unpaid list older than the limit).</summary>
     private void QueueFeeCacheRefresh(string accessToken)
     {
@@ -1309,6 +1361,8 @@ public sealed partial class SyncEngine
             watermark.LastChangeId = pull.Watermark;
             watermark.PulledUtc = DateTime.UtcNow;
         }
+
+        await ApplyStudentStatusesAsync(db, session, pull.Statuses, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
         return pull.HasMore;

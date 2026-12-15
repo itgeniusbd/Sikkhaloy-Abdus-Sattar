@@ -71,4 +71,17 @@ public sealed class PullResponse
     public long Watermark { get; set; }
     public bool HasMore { get; set; }
     public IList<SyncChangeDto> Changes { get; set; } = new List<SyncChangeDto>();
+
+    /// <summary>
+    /// Current Status of every student of the session's school + year (sent on the first page only). The snapshot pull
+    /// pages by StudentID, so a Status change on an already pulled student (TC / activate) would otherwise never reach
+    /// the local copy. Null when the server does not send it.
+    /// </summary>
+    public IList<StudentStatusDto>? Statuses { get; set; }
+}
+
+public sealed class StudentStatusDto
+{
+    public int StudentID { get; set; }
+    public string Status { get; set; } = "Active";
 }

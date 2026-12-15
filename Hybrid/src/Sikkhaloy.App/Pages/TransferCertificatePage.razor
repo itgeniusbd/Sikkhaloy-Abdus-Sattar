@@ -3,6 +3,7 @@
 @inject AppSession Session
 @inject ISyncApiClient Api
 @inject IJSRuntime JS
+@inject SyncEngine Sync
 
 <div class="card sa-page si-info-page si-id-page si-signup-page si-certs-page sm-cc-page sm-tc-page students-card @(hideIns ? "hide-ins" : null)">
     <header class="sa-head no-print">
@@ -33,37 +34,65 @@
 
     @if (tab == "find")
     {
-        <div class="sal-bar no-print">
-            <section class="sal-box is-sid">
-                <span class="sal-box-h">@Locale.T("si.idBar")</span>
-                <input class="si-find-input" type="text" placeholder="@Locale.T("si.enterId")"
-                       @bind="findId" @bind:event="oninput" disabled="@busy" @onkeydown="OnIdKey" />
-            </section>
-            <div class="sal-actions">
-                <button type="button" class="sal-gen" disabled="@busy" @onclick="FindAsync">@Locale.T("si.find")</button>
-                <button type="button" class="stu-btn is-print" disabled="@(busy || student is null)" @onclick="PrintAsync">@Locale.T("si.print")</button>
-            </div>
+        <div class="tc-panel no-print">
+        <div class="tc-search">
+            <label class="tc-search-field">
+                <span class="tc-lbl">@Locale.T("si.idBar")</span>
+                <span class="tc-search-box">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                    <input class="si-find-input" type="text" placeholder="@Locale.T("si.enterId")"
+                           @bind="findId" @bind:event="oninput" disabled="@busy" @onkeydown="OnIdKey" />
+                </span>
+            </label>
+            <button type="button" class="sal-gen tc-find-btn" disabled="@busy" @onclick="FindAsync">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                @Locale.T("si.find")
+            </button>
+            @if (student is not null || !string.IsNullOrWhiteSpace(findId))
+            {
+                <button type="button" class="stu-clear tc-reset-btn" disabled="@busy" @onclick="ResetFind">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                    @Locale.T("students.clear")
+                </button>
+            }
         </div>
 
         @if (student is not null)
         {
-            <div class="si-info no-print">
-                <ul>
-                    <li><b>(@student.ID) @student.StudentsName</b></li>
-                    <li><b>@Locale.T("si.father"):</b> @student.FathersName</li>
-                    <li><b>@Locale.T("si.class"):</b> @student.ClassName, @Locale.T("si.roll"): @student.RollNo</li>
-                    <li>
-                        <b>@Locale.T("sm.status"):</b>
-                        <span class="si-valid @(IsRejected ? "is-bad" : "is-ok")">@(IsRejected ? Locale.T("sm.rejected") : Locale.T("sm.active"))</span>
-                    </li>
-                </ul>
+            <div class="tc-stu">
+                <span class="tc-stu-photo">
+                    @if (!string.IsNullOrWhiteSpace(photoUrl))
+                    {
+                        <img src="@photoUrl" alt="" />
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                    }
+                </span>
+                <span class="tc-stu-main">
+                    <b class="tc-stu-name">@student.StudentsName</b>
+                    <span class="tc-stu-id">ID: @student.ID</span>
+                </span>
+                <span class="tc-chip">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                    <span class="tc-chip-k">@Locale.T("si.father"):</span> @student.FathersName
+                </span>
+                <span class="tc-chip">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z"/></svg>
+                    <span class="tc-chip-k">@Locale.T("si.class"):</span> @student.ClassName
+                </span>
+                <span class="tc-chip">
+                    <span class="tc-chip-k">@Locale.T("si.roll"):</span> @(string.IsNullOrWhiteSpace(student.RollNo) ? "—" : student.RollNo)
+                </span>
+                <span class="si-valid tc-stu-status @(IsRejected ? "is-bad" : "is-ok")">@(IsRejected ? Locale.T("sm.rejected") : Locale.T("sm.active"))</span>
             </div>
 
             @if (!IsRejected)
             {
-                <div class="sal-bar no-print sm-tc-actions">
-                    <section class="sal-box is-type">
-                        <span class="sal-box-h">@Locale.T("sm.payOrder")</span>
+                <div class="tc-actions sm-tc-actions">
+                    <section class="tc-pay">
+                        <span class="tc-lbl">@Locale.T("sm.payOrder")</span>
                         <span class="readm-type">
                             <label class="choice-inline">
                                 <input type="radio" name="tc-pay" checked="@deletePay" @onchange="@(() => deletePay = true)" />
@@ -75,14 +104,22 @@
                             </label>
                         </span>
                     </section>
-                    <div class="sal-actions">
-                        <button type="button" class="sal-gen" disabled="@busy" @onclick="AskGiveAsync">@Locale.T("sm.giveTc")</button>
+                    <div class="tc-actions-end">
+                        <button type="button" class="tc-give-btn" disabled="@busy" @onclick="AskGiveAsync">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM8 13h8v2H8v-2zm0 4h8v2H8v-2zm0-8h3v2H8V9z"/></svg>
+                            @Locale.T("sm.giveTc")
+                        </button>
                     </div>
                 </div>
+
+                <p class="tc-preview-hint">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 7h2v2h-2V7zm0 4h2v6h-2v-6zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+                    <span>@Locale.T("sm.tcPreviewAfter")</span>
+                </p>
             }
             else
             {
-                <div class="sal-bar no-print sm-tc-actions">
+                <div class="sal-bar sm-tc-actions tc-activate">
                     <section class="sal-box is-class">
                         <span class="sal-box-h">@Locale.T("acc.session")</span>
                         <select @bind="yearInput" disabled="@busy">
@@ -148,7 +185,9 @@
                 </div>
             }
 
-            <div class="sm-tc-print no-print">
+            @if (IsRejected)
+            {
+            <div class="sm-tc-print">
                 <div class="sm-tc-print-h">
                     <button type="button" class="acc-btn acc-btn-primary" disabled="@busy" @onclick="PrintAsync">@Locale.T("si.print")</button>
                     <h4>@Locale.T("att.printSettings")</h4>
@@ -163,55 +202,60 @@
                 </div>
                 <p class="sm-tc-print-hint">@Locale.T("sm.tcPadHint")</p>
             </div>
+            }
+        }
+        </div>
 
-            <article class="cert-sheet tc-sheet" style="@SheetStyle">
-                <div class="cert-frame">
-                    <div class="cert-frame-inner">
-                        @if (!hideIns)
-                        {
-                            <PrintHeader ShowDate="false" Centered="true" ShowInstitutionId="false" />
-                        }
-                        <h2>TRANSFER CERTIFICATE</h2>
-                        <div class="cert-body">
-                            <p>
-                                It is hereby gladly declared that <strong>@student.StudentsName</strong>
-                                Student ID: <strong>@student.ID</strong>,
-                                @(IsMale ? "son of" : "daughter of") <strong>@student.FathersName</strong>
-                                @if (!string.IsNullOrWhiteSpace(student.Address))
-                                {
-                                    <text> of residence- <strong>@student.Address</strong></text>
-                                }
-                                had been reading in this institution in class <strong>@student.ClassName</strong>
-                                Roll No. <strong>@student.RollNo</strong>
-                                upto <input class="tc-upto" type="text" @bind="uptoDate" @bind:event="oninput" maxlength="32" />.
-                                According to the admission register of the institution,
-                                @(IsMale ? "his" : "her") date of birth is:
-                                <strong>@(student.DateofBirth?.ToString("d MMM yyyy") ?? "—")</strong>.
-                                @(IsMale ? "He" : "She") has been full paid in this institution fee on session:
-                                <strong>@student.EducationYear</strong>.
-                            </p>
-                        </div>
-                        <div class="tc-causes">
-                            <b>CAUSES OF TRANSFER OF THE INSTITUTION:</b>
-                            <ul class="tc-cause-list">
-                                <li><label class="choice-inline"><input type="checkbox" /><span>Urgent transfer of resident</span></label></li>
-                                <li><label class="choice-inline"><input type="checkbox" /><span>Guardian's wish</span></label></li>
-                                <li><label class="choice-inline"><input type="checkbox" /><span>Has been completion of the session</span></label></li>
-                                <li><label class="choice-inline"><input type="checkbox" /><span>Reason for leaving institution</span></label></li>
-                                <li><label class="choice-inline"><input type="checkbox" /><span>Cause of personal</span></label></li>
-                            </ul>
-                            <ul class="tc-remarks">
-                                <li>Remarks on character and conduct of student : Good</li>
-                                <li>Remarks on caliber and mental aptitude of student : Wishing success</li>
-                            </ul>
-                        </div>
-                        <div class="cert-signs">
-                            <span></span>
-                            <span>Signature of Authority</span>
-                        </div>
+        @if (student is not null && IsRejected)
+        {
+        <article class="cert-sheet tc-sheet" style="@SheetStyle">
+            <div class="cert-frame">
+                <div class="cert-frame-inner">
+                    @if (!hideIns)
+                    {
+                        <PrintHeader ShowDate="false" Centered="true" ShowInstitutionId="false" />
+                    }
+                    <h2>TRANSFER CERTIFICATE</h2>
+                    <div class="cert-body">
+                        <p>
+                            It is hereby gladly declared that <strong>@student.StudentsName</strong>
+                            Student ID: <strong>@student.ID</strong>,
+                            @(IsMale ? "son of" : "daughter of") <strong>@student.FathersName</strong>
+                            @if (!string.IsNullOrWhiteSpace(student.Address))
+                            {
+                                <text> of residence- <strong>@student.Address</strong></text>
+                            }
+                            had been reading in this institution in class <strong>@student.ClassName</strong>
+                            Roll No. <strong>@student.RollNo</strong>
+                            upto <input class="tc-upto" type="text" @bind="uptoDate" @bind:event="oninput" maxlength="32" />.
+                            According to the admission register of the institution,
+                            @(IsMale ? "his" : "her") date of birth is:
+                            <strong>@(student.DateofBirth?.ToString("d MMM yyyy") ?? "—")</strong>.
+                            @(IsMale ? "He" : "She") has been full paid in this institution fee on session:
+                            <strong>@student.EducationYear</strong>.
+                        </p>
+                    </div>
+                    <div class="tc-causes">
+                        <b>CAUSES OF TRANSFER OF THE INSTITUTION:</b>
+                        <ul class="tc-cause-list">
+                            <li><label class="choice-inline"><input type="checkbox" /><span>Urgent transfer of resident</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>Guardian's wish</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>Has been completion of the session</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>Reason for leaving institution</span></label></li>
+                            <li><label class="choice-inline"><input type="checkbox" /><span>Cause of personal</span></label></li>
+                        </ul>
+                        <ul class="tc-remarks">
+                            <li>Remarks on character and conduct of student : Good</li>
+                            <li>Remarks on caliber and mental aptitude of student : Wishing success</li>
+                        </ul>
+                    </div>
+                    <div class="cert-signs">
+                        <span></span>
+                        <span>Signature of Authority</span>
                     </div>
                 </div>
-            </article>
+            </div>
+        </article>
         }
     }
     else
@@ -312,6 +356,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     private int topSpace;
     private string uptoDate = "";
     private string? error;
+    private string? photoUrl;
 
     private int ClassId => int.TryParse(classInput, out var n) ? n : 0;
     private int GroupId => int.TryParse(groupInput, out var n) ? n : 0;
@@ -371,6 +416,12 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         }
     }
 
+    private async Task LoadPhotoAndRenderAsync()
+    {
+        await LoadPhotoAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
     private void ApplyParts()
     {
         groups.Clear();
@@ -407,11 +458,13 @@ else if (!string.IsNullOrWhiteSpace(popupText))
             if (!await EnsureOnlineAsync())
                 return;
             student = await Api.FindTcStudentAsync(Session.AccessToken, findId.Trim());
+            photoUrl = null;
             if (student is null)
             {
                 Show(Locale.T("sm.needStudent"), true);
                 return;
             }
+            await LoadPhotoAsync();
             classInput = student.ClassID.ToString();
             ApplyParts();
             ApplyUptoDate();
@@ -427,6 +480,45 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         finally
         {
             busy = false;
+        }
+    }
+
+    private void ResetFind()
+    {
+        findId = "";
+        student = null;
+        photoUrl = null;
+        error = null;
+        popupText = "";
+    }
+
+    private async Task LoadPhotoAsync()
+    {
+        photoUrl = null;
+        if (student is null || Session.Current is null)
+            return;
+        try
+        {
+            var photos = await Sync.GetStudentPhotoUrlsAsync(Session.Current.SchoolID, [student.StudentID], Session.AccessToken);
+            if (photos.TryGetValue(student.StudentID, out var url))
+                photoUrl = url;
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>TC changes the student's Status on the server; bring this circuit's local student copy in line right away.</summary>
+    private async Task RefreshLocalStatusesAsync()
+    {
+        if (Session.Current is null || string.IsNullOrWhiteSpace(Session.AccessToken))
+            return;
+        try
+        {
+            await Sync.RefreshStudentStatusesAsync(Session.Current, Session.AccessToken);
+        }
+        catch
+        {
         }
     }
 
@@ -463,6 +555,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
             }
 
             student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
+            await RefreshLocalStatusesAsync();
             if (string.IsNullOrWhiteSpace(uptoDate))
                 ApplyUptoDate();
             Show(Locale.T("sm.okTc"), false);
@@ -514,6 +607,7 @@ else if (!string.IsNullOrWhiteSpace(popupText))
             }
 
             student = await Api.FindTcStudentAsync(Session.AccessToken, student.ID);
+            await RefreshLocalStatusesAsync();
             Show(Locale.T("sm.okActivate"), false);
         }
         catch (HttpRequestException)
@@ -567,7 +661,9 @@ else if (!string.IsNullOrWhiteSpace(popupText))
     {
         findId = row.ID;
         student = row;
+        photoUrl = null;
         tab = "find";
+        _ = LoadPhotoAndRenderAsync();
         classInput = row.ClassID.ToString();
         ApplyParts();
         ApplyUptoDate();

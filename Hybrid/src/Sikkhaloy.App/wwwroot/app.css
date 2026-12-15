@@ -29827,3 +29827,203 @@ article.sid-card {
     }
     .stu-list-page .page-print-header .print-header { border-bottom: 0 !important; padding-bottom: 0 !important; }
 }
+
+/* TC page (/student-mgmt/tc): search, student summary, due option, TC action and print settings in one compact card at the top */
+.sm-tc-page .tc-panel {
+    display: grid;
+    gap: 0.7rem;
+    margin: 0 0 0.9rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid #dbe3ee;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+}
+.sm-tc-page .tc-lbl {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #475569;
+    white-space: nowrap;
+}
+.sm-tc-page .tc-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.55rem;
+}
+.sm-tc-page .tc-search-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    flex: 0 1 280px;
+    min-width: 200px;
+}
+.sm-tc-page .tc-search-box {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 40px;
+    padding: 0 0.65rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 11px;
+    background: #fff;
+}
+.sm-tc-page .tc-search-box:focus-within {
+    border-color: #0f766e;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+.sm-tc-page .tc-search-box svg { width: 18px; height: 18px; flex: 0 0 auto; color: #64748b; }
+.sm-tc-page .tc-search-box .si-find-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: 0 !important;
+    outline: 0;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: transparent !important;
+    font-weight: 700;
+}
+.sm-tc-page .tc-search .tc-find-btn,
+.sm-tc-page .tc-search .tc-reset-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    height: 40px;
+    padding: 0 1rem;
+    border-radius: 11px;
+    white-space: nowrap;
+}
+.sm-tc-page .tc-search .tc-find-btn svg,
+.sm-tc-page .tc-search .tc-reset-btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
+.sm-tc-page .tc-stu {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.6rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    background: #fff;
+}
+.sm-tc-page .tc-stu-photo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #e6f4f1;
+    color: #0f766e;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #cbd5e1;
+}
+.sm-tc-page .tc-stu-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sm-tc-page .tc-stu-photo svg { width: 28px; height: 28px; }
+.sm-tc-page .tc-stu-main {
+    display: inline-flex;
+    flex-direction: column;
+    line-height: 1.25;
+    margin-right: 0.3rem;
+    min-width: 0;
+}
+.sm-tc-page .tc-stu-name { font-size: 1rem; font-weight: 800; color: #0f172a; }
+.sm-tc-page .tc-stu-id { font-size: 0.78rem; font-weight: 700; color: #64748b; }
+.sm-tc-page .tc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #1e293b;
+    white-space: nowrap;
+}
+.sm-tc-page .tc-chip svg { width: 15px; height: 15px; color: #64748b; flex: 0 0 auto; }
+.sm-tc-page .tc-chip-k { font-weight: 800; color: #475569; }
+.sm-tc-page .tc-stu-status { margin-left: auto; white-space: nowrap; }
+.sm-tc-page .tc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid #fde68a;
+    border-radius: 13px;
+    background: #fffbeb;
+}
+.sm-tc-page .tc-pay {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+}
+.sm-tc-page .tc-pay .readm-type {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.9rem;
+}
+.sm-tc-page .tc-pay .choice-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+    white-space: nowrap;
+    font-weight: 700;
+    color: #334155;
+    cursor: pointer;
+}
+.sm-tc-page .tc-pay .choice-inline input { margin: 0; flex: 0 0 auto; }
+.sm-tc-page .tc-actions-end { margin-left: auto; }
+.sm-tc-page .tc-give-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: 42px;
+    padding: 0 1.4rem;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0f766e, #115e59);
+    color: #fff;
+    font: inherit;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 6px 14px rgba(15, 118, 110, 0.28);
+}
+.sm-tc-page .tc-give-btn:hover { filter: brightness(1.07); }
+.sm-tc-page .tc-give-btn:disabled { opacity: 0.55; cursor: wait; }
+.sm-tc-page .tc-give-btn svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.sm-tc-page .tc-activate { margin: 0; }
+.sm-tc-page .tc-panel .sm-tc-print { margin: 0; }
+.sm-tc-page .tc-preview-hint {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.45rem 0.7rem;
+    border-radius: 10px;
+    background: #f0f9ff;
+    border: 1px dashed #bae6fd;
+    color: #075985;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+.sm-tc-page .tc-preview-hint svg { width: 17px; height: 17px; flex: 0 0 auto; }
+@media (max-width: 640px) {
+    .sm-tc-page .tc-search-field { flex: 1 1 100%; }
+    .sm-tc-page .tc-stu-status { margin-left: 0; }
+    .sm-tc-page .tc-actions-end { margin-left: 0; width: 100%; }
+    .sm-tc-page .tc-give-btn { width: 100%; }
+}
