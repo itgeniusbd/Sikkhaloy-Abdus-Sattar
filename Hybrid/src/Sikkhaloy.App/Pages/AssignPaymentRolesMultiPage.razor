@@ -2,6 +2,7 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject IDbContextFactory<LocalDbContext> DbFactory
 
 <div class="card sa-page si-info-page acc-page acc-mod-page acc-multi-page">
     <header class="sa-head no-print">
@@ -38,7 +39,10 @@
             <div class="acc-section-head">
                 <h2>@Locale.T("acc.oneInstallment")</h2>
                 <span class="muted">@oneTime.Count</span>
-                <button type="button" class="acc-btn acc-btn-ghost acc-mini acc-head-fill" disabled="@busy" @onclick="FillSingleRoles">@Locale.T("acc.fillSession")</button>
+                <span class="ared-group acc-head-fill">
+                    <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="FillSingleRoles">@FillSessionText</button>
+                    <AssignRoleEndDay SchoolId="@(Session.Current?.SchoolID ?? 0)" Day="endDay" DayChanged="OnEndDayChangedAsync" Disabled="@busy" />
+                </span>
             </div>
             <table class="acc-role-table">
                 <tbody>
@@ -111,7 +115,8 @@
                                 @if (card.CanAssign)
                                 {
                                     <span class="muted acc-role-need">@Locale.T("acc.needClassesCount", card.ClassesNeeding, card.SelectedClassCount)</span>
-                                    <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="() => AutoFill(card)">@Locale.T("acc.autoFill")</button>
+                                    <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="() => AutoFill(card)">@AutoFillText</button>
+                                    <AssignRoleEndDay SchoolId="@(Session.Current?.SchoolID ?? 0)" Day="endDay" DayChanged="OnEndDayChangedAsync" Disabled="@busy" />
                                 }
                             </div>
                         </div>
@@ -192,6 +197,12 @@
     private string busyTitle = "";
     private string? popupText;
     private bool popupError;
+    private int endDay = AssignRoleEndDayStore.DefaultDay;
+    private DateTime yearStart;
+    private DateTime yearEnd;
+
+    private string FillSessionText => Locale.T("acc.fillSessionDay", AssignRoleEndDayStore.Digits(1, Locale.IsBengali), AssignRoleEndDayStore.Digits(endDay, Locale.IsBengali));
+    private string AutoFillText => Locale.T("acc.autoFillDay", AssignRoleEndDayStore.Digits(1, Locale.IsBengali), AssignRoleEndDayStore.Digits(endDay, Locale.IsBengali));
 
     private sealed class ClassPick
     {
@@ -208,7 +219,7 @@
         public decimal Amount { get; set; }
         public decimal LateFee { get; set; }
         public DateTime StartDate { get; set; } = DateTime.Today;
-        public DateTime EndDate { get; set; } = DateTime.Today.AddDays(9);
+        public DateTime EndDate { get; set; } = AssignRoleEndDayStore.DefaultEnd(AssignRoleEndDayStore.DefaultDay);
     }
 
     private sealed class RoleCard
@@ -236,10 +247,23 @@
             .Select(x => new ClassPick { ClassID = x.ClassID, Name = x.Name }));
         years.AddRange(await Api.GetYearsAsync(Session.AccessToken!));
         var year = CurrentYear();
-        if (year?.StartDate is DateTime start && year.EndDate is DateTime end)
-            months.AddRange(FeeMonthHelper.FromSession(start, end));
-        if (months.Count == 0)
-            months.AddRange(FeeMonthHelper.FromSession(new DateTime(DateTime.Today.Year, 1, 1), new DateTime(DateTime.Today.Year, 12, 31)));
+        yearStart = year?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
+        yearEnd = year?.EndDate ?? new DateTime(DateTime.Today.Year, 12, 31);
+        endDay = await new AssignRoleEndDayStore(DbFactory).LoadAsync(Session.Current?.SchoolID ?? 0);
+        BuildMonths();
+    }
+
+    private void BuildMonths()
+    {
+        months.Clear();
+        months.AddRange(FeeMonthHelper.FromSession(yearStart, yearEnd, endDay));
+    }
+
+    private Task OnEndDayChangedAsync(int day)
+    {
+        endDay = AssignRoleEndDayStore.Clamp(day);
+        BuildMonths();
+        return Task.CompletedTask;
     }
 
     private string Badge(RoleCard card) =>
@@ -308,7 +332,7 @@
         if (name.Length == 0) return;
         var first = year?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
         var start = new DateTime(first.Year, first.Month, 1);
-        var end = start.AddDays(9);
+        var end = AssignRoleEndDayStore.EndDate(start, endDay);
         foreach (var card in oneTime)
         {
             if (!card.CanAssign || card.Rows.Count == 0) continue;
@@ -376,7 +400,7 @@
         multi.AddRange(data.Multi.Select(ToCard));
     }
 
-    private static RoleCard ToCard(RoleAssignStatusDto role)
+    private RoleCard ToCard(RoleAssignStatusDto role)
     {
         var card = new RoleCard
         {
@@ -396,7 +420,8 @@
             card.Rows.Add(new Draft
             {
                 RoleID = role.RoleID,
-                PayFor = role.NumberOfPay <= 1 ? role.Assigned.FirstOrDefault()?.PayFor ?? "" : ""
+                PayFor = role.NumberOfPay <= 1 ? role.Assigned.FirstOrDefault()?.PayFor ?? "" : "",
+                EndDate = AssignRoleEndDayStore.DefaultEnd(endDay)
             });
         }
         return card;

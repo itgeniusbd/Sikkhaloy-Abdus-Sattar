@@ -2,6 +2,7 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject IDbContextFactory<LocalDbContext> DbFactory
 
 <div class="card sa-page si-info-page acc-page acc-mod-page">
     <header class="sa-head no-print">
@@ -49,7 +50,8 @@
                 <input type="number" min="0" step="0.01" placeholder="@Locale.T("acc.lateAll")" @bind="lateAll" @bind:after="CopyLate" disabled="@busy" />
             </section>
             <div class="sal-actions">
-                <button type="button" class="sal-bonus" disabled="@busy" @onclick="AutoFill">@Locale.T("acc.autoFill")</button>
+                <button type="button" class="sal-bonus" disabled="@busy" @onclick="AutoFill">@Locale.T("acc.autoFillDay", AssignRoleEndDayStore.Digits(1, Locale.IsBengali), AssignRoleEndDayStore.Digits(endDay, Locale.IsBengali))</button>
+                <AssignRoleEndDay SchoolId="@(Session.Current?.SchoolID ?? 0)" Day="endDay" DayChanged="OnEndDayChangedAsync" Disabled="@busy" />
                 <button type="button" class="sal-gen" disabled="@busy" @onclick="SaveAsync">@Locale.T("acc.assign")</button>
             </div>
         </div>
@@ -153,6 +155,9 @@ else if (!string.IsNullOrWhiteSpace(popupText) && !busy)
     private string busyTitle = "";
     private string? popupText;
     private int? confirmDeleteId;
+    private int endDay = AssignRoleEndDayStore.DefaultDay;
+    private DateTime yearStart;
+    private DateTime yearEnd;
     private int ClassId => int.TryParse(classInput, out var n) ? n : 0;
     private int RoleId => int.TryParse(roleInput, out var n) ? n : 0;
 
@@ -163,7 +168,7 @@ else if (!string.IsNullOrWhiteSpace(popupText) && !busy)
         public decimal Amount { get; set; }
         public decimal LateFee { get; set; }
         public DateTime StartDate { get; set; } = DateTime.Today;
-        public DateTime EndDate { get; set; } = DateTime.Today.AddDays(9);
+        public DateTime EndDate { get; set; } = AssignRoleEndDayStore.DefaultEnd(AssignRoleEndDayStore.DefaultDay);
     }
 
     protected override async Task OnInitializedAsync()
@@ -174,10 +179,23 @@ else if (!string.IsNullOrWhiteSpace(popupText) && !busy)
         roles.AddRange(await Api.GetPaymentRolesAsync(Session.AccessToken!));
         var years = await Api.GetYearsAsync(Session.AccessToken!);
         var year = years.FirstOrDefault(x => x.IsCurrent) ?? years.FirstOrDefault();
-        if (year?.StartDate is DateTime start && year.EndDate is DateTime end)
-            months.AddRange(FeeMonthHelper.FromSession(start, end));
-        if (months.Count == 0)
-            months.AddRange(FeeMonthHelper.FromSession(new DateTime(DateTime.Today.Year, 1, 1), new DateTime(DateTime.Today.Year, 12, 31)));
+        yearStart = year?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
+        yearEnd = year?.EndDate ?? new DateTime(DateTime.Today.Year, 12, 31);
+        endDay = await new AssignRoleEndDayStore(DbFactory).LoadAsync(Session.Current?.SchoolID ?? 0);
+        BuildMonths();
+    }
+
+    private void BuildMonths()
+    {
+        months.Clear();
+        months.AddRange(FeeMonthHelper.FromSession(yearStart, yearEnd, endDay));
+    }
+
+    private Task OnEndDayChangedAsync(int day)
+    {
+        endDay = AssignRoleEndDayStore.Clamp(day);
+        BuildMonths();
+        return Task.CompletedTask;
     }
 
     private static void Set(Draft row, ChangeEventArgs e) =>
@@ -223,7 +241,7 @@ else if (!string.IsNullOrWhiteSpace(popupText) && !busy)
         var role = roles.FirstOrDefault(x => x.RoleID == RoleId);
         var remaining = Math.Max(0, (role?.NumberOfPay ?? 0) - assigned.Count);
         for (var i = 0; i < remaining; i++)
-            drafts.Add(new Draft());
+            drafts.Add(new Draft { EndDate = AssignRoleEndDayStore.DefaultEnd(endDay) });
     }
 
     private async Task LoadAssignedAsync()

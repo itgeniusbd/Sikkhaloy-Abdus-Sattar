@@ -2,6 +2,7 @@
 @inherits LocaleAwareComponent
 @inject AppSession Session
 @inject ISyncApiClient Api
+@inject IDbContextFactory<LocalDbContext> DbFactory
 @inject NavigationManager Nav
 
 <div class="card sa-page si-info-page acc-page acc-mod-page po-page">
@@ -160,7 +161,10 @@
         <section class="po-section is-open">
             <div class="po-section-head">
                 <span>@Locale.T("acc.unassignedOne")</span>
-                <button type="button" class="acc-btn acc-btn-ghost acc-mini acc-head-fill" disabled="@busy" @onclick="FillUnassignedOne">@Locale.T("acc.fillSession")</button>
+                <span class="ared-group acc-head-fill">
+                    <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="FillUnassignedOne">@FillSessionText</button>
+                    <AssignRoleEndDay SchoolId="@(Session.Current?.SchoolID ?? 0)" Day="endDay" DayChanged="OnEndDayChangedAsync" Disabled="@busy" />
+                </span>
             </div>
             @FeeTable(unassignedOne, true)
         </section>
@@ -192,6 +196,25 @@
 }
 
 @code {
+    private int endDay = AssignRoleEndDayStore.DefaultDay;
+    private DateTime yearStart;
+    private DateTime yearEnd;
+
+    private string FillSessionText => Locale.T("acc.fillSessionDay", AssignRoleEndDayStore.Digits(1, Locale.IsBengali), AssignRoleEndDayStore.Digits(endDay, Locale.IsBengali));
+    private string AutoFillText => Locale.T("acc.autoFillDay", AssignRoleEndDayStore.Digits(1, Locale.IsBengali), AssignRoleEndDayStore.Digits(endDay, Locale.IsBengali));
+
+    private void BuildMonths()
+    {
+        months.Clear();
+        months.AddRange(FeeMonthHelper.FromSession(yearStart, yearEnd, endDay));
+    }
+
+    private Task OnEndDayChangedAsync(int day)
+    {
+        endDay = AssignRoleEndDayStore.Clamp(day);
+        BuildMonths();
+        return Task.CompletedTask;
+    }
     private readonly List<SchoolClassDto> classes = [];
     private readonly List<ClassPartDto> groups = [];
     private readonly List<ClassPartDto> sections = [];
@@ -254,7 +277,7 @@
         public decimal LateFee { get; set; }
         public decimal Discount { get; set; }
         public DateTime StartDate { get; set; } = DateTime.Today;
-        public DateTime EndDate { get; set; } = DateTime.Today.AddDays(9);
+        public DateTime EndDate { get; set; } = AssignRoleEndDayStore.DefaultEnd(AssignRoleEndDayStore.DefaultDay);
     }
 
     private sealed class MultiGroup
@@ -276,10 +299,10 @@
         classes.AddRange(structure.Classes.OrderBy(x => x.SortOrder).ThenBy(x => x.Name));
         years.AddRange(await Api.GetYearsAsync(Session.AccessToken!));
         var year = CurrentYear();
-        if (year?.StartDate is DateTime start && year.EndDate is DateTime end)
-            months.AddRange(FeeMonthHelper.FromSession(start, end));
-        if (months.Count == 0)
-            months.AddRange(FeeMonthHelper.FromSession(new DateTime(DateTime.Today.Year, 1, 1), new DateTime(DateTime.Today.Year, 12, 31)));
+        yearStart = year?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
+        yearEnd = year?.EndDate ?? new DateTime(DateTime.Today.Year, 12, 31);
+        endDay = await new AssignRoleEndDayStore(DbFactory).LoadAsync(Session.Current?.SchoolID ?? 0);
+        BuildMonths();
         if (QClass != 0)
         {
             classInput = QClass.ToString();
@@ -345,7 +368,8 @@
             </label>
             @if (allowFill)
             {
-                <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="() => AutoFillGroup(group)">@Locale.T("acc.autoFill")</button>
+                <button type="button" class="acc-btn acc-btn-ghost acc-mini" disabled="@busy" @onclick="() => AutoFillGroup(group)">@AutoFillText</button>
+                <AssignRoleEndDay SchoolId="@(Session.Current?.SchoolID ?? 0)" Day="endDay" DayChanged="OnEndDayChangedAsync" Disabled="@busy" />
             }
         </div>
         @if (group.Selected)
@@ -669,7 +693,7 @@
         {
             if (role.NumberOfPay <= 1)
             {
-                unassignedOne.Add(new FeeRow { RoleID = role.RoleID, Role = role.Role });
+                unassignedOne.Add(new FeeRow { RoleID = role.RoleID, Role = role.Role, EndDate = AssignRoleEndDayStore.DefaultEnd(endDay) });
                 continue;
             }
             var group = new MultiGroup
@@ -679,7 +703,7 @@
                 NumberOfPay = role.NumberOfPay
             };
             for (var i = 0; i < Math.Max(1, role.NumberOfPay); i++)
-                group.Rows.Add(new FeeRow { RoleID = role.RoleID, Role = role.Role });
+                group.Rows.Add(new FeeRow { RoleID = role.RoleID, Role = role.Role, EndDate = AssignRoleEndDayStore.DefaultEnd(endDay) });
             unassignedMulti.Add(group);
         }
     }
@@ -820,7 +844,7 @@
         name = CurrentYear()?.Name?.Trim() ?? "";
         var first = CurrentYear()?.StartDate ?? new DateTime(DateTime.Today.Year, 1, 1);
         start = new DateTime(first.Year, first.Month, 1);
-        end = start.AddDays(9);
+        end = AssignRoleEndDayStore.EndDate(start, endDay);
         return name.Length > 0;
     }
 

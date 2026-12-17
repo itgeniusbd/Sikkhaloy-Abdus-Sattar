@@ -9,7 +9,10 @@ public sealed class FeeMonth
 
 public static class FeeMonthHelper
 {
-    public static IReadOnlyList<FeeMonth> FromSession(DateTime start, DateTime end)
+    public static IReadOnlyList<FeeMonth> FromSession(DateTime start, DateTime end) => FromSession(start, end, 10);
+
+    /// <summary>Session months with Start = 1st and End = <paramref name="endDay"/> (or the last day of a shorter month).</summary>
+    public static IReadOnlyList<FeeMonth> FromSession(DateTime start, DateTime end, int endDay)
     {
         var list = new List<FeeMonth>();
         var cursor = new DateTime(start.Year, start.Month, 1);
@@ -20,7 +23,7 @@ public static class FeeMonthHelper
             {
                 Name = cursor.ToString("MMMM yyyy"),
                 Start = cursor,
-                End = cursor.AddDays(9)
+                End = AssignRoleEndDayStore.EndDate(cursor, endDay)
             });
             cursor = cursor.AddMonths(1);
         }
