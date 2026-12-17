@@ -81,11 +81,7 @@
                             @if (On("exam.id")) { <th class="is-sort" @onclick='() => SortBy("id")'>@Locale.T("exam.id")<span class="no-print">@SortMark("id")</span></th> }
                             @if (On("exam.roll")) { <th class="is-sort" @onclick='() => SortBy("roll")'>@Locale.T("exam.roll")<span class="no-print">@SortMark("roll")</span></th> }
                             <th class="is-name is-sort" @onclick='() => SortBy("name")'>@Locale.T("exam.name")<span class="no-print">@SortMark("name")</span></th>
-                            @foreach (var subject in subjects)
-                            {
-                                var subKey = SubKey(subject);
-                                <th class="subject-col is-sort" @onclick="() => SortBy(subKey)">@subject<span class="no-print">@SortMark(subKey)</span></th>
-                            }
+                            @if (On("exam.subjectsMarks")) { <th class="subs-cell is-sort" @onclick='() => SortBy("subs")'>@Locale.T("exam.subjectsMarks")<span class="no-print">@SortMark("subs")</span></th> }
                             @if (On("exam.total")) { <th class="is-sort" @onclick='() => SortBy("total")'>@Locale.T("exam.total")<span class="no-print">@SortMark("total")</span></th> }
                             @if (On("exam.avg")) { <th class="is-sort" @onclick='() => SortBy("avg")'>@Locale.T("exam.avg")<span class="no-print">@SortMark("avg")</span></th> }
                             @if (On("exam.grade")) { <th class="is-sort" @onclick='() => SortBy("grade")'>@Locale.T("exam.grade")<span class="no-print">@SortMark("grade")</span></th> }
@@ -98,11 +94,7 @@
                             @if (On("exam.id")) { <th><input class="hdr-filter-in" value="@FilterOf("id")" @oninput='e => SetFilter("id", e.Value?.ToString())' /></th> }
                             @if (On("exam.roll")) { <th><input class="hdr-filter-in" value="@FilterOf("roll")" @oninput='e => SetFilter("roll", e.Value?.ToString())' /></th> }
                             <th class="is-name"><input class="hdr-filter-in" value="@FilterOf("name")" @oninput='e => SetFilter("name", e.Value?.ToString())' /></th>
-                            @foreach (var subject in subjects)
-                            {
-                                var subKey = SubKey(subject);
-                                <th><input class="hdr-filter-in" value="@FilterOf(subKey)" @oninput="e => SetFilter(subKey, e.Value?.ToString())" /></th>
-                            }
+                            @if (On("exam.subjectsMarks")) { <th class="subs-cell"><input class="hdr-filter-in" value="@FilterOf("subs")" @oninput='e => SetFilter("subs", e.Value?.ToString())' /></th> }
                             @if (On("exam.total")) { <th><input class="hdr-filter-in" value="@FilterOf("total")" @oninput='e => SetFilter("total", e.Value?.ToString())' /></th> }
                             @if (On("exam.avg")) { <th><input class="hdr-filter-in" value="@FilterOf("avg")" @oninput='e => SetFilter("avg", e.Value?.ToString())' /></th> }
                             @if (On("exam.grade")) { <th><input class="hdr-filter-in" value="@FilterOf("grade")" @oninput='e => SetFilter("grade", e.Value?.ToString())' /></th> }
@@ -119,10 +111,20 @@
                             @if (On("exam.id")) { <td>@N(row.ID)</td> }
                             @if (On("exam.roll")) { <td>@N(row.RollNo)</td> }
                             <td class="is-name">@row.Name</td>
-                            @foreach (var subject in subjects)
+                            @if (On("exam.subjectsMarks"))
                             {
-                                var mark = MarkOf(row, subject);
-                                <td class="@SubjectCss(mark)">@MarkText(mark)</td>
+                                <td class="subs-cell">
+                                    <div class="exam-merit-inner">
+                                        @foreach (var mark in row.Marks)
+                                        {
+                                            var fail = mark.PassStatus is "F" or "Fail";
+                                            <div class="exam-merit-sub @(fail ? "is-fail" : null) @(string.Equals(mark.SubjectType, "Optional", StringComparison.OrdinalIgnoreCase) ? "is-opt" : null)">
+                                                <b>@mark.Name</b>
+                                                <b>@MarkDisplay(mark.Mark)</b>
+                                            </div>
+                                        }
+                                    </div>
+                                </td>
                             }
                             @if (On("exam.total")) { <td>@N(row.Total.ToString("0.0"))</td> }
                             @if (On("exam.avg")) { <td>@N(string.IsNullOrWhiteSpace(row.Average) ? "-" : row.Average)</td> }
@@ -179,13 +181,12 @@
                         {
                             <td class="subs-cell">
                             <div class="exam-merit-inner">
-                                @foreach (var subject in subjects)
+                                @foreach (var mark in row.Marks)
                                 {
-                                    var mark = MarkOf(row, subject);
-                                    var fail = mark?.PassStatus is "F" or "Fail";
-                                    <div class="exam-merit-sub @(fail ? "is-fail" : null) @(mark?.SubjectType == "Optional" ? "is-opt" : null)">
-                                        <b>@subject</b>
-                                        <b>@(string.IsNullOrWhiteSpace(mark?.Mark) ? "-" : mark.Mark)</b>
+                                    var fail = mark.PassStatus is "F" or "Fail";
+                                    <div class="exam-merit-sub @(fail ? "is-fail" : null) @(mark.SubjectType == "Optional" ? "is-opt" : null)">
+                                        <b>@mark.Name</b>
+                                        <b>@mark.Mark</b>
                                     </div>
                                 }
                             </div>
@@ -217,10 +218,9 @@
 
 @code {
     private readonly string[] columns = ["exam.id", "exam.name", "exam.roll", "exam.subjectsMarks", "exam.total", "exam.grade", "exam.point", "exam.avg", "exam.pc", "exam.ps"];
-    private readonly string[] madrasaColumns = ["exam.id", "exam.roll", "exam.total", "exam.avg", "exam.grade", "exam.point", "exam.pc", "exam.ps"];
+    private readonly string[] madrasaColumns = ["exam.id", "exam.roll", "exam.subjectsMarks", "exam.total", "exam.avg", "exam.grade", "exam.point", "exam.pc", "exam.ps"];
     private readonly HashSet<string> hidden = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> colFilters = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<string> subjects = [];
     private ExamFilterDto filters = new();
     private ExamMeritListDto sheet = new();
     private int classId, examId;
@@ -253,8 +253,6 @@
                 "avg" => Order(rows, r => ParseNum(r.Average)),
                 "pc" => Order(rows, r => RankOf(r.PositionClass)),
                 "ps" => Order(rows, r => RankOf(r.PositionSection)),
-                _ when sortCol.StartsWith("sub:", StringComparison.Ordinal) =>
-                    Order(rows, r => ParseNum(MarkOf(r, sortCol[4..])?.Mark)),
                 _ => rows
             };
         }
@@ -297,7 +295,7 @@
 
     private async Task OnClassAsync()
     {
-        examId = 0; groupId = "0"; sectionId = "0"; shiftId = "0"; sheet = new(); subjects.Clear(); colFilters.Clear(); sortCol = null;
+        examId = 0; groupId = "0"; sectionId = "0"; shiftId = "0"; sheet = new(); colFilters.Clear(); sortCol = null;
         await LoadFiltersAsync();
     }
 
@@ -310,7 +308,6 @@
     private async Task LoadAsync()
     {
         sheet = new();
-        subjects.Clear();
         colFilters.Clear();
         sortCol = null;
         selected.Clear();
@@ -325,7 +322,6 @@
         try
         {
             sheet = await Api.GetCumulativeMeritAsync(Session.AccessToken!, classId, examId, groupId, sectionId, shiftId);
-            RebuildSubjects();
         }
         catch (Exception ex) { popupText = ex.Message; popupError = true; }
         finally { busy = false; }
@@ -343,49 +339,16 @@
     private void ToggleMadrasa()
     {
         madrasaMode = !madrasaMode;
-        RebuildSubjects();
-        if (madrasaMode)
-        {
-            if (sortCol == "subs") sortCol = null;
-        }
-        else if (sortCol?.StartsWith("sub:", StringComparison.Ordinal) == true)
-        {
-            sortCol = null;
-        }
     }
 
-    private void RebuildSubjects()
+    /// <summary>Subject mark text (Bengali digits / অনুপ in Bengali UI).</summary>
+    private string MarkDisplay(string? mark)
     {
-        subjects.Clear();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in sheet.Rows)
-        {
-            foreach (var mark in row.Marks)
-            {
-                if (string.IsNullOrWhiteSpace(mark.Name)) continue;
-                if (seen.Add(mark.Name)) subjects.Add(mark.Name);
-            }
-        }
-    }
-
-    private static ExamMeritSubjectMarkDto? MarkOf(ExamMeritRowDto row, string subject) =>
-        row.Marks.FirstOrDefault(m => string.Equals(m.Name, subject, StringComparison.OrdinalIgnoreCase));
-
-    private string MarkText(ExamMeritSubjectMarkDto? mark)
-    {
-        if (mark is null || string.IsNullOrWhiteSpace(mark.Mark)) return "";
-        var text = mark.Mark;
+        if (string.IsNullOrWhiteSpace(mark)) return "";
+        var text = mark;
         if (Locale.IsBengali && (text.Equals("Abs", StringComparison.OrdinalIgnoreCase) || text.Equals("A", StringComparison.OrdinalIgnoreCase)))
             text = "অনুপ";
         return N(text);
-    }
-
-    private static string? SubjectCss(ExamMeritSubjectMarkDto? mark)
-    {
-        if (mark is null) return "subject-col";
-        if (mark.PassStatus is "F" or "Fail") return "subject-col is-fail-mark";
-        if (string.Equals(mark.SubjectType, "Optional", StringComparison.OrdinalIgnoreCase)) return "subject-col is-opt";
-        return "subject-col";
     }
 
     private static bool IsFailRow(ExamMeritRowDto row) =>
@@ -406,7 +369,6 @@
 
     private bool On(string key) => !hidden.Contains(key);
     private void Toggle(string key) { if (!hidden.Add(key)) hidden.Remove(key); }
-    private static string SubKey(string subject) => "sub:" + subject;
     private string FilterOf(string key) => colFilters.TryGetValue(key, out var value) ? value : "";
     private void SetFilter(string key, string? value)
     {
@@ -439,7 +401,6 @@
                 "point" => Hit(row.Point.ToString("0.00"), query),
                 "pc" => Hit(row.PositionClass, query) || Hit(MeritLabel(row.PositionClass), query),
                 "ps" => Hit(row.PositionSection, query) || Hit(MeritLabel(row.PositionSection), query),
-                _ when key.StartsWith("sub:", StringComparison.Ordinal) => Hit(MarkOf(row, key[4..])?.Mark, query),
                 _ => true
             };
             if (!hit) return false;
