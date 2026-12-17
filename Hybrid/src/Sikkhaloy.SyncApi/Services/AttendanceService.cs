@@ -346,7 +346,10 @@ SELECT Student.StudentID, StudentsClass.StudentClassID, Student.DeviceID, Studen
        ISNULL(a.Entry_Confirmation, 0) AS Entry_Confirmation,
        ISNULL(a.Exit_Confirmation, 0) AS Exit_Confirmation,
        ISNULL(a.Is_Abs_SMS, 0) AS Is_Abs_SMS, ISNULL(a.Is_Late_SMS, 0) AS Is_Late_SMS,
-       CAST(CASE WHEN a.StudentID IS NULL THEN 0 ELSE 1 END AS BIT) AS Assigned
+       CAST(CASE WHEN a.StudentID IS NULL THEN 0 ELSE 1 END AS BIT) AS Assigned,
+       CAST(CASE WHEN EXISTS (
+           SELECT 1 FROM dbo.Attendance_Schedule_AssignStudent AS o
+           WHERE o.StudentID = Student.StudentID AND o.SchoolID = @SchoolID AND o.ScheduleID <> @ScheduleID) THEN 1 ELSE 0 END AS BIT) AS OtherSchedule
 FROM dbo.StudentsClass
 INNER JOIN dbo.Student ON StudentsClass.StudentID = Student.StudentID
 LEFT JOIN dbo.Attendance_Schedule_AssignStudent AS a
@@ -375,6 +378,7 @@ ORDER BY CASE WHEN ISNUMERIC(StudentsClass.RollNo) = 1 THEN CAST(StudentsClass.R
                 DeviceID = NullString(reader["DeviceID"]),
                 RFID = NullString(reader["RFID"]),
                 Assigned = ToBool(reader["Assigned"]),
+                OtherSchedule = ToBool(reader["OtherSchedule"]),
                 PreSms = ToBool(reader["Entry_Confirmation"]),
                 LateSms = ToBool(reader["Is_Late_SMS"]),
                 AbsSms = ToBool(reader["Is_Abs_SMS"]),
@@ -460,7 +464,10 @@ VALUES (@SchoolID, @RegistrationID, @ScheduleID, @StudentID, @Pre, @Exit, @Abs, 
 SELECT v.EmployeeID, v.ID, v.DeviceID, v.EmployeeType, v.Designation, v.Phone, v.RFID,
        LTRIM(RTRIM(ISNULL(v.FirstName, N'') + N' ' + ISNULL(v.LastName, N''))) AS Name,
        ISNULL(a.Is_Abs_SMS, 0) AS Is_Abs_SMS, ISNULL(a.Is_Late_SMS, 0) AS Is_Late_SMS,
-       CAST(CASE WHEN a.EmployeeID IS NULL THEN 0 ELSE 1 END AS BIT) AS Assigned
+       CAST(CASE WHEN a.EmployeeID IS NULL THEN 0 ELSE 1 END AS BIT) AS Assigned,
+       CAST(CASE WHEN EXISTS (
+           SELECT 1 FROM dbo.Employee_Attendance_Schedule_Assign AS o
+           WHERE o.EmployeeID = v.EmployeeID AND o.SchoolID = @SchoolID AND o.ScheduleID <> @ScheduleID) THEN 1 ELSE 0 END AS BIT) AS OtherSchedule
 FROM dbo.VW_Emp_Info AS v
 LEFT JOIN dbo.Employee_Attendance_Schedule_Assign AS a
     ON a.EmployeeID = v.EmployeeID AND a.SchoolID = @SchoolID AND a.ScheduleID = @ScheduleID
@@ -485,6 +492,7 @@ ORDER BY v.ID
                 DeviceID = NullString(reader["DeviceID"]),
                 RFID = NullString(reader["RFID"]),
                 Assigned = ToBool(reader["Assigned"]),
+                OtherSchedule = ToBool(reader["OtherSchedule"]),
                 AbsSms = ToBool(reader["Is_Abs_SMS"]),
                 LateSms = ToBool(reader["Is_Late_SMS"])
             });

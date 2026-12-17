@@ -30952,21 +30952,34 @@ article.sid-card {
     box-shadow: none !important;
     transition: background-color 0.12s ease;
 }
-.att-rfid-page .mgrid tbody tr:nth-child(even) td,
-.att-emp-rfid-page .mgrid tbody tr:nth-child(even) td { background: #f8fafc !important; }
-.att-rfid-page .mgrid tbody tr:hover td,
-.att-emp-rfid-page .mgrid tbody tr:hover td,
-.att-rfid-page .mgrid tbody tr.is-assigned:hover td,
-.att-emp-rfid-page .mgrid tbody tr.is-assigned:hover td { background: #f1f5f9 !important; filter: none; }
-/* assigned / unassigned: no pink/green wash and no coloured cell borders; a slim status bar only on the first cell */
-.att-rfid-page .mgrid tbody tr.is-assigned td,
-.att-emp-rfid-page .mgrid tbody tr.is-assigned td,
-.att-rfid-page .mgrid tbody tr.is-unassigned td,
-.att-emp-rfid-page .mgrid tbody tr.is-unassigned td { box-shadow: none !important; }
-.att-rfid-page .mgrid tbody tr.is-assigned td:first-child,
-.att-emp-rfid-page .mgrid tbody tr.is-assigned td:first-child { box-shadow: inset 3px 0 0 #0d9488 !important; }
-.att-rfid-page .mgrid tbody tr:not(.is-assigned):not(.is-unassigned) td,
-.att-emp-rfid-page .mgrid tbody tr:not(.is-assigned):not(.is-unassigned) td { background: #fff !important; }
+/* 3-state schedule colours (set on tr + td, no zebra):
+   blue = assigned to the selected schedule, white = assigned to another schedule, soft red = not assigned to any schedule */
+.att-rfid-page .mgrid tbody tr.is-sched-here,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-here { background-color: #eaf3ff !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-here > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-here > td { background-color: #eaf3ff !important; box-shadow: none !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-other,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-other { background-color: #ffffff !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-other > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-other > td { background-color: #ffffff !important; box-shadow: none !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-none,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-none { background-color: #fff0f1 !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-none > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-none > td { background-color: #fff0f1 !important; box-shadow: none !important; }
+.att-rfid-page .mgrid tbody tr.is-sched-here:hover,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-here:hover,
+.att-rfid-page .mgrid tbody tr.is-sched-here:hover > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-here:hover > td { background-color: #dceaff !important; filter: none; }
+.att-rfid-page .mgrid tbody tr.is-sched-other:hover,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-other:hover,
+.att-rfid-page .mgrid tbody tr.is-sched-other:hover > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-other:hover > td { background-color: #f6f8fb !important; filter: none; }
+.att-rfid-page .mgrid tbody tr.is-sched-none:hover,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-none:hover,
+.att-rfid-page .mgrid tbody tr.is-sched-none:hover > td,
+.att-emp-rfid-page .mgrid tbody tr.is-sched-none:hover > td { background-color: #ffe4e6 !important; filter: none; }
+.att-rfid-page .mgrid tbody tr > td:first-child,
+.att-emp-rfid-page .mgrid tbody tr > td:first-child { border-left: 0 !important; box-shadow: none !important; }
 .att-rfid-page .mgrid tbody tr:last-child td,
 .att-emp-rfid-page .mgrid tbody tr:last-child td { border-bottom: 0; }
 .att-rfid-page .mgrid td.si-name,
@@ -31033,4 +31046,46 @@ article.sid-card {
     .att-emp-rfid-page .sal-bar .rfid-count { margin-left: auto; }
     .students-card.si-info-page.att-rfid-page:not(.sid-page):not(.emp-id-page),
     .students-card.si-info-page.att-emp-rfid-page:not(.sid-page):not(.emp-id-page) { padding-bottom: 8.5rem; }
+}
+/* RFID row-colour legend (beside the count badge) */
+.att-rfid-page .sal-bar .rfid-legend,
+.att-emp-rfid-page .sal-bar .rfid-legend {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.7rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    background: #fff;
+    white-space: nowrap;
+}
+.att-rfid-page .rfid-legend-item,
+.att-emp-rfid-page .rfid-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #475569;
+    white-space: nowrap;
+}
+.att-rfid-page .rfid-dot,
+.att-emp-rfid-page .rfid-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid #cbd5e1;
+    flex: 0 0 auto;
+}
+.att-rfid-page .rfid-dot.is-here,
+.att-emp-rfid-page .rfid-dot.is-here { background: #bfdbfe; border-color: #60a5fa; }
+.att-rfid-page .rfid-dot.is-other,
+.att-emp-rfid-page .rfid-dot.is-other { background: #fff; border-color: #94a3b8; }
+.att-rfid-page .rfid-dot.is-none,
+.att-emp-rfid-page .rfid-dot.is-none { background: #fecdd3; border-color: #fb7185; }
+@media (max-width: 860px) {
+    .att-rfid-page .sal-bar .rfid-legend,
+    .att-emp-rfid-page .sal-bar .rfid-legend { gap: 0.5rem; padding: 0.28rem 0.55rem; }
 }

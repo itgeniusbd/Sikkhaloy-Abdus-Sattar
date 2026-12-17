@@ -49,6 +49,11 @@
             <button type="button" class="sal-del rfid-btn" disabled="@(busy || !rows.Any(x => x.Assigned))" @onclick="AskUnassign"><svg class="rfid-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><line x1="3" y1="3" x2="21" y2="21"/></svg><span>@Locale.T("att.unassign")</span></button>
         </div>
         <span class="el-count rfid-count"><b>@rows.Count</b><em>@Locale.T("att.rfidAssignedShort", rows.Count(x => x.Assigned))</em></span>
+        <span class="rfid-legend" aria-label="@Locale.T("att.rfidLegendAria")">
+            <span class="rfid-legend-item"><i class="rfid-dot is-here"></i>@Locale.T("att.rfidLegendHere")</span>
+            <span class="rfid-legend-item"><i class="rfid-dot is-other"></i>@Locale.T("att.rfidLegendOther")</span>
+            <span class="rfid-legend-item"><i class="rfid-dot is-none"></i>@Locale.T("att.rfidLegendNone")</span>
+        </span>
     </div>
 
     <div class="sj-grid">
@@ -86,7 +91,7 @@
             {
                 @foreach (var row in rows)
                 {
-                    <tr @key="row.EmployeeID" class="@(row.Assigned ? "is-assigned" : "is-unassigned")">
+                    <tr @key="row.EmployeeID" class="@ScheduleRowClass(row.Assigned, row.OtherSchedule)">
                         <td class="act"><input type="checkbox" @bind="row.Assigned" @bind:after="SyncHeaderFlags" disabled="@busy" /></td>
                         <td>@row.ID</td>
                         <td>@row.Name</td>
@@ -368,4 +373,8 @@ else if (!string.IsNullOrWhiteSpace(popupText))
         }
         return true;
     }
+
+    /// <summary>Row colour: blue = this schedule, white = another schedule, soft red = no schedule.</summary>
+    private static string ScheduleRowClass(bool assigned, bool otherSchedule) =>
+        assigned ? "is-sched-here" : otherSchedule ? "is-sched-other" : "is-sched-none";
 }

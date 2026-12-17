@@ -102,6 +102,8 @@ public sealed class StudentRfidRowDto
     public bool LateSms { get; set; }
     public bool AbsSms { get; set; }
     public bool ExitSms { get; set; }
+    /// <summary>Assigned to at least one schedule other than the requested one.</summary>
+    public bool OtherSchedule { get; set; }
 }
 
 public sealed class SaveStudentRfidRequest
@@ -135,6 +137,8 @@ public sealed class EmployeeRfidRowDto
     public bool Assigned { get; set; }
     public bool AbsSms { get; set; }
     public bool LateSms { get; set; }
+    /// <summary>Assigned to at least one schedule other than the requested one.</summary>
+    public bool OtherSchedule { get; set; }
 }
 
 public sealed class SaveEmployeeRfidRequest
