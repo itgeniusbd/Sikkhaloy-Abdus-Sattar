@@ -8,7 +8,7 @@
         <div>
             <p class="sa-kicker">@Locale.T("nav.attendance")</p>
             <h1>@Locale.T("att.rfidStu")</h1>
-            <p class="sa-lead">@Locale.T("att.scheduleHint")</p>
+            <p class="sa-lead">@Locale.T("att.rfidStuSub")</p>
         </div>
     </header>
 
@@ -78,10 +78,10 @@
             </section>
         }
         <div class="sal-actions">
-            <button type="button" class="sal-gen" disabled="@(busy || rows.Count == 0)" @onclick="SaveAsync">@Locale.T("si.update")</button>
-            <button type="button" class="sal-del" disabled="@(busy || !rows.Any(x => x.Assigned))" @onclick="AskUnassign">@Locale.T("att.unassign")</button>
+            <button type="button" class="sal-gen rfid-btn" disabled="@(busy || rows.Count == 0)" @onclick="SaveAsync"><svg class="rfid-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg><span>@Locale.T("si.update")</span></button>
+            <button type="button" class="sal-del rfid-btn" disabled="@(busy || !rows.Any(x => x.Assigned))" @onclick="AskUnassign"><svg class="rfid-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/><line x1="3" y1="3" x2="21" y2="21"/></svg><span>@Locale.T("att.unassign")</span></button>
         </div>
-        <span class="el-count">@rows.Count</span>
+        <span class="el-count rfid-count"><b>@rows.Count</b><em>@Locale.T("att.rfidAssignedShort", rows.Count(x => x.Assigned))</em></span>
     </div>
 
     <div class="sj-grid">

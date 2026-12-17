@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryAssignEndDay(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? AssignEndDayBn : AssignEndDayEn;
-        return table.TryGetValue(key, out value!) || AssignEndDayEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || AssignEndDayEn.TryGetValue(key, out value!) || TryRfidUi(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> AssignEndDayEn = new(StringComparer.OrdinalIgnoreCase)

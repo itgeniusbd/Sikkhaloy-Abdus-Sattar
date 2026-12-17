@@ -30742,3 +30742,295 @@ article.sid-card {
     .ared-group { flex-wrap: wrap; justify-content: flex-end; }
     .ared input[type="number"] { width: 3.1rem; }
 }
+/* ===== Student / Employee RFID pages: clean premium redesign (BOT-76) ===== */
+.att-rfid-page,
+.att-emp-rfid-page { --rfid-line: #e2e8f0; --rfid-ink: #0f2744; --rfid-muted: #64748b; }
+.students-card.si-info-page.att-rfid-page:not(.sid-page):not(.emp-id-page),
+.students-card.si-info-page.att-emp-rfid-page:not(.sid-page):not(.emp-id-page) { padding-bottom: 10rem; }
+
+/* filter toolbar */
+.att-rfid-page .sal-bar,
+.att-emp-rfid-page .sal-bar,
+.students-card.si-info-page.att-rfid-page .sal-bar,
+.students-card.si-info-page.att-emp-rfid-page .sal-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.6rem 0.7rem;
+    margin: 0 0 0.9rem;
+    padding: 0.8rem 0.9rem;
+    background: #fff;
+    border: 1px solid var(--rfid-line);
+    border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(15, 39, 68, 0.04), 0 8px 24px rgba(15, 39, 68, 0.04);
+}
+.att-rfid-page .sal-box,
+.att-emp-rfid-page .sal-box,
+.students-card.si-info-page.att-rfid-page .sal-box,
+.students-card.si-info-page.att-emp-rfid-page .sal-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+.att-rfid-page .sal-box-h,
+.att-emp-rfid-page .sal-box-h {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: var(--rfid-muted);
+    white-space: nowrap;
+}
+.att-rfid-page .sal-box select,
+.att-emp-rfid-page .sal-box select,
+.students-card.si-info-page.att-rfid-page .sal-box select,
+.students-card.si-info-page.att-emp-rfid-page .sal-box select {
+    height: 40px;
+    min-width: 9.5rem;
+    padding: 0 2rem 0 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background-color: #f8fafc;
+    color: var(--rfid-ink);
+    font-size: 0.86rem;
+    font-weight: 700;
+    box-shadow: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.att-rfid-page .sal-box select:hover,
+.att-emp-rfid-page .sal-box select:hover { border-color: #94a3b8; background-color: #fff; }
+.att-rfid-page .sal-box select:focus,
+.att-emp-rfid-page .sal-box select:focus { outline: none; border-color: #0f766e; background-color: #fff; box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15); }
+.att-emp-rfid-page .readm-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    height: 40px;
+    padding: 0.2rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+    box-sizing: border-box;
+}
+.att-emp-rfid-page .readm-type label.choice-inline {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+    height: 32px;
+    padding: 0 0.7rem;
+    border-radius: 8px;
+    white-space: nowrap;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #334155;
+    cursor: pointer;
+}
+.att-emp-rfid-page .readm-type label.choice-inline:has(input:checked) { background: #fff; color: #0f766e; box-shadow: 0 1px 3px rgba(15, 39, 68, 0.12); }
+.att-emp-rfid-page .readm-type input[type="radio"] { margin: 0; accent-color: #0f766e; }
+
+/* buttons */
+.att-rfid-page .sal-actions,
+.att-emp-rfid-page .sal-actions,
+.si-info-page.att-rfid-page .sal-actions,
+.si-info-page.att-emp-rfid-page .sal-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+    padding-bottom: 0;
+    align-self: flex-end;
+}
+.att-rfid-page .rfid-btn,
+.att-emp-rfid-page .rfid-btn,
+.students-card.si-info-page.att-rfid-page .sal-actions .rfid-btn,
+.students-card.si-info-page.att-emp-rfid-page .sal-actions .rfid-btn,
+.si-info-page.att-rfid-page .sal-actions .rfid-btn,
+.si-info-page.att-emp-rfid-page .sal-actions .rfid-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    height: 40px;
+    min-width: 7.5rem;
+    padding: 0 1.05rem;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    font-weight: 800;
+    white-space: nowrap;
+    line-height: 1;
+    transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease, filter 0.15s ease;
+}
+.att-rfid-page .rfid-btn span,
+.att-emp-rfid-page .rfid-btn span { white-space: nowrap; }
+.att-rfid-page .rfid-ico,
+.att-emp-rfid-page .rfid-ico { width: 17px; height: 17px; flex: 0 0 auto; }
+.att-rfid-page .rfid-btn.sal-gen,
+.att-emp-rfid-page .rfid-btn.sal-gen {
+    background: linear-gradient(135deg, #0f766e, #0d9488);
+    color: #fff;
+    border: 1px solid #0f766e;
+    box-shadow: 0 1px 2px rgba(15, 118, 110, 0.25), 0 6px 14px rgba(15, 118, 110, 0.18);
+}
+.att-rfid-page .rfid-btn.sal-del,
+.att-emp-rfid-page .rfid-btn.sal-del {
+    background: #fff;
+    color: #be123c;
+    border: 1px solid #fecdd3;
+    box-shadow: 0 1px 2px rgba(190, 18, 60, 0.08);
+}
+.att-rfid-page .rfid-btn.sal-gen:hover:not(:disabled),
+.att-emp-rfid-page .rfid-btn.sal-gen:hover:not(:disabled) { filter: brightness(1.05); transform: translateY(-1px); box-shadow: 0 2px 4px rgba(15, 118, 110, 0.28), 0 10px 20px rgba(15, 118, 110, 0.2); }
+.att-rfid-page .rfid-btn.sal-del:hover:not(:disabled),
+.att-emp-rfid-page .rfid-btn.sal-del:hover:not(:disabled) { filter: none; background: #fff1f2; border-color: #fda4af; transform: translateY(-1px); }
+.att-rfid-page .rfid-btn:disabled,
+.att-emp-rfid-page .rfid-btn:disabled { opacity: 0.5; box-shadow: none; transform: none; cursor: not-allowed; }
+
+/* count badge */
+.att-rfid-page .sal-bar .rfid-count,
+.att-emp-rfid-page .sal-bar .rfid-count,
+.si-info-page.att-rfid-page .sal-bar .rfid-count,
+.si-info-page.att-emp-rfid-page .sal-bar .rfid-count {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+    align-self: flex-end;
+    height: 40px;
+    margin-left: 0;
+    padding: 0 0.8rem;
+    border: 1px solid #ccfbf1;
+    border-radius: 999px;
+    background: #f0fdfa;
+    white-space: nowrap;
+    box-sizing: border-box;
+}
+.rfid-count b { font-size: 1rem; font-weight: 800; color: #0f766e; }
+.rfid-count em { font-style: normal; font-size: 0.76rem; font-weight: 700; color: #475569; white-space: nowrap; }
+
+/* table */
+.att-rfid-page .sj-grid,
+.att-emp-rfid-page .sj-grid {
+    border: 1px solid var(--rfid-line);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 39, 68, 0.04), 0 10px 28px rgba(15, 39, 68, 0.05);
+    overflow-x: auto;
+}
+.att-rfid-page .mgrid,
+.att-emp-rfid-page .mgrid { width: 100%; border-collapse: separate; border-spacing: 0; }
+.att-rfid-page .mgrid th,
+.att-emp-rfid-page .mgrid th,
+.att-rfid-page .mgrid td,
+.att-emp-rfid-page .mgrid td {
+    text-align: center !important;
+    vertical-align: middle;
+    border-left: 0 !important;
+    border-right: 0 !important;
+}
+.att-rfid-page .mgrid thead th,
+.att-emp-rfid-page .mgrid thead th {
+    padding: 0.7rem 0.6rem;
+    background: #0f2744;
+    color: #f8fafc;
+    font-size: 0.8rem;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    border-bottom: 0;
+}
+.att-rfid-page .mgrid tbody td,
+.att-emp-rfid-page .mgrid tbody td {
+    padding: 0.5rem 0.6rem;
+    background: #fff !important;
+    color: #1e293b;
+    font-size: 0.86rem;
+    border-bottom: 1px solid #eef2f7;
+    box-shadow: none !important;
+    transition: background-color 0.12s ease;
+}
+.att-rfid-page .mgrid tbody tr:nth-child(even) td,
+.att-emp-rfid-page .mgrid tbody tr:nth-child(even) td { background: #f8fafc !important; }
+.att-rfid-page .mgrid tbody tr:hover td,
+.att-emp-rfid-page .mgrid tbody tr:hover td,
+.att-rfid-page .mgrid tbody tr.is-assigned:hover td,
+.att-emp-rfid-page .mgrid tbody tr.is-assigned:hover td { background: #f1f5f9 !important; filter: none; }
+/* assigned / unassigned: no pink/green wash and no coloured cell borders; a slim status bar only on the first cell */
+.att-rfid-page .mgrid tbody tr.is-assigned td,
+.att-emp-rfid-page .mgrid tbody tr.is-assigned td,
+.att-rfid-page .mgrid tbody tr.is-unassigned td,
+.att-emp-rfid-page .mgrid tbody tr.is-unassigned td { box-shadow: none !important; }
+.att-rfid-page .mgrid tbody tr.is-assigned td:first-child,
+.att-emp-rfid-page .mgrid tbody tr.is-assigned td:first-child { box-shadow: inset 3px 0 0 #0d9488 !important; }
+.att-rfid-page .mgrid tbody tr:not(.is-assigned):not(.is-unassigned) td,
+.att-emp-rfid-page .mgrid tbody tr:not(.is-assigned):not(.is-unassigned) td { background: #fff !important; }
+.att-rfid-page .mgrid tbody tr:last-child td,
+.att-emp-rfid-page .mgrid tbody tr:last-child td { border-bottom: 0; }
+.att-rfid-page .mgrid td.si-name,
+.att-emp-rfid-page .mgrid td.si-name { font-weight: 700; color: var(--rfid-ink); }
+.att-rfid-page .mgrid td input[type="text"],
+.att-emp-rfid-page .mgrid td input[type="text"] {
+    display: block;
+    width: 100%;
+    min-width: 8rem;
+    max-width: 14rem;
+    height: 34px;
+    margin: 0 auto;
+    padding: 0 0.6rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--rfid-ink);
+    font-size: 0.86rem;
+    font-weight: 600;
+    text-align: center;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.att-rfid-page .mgrid td input[type="text"]:focus,
+.att-emp-rfid-page .mgrid td input[type="text"]:focus { outline: none; border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15); }
+.att-rfid-page .mgrid input[type="checkbox"],
+.att-emp-rfid-page .mgrid input[type="checkbox"] {
+    display: inline-block;
+    width: 1.1rem;
+    height: 1.1rem;
+    min-width: 1.1rem;
+    min-height: 1.1rem;
+    margin: 0 auto;
+    vertical-align: middle;
+    accent-color: #0f766e;
+    cursor: pointer;
+}
+.att-rfid-page .mgrid thead th input[type="checkbox"],
+.att-emp-rfid-page .mgrid thead th input[type="checkbox"] { accent-color: #2dd4bf; }
+.att-rfid-page .mgrid th.sms-col label,
+.att-emp-rfid-page .mgrid th.sms-col label,
+.att-rfid-page .mgrid th label.choice-inline,
+.att-emp-rfid-page .mgrid th label.choice-inline {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    white-space: nowrap;
+    margin: 0;
+    color: inherit;
+    font-weight: 800;
+}
+.att-rfid-page .mgrid th.sms-col label span,
+.att-emp-rfid-page .mgrid th.sms-col label span { white-space: nowrap; }
+.att-rfid-page .mgrid td.empty-row,
+.att-emp-rfid-page .mgrid td.empty-row { padding: 1.6rem 1rem; color: var(--rfid-muted); font-weight: 600; }
+@media (max-width: 860px) {
+    .att-rfid-page .sal-actions,
+    .att-emp-rfid-page .sal-actions { margin-left: 0; width: 100%; }
+    .att-rfid-page .rfid-btn,
+    .att-emp-rfid-page .rfid-btn { flex: 1 1 0; min-width: 0; }
+    .att-rfid-page .sal-bar .rfid-count,
+    .att-emp-rfid-page .sal-bar .rfid-count { margin-left: auto; }
+    .students-card.si-info-page.att-rfid-page:not(.sid-page):not(.emp-id-page),
+    .students-card.si-info-page.att-emp-rfid-page:not(.sid-page):not(.emp-id-page) { padding-bottom: 8.5rem; }
+}
