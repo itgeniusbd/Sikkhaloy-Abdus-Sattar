@@ -6,7 +6,7 @@ public static partial class AppStrings
     private static bool TryHifzDaily(string language, string key, out string value)
     {
         var table = string.Equals(language, "bn", StringComparison.OrdinalIgnoreCase) ? HifzDailyBn : HifzDailyEn;
-        return table.TryGetValue(key, out value!) || HifzDailyEn.TryGetValue(key, out value!);
+        return table.TryGetValue(key, out value!) || HifzDailyEn.TryGetValue(key, out value!) || TryAdmissionBulk(language, key, out value);
     }
 
     private static readonly Dictionary<string, string> HifzDailyEn = new(StringComparer.OrdinalIgnoreCase)

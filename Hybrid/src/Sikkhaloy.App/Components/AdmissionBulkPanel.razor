@@ -1,0 +1,749 @@
+@inherits LocaleAwareComponent
+@inject AppSession Session
+@inject SyncEngine Sync
+@inject ISyncApiClient Api
+@inject IJSRuntime JS
+
+<div class="abk">
+    <section class="abk-card">
+        <div class="abk-step">
+            <span class="abk-num">1</span>
+            <div>
+                <h3>@Locale.T("abulk.s1")</h3>
+                <p>@Locale.T("abulk.s1Hint")</p>
+            </div>
+        </div>
+        <div class="abk-legend">
+            <span class="abk-chip req">@Ico("dot")<span>@Locale.T("abulk.legendReq")</span></span>
+            <span class="abk-chip opt">@Ico("dot")<span>@Locale.T("abulk.legendOpt")</span></span>
+        </div>
+        <p class="abk-muted">@Locale.T("abulk.reqList")</p>
+        <div class="abk-row-actions">
+            <button type="button" class="abk-btn" disabled="@(Working || downloading)" @onclick="DownloadTemplateAsync">
+                @Ico("download")<span>@Locale.T("abulk.download")</span>
+            </button>
+        </div>
+        @if (Classes.Count == 0)
+        {
+            <div class="abk-alert">@Ico("alert")<span>@Locale.T("edit.noClasses")</span></div>
+        }
+    </section>
+
+    <section class="abk-card">
+        <div class="abk-step">
+            <span class="abk-num">2</span>
+            <div>
+                <h3>@Locale.T("abulk.s2")</h3>
+                <p>@Locale.T("abulk.s2Hint")</p>
+            </div>
+        </div>
+        <div class="abk-grid">
+            <label>@Locale.T("edit.session")
+                <select value="@defYearId" disabled="@Working" @onchange="OnDefYearAsync">
+                    @if (Years.Count == 0 || Years.All(y => y.EducationYearID != defYearId))
+                    {
+                        <option value="@defYearId">@(defYearId > 0 ? defYearId.ToString() : Locale.T("edit.none"))</option>
+                    }
+                    @foreach (var y in Years)
+                    {
+                        <option value="@y.EducationYearID">@AdmissionBulk.YearName(y)</option>
+                    }
+                </select>
+            </label>
+            <label>@Locale.T("abulk.defClass")
+                <select value="@defClassId" disabled="@Working" @onchange="OnDefClassAsync">
+                    <option value="0">@Locale.T("abulk.fromFile")</option>
+                    @foreach (var c in Classes)
+                    {
+                        <option value="@c.ClassID">@c.Name</option>
+                    }
+                </select>
+            </label>
+            @if (defSections.Count > 0)
+            {
+                <label>@Locale.T("edit.section")
+                    <select value="@defSectionId" disabled="@Working" @onchange="e => OnDefPartAsync(e, 1)">
+                        <option value="0">@Locale.T("abulk.fromFile")</option>
+                        @foreach (var p in defSections)
+                        {
+                            <option value="@p.ServerId">@p.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (defGroups.Count > 0)
+            {
+                <label>@Locale.T("edit.group")
+                    <select value="@defGroupId" disabled="@Working" @onchange="e => OnDefPartAsync(e, 2)">
+                        <option value="0">@Locale.T("abulk.fromFile")</option>
+                        @foreach (var p in defGroups)
+                        {
+                            <option value="@p.ServerId">@p.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (defShifts.Count > 0)
+            {
+                <label>@Locale.T("edit.shift")
+                    <select value="@defShiftId" disabled="@Working" @onchange="e => OnDefPartAsync(e, 3)">
+                        <option value="0">@Locale.T("abulk.fromFile")</option>
+                        @foreach (var p in defShifts)
+                        {
+                            <option value="@p.ServerId">@p.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+        <label class="abk-drop @(Working ? "is-busy" : null) @(fileBytes is not null ? "has-file" : null)">
+            @Ico(fileBytes is null ? "upload" : "sheet")
+            <span class="abk-file">@(string.IsNullOrEmpty(fileName) ? Locale.T("abulk.pick") : fileName)</span>
+            <small>@Locale.T("abulk.pickHint")</small>
+            <InputFile @key="fileKey" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" OnChange="OnFileAsync" disabled="@Working" />
+        </label>
+        @if (!string.IsNullOrEmpty(fileError))
+        {
+            <div class="abk-alert">@Ico("alert")<span>@fileError</span></div>
+        }
+    </section>
+
+    @if (stage != Stage.Idle)
+    {
+        <section class="abk-card">
+            <div class="abk-step">
+                <span class="abk-num">3</span>
+                <div>
+                    <h3>@Locale.T("abulk.s3")</h3>
+                    <p>@Locale.T("abulk.s3Hint")</p>
+                </div>
+            </div>
+
+            @if (Working)
+            {
+                <div class="abk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Percent"><i style="width:@(Percent)%"></i></div>
+                <p class="abk-muted">@progressText</p>
+            }
+
+            <div class="abk-stats">
+                <div class="abk-stat"><b>@rows.Count</b><span>@Locale.T("abulk.total")</span></div>
+                @if (stage == Stage.Done)
+                {
+                    <div class="abk-stat ok"><b>@CountOf(BulkRowResult.Synced)</b><span>@Locale.T("abulk.synced")</span></div>
+                    <div class="abk-stat warn"><b>@(CountOf(BulkRowResult.Pending) + CountOf(BulkRowResult.Saved))</b><span>@Locale.T("abulk.pending")</span></div>
+                    <div class="abk-stat bad"><b>@NotAdmitted</b><span>@Locale.T("abulk.failed")</span></div>
+                }
+                else
+                {
+                    <div class="abk-stat ok"><b>@ValidCount</b><span>@Locale.T("abulk.valid")</span></div>
+                    <div class="abk-stat bad"><b>@ErrorCount</b><span>@Locale.T("abulk.errors")</span></div>
+                }
+            </div>
+
+            @if (skippedSamples > 0)
+            {
+                <div class="abk-alert is-info">@Ico("info")<span>@Locale.T("abulk.samplesSkipped", skippedSamples)</span></div>
+            }
+
+            @if (stage == Stage.Done && !string.IsNullOrEmpty(summaryText))
+            {
+                <div class="abk-alert @(summaryWarn ? null : "is-ok")">@Ico(summaryWarn ? "alert" : "check")<span>@summaryText</span></div>
+            }
+
+            <div class="abk-filter">
+                <button type="button" class="@(filter == Filter.All ? "is-on" : null)" @onclick="() => filter = Filter.All">@Locale.T("abulk.fAll") (@rows.Count)</button>
+                <button type="button" class="@(filter == Filter.Valid ? "is-on" : null)" @onclick="() => filter = Filter.Valid">@Locale.T("abulk.fValid") (@rows.Count(r => !IsBad(r)))</button>
+                <button type="button" class="@(filter == Filter.Errors ? "is-on" : null)" @onclick="() => filter = Filter.Errors">@Locale.T("abulk.fErrors") (@rows.Count(IsBad))</button>
+            </div>
+
+            @{
+                var shown = Shown().ToList();
+            }
+            @if (shown.Count == 0)
+            {
+                <p class="abk-muted">@Locale.T("abulk.noRows")</p>
+            }
+            else
+            {
+                <div class="abk-table-wrap">
+                    <table class="abk-table">
+                        <thead>
+                            <tr>
+                                <th>@Locale.T("abulk.th.row")</th>
+                                <th>@Locale.T("abulk.th.status")</th>
+                                <th>@Locale.T("abulk.col.id")</th>
+                                <th>@Locale.T("abulk.col.name")</th>
+                                <th>@Locale.T("abulk.col.father")</th>
+                                <th>@Locale.T("abulk.col.mobile")</th>
+                                <th>@Locale.T("abulk.col.class")</th>
+                                <th>@Locale.T("abulk.col.session")</th>
+                                <th>@Locale.T("abulk.col.roll")</th>
+                                <th>@Locale.T("abulk.th.issue")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in shown.Take(ShowRows))
+                            {
+                                var st = RowState(r);
+                                <tr class="@(IsBad(r) ? "is-bad" : null)">
+                                    <td>@r.RowNumber</td>
+                                    <td><span class="abk-st @st.Css" title="@st.Text">@Ico(st.Icon)</span></td>
+                                    <td class="abk-nowrap">@r.Student.StudentCode</td>
+                                    <td>@r.Student.StudentsName</td>
+                                    <td>@r.Student.FathersName</td>
+                                    <td class="abk-nowrap">@r.Student.SMSPhoneNo</td>
+                                    <td>@ClassText(r)</td>
+                                    <td class="abk-nowrap">@r.YearName</td>
+                                    <td>@r.Student.RollNo</td>
+                                    <td class="@(IsBad(r) ? "abk-err" : "abk-okt")">
+                                        @if (r.Errors.Count > 0)
+                                        {
+                                            @foreach (var e in r.Errors)
+                                            {
+                                                <div>@e</div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <div>@st.Text</div>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (shown.Count > ShowRows)
+                {
+                    <p class="abk-muted">@Locale.T("abulk.moreRows", ShowRows)</p>
+                }
+            }
+
+            @if (stage == Stage.Preview)
+            {
+                <div class="abk-opts">
+                    <label class="adm-check">
+                        <input type="checkbox" @bind="sendSms" />
+                        <span>@Locale.T("abulk.sendSms")</span>
+                    </label>
+                </div>
+                @if (ErrorCount > 0)
+                {
+                    <p class="abk-muted">@Locale.T("abulk.errSkipped", ErrorCount)</p>
+                }
+                <div class="abk-row-actions">
+                    <button type="button" class="abk-btn is-go" disabled="@(ValidCount == 0)" @onclick="InsertAsync">
+                        @Ico("check")<span>@Locale.T("abulk.insert", ValidCount)</span>
+                    </button>
+                    <button type="button" class="abk-btn is-light" @onclick="Reset">
+                        @Ico("refresh")<span>@Locale.T("abulk.reset")</span>
+                    </button>
+                </div>
+            }
+            else if (stage == Stage.Done)
+            {
+                <div class="abk-row-actions">
+                    <a class="abk-btn" href="students">@Ico("list")<span>@Locale.T("abulk.toList")</span></a>
+                    <button type="button" class="abk-btn is-light" @onclick="Reset">
+                        @Ico("refresh")<span>@Locale.T("abulk.reset")</span>
+                    </button>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<SchoolClassDto> Classes { get; set; } = [];
+    [Parameter] public ClassStructureDto? Structure { get; set; }
+    [Parameter] public IReadOnlyList<EducationYearDto> Years { get; set; } = [];
+    [Parameter] public int DefaultYearId { get; set; }
+    [Parameter] public Func<int, SessionSnapshot>? SessionForYear { get; set; }
+    [Parameter] public EventCallback OnDone { get; set; }
+
+    private enum Stage { Idle, Checking, Preview, Saving, Done }
+    private enum Filter { All, Valid, Errors }
+
+    private const long MaxFileBytes = 10 * 1024 * 1024;
+    private const int MaxRows = 3000;
+    private const int ShowRows = 1000;
+    private const int PushBatch = 80;
+
+    private Stage stage = Stage.Idle;
+    private Filter filter = Filter.All;
+    private int defYearId, defClassId, defSectionId, defGroupId, defShiftId;
+    private List<ClassPartDto> defSections = [], defGroups = [], defShifts = [];
+    private string? fileName, fileError, summaryText;
+    private bool summaryWarn, downloading;
+    private byte[]? fileBytes;
+    private int fileKey;
+    private List<BulkAdmissionRow> rows = [];
+    private int skippedSamples;
+    private bool sendSms;
+    private int progressDone, progressTotal;
+    private string progressText = "";
+
+    private bool Working => stage is Stage.Checking or Stage.Saving;
+    private int ValidCount => rows.Count(r => r.IsValid);
+    private int ErrorCount => rows.Count - ValidCount;
+    private int Percent => progressTotal <= 0 ? 0 : Math.Clamp((int)Math.Round(progressDone * 100.0 / progressTotal), 0, 100);
+    private int CountOf(BulkRowResult result) => rows.Count(r => r.Result == result);
+    private int NotAdmitted => rows.Count(r => !r.IsValid || r.Result is BulkRowResult.Failed or BulkRowResult.None);
+
+    protected override void OnParametersSet()
+    {
+        if (defYearId <= 0 && DefaultYearId > 0)
+            defYearId = DefaultYearId;
+        if (defClassId > 0 && Classes.All(c => c.ClassID != defClassId))
+            defClassId = 0;
+        LoadDefParts();
+    }
+
+    private void LoadDefParts()
+    {
+        var parts = Structure is null || defClassId <= 0 ? ([], [], []) : Structure.AssignedParts(defClassId);
+        defSections = parts.Sections.Where(x => x.ServerId > 0).ToList();
+        defGroups = parts.Groups.Where(x => x.ServerId > 0).ToList();
+        defShifts = parts.Shifts.Where(x => x.ServerId > 0).ToList();
+        if (defSections.All(x => x.ServerId != defSectionId))
+            defSectionId = 0;
+        if (defGroups.All(x => x.ServerId != defGroupId))
+            defGroupId = 0;
+        if (defShifts.All(x => x.ServerId != defShiftId))
+            defShiftId = 0;
+    }
+
+    private AdmissionBulkContext Context() => new()
+    {
+        Classes = Classes,
+        Structure = Structure ?? new ClassStructureDto(),
+        Years = Years,
+        DefaultYearId = defYearId > 0 ? defYearId : Session.Current?.EducationYearID ?? 0,
+        DefaultClassId = defClassId,
+        DefaultSectionId = defSectionId,
+        DefaultGroupId = defGroupId,
+        DefaultShiftId = defShiftId
+    };
+
+    private static int ToInt(object? value) => int.TryParse(value?.ToString(), out var n) ? n : 0;
+
+    private async Task OnDefYearAsync(ChangeEventArgs e)
+    {
+        defYearId = ToInt(e.Value);
+        await RevalidateAsync();
+    }
+
+    private async Task OnDefClassAsync(ChangeEventArgs e)
+    {
+        defClassId = ToInt(e.Value);
+        LoadDefParts();
+        await RevalidateAsync();
+    }
+
+    private async Task OnDefPartAsync(ChangeEventArgs e, int kind)
+    {
+        var id = ToInt(e.Value);
+        if (kind == 1)
+            defSectionId = id;
+        else if (kind == 2)
+            defGroupId = id;
+        else
+            defShiftId = id;
+        await RevalidateAsync();
+    }
+
+    private async Task RevalidateAsync()
+    {
+        if (fileBytes is not null && stage == Stage.Preview)
+            await ValidateAsync();
+    }
+
+    private async Task DownloadTemplateAsync()
+    {
+        downloading = true;
+        fileError = null;
+        try
+        {
+            var bytes = AdmissionBulk.BuildTemplate(Context(), Locale, Session.Current?.SchoolName ?? "");
+            await using var stream = new MemoryStream(bytes);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("sikkhaloyDownloadStream", Locale.T("abulk.fileName"), SimpleXlsx.Mime, streamRef);
+        }
+        catch (Exception ex)
+        {
+            fileError = ex.Message;
+        }
+        finally
+        {
+            downloading = false;
+        }
+    }
+
+    private async Task OnFileAsync(InputFileChangeEventArgs e)
+    {
+        fileError = null;
+        summaryText = null;
+        var file = e.File;
+        fileKey++;
+        if (file is null)
+            return;
+
+        fileName = file.Name;
+        if (!file.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            ClearFile(Locale.T("abulk.err.ext"));
+            return;
+        }
+        if (file.Size > MaxFileBytes)
+        {
+            ClearFile(Locale.T("abulk.err.size"));
+            return;
+        }
+
+        try
+        {
+            await using var input = file.OpenReadStream(MaxFileBytes);
+            using var ms = new MemoryStream();
+            await input.CopyToAsync(ms);
+            fileBytes = ms.ToArray();
+        }
+        catch
+        {
+            ClearFile(Locale.T("abulk.err.read"));
+            return;
+        }
+
+        await ValidateAsync();
+    }
+
+    private void ClearFile(string error)
+    {
+        fileError = error;
+        fileBytes = null;
+        rows = [];
+        stage = Stage.Idle;
+    }
+
+    private async Task ValidateAsync()
+    {
+        if (fileBytes is null || Session.Current is null)
+            return;
+
+        fileError = null;
+        summaryText = null;
+        filter = Filter.All;
+        List<(int Row, string[] Cells)> sheet;
+        try
+        {
+            using var ms = new MemoryStream(fileBytes);
+            sheet = SimpleXlsx.Read(ms, AdmissionBulk.DataSheetName);
+        }
+        catch
+        {
+            ClearFile(Locale.T("abulk.err.read"));
+            return;
+        }
+
+        var parsed = AdmissionBulk.Parse(sheet, Context(), Locale);
+        if (parsed.Error is not null)
+        {
+            ClearFile(parsed.Error);
+            return;
+        }
+        if (parsed.Rows.Count == 0)
+        {
+            ClearFile(Locale.T("abulk.err.empty"));
+            return;
+        }
+        if (parsed.Rows.Count > MaxRows)
+        {
+            ClearFile(Locale.T("abulk.err.tooMany", MaxRows));
+            return;
+        }
+
+        rows = parsed.Rows;
+        skippedSamples = parsed.SkippedSamples;
+
+        // Same duplicate check as the single form: this PC's students + the server (when online).
+        var toCheck = rows.Where(r => r.Student.StudentCode.Length > 0 && !r.DuplicateInFile).ToList();
+        stage = Stage.Checking;
+        progressDone = 0;
+        progressTotal = toCheck.Count;
+        progressText = Locale.T("abulk.checking", 0, progressTotal);
+        await InvokeAsync(StateHasChanged);
+        foreach (var row in toCheck)
+        {
+            try
+            {
+                var check = await Sync.CheckStudentIdAsync(Session.Current.SchoolID, row.Student.StudentCode, null, null, Session.AccessToken);
+                if (check.Exists)
+                    row.Errors.Add(Locale.T("abulk.err.idExists"));
+            }
+            catch
+            {
+            }
+            progressDone++;
+            if (progressDone % 5 == 0 || progressDone == progressTotal)
+            {
+                progressText = Locale.T("abulk.checking", progressDone, progressTotal);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+
+        stage = Stage.Preview;
+    }
+
+    private async Task InsertAsync()
+    {
+        if (Session.Current is null || SessionForYear is null || stage != Stage.Preview)
+            return;
+        var valid = rows.Where(r => r.IsValid).ToList();
+        if (valid.Count == 0)
+            return;
+
+        stage = Stage.Saving;
+        summaryText = null;
+
+        // 1) Same call as single admission: local SQLite row + outbox Create entry per student.
+        progressDone = 0;
+        progressTotal = valid.Count;
+        progressText = Locale.T("abulk.saving", 0, valid.Count);
+        await InvokeAsync(StateHasChanged);
+        foreach (var row in valid)
+        {
+            try
+            {
+                await Sync.SaveStudentAsync(row.Student, SessionForYear(row.YearId));
+                row.Result = BulkRowResult.Saved;
+            }
+            catch (Exception ex)
+            {
+                row.Result = BulkRowResult.Failed;
+                row.ResultNote = ex.Message.StartsWith("edit.", StringComparison.OrdinalIgnoreCase) ? Locale.T(ex.Message) : ex.Message;
+            }
+            progressDone++;
+            if (progressDone % 5 == 0 || progressDone == progressTotal)
+            {
+                progressText = Locale.T("abulk.saving", progressDone, progressTotal);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+
+        // 2) Push to the server (the sync engine sends 80 outbox entries per run), until everything is through.
+        var saved = valid.Where(r => r.Result == BulkRowResult.Saved).ToList();
+        var token = Session.AccessToken;
+        if (saved.Count > 0 && !string.IsNullOrWhiteSpace(token))
+        {
+            var syncSession = SessionForYear(defYearId);
+            progressDone = 0;
+            progressTotal = saved.Count;
+            var lastPending = int.MaxValue;
+            var rounds = saved.Count / PushBatch + 4;
+            for (var i = 0; i < rounds; i++)
+            {
+                progressText = Locale.T("abulk.syncing", progressDone, progressTotal);
+                await InvokeAsync(StateHasChanged);
+                try
+                {
+                    await Sync.RunOnceAsync(syncSession, token, force: false);
+                }
+                catch
+                {
+                }
+                progressDone = await CountSyncedAsync(saved);
+                var pending = Sync.PendingCount;
+                if (progressDone >= saved.Count || pending == 0 || pending >= lastPending || !Sync.IsOnline)
+                    break;
+                lastPending = pending;
+            }
+        }
+
+        foreach (var row in saved)
+        {
+            var local = await Sync.GetStudentAsync(row.Student.LocalId);
+            if (local?.SyncStatus == SyncStatus.Synced)
+            {
+                row.Result = BulkRowResult.Synced;
+            }
+            else if (local?.SyncStatus == SyncStatus.Conflict)
+            {
+                row.Result = BulkRowResult.Failed;
+                row.ResultNote = Locale.T("abulk.res.conflict");
+            }
+            else
+            {
+                row.Result = BulkRowResult.Pending;
+            }
+        }
+
+        string? smsNote = null;
+        if (sendSms && !string.IsNullOrWhiteSpace(token))
+            smsNote = await SendSmsAsync(saved.Where(r => r.Result is BulkRowResult.Synced or BulkRowResult.Pending).ToList(), token);
+
+        var synced = CountOf(BulkRowResult.Synced);
+        var pendingRows = CountOf(BulkRowResult.Pending);
+        summaryWarn = NotAdmitted > 0 || pendingRows > 0;
+        summaryText = Locale.T("abulk.done", synced, pendingRows, NotAdmitted);
+        if (pendingRows > 0 && !Sync.IsOnline)
+            summaryText += " " + Locale.T("abulk.doneOffline");
+        if (!string.IsNullOrWhiteSpace(smsNote))
+            summaryText += " " + smsNote;
+
+        stage = Stage.Done;
+        filter = Filter.All;
+        await InvokeAsync(StateHasChanged);
+        await OnDone.InvokeAsync();
+    }
+
+    private async Task<int> CountSyncedAsync(List<BulkAdmissionRow> saved)
+    {
+        var n = 0;
+        foreach (var row in saved)
+        {
+            var local = await Sync.GetStudentAsync(row.Student.LocalId);
+            if (local?.SyncStatus == SyncStatus.Synced)
+                n++;
+        }
+        return n;
+    }
+
+    private async Task<string?> SendSmsAsync(List<BulkAdmissionRow> targets, string token)
+    {
+        if (targets.Count == 0)
+            return null;
+
+        string? template = null;
+        try
+        {
+            var templates = await Api.GetSmsTemplatesAsync(token, "Admission");
+            var tpl = templates.FirstOrDefault(x => x.IsActive && string.Equals(x.TemplateType, "AdmissionConfirm", StringComparison.OrdinalIgnoreCase))
+                      ?? templates.FirstOrDefault(x => x.IsActive);
+            template = tpl?.MessageTemplate;
+        }
+        catch
+        {
+        }
+
+        int sent = 0, queued = 0, failed = 0;
+        progressDone = 0;
+        progressTotal = targets.Count;
+        foreach (var row in targets)
+        {
+            var phone = row.Student.SMSPhoneNo ?? "";
+            var text = SmsText(template, row.Student);
+            try
+            {
+                var result = await Api.SendOfficeSmsAsync(token, new SendOfficeSmsRequest { Mode = "numbers", Text = text, Phones = phone });
+                if (result.Succeeded)
+                {
+                    sent++;
+                }
+                else
+                {
+                    await Api.QueueOfficeSmsAsync(phone, text);
+                    queued++;
+                }
+            }
+            catch
+            {
+                try
+                {
+                    await Api.QueueOfficeSmsAsync(phone, text);
+                    queued++;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+            progressDone++;
+            if (progressDone % 5 == 0 || progressDone == progressTotal)
+            {
+                progressText = Locale.T("abulk.smsSending", progressDone, progressTotal);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+
+        return Locale.T("abulk.smsDone", sent, queued, failed);
+    }
+
+    /// <summary>Same text as the single admission SMS (template placeholders or the built-in message).</summary>
+    private string SmsText(string? template, StudentDto s)
+    {
+        var name = s.StudentsName ?? "";
+        var id = s.StudentCode ?? "";
+        var className = s.ClassName ?? "";
+        var roll = s.RollNo ?? "";
+        var school = Session.Current?.SchoolName ?? "";
+        var date = DateTime.Today.ToString("dd MMM yyyy");
+        if (!string.IsNullOrWhiteSpace(template))
+        {
+            return template
+                .Replace("{StudentName}", name)
+                .Replace("{ID}", id)
+                .Replace("{Class}", className)
+                .Replace("{RollNo}", roll)
+                .Replace("{AdmissionDate}", date)
+                .Replace("{SchoolName}", school);
+        }
+        return Locale.IsBengali
+            ? $"অভিনন্দন! {name} আপনি {className} শ্রেণীতে ভর্তি হয়েছেন। আইডি: {id}, রোল: {roll}। ধন্যবাদ - {school}"
+            : $"Congratulation!! {name} You have been admitted into class: {className}. ID: {id}. Roll No: {roll}. Please save this information. Regards: {school}";
+    }
+
+    private void Reset()
+    {
+        stage = Stage.Idle;
+        rows = [];
+        fileBytes = null;
+        fileName = null;
+        fileError = null;
+        summaryText = null;
+        skippedSamples = 0;
+        sendSms = false;
+        filter = Filter.All;
+        fileKey++;
+    }
+
+    private bool IsBad(BulkAdmissionRow r) => !r.IsValid || r.Result == BulkRowResult.Failed;
+
+    private IEnumerable<BulkAdmissionRow> Shown() => filter switch
+    {
+        Filter.Valid => rows.Where(r => !IsBad(r)),
+        Filter.Errors => rows.Where(IsBad),
+        _ => rows
+    };
+
+    private static string ClassText(BulkAdmissionRow r)
+    {
+        var parts = new[] { r.Student.ClassName, r.Student.SectionName, r.Student.GroupName, r.Student.ShiftName }
+            .Where(x => !string.IsNullOrWhiteSpace(x));
+        return string.Join(" / ", parts);
+    }
+
+    private (string Css, string Icon, string Text) RowState(BulkAdmissionRow r) => r.Result switch
+    {
+        BulkRowResult.Synced => ("ok", "check", Locale.T("abulk.res.synced")),
+        BulkRowResult.Pending or BulkRowResult.Saved => ("wait", "clock", Locale.T("abulk.res.pending")),
+        BulkRowResult.Failed => ("bad", "x", r.ResultNote ?? Locale.T("abulk.res.failed")),
+        _ => r.IsValid
+            ? (stage == Stage.Done ? ("bad", "x", Locale.T("abulk.res.notRun")) : ("ok", "check", Locale.T("abulk.res.ready")))
+            : ("bad", "x", Locale.T("abulk.res.notRun"))
+    };
+
+    private static MarkupString Ico(string name) => new("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">" + name switch
+    {
+        "download" => "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/>",
+        "upload" => "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"17 8 12 3 7 8\"/><line x1=\"12\" y1=\"3\" x2=\"12\" y2=\"15\"/>",
+        "sheet" => "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><polyline points=\"14 2 14 8 20 8\"/><path d=\"M8 13h8M8 17h8M12 11v8\"/>",
+        "check" => "<polyline points=\"20 6 9 17 4 12\"/>",
+        "x" => "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>",
+        "clock" => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"12 7 12 12 15 14\"/>",
+        "alert" => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><line x1=\"12\" y1=\"8\" x2=\"12\" y2=\"12\"/><line x1=\"12\" y1=\"16\" x2=\"12.01\" y2=\"16\"/>",
+        "info" => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><line x1=\"12\" y1=\"11\" x2=\"12\" y2=\"16\"/><line x1=\"12\" y1=\"8\" x2=\"12.01\" y2=\"8\"/>",
+        "refresh" => "<polyline points=\"23 4 23 10 17 10\"/><path d=\"M20.5 15a9 9 0 1 1-2.1-9.4L23 10\"/>",
+        "list" => "<line x1=\"8\" y1=\"6\" x2=\"21\" y2=\"6\"/><line x1=\"8\" y1=\"12\" x2=\"21\" y2=\"12\"/><line x1=\"8\" y1=\"18\" x2=\"21\" y2=\"18\"/><circle cx=\"4\" cy=\"6\" r=\"1\"/><circle cx=\"4\" cy=\"12\" r=\"1\"/><circle cx=\"4\" cy=\"18\" r=\"1\"/>",
+        "dot" => "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\"/>",
+        _ => ""
+    } + "</svg>");
+}
