@@ -38,7 +38,7 @@ namespace StandaloneZkAttendance.Storage
             if (loaded.Port <= 0 || loaded.Port > 65535)
                 loaded.Port = 4370;
             if (loaded.CommKey < 0 || loaded.CommKey > 999999)
-                loaded.CommKey = 0;
+                loaded.CommKey = 2015;
             return loaded;
         }
 

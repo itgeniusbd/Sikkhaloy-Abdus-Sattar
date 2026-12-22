@@ -6,7 +6,7 @@ Default device:
 
 - Device IP: `192.168.0.201`
 - Port: `4370`
-- Comm Key: `0` (change this in the UI if the device uses another key)
+- Comm Key: `2015` (editable in the UI)
 
 ## Requirements
 
@@ -46,7 +46,6 @@ Saved files (survive restart):
 
 This app was not tested against `192.168.0.201`. Confirm on the school PC:
 
-- The device Comm Key (factory default is often `0`; some installs use `2015` or `342015`)
 - The serial number shown on the device
 - That TCP port `4370` is open on the LAN
 - That live events and log download both work with this firmware

@@ -20,7 +20,7 @@ namespace StandaloneZkAttendance.Models
             {
                 DeviceIp = "192.168.0.201",
                 Port = 4370,
-                CommKey = 0
+                CommKey = 2015
             };
         }
     }

@@ -78,7 +78,7 @@ namespace StandaloneZkAttendance
             _portBox = MakeTextBox(190, 100, 80, "4370");
 
             var commLabel = MakeLabel("Comm Key", 282, 78);
-            _commKeyBox = MakeTextBox(282, 100, 90, "0");
+            _commKeyBox = MakeTextBox(282, 100, 90, "2015");
 
             _connectButton = MakeButton("সংযোগ / Connect", 390, 96, 150, Color.FromArgb(25, 118, 210));
             _connectButton.Click += ConnectButton_Click;
