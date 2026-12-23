@@ -59,6 +59,9 @@
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Storage\LocalStore.cs" />
+    <Compile Include="Storage\PunchExport.cs" />
+    <Compile Include="Ui\OfficeTheme.cs" />
+    <Compile Include="Ui\StatusPill.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
