@@ -14,7 +14,7 @@ School management platform for Bangladeshi institutions. Multi-tenant SaaS with 
 | **EDUCATION.COM** | `SIKKHALOY V2/` | Main web application (~250+ pages, ~623 `.cs` files) |
 | **Attendance_API** | `Attendance_API/` | REST API for attendance sync (Web API 2 + EF6) |
 | **AttendanceDevice** | `AttendanceDevice/` | WPF desktop app for ZKTeco biometric devices |
-| **StandaloneZkAttendance** | `StandaloneZkAttendance/` | Standalone WinForms app: pull ZKTeco punches on the LAN |
+| **StandaloneZkAttendance** | `StandaloneZkAttendance/` | Standalone WinForms app: pull ZKTeco punches on the LAN, search, and export |
 | **SmsService** | `SmsService/` | SMS provider library (BanglaPhone, GreenWeb) |
 | **SmsSenderApp** | `SmsSenderApp/` | Standalone WPF SMS sender |
 | **ZKTeco.PushAPI** | `ZKTeco_Manager/ZKTeco.PushAPI/` | Push API for device attendance |

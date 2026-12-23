@@ -33,9 +33,10 @@ StandaloneZkAttendance\bin\Debug\StandaloneZkAttendance.exe
 On first run, allow the one-time SDK install (Administrator). Then:
 
 1. Confirm Device IP, Port, and Comm Key.
-2. Click **সংযোগ / Connect**.
-3. Today's punches download automatically. Use **সব পাঞ্চ** for the full device log.
-4. New punches also appear live while the app stays connected.
+2. Click **সংযোগ / Connect**. The header pill shows connected, disconnected, connecting, or error.
+3. Today's punches download automatically and the table opens on **আজ / Today**. Use **সব পাঞ্চ নামান / Download all** for the full device log, then **সব তারিখ / All dates** to view them.
+4. Search by name, User ID, or time. Use **এক্সপোর্ট / Export** to save the visible rows as CSV.
+5. New punches also appear live while the app stays connected.
 
 Saved files (survive restart):
 

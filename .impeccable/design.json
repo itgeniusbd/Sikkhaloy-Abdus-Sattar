@@ -1,0 +1,263 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T04:17:00.000Z",
+  "title": "Design System: হাজিরা — ZKTeco Attendance",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Forest",
+        "canonical": "oklch(42.8% 0.073 168.7)",
+        "tonalRamp": ["#001306", "#002C1B", "#004634", "#23624E", "#427F6A", "#609E87", "#88C7AF", "#B5F5DC"]
+      },
+      "forest-deep": {
+        "role": "primary",
+        "displayName": "Forest Deep",
+        "canonical": "oklch(33.6% 0.056 169.3)",
+        "tonalRamp": ["#001207", "#002A1D", "#164436", "#335F50", "#507C6C", "#6D9B89", "#95C3B1", "#C1F1DE"]
+      },
+      "forest-tint": {
+        "role": "primary",
+        "displayName": "Forest Tint",
+        "canonical": "oklch(91.1% 0.020 164.6)",
+        "tonalRamp": ["#040E09", "#19251F", "#313E38", "#4B5952", "#67756E", "#84938C", "#ACBCB4", "#D9E9E1"]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "oklch(94.4% 0.007 174.4)",
+        "tonalRamp": ["#080C0B", "#1E2321", "#373C3A", "#525755", "#6E7371", "#8B918F", "#B3B9B7", "#E0E6E4"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Office Surface",
+        "canonical": "oklch(98.6% 0.003 174.5)",
+        "tonalRamp": ["#0A0C0B", "#202221", "#393B3A", "#535655", "#707271", "#8D908F", "#B5B8B7", "#E2E5E4"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Deep Ink",
+        "canonical": "oklch(24.6% 0.021 174.8)",
+        "tonalRamp": ["#030E0B", "#172521", "#2F3E3A", "#4A5954", "#667671", "#83948E", "#AABCB6", "#D7E9E4"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "oklch(36.6% 0.029 175.8)",
+        "tonalRamp": ["#000F0B", "#112621", "#2A403A", "#445B54", "#607771", "#7D958E", "#A5BEB6", "#D1EBE4"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(83.1% 0.019 171.4)",
+        "tonalRamp": ["#040E0A", "#182520", "#313E39", "#4B5954", "#677570", "#84938E", "#ACBCB6", "#D9E9E3"]
+      },
+      "header-ink": {
+        "role": "neutral",
+        "displayName": "Header Ink",
+        "canonical": "oklch(96.0% 0.010 164.9)",
+        "tonalRamp": ["#070D0A", "#1D2320", "#363C39", "#505754", "#6C7370", "#8A918E", "#B2B9B6", "#DFE7E3"]
+      },
+      "row-alt": {
+        "role": "neutral",
+        "displayName": "Alt Row",
+        "canonical": "oklch(96.8% 0.007 164.9)",
+        "tonalRamp": ["#080C0A", "#1E2321", "#373C39", "#525754", "#6E7370", "#8B918E", "#B3B9B6", "#E0E6E3"]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Selection Wash",
+        "canonical": "oklch(87.4% 0.029 168.7)",
+        "tonalRamp": ["#000F09", "#13261F", "#2B4038", "#465B52", "#62776E", "#7F958C", "#A6BEB4", "#D3EBE1"]
+      },
+      "connected": {
+        "role": "tertiary",
+        "displayName": "Connected Green",
+        "canonical": "oklch(48.0% 0.095 163.2)",
+        "tonalRamp": ["#001501", "#002E13", "#00492C", "#046546", "#318362", "#52A27F", "#7BCBA6", "#A8F9D3"]
+      },
+      "connecting": {
+        "role": "tertiary",
+        "displayName": "Connecting Amber",
+        "canonical": "oklch(52.5% 0.103 78.7)",
+        "tonalRamp": ["#200000", "#3B1700", "#563100", "#734D00", "#92691D", "#B1873F", "#DBB068", "#FFDD95"]
+      },
+      "connecting-wash": {
+        "role": "tertiary",
+        "displayName": "Connecting Wash",
+        "canonical": "oklch(93.3% 0.039 87.6)",
+        "tonalRamp": ["#120A00", "#2A2009", "#433922", "#5E543C", "#7B7158", "#998E74", "#C2B69C", "#F0E4C8"]
+      },
+      "disconnected": {
+        "role": "tertiary",
+        "displayName": "Disconnected Brown",
+        "canonical": "oklch(43.1% 0.044 82.5)",
+        "tonalRamp": ["#140900", "#2C1F06", "#46381F", "#615339", "#7E7054", "#9C8D71", "#C5B598", "#F3E3C4"]
+      },
+      "disconnected-wash": {
+        "role": "tertiary",
+        "displayName": "Disconnected Wash",
+        "canonical": "oklch(92.6% 0.020 87.5)",
+        "tonalRamp": ["#0F0B03", "#262117", "#3F3A2F", "#5A5549", "#767165", "#948F82", "#BDB7A9", "#EAE4D6"]
+      },
+      "error": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "oklch(42.8% 0.140 25.3)",
+        "tonalRamp": ["#320000", "#520000", "#72030E", "#932B2A", "#B54A46", "#D76962", "#FF9289", "#FFBFB5"]
+      },
+      "error-wash": {
+        "role": "tertiary",
+        "displayName": "Error Wash",
+        "canonical": "oklch(93.3% 0.020 25.2)",
+        "tonalRamp": ["#130807", "#2B1E1D", "#443735", "#605150", "#7D6D6C", "#9B8B89", "#C4B3B1", "#F2E0DE"]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Window title হাজিরা on the Forest Deep header."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Buttons, status pill, and grid column headers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Form default, fields, grid cells, empty-state copy, and error banner."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field captions, header subtitle, device info, and footer."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Forest action used for Connect and the selected date filter. WinForms translation of OfficeTheme.PrimaryButton.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">সংযোগ / Connect</button>",
+      "css": ".ds-btn-primary { background: #1B5C48; color: #ECF4F0; height: 32px; padding: 0 12px; border: none; border-radius: 0; font: 700 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; cursor: pointer; } .ds-btn-primary:hover, .ds-btn-primary:active { background: #124032; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Surface button with Hairline border for Disconnect, download, export, and the unselected date filter.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">বিচ্ছিন্ন / Disconnect</button>",
+      "css": ".ds-btn-secondary { background: #F8FBFA; color: #162420; height: 32px; padding: 0 12px; border: 1px solid #BCCCC6; border-radius: 0; font: 700 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; cursor: pointer; } .ds-btn-secondary:hover, .ds-btn-secondary:active { background: #D6E6DE; }"
+    },
+    {
+      "name": "Labeled Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Caption plus 28px FixedSingle field used for Device IP, Port, Comm Key, and Search.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-caption\">Device IP / ডিভাইস IP</span><input class=\"ds-input\" value=\"192.168.0.201\" /></label>",
+      "css": ".ds-field { display: inline-flex; flex-direction: column; gap: 4px; } .ds-caption { color: #2E443E; font: 400 9pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; } .ds-input { width: 168px; height: 28px; box-sizing: border-box; background: #F8FBFA; color: #162420; border: 1px solid #BCCCC6; border-radius: 0; padding: 0 4px; font: 400 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; }"
+    },
+    {
+      "name": "Status Pill Connected",
+      "kind": "chip",
+      "refersTo": "status-pill-connected",
+      "description": "Header connection capsule. Connected uses Forest Tint fill and Connected Green text with an 8px dot.",
+      "html": "<div class=\"ds-pill ds-pill-connected\"><span class=\"ds-pill-dot\"></span>সংযুক্ত / Connected</div>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 320px; padding: 0 12px 0 10px; border-radius: 14px; font: 700 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; box-sizing: border-box; } .ds-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 8px; } .ds-pill-connected { background: #D6E6DE; color: #166E4E; }"
+    },
+    {
+      "name": "Status Pill Error",
+      "kind": "chip",
+      "refersTo": "status-pill-error",
+      "description": "Error state of the same header capsule, Error Wash fill and Error Red text.",
+      "html": "<div class=\"ds-pill ds-pill-error\"><span class=\"ds-pill-dot\"></span>SDK নেই / SDK missing</div>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 320px; padding: 0 12px 0 10px; border-radius: 14px; font: 700 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; box-sizing: border-box; } .ds-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 8px; } .ds-pill-error { background: #F6E4E2; color: #8C2424; }"
+    },
+    {
+      "name": "Header Bar",
+      "kind": "nav",
+      "refersTo": "header-bar",
+      "description": "64px Forest Deep header with হাজিরা, bilingual subtitle, and room for the status pill.",
+      "html": "<header class=\"ds-header\"><strong>হাজিরা</strong><span>ZKTeco Attendance · স্কুল অফিস</span></header>",
+      "css": ".ds-header { display: flex; align-items: center; gap: 16px; height: 64px; padding: 12px 20px; background: #124032; color: #ECF4F0; box-sizing: border-box; } .ds-header strong { font: 700 16pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; } .ds-header span { color: #D6E6DE; font: 400 9pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; }"
+    },
+    {
+      "name": "Punch Table",
+      "kind": "custom",
+      "refersTo": "grid-header",
+      "description": "Read-only punch register: Forest header, Surface and Alt Row body, Selection Wash on the selected row.",
+      "html": "<table class=\"ds-grid\"><thead><tr><th>User ID / আইডি</th><th>Name / নাম</th><th>Time / সময়</th></tr></thead><tbody><tr><td>101</td><td>Amina Rahman</td><td>2026-12-23 08:12:04</td></tr><tr class=\"ds-grid-alt\"><td>118</td><td>Karim Hossain</td><td>2026-12-23 08:14:41</td></tr></tbody></table>",
+      "css": ".ds-grid { width: 100%; border-collapse: collapse; background: #F8FBFA; color: #162420; font: 400 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; } .ds-grid th { height: 36px; padding: 0 8px; background: #1B5C48; color: #ECF4F0; font-weight: 700; text-align: left; } .ds-grid td { height: 32px; padding: 0 8px; border-bottom: 1px solid #BCCCC6; } .ds-grid-alt td { background: #F0F6F3; } .ds-grid tbody tr.ds-grid-selected td { background: #C4DCD2; }"
+    },
+    {
+      "name": "Error Banner",
+      "kind": "custom",
+      "refersTo": "error-banner",
+      "description": "44px Error Wash bar used when punches are already on screen.",
+      "html": "<div class=\"ds-error\">ZKTeco SDK ইনস্টল হয়নি। Administrator অনুমতি দিয়ে SDK ইনস্টল করুন, তারপর সংযোগ করুন।</div>",
+      "css": ".ds-error { height: 44px; padding: 6px 12px; background: #F6E4E2; color: #8C2424; font: 400 10pt \"Nirmala UI\", \"Nirmala Text\", \"Noto Sans Bengali\", Vrinda, sans-serif; display: flex; align-items: center; box-sizing: border-box; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Office Attendance Register",
+    "overview": "This is a Windows WinForms operate surface for school office staff. The window reads as a paper register: connection state in the header, device settings on a raised strip, then today's punches. Density stays office-tight. Controls are labeled in Bengali and English. The look is calm and flat, with one forest accent for the primary action, the selected date filter, and the table header.\n\nThe shipping code is StandaloneZkAttendance/Ui/OfficeTheme.cs, StandaloneZkAttendance/Ui/StatusPill.cs, and StandaloneZkAttendance/MainForm.cs. Tokens below are the Color.FromArgb and font values those files actually apply. There is no web stylesheet in this world.",
+    "keyCharacteristics": [
+      "Cool paper ground with deep ink text and one forest accent",
+      "Nirmala UI at 16pt / 10pt / 9pt",
+      "Flat panels, square fields and buttons, one pill-shaped status control",
+      "Bilingual captions on every field and action",
+      "Empty and error copy sit in the punch-table area"
+    ],
+    "rules": [
+      {
+        "name": "The One Forest Rule",
+        "body": "Forest is the only action accent. Amber and red appear only as connection or error state.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Wash Rule",
+        "body": "Pill fills stay pale; pill text and the 8px dot carry the state color.",
+        "section": "colors"
+      },
+      {
+        "name": "The Nirmala Rule",
+        "body": "Every control uses the OfficeTheme font stack. Do not introduce a second UI family.",
+        "section": "typography"
+      },
+      {
+        "name": "The Bilingual Label Rule",
+        "body": "Field captions and action labels carry Bengali and English together, as the built window does.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Surfaces stay flat at rest and in hover. State is shown with fill, border, and the status pill, not with lift.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Square Office Rule",
+        "body": "Interactive chrome stays square. Only the status pill uses a radius.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do take colors from OfficeTheme and the two pill washes in StatusPill.",
+      "Do set Nirmala UI (or the documented fallback stack) on every control.",
+      "Do label every field and action in Bengali and English.",
+      "Do keep the header Forest Deep, settings and footer on Office Surface, and the work ground on Cool Paper.",
+      "Do use Forest for the primary action, the selected date filter, and table headers.",
+      "Do show connection state in the header pill with wash fill, state-colored text, and the 8px dot.",
+      "Do keep fields 28px, buttons 32px, grid rows 32px, and the page inset 20px."
+    ],
+    "donts": [
+      "Don't ship a default gray WinForms toolbar or unlabeled fields.",
+      "Don't add drop shadows, decorative cards, or a second action accent.",
+      "Don't round buttons, fields, or panels; radius belongs to the status pill.",
+      "Don't use amber or red as a button fill; those hues are status only.",
+      "Don't invent a web CSS theme for this desktop window; the source of truth is the WinForms theme code."
+    ]
+  }
+}
